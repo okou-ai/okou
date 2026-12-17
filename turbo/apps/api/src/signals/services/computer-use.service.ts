@@ -286,13 +286,10 @@ export const computerUseHostAvailability$ = command(
         clerkReadUnavailable(authorization.error) ||
         clerkRateLimit(authorization.error)
       ) {
-        const error = providerUnavailable(
+        throw providerUnavailableException(
           "Authentication provider is temporarily unavailable",
+          authorization.error,
         );
-        throw new HTTPException(error.status, {
-          res: Response.json(error.body, { status: error.status }),
-          cause: authorization.error,
-        });
       }
       throw authorization.error;
     }
@@ -300,7 +297,15 @@ export const computerUseHostAvailability$ = command(
       return { online: false };
     }
     if (host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)) {
-      return { online: await nodeRequest(authority, signal) };
+      // An unreachable rendezvous is unknown presence, not an offline host.
+      const presence = await settle(nodeRequest(authority, signal), signal);
+      if (!presence.ok) {
+        throw providerUnavailableException(
+          "Computer presence is temporarily unavailable",
+          presence.error,
+        );
+      }
+      return { online: presence.value };
     }
     const span = trace
       .getTracer("computer-use")
@@ -368,6 +373,17 @@ export const computerUseHostAvailability$ = command(
     return result.value;
   },
 );
+
+function providerUnavailableException(
+  message: string,
+  cause: unknown,
+): HTTPException {
+  const error = providerUnavailable(message);
+  return new HTTPException(error.status, {
+    res: Response.json(error.body, { status: error.status }),
+    cause,
+  });
+}
 
 async function publishComputerUseHostsChanged(userId: string): Promise<void> {
   await publishUserSignal([userId], COMPUTER_USE_HOSTS_CHANGED_TOPIC);
@@ -1322,9 +1338,51 @@ export const stopComputerUseHost$ = command(
   },
 );
 
+function ownedHostsCondition(params: {
+  readonly orgId: string;
+  readonly userId: string;
+  readonly deviceRunId?: string;
+}) {
+  return and(
+    eq(computerUseHosts.orgId, params.orgId),
+    eq(computerUseHosts.userId, params.userId),
+    isNull(computerUseHosts.revokedAt),
+    params.deviceRunId
+      ? and(
+          remoteDeviceRunActive(params, params.deviceRunId),
+          computerAccessAllowed(),
+        )
+      : undefined,
+  );
+}
+
+/**
+ * Registration state only, kept so installed clients that still read the
+ * list's `status` decode it without a presence provider. Rollout fallback:
+ * - Old web App -> API: pages from before the per-host detail route read
+ *   list `status` for presence. Gate: `web-client-compatibility.json`
+ *   excludes those builds.
+ * - iOS -> API: `ChatComputerHost` decodes `status` from
+ *   `/api/remotes/overview` as required. Gate: iOS stops decoding it and
+ *   `ios-client-compatibility.json` excludes builds that still do.
+ * Remove this and `status` from the list contract once both gates pass.
+ */
+function registeredAvailability(
+  host: ComputerUseHostRow,
+  now: Date,
+): HostAvailability {
+  return {
+    online:
+      host.livenessMode === "heartbeat"
+        ? computerUseHostIsOnline(host, now)
+        : presenceAuthority(host, now) !== undefined,
+  };
+}
+
+/** Inventory without presence, so one unreachable host cannot fail the list. */
 export const listComputerUseHosts$ = command(
   async (
-    { get, set },
+    { get },
     params: {
       readonly orgId: string;
       readonly userId: string;
@@ -1332,49 +1390,60 @@ export const listComputerUseHosts$ = command(
     },
     signal: AbortSignal,
   ): Promise<{ readonly hosts: readonly ComputerUseHost[] }> => {
-    const db = get(db$);
     const now = nowDate();
-    const hosts = await db
+    const hosts = await get(db$)
+      .select()
+      .from(computerUseHosts)
+      .where(ownedHostsCondition(params))
+      .orderBy(desc(computerUseHosts.lastSeenAt));
+    signal.throwIfAborted();
+    return {
+      hosts: hosts.map((host) => {
+        return serializeHost(host, registeredAvailability(host, now));
+      }),
+    };
+  },
+);
+
+/** One owned host with live presence; `null` when it is not visible. */
+export const readComputerUseHost$ = command(
+  async (
+    { get, set },
+    params: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly hostId: string;
+      readonly deviceRunId?: string;
+    },
+    signal: AbortSignal,
+  ): Promise<ComputerUseHost | null> => {
+    const now = nowDate();
+    const [host] = await get(db$)
       .select()
       .from(computerUseHosts)
       .where(
         and(
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-          params.deviceRunId
-            ? and(
-                remoteDeviceRunActive(params, params.deviceRunId),
-                computerAccessAllowed(),
-              )
-            : undefined,
+          ownedHostsCondition(params),
+          eq(computerUseHosts.id, params.hostId),
         ),
-      )
-      .orderBy(desc(computerUseHosts.lastSeenAt));
+      );
     signal.throwIfAborted();
-    // Reuse the single snapshot's validated session timestamps for online hosts.
-    const sessions = new Map<string, Date | null>();
-    for (const host of hosts) {
-      if (presenceAuthority(host, now)) {
-        sessions.set(host.id, host.sessionValidatedAt);
-      }
+    if (!host) {
+      return null;
     }
-    return {
-      hosts: await joinAll(
-        hosts.map(async (host) => {
-          return serializeHost(
-            host,
-            await set(
-              computerUseHostAvailability$,
-              host,
-              now,
-              signal,
-              sessions,
-            ),
-          );
-        }),
-      ),
-    };
+    // Reuse this snapshot's validated session instead of re-reading the host.
+    const sessions = new Map<string, Date | null>(
+      presenceAuthority(host, now) ? [[host.id, host.sessionValidatedAt]] : [],
+    );
+    const availability = await set(
+      computerUseHostAvailability$,
+      host,
+      now,
+      signal,
+      sessions,
+    );
+    signal.throwIfAborted();
+    return serializeHost(host, availability);
   },
 );
 

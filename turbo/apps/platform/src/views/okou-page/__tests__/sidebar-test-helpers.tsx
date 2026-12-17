@@ -102,8 +102,10 @@ export function mockChatThreadSnapshot(
       },
     });
   });
-  targetContext.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, { hosts: [] });
+  targetContext.mocks.api(computerUseHostsContract.get, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+    });
   });
 }
 

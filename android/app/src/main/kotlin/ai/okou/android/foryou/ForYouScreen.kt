@@ -826,7 +826,7 @@ private val feedbackChoices =
         FeedbackChoice(
             ForYouFeedbackRequestKind.LATER,
             R.string.for_you_later,
-            R.drawable.ic_schedule,
+            UiR.drawable.okou_ic_schedule,
         ),
         FeedbackChoice(
             ForYouFeedbackRequestKind.LESS_LIKE_THIS,

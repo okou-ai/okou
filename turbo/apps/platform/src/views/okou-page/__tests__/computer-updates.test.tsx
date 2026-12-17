@@ -4,7 +4,7 @@ import {
 } from "@okouai/api-contracts/contracts/computer-use";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { screen } from "@testing-library/react";
+import { screen, waitForElementToBeRemoved } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
@@ -21,6 +21,7 @@ async function openComputer(
   const displayName = "Studio";
   const lastSeenAt = "2026-12-14T12:00:00Z";
   let version = "1.9.0";
+  let presenceAvailable = true;
   const requests: string[] = [];
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
@@ -45,22 +46,33 @@ async function openComputer(
       ],
     });
   });
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, {
-      hosts: [
-        computerUseHostSchema.parse({
-          id,
-          displayName,
-          status,
-          lastSeenAt,
-          createdAt: lastSeenAt,
-          appVersion: version,
-          osVersion: "macOS 15",
-          supportedCapabilities: [],
-          permissions: { accessibility: true, screenRecording: true },
-        }),
-      ],
-    });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    if (!presenceAvailable) {
+      return respond(503, {
+        error: {
+          code: "PROVIDER_UNAVAILABLE",
+          message: "Computer presence is temporarily unavailable",
+        },
+      });
+    }
+    return params.hostId === id
+      ? respond(
+          200,
+          computerUseHostSchema.parse({
+            id,
+            displayName,
+            status,
+            lastSeenAt,
+            createdAt: lastSeenAt,
+            appVersion: version,
+            osVersion: "macOS 15",
+            supportedCapabilities: [],
+            permissions: { accessibility: true, screenRecording: true },
+          }),
+        )
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+        });
   });
   context.mocks.api(remoteDevicesContract.releases, ({ respond }) => {
     return respond(200, { desktop: "1.10.0", node: "1.11.0" });
@@ -89,6 +101,10 @@ async function openComputer(
       version = "1.10.0";
       context.mocks.ably.trigger("computerUseHostsChanged");
     },
+    losePresence() {
+      presenceAvailable = false;
+      context.mocks.ably.trigger("computerUseHostsChanged");
+    },
   };
 }
 
@@ -102,6 +118,22 @@ test("a desktop update requires confirmation and a new version after reconnect",
   click(await findFastControl("button", "Update now", dialog));
   await screen.findByText("Updating…");
   expect(requests).toStrictEqual([id, "1.9.0"]);
+  reconnect();
+  await screen.findByText("v1.10.0");
+});
+
+test("a desktop update is confirmed by its new version while presence is unavailable", async () => {
+  const { dialog, reconnect, losePresence } = await openComputer(
+    "desktop",
+    true,
+  );
+  const online = await screen.findByText("Online");
+  click(await findFastControl("button", "Update now", dialog));
+  await screen.findByText("Updating…");
+  losePresence();
+  await waitForElementToBeRemoved(online);
+  expect(screen.getByText("Updating…")).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   reconnect();
   await screen.findByText("v1.10.0");
 });

@@ -145,7 +145,7 @@ internal fun ConversationToolbarActions(
                             ?.let { share ->
                                 WorkspaceMenuItem(
                                     stringResource(R.string.conversation_share_title),
-                                    R.drawable.ic_share,
+                                    UiR.drawable.okou_ic_share,
                                 ) {
                                     menu = false
                                     share(restoreFocus)

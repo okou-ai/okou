@@ -468,7 +468,9 @@ const uploadOrgLogo$ = command(
 
 export const setComputerAccessLimit$ = command(
   async ({ get, set }, limit: ComputerAccessDuration, signal: AbortSignal) => {
-    await set(reverify$, signal);
+    if (!(await set(reverify$, signal))) {
+      return;
+    }
     signal.throwIfAborted();
     await accept(
       get(apiClient$)(orgContract).setComputerAccessLimit({
@@ -486,8 +488,8 @@ export const setComputerAccessLimit$ = command(
 
 export const setOrgReverification$ = command(
   async ({ get, set }, enabled: boolean, signal: AbortSignal) => {
-    if (!enabled) {
-      await set(reverify$, signal);
+    if (!enabled && !(await set(reverify$, signal))) {
+      return;
     }
     signal.throwIfAborted();
     await accept(

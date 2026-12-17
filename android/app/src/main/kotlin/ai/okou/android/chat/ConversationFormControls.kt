@@ -163,7 +163,7 @@ internal fun conversationFormFooterAllowance() =
 internal fun ConversationFormFooter(
     statusLabels: List<Int>,
     status: @Composable () -> Unit,
-    actions: @Composable () -> Unit,
+    actions: (@Composable () -> Unit)? = null,
 ) {
     val statusHeight = conversationFormStatusHeight()
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -174,7 +174,7 @@ internal fun ConversationFormFooter(
                 else Modifier.fillMaxWidth(),
                 contentAlignment = Alignment.BottomStart,
             ) {
-                if (pinned) {
+                if (pinned && actions != null) {
                     for (label in statusLabels) {
                         Text(
                             stringResource(label),
@@ -189,7 +189,7 @@ internal fun ConversationFormFooter(
                     status()
                 }
             }
-            actions()
+            actions?.invoke()
         }
     }
 }

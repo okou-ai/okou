@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
@@ -86,7 +87,10 @@ internal fun BrowserSessionCard(
                 },
                 trailing = {
                     if (!waitingForModel) {
-                        ConversationResourceCardTrailingIcon(R.drawable.ic_open_in_new, 20.dp)
+                        ConversationResourceCardTrailingIcon(
+                            UiR.drawable.okou_ic_open_in_new,
+                            20.dp,
+                        )
                     }
                 },
             ) {
@@ -149,13 +153,15 @@ private fun BrowserSessionScreenshot(
             .onSizeChanged { size -> onWidthChanged(size.width) },
     ) {
         val reducedMotion = rememberReducedMotion()
-        val opacity by
+        val targetOpacity = if (screenshot != null) 1f else 0f
+        val shouldAnimate = !reducedMotion && screenshot?.newlyLoaded == true
+        val animatedOpacity by
             animateFloatAsState(
-                if (screenshot != null) 1f else 0f,
-                if (reducedMotion || screenshot?.newlyLoaded != true) snap()
-                else tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                targetOpacity,
+                if (shouldAnimate) tween(OkouMotion.Short3, easing = OkouMotion.Enter) else snap(),
                 label = "browser-session-screenshot",
             )
+        val opacity = if (shouldAnimate) animatedOpacity else targetOpacity
         screenshot?.bitmap?.let {
             Image(
                 remember(it) { it.asImageBitmap() },

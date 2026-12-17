@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceToolDirectoryRow
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -69,7 +70,7 @@ internal enum class WorkspaceSearchDirectory(
     ),
     Artifacts(
         WorkspaceSearchType.Artifacts,
-        R.drawable.ic_description,
+        UiR.drawable.okou_ic_description,
         R.string.chat_search_directory_artifacts,
     ),
 }

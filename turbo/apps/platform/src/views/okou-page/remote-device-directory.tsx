@@ -21,7 +21,11 @@ import {
   connectionIcons,
   useComputerTitle,
 } from "./computer-identity.tsx";
-import { computerSharing } from "../../signals/computer-signals.ts";
+import {
+  computers$,
+  computerSharing,
+  noComputerHost$,
+} from "../../signals/computer-signals.ts";
 import { RemoteSharingDialog } from "./remote-sharing.tsx";
 import { editSharing$ } from "../../signals/remote-sharing.ts";
 import {
@@ -118,7 +122,6 @@ import {
   invalidateRemoteDeviceDirectory$,
   mountRemoteDeviceRename$,
   mountRemoteHostStatus$,
-  remoteHostStatus$,
   openRemoteDeviceRename$,
   remoteDeviceDirectory$,
   remoteDeviceRenameDraft$,
@@ -1100,10 +1103,13 @@ export function useDeviceHost(paired: RemoteDeviceConnection | undefined) {
 }
 
 function useNodeHost(connectionId?: string) {
-  const hosts = useLastLoadable(remoteHostStatus$);
-  return connectionId && hosts.state === "hasData"
-    ? hosts.data?.get(connectionId)
-    : undefined;
+  const computers = useLastLoadable(computers$);
+  const computer =
+    connectionId && computers.state === "hasData"
+      ? computers.data.get(connectionId)
+      : undefined;
+  const host = useLastLoadable(computer?.host$ ?? noComputerHost$);
+  return host.state === "hasData" ? (host.data ?? undefined) : undefined;
 }
 
 function useNodeSignal(connectionId: string | undefined, name: string) {

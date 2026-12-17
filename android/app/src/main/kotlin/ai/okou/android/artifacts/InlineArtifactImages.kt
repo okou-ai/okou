@@ -85,8 +85,10 @@ internal class InlineArtifactImages(
             .distinctUntilChanged()
             .flatMapLatest { unavailable ->
                 val slot = entries.getOrPut(request) { MutableStateFlow(null) }
+                var initialEntry: Entry? = null
                 slot
                     .onSubscription {
+                        initialEntry = slot.value
                         if (unavailable) {
                             // A revisit must also recheck denials first reported in another scope.
                             if (request.source in denied.value) slot.value = unavailableEntry
@@ -102,7 +104,11 @@ internal class InlineArtifactImages(
                     }
                     .map { entry ->
                         if (unavailable) unavailableEntry.state
-                        else render(entry) ?: uploadedPreviewEntry(request.source)?.first
+                        else
+                            render(entry)?.let { state ->
+                                if (entry === initialEntry) state.copy(newlyLoaded = false)
+                                else state
+                            } ?: uploadedPreviewEntry(request.source)?.first
                     }
                     .onCompletion {
                         if (slot.value == null && slot.subscriptionCount.value == 0)
@@ -446,7 +452,13 @@ internal class InlineArtifactImages(
                     entries.remove(request, slot)
                     changed = true
                 } else {
-                    slot.value = slot.value?.copy(needsRefresh = true)
+                    slot.value =
+                        slot.value?.let {
+                            it.copy(
+                                state = it.state.copy(newlyLoaded = false),
+                                needsRefresh = true,
+                            )
+                        }
                 }
                 continue
             }
@@ -455,7 +467,13 @@ internal class InlineArtifactImages(
                 changed = true
                 if (request.source !in denied.value) startRead(request, null)
             } else {
-                slot.value = slot.value?.copy(needsRefresh = true)
+                slot.value =
+                    slot.value?.let {
+                        it.copy(
+                            state = it.state.copy(newlyLoaded = false),
+                            needsRefresh = true,
+                        )
+                    }
                 if (request.source !in denied.value) startRead(request, get(request))
             }
         }

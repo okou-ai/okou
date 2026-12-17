@@ -14,7 +14,7 @@ import type {
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
-import { command, computed, state } from "ccstate";
+import { command, computed, state, type Computed } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
@@ -25,6 +25,7 @@ import { invalidateNodeTunnels$ } from "./node-tunnel-transport.ts";
 import { subscribeProjectSkillsRealtime$ } from "./projects/project-skills.ts";
 import { onRef, setLoop, onDomEventFn } from "./utils.ts";
 import { computerUseHostsContract } from "@okouai/api-contracts/client/computer-use";
+import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 
 import {
   remoteDeviceDirectory$,
@@ -263,7 +264,7 @@ export const computerAllowance$ = computed(async (get) => {
   };
 });
 
-// Share a single presence read across simultaneous directory and chat pickers.
+// Presence is read only while a visible surface shows computers.
 const hostReaders$ = state(0);
 const hostVisible$ = state(false);
 
@@ -288,24 +289,38 @@ export const mountRemoteHostStatus$ = onRef(
     refresh();
   }),
 );
-export const remoteHostStatus$ = computed(async (get) => {
-  if (!get(authenticatedSessionKey$) || !get(hostVisible$)) {
-    return null;
-  }
-  get(revision$);
-  const response = await accept(
-    get(apiClient$)(computerUseHostsContract).list(),
-    [200, 503],
-  );
-  if (response.status === 503) {
-    return null;
-  }
-  return new Map(
-    response.body.hosts.map((host) => {
-      return [host.id, host] as const;
-    }),
-  );
-});
+/**
+ * One host's live presence, read separately so an unreachable host only
+ * affects its own row. `null` while no reader is visible, while `readable$`
+ * is false, or after the host is removed. Unavailable presence rejects;
+ * readers derive it from their loadable.
+ */
+export function createRemoteHostDetail(
+  hostId: string,
+  readable$: Computed<Promise<boolean>>,
+): Computed<Promise<ComputerUseHost | null>> {
+  return computed(async (get) => {
+    if (!get(authenticatedSessionKey$) || !get(hostVisible$)) {
+      return null;
+    }
+    get(revision$);
+    // Gate inside the request so a removed connection never starts one.
+    if (!(await get(readable$))) {
+      return null;
+    }
+    const response = await accept(
+      get(apiClient$)(computerUseHostsContract).get({ params: { hostId } }),
+      [200, 404],
+      undefined,
+      // Each visible row refreshes in the background; its badge shows the gap.
+      {
+        expectedErrors: { 503: ["PROVIDER_UNAVAILABLE"] },
+        showExpectedErrorToast: false,
+      },
+    );
+    return response.status === 200 ? response.body : null;
+  });
+}
 
 export const renameRemoteDevice$ = command(
   async ({ get, set }, signal: AbortSignal) => {
@@ -410,8 +425,10 @@ export const updateRemoteDeviceAccess$ = command(
         ? body.action === "allow" || body.action === "approve"
         : body.mode !== "denied"
     ) {
-      await set(reverify$, signal);
-      if (get(pendingDeviceAccess$).has(deviceId)) {
+      if (
+        !(await set(reverify$, signal)) ||
+        get(pendingDeviceAccess$).has(deviceId)
+      ) {
         return;
       }
     }

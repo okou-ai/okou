@@ -73,21 +73,6 @@ internal sealed interface WorkspaceTarget {
     data class NewChat(val projectId: String?) : WorkspaceTarget
 }
 
-internal enum class SettingsDestination {
-    Overview,
-    Instructions,
-    ModelAccounts,
-    ModelUsage,
-    CreditBalance,
-    Account,
-    ProactiveServices,
-    BuiltInTools,
-    DeveloperOptions,
-    FeatureSwitches,
-    OpenSourceLicenses,
-    OpenSourceLicenseDetail,
-}
-
 internal enum class SearchRoute {
     Closed,
     Open,
@@ -564,33 +549,6 @@ internal fun rememberWorkflowEditorReturnFocus(
 
 @Composable
 internal fun rememberEarlierRepliesExpanded() = rememberSaveable { mutableStateOf(false) }
-
-@Composable
-internal fun rememberLicenseDetailId(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
-internal fun rememberLicenseSearchInput(): CommittedSearchInput =
-    rememberSaveable(
-        saver =
-            listSaver(
-                save = { input: CommittedSearchInput ->
-                    val query = input.savedQuery()
-                    if (query.text.length <= MAX_SAVED_SEARCH_QUERY_CHARS) {
-                        listOf(query.text, query.selection.start, query.selection.end)
-                    } else emptyList()
-                },
-                restore = { values ->
-                    CommittedSearchInput(
-                        values[0] as String,
-                        TextRange(values[1] as Int, values[2] as Int),
-                    )
-                },
-            ),
-    ) {
-        CommittedSearchInput()
-    }
 
 internal data class SearchResultAnchor(val key: String, val offset: Int, val index: Int)
 
@@ -2078,20 +2036,3 @@ internal fun rememberJournalEditor(
     }
     return editor
 }
-
-@Composable
-internal fun rememberJournalTextField(text: String): TextFieldState =
-    rememberSaveable(
-        saver =
-            listSaver(
-                save = { listOf(it.selection.start, it.selection.end) },
-                restore = {
-                    TextFieldState(
-                        text,
-                        TextRange(it[0].coerceIn(0, text.length), it[1].coerceIn(0, text.length)),
-                    )
-                },
-            ),
-    ) {
-        TextFieldState(text, TextRange.Zero)
-    }

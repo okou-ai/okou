@@ -1036,7 +1036,7 @@ class FormAndChoiceControlsTest {
                         )
                         SettingsPickerRow(
                             title = "Image model",
-                            leading = { SettingsIcon(R.drawable.ic_memory) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_memory) },
                             value = "Model",
                             enabled = enabled.value,
                             fallbackFocus = fallback,

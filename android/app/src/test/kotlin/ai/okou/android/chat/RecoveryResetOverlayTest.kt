@@ -15,16 +15,25 @@ import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -68,7 +77,9 @@ class RecoveryResetOverlayTest {
     )
 
     private fun withHarness(
+        failureReason: String = "usage_limit",
         setup: (RecoveryApiFixture) -> Unit = {},
+        wrapApi: (ChatListApiFixture) -> Unit = {},
         block: (Harness) -> Unit,
     ) {
         val cacheStore = ChatCacheStore(compose.activity, temporary.newFolder())
@@ -80,8 +91,12 @@ class RecoveryResetOverlayTest {
         try {
             ChatListApiFixture().use { api ->
                 val remote = RecoveryApiFixture(api)
-                remote.set(RecoveryApiFixture.input(), RecoveryApiFixture.failure())
+                remote.set(
+                    RecoveryApiFixture.input(),
+                    RecoveryApiFixture.failure(reason = failureReason),
+                )
                 setup(remote)
+                wrapApi(api)
                 val activeLease = cacheStore.open(api.identity) { true }.also { lease = it }
                 val activeHistory =
                     ConversationHistoryModel(api.service, activeLease, scope, { true }, {}, {})
@@ -156,7 +171,7 @@ class RecoveryResetOverlayTest {
                         role = HistoryRole.System,
                         blocks = emptyList(),
                         status = "run.failed",
-                        failureReason = "usage_limit",
+                        failureReason = failureReason,
                     )
                 block(Harness(remote, activeHistory, recovery, composer, cards, target, failure))
             }
@@ -461,6 +476,171 @@ class RecoveryResetOverlayTest {
             }
         } finally {
             releaseReset.countDown()
+        }
+    }
+
+    @Test
+    fun billingRecoveryShowsDelayedSkeletonAndReadFailureWithoutShiftingOpenCredits() {
+        val enteredBilling = CountDownLatch(1)
+        val releaseBilling = CountDownLatch(1)
+        var openedCredits = 0
+        try {
+            withHarness(
+                failureReason = "insufficient_credits",
+                wrapApi = { api ->
+                    val previous = api.commandResponse
+                    api.commandResponse = { request ->
+                        if (request.requestUrl?.encodedPath == "/api/billing/status") {
+                            enteredBilling.countDown()
+                            check(releaseBilling.await(5, TimeUnit.SECONDS))
+                        }
+                        previous(request)
+                    }
+                },
+            ) { harness ->
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalConversationActionCards provides harness.cards,
+                        ) {
+                            AssistantRecoveryPanel(
+                                harness.recovery,
+                                harness.composer,
+                                harness.target,
+                                harness.failure,
+                                onOpenCredits = { openedCredits++ },
+                            )
+                        }
+                    }
+                }
+                compose.waitUntil(10_000) { compose.runOnIdle { enteredBilling.count == 0L } }
+                compose.waitUntil(10_000) {
+                    compose
+                        .onAllNodesWithTag("assistant_recovery_skeleton")
+                        .fetchSemanticsNodes()
+                        .isNotEmpty()
+                }
+                compose
+                    .onNodeWithTag("assistant_recovery_skeleton")
+                    .assert(
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.ContentDescription,
+                            listOf("Loading recovery options…"),
+                        ),
+                    )
+                val openCredits = compose.onNodeWithText("Open Credits")
+                openCredits.assertIsDisplayed().assertIsEnabled()
+                val loadingTop = openCredits.getUnclippedBoundsInRoot().top
+
+                releaseBilling.countDown()
+                compose.waitUntilAtLeastOneExists(hasText("Okou credits"), 10_000)
+                val loadedTop = openCredits.getUnclippedBoundsInRoot().top
+                assertEquals(loadingTop, loadedTop)
+                openCredits.performClick()
+                assertEquals(1, openedCredits)
+            }
+        } finally {
+            releaseBilling.countDown()
+        }
+
+        compose.activityRule.scenario.recreate()
+        withHarness(
+            failureReason = "insufficient_credits",
+            setup = { it.readStatus = 503 },
+        ) { harness ->
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    CompositionLocalProvider(
+                        LocalConversationActionCards provides harness.cards,
+                    ) {
+                        AssistantRecoveryPanel(
+                            harness.recovery,
+                            harness.composer,
+                            harness.target,
+                            harness.failure,
+                            onOpenCredits = { openedCredits++ },
+                        )
+                    }
+                }
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Recovery options are unavailable."), 10_000)
+            compose
+                .onNodeWithText("Recovery options are unavailable.")
+                .assertIsDisplayed()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+            compose.onNodeWithText("Open Credits").assertIsDisplayed().assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun initialRecoveryResetRetainsKeyboardFocusWhileResetting() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val enteredReset = CountDownLatch(1)
+        val releaseReset = CountDownLatch(1)
+        try {
+            compose.activityRule.scenario.recreate()
+            withHarness(
+                setup = { remote ->
+                    remote.reset = {
+                        enteredReset.countDown()
+                        check(releaseReset.await(5, TimeUnit.SECONDS))
+                        jsonResponse("""{"outcome":"reset"}""")
+                    }
+                },
+            ) { harness ->
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalConversationActionCards provides harness.cards,
+                        ) {
+                            ConversationCardOverlayHost(harness.cards)
+                            AssistantRecoveryPanel(
+                                harness.recovery,
+                                harness.composer,
+                                harness.target,
+                                harness.failure,
+                            )
+                        }
+                    }
+                }
+                val panelResetButton =
+                    hasText("Reset usage and continue") and
+                        hasClickAction() and
+                        !hasAnyAncestor(isDialog())
+                compose.waitUntilAtLeastOneExists(panelResetButton and isEnabled(), 10_000)
+                compose.onNode(panelResetButton).performSemanticsAction(
+                    SemanticsActions.RequestFocus,
+                ) {
+                    assertTrue(it())
+                }
+                compose.onNode(panelResetButton).assertIsFocused().performClick()
+
+                val dialogConfirmButton =
+                    hasText("Reset usage and continue") and
+                        hasClickAction() and
+                        hasAnyAncestor(isDialog())
+                compose.waitUntilAtLeastOneExists(dialogConfirmButton, 10_000)
+                compose.onNode(dialogConfirmButton).performClick()
+
+                compose.waitUntil(10_000) { compose.runOnIdle { enteredReset.count == 0L } }
+                compose.waitUntilAtLeastOneExists(hasText("Preparing to continue…"), 10_000)
+                compose.onNode(panelResetButton).assertIsNotEnabled().assertIsFocused()
+                compose
+                    .onNode(hasText("Continue") and hasClickAction())
+                    .assertIsNotEnabled()
+                    .assert(isNotFocusable())
+                releaseReset.countDown()
+                compose.waitUntil(10_000) { compose.runOnIdle { harness.remote.inputs.size == 1 } }
+            }
+        } finally {
+            releaseReset.countDown()
+            instrumentation.resetInTouchMode()
         }
     }
 }

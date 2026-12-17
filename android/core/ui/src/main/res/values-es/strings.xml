@@ -28,4 +28,7 @@
     <string name="workflow_discard">Descartar</string>
     <string name="workflow_discard_detail">Se descartarán los cambios sin guardar de «%1$s» en este dispositivo.</string>
     <string name="workflow_discard_title">¿Descartar los cambios sin guardar?</string>
+    <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="settings_timezone_utc">Tiempo universal coordinado</string>
+    <string name="workflow_keep_editing">Seguir editando</string>
 </resources>

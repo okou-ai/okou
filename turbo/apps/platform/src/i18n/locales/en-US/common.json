@@ -2998,6 +2998,12 @@
       "uninstall": "Uninstall",
       "uninstalling": "Uninstalling..."
     },
+    "authorizationWindow": {
+      "description": "You're verified. {{connector}} opens in a new window. Sign in and approve access to finish.",
+      "open": "Open {{connector}}",
+      "titleConnect": "Continue connecting {{connector}}",
+      "titleReconnect": "Continue reconnecting {{connector}}"
+    },
     "callback": {
       "connected": "{{connector}} connected",
       "connectedAs": "Connected as {{username}}. Close this window and return to the original page to continue.",
@@ -5242,7 +5248,7 @@
     "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "specificMembers": "Specific members",
     "stopAndAsk": "Stop and ask next time",
-    "stopForwarding": "Revoke forwarding access",
+    "stopNetworkAccess": "Stop network access",
     "taskHint": "What should I do on this computer?",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",

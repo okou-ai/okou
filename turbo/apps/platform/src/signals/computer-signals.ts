@@ -1,23 +1,29 @@
+import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 import type {
   RemoteDeviceConnectionKind,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
 import { computed, type Computed } from "ccstate";
 import { remoteDeviceDirectory$ } from "./remote-device-directory.ts";
-import { remoteHostStatus$ } from "./remote-devices.ts";
+import { createRemoteHostDetail } from "./remote-devices.ts";
 
 export type ComputerSharing = "shared" | "sharedWithMe";
 
 /**
- * What every computer surface renders for one connection. Each value is read
- * from the shared directory and presence lists, so a list of computers still
- * costs one request per list rather than one per row.
+ * What every computer surface renders for one connection. Identity comes from
+ * the shared directory list; presence is read per owned desktop connection so
+ * one unreachable host cannot hide every other computer's presence.
  */
 export interface ComputerSignals {
   readonly connectionId: string;
   readonly name$: Computed<Promise<string | null>>;
   readonly kind$: Computed<Promise<RemoteDeviceConnectionKind | null>>;
   readonly sharing$: Computed<Promise<ComputerSharing | null>>;
+  /**
+   * Live host detail; `null` until a mounted reader loads it. Rejects while
+   * presence is unavailable, so readers use the loadable's error state.
+   */
+  readonly host$: Computed<Promise<ComputerUseHost | null>>;
   /** `null` while no mounted reader has loaded presence for this host. */
   readonly online$: Computed<Promise<boolean | null>>;
 }
@@ -51,11 +57,15 @@ function createComputerSignals(connectionId: string): ComputerSignals {
   const entry$ = computed(async (get) => {
     return (await get(connections$)).get(connectionId);
   });
-  const host$ = computed(async (get) => {
-    return (await get(remoteHostStatus$))?.get(connectionId);
+  // Only the owner's desktop connections have a host to read.
+  const owned$ = computed(async (get) => {
+    const entry = await get(entry$);
+    return entry?.kind === "desktop" && !entry.device.sharedWithMe;
   });
+  const host$ = createRemoteHostDetail(connectionId, owned$);
   return {
     connectionId,
+    host$,
     name$: computed(async (get) => {
       return (await get(entry$))?.device.displayName ?? null;
     }),
@@ -72,6 +82,12 @@ function createComputerSignals(connectionId: string): ComputerSignals {
     }),
   };
 }
+
+/** Stands in for a connection that is not in the directory. */
+export const noComputerHost$: Computed<Promise<ComputerUseHost | null>> =
+  computed(() => {
+    return Promise.resolve(null);
+  });
 
 // Rows keep their signals across directory refreshes, and a computer that
 // leaves the directory releases its signals with it.

@@ -735,7 +735,7 @@ internal fun ChatConnectorOptionsButton(
                                         if (catalogUnavailable) liveRegion = LiveRegionMode.Polite
                                     },
                             enabled = modelEnabled,
-                            icon = R.drawable.ic_memory,
+                            icon = UiR.drawable.okou_ic_memory,
                             // An empty string reserves the supporting line while reads are pending.
                             supportingText = listOfNotNull(label, status).joinToString(" · "),
                         )

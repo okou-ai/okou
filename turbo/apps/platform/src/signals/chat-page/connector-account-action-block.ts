@@ -220,7 +220,9 @@ export function createConnectorAccountActionSignals(
         if (!grantConfirmed) {
           return;
         }
-        await set(reverify$, signal);
+        if (!(await set(reverify$, signal))) {
+          return;
+        }
         await accept(
           get(apiClient$)(chatConnectorAccessContract).approveAccount({
             params: { connectionId },

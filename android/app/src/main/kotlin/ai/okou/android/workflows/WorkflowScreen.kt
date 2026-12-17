@@ -303,7 +303,7 @@ internal fun WorkflowDetailHost(
         OkouConfirmationDialog(
             title = stringResource(UiR.string.workflow_discard_title),
             confirm = stringResource(UiR.string.workflow_discard),
-            dismissLabel = stringResource(R.string.workflow_keep_editing),
+            dismissLabel = stringResource(UiR.string.workflow_keep_editing),
             onDismiss = {
                 discard = false
                 onClearPendingDiscard()

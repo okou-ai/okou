@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.160.1](https://github.com/okou-ai/okou/compare/android-v0.160.0...android-v0.160.1) (2026-12-17)
+
+
+### Refactoring
+
+* **android:** extract :feature:settings module ([#57231](https://github.com/okou-ai/okou/issues/57231)) ([91c045b](https://github.com/okou-ai/okou/commit/91c045b7e8355de16333bcb5d481824e3e59c279))
+
+## [0.160.0](https://github.com/okou-ai/okou/compare/android-v0.159.1...android-v0.160.0) (2026-12-17)
+
+
+### Features
+
+* **android:** reveal voice recording from the microphone button ([#57228](https://github.com/okou-ai/okou/issues/57228)) ([ac91caf](https://github.com/okou-ai/okou/commit/ac91caf382f09563422565d7ac2d011dcef79175))
+
+
+### Bug Fixes
+
+* **android:** align remaining chat card motion, skeleton, focus, layout, and live regions ([#57256](https://github.com/okou-ai/okou/issues/57256)) ([11cbdc0](https://github.com/okou-ai/okou/commit/11cbdc01370d64bf9f9498f55555d0ab77d3aeae))
+
+
+### Refactoring
+
+* **android:** consolidate auth predicates, segmented rows, feedback, skeletons, and clock ([#57247](https://github.com/okou-ai/okou/issues/57247)) ([df0b3c9](https://github.com/okou-ai/okou/commit/df0b3c9564580fee23dbc5a1a0c4efd0e1d60798))
+
 ## [0.159.1](https://github.com/okou-ai/okou/compare/android-v0.159.0...android-v0.159.1) (2026-12-17)
 
 

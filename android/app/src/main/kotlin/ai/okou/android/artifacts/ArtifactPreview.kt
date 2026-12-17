@@ -331,7 +331,7 @@ internal fun ArtifactPreview(
                             itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                painterResource(R.drawable.ic_open_in_new),
+                                painterResource(UiR.drawable.okou_ic_open_in_new),
                                 null,
                                 Modifier.size(ButtonDefaults.IconSize),
                             )

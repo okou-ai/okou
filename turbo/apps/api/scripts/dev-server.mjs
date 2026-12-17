@@ -123,7 +123,12 @@ function listen(command, args, extraEnv, parse) {
 function stripe() {
   return listen(
     "stripe",
-    ["listen", "--forward-to", "http://127.0.0.1:3001/api/webhooks/stripe"],
+    [
+      "listen",
+      "--all-snapshot",
+      "--forward-to",
+      "http://127.0.0.1:3001/api/webhooks/stripe",
+    ],
     { STRIPE_API_KEY: env.STRIPE_SECRET_KEY },
     (line, ready) => {
       const secret = /Ready!.*webhook signing secret is (whsec_\w+)/.exec(

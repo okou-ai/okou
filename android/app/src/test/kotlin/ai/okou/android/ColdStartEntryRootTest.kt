@@ -13,6 +13,7 @@ import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.ConfirmedSetting
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -208,9 +209,11 @@ class ColdStartEntryRootTest {
             ViewModelProvider(compose.activity)[SessionModel::class.java]
         }
         compose.onNodeWithContentDescription("Settings").performClick()
-        compose.onNodeWithText(app.getString(R.string.instructions_title)).performClick()
+        compose.onNodeWithText(app.getString(SettingsR.string.instructions_title)).performClick()
         val skeleton =
-            compose.onNodeWithContentDescription(app.getString(R.string.instructions_loading))
+            compose.onNodeWithContentDescription(
+                app.getString(SettingsR.string.instructions_loading),
+            )
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         skeleton.assertIsDisplayed()
 
@@ -257,12 +260,12 @@ class ColdStartEntryRootTest {
         compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
         compose.onNodeWithContentDescription("Settings").performClick()
         compose
-            .onNodeWithText(app.getString(R.string.settings_model_accounts))
+            .onNodeWithText(app.getString(SettingsR.string.settings_model_accounts))
             .assertIsEnabled()
             .performClick()
         back()
         compose
-            .onNodeWithText(app.getString(R.string.instructions_title))
+            .onNodeWithText(app.getString(SettingsR.string.instructions_title))
             .assertIsEnabled()
             .performClick()
         compose.onNodeWithTag("personal_instructions").assertIsDisplayed()
@@ -353,10 +356,10 @@ class ColdStartEntryRootTest {
         compose.onNodeWithText(workspaceStatus).performScrollTo().assertIsDisplayed()
 
         listOf(
-                R.string.settings_model_accounts,
-                R.string.settings_credit_balance,
-                R.string.settings_built_in_tools,
-                R.string.settings_proactive_services,
+                SettingsR.string.settings_model_accounts,
+                SettingsR.string.settings_credit_balance,
+                SettingsR.string.settings_built_in_tools,
+                SettingsR.string.settings_proactive_services,
             )
             .forEach { destination ->
                 val title = app.getString(destination)

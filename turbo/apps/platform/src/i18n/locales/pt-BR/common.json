@@ -3047,6 +3047,12 @@
       "uninstall": "Desinstalar",
       "uninstalling": "Desinstalando..."
     },
+    "authorizationWindow": {
+      "description": "Sua identidade foi verificada. {{connector}} abre em uma nova janela. Entre e autorize o acesso para concluir.",
+      "open": "Abrir {{connector}}",
+      "titleConnect": "Continuar conectando {{connector}}",
+      "titleReconnect": "Continuar reconectando {{connector}}"
+    },
     "callback": {
       "connected": "{{connector}} conectado",
       "connectedAs": "Conectado como {{username}}. Feche esta janela e volte à página original para continuar.",
@@ -5304,7 +5310,7 @@
     "sharingHelp": "Os membros podem visualizar e controlar a área de trabalho. Os membros podem autorizar seus agentes a executar comandos, acessar arquivos e encaminhar qualquer porta TCP acessível a partir deste computador. Só você gerencia o compartilhamento. Os membros podem abrir um shell local e ver, controlar ou encerrar terminais existentes. A revogação bloqueia novos acessos em todos os chats. As conexões WebRTC atuais podem continuar abertas.",
     "specificMembers": "Membros específicos",
     "stopAndAsk": "Parar e perguntar da próxima vez",
-    "stopForwarding": "Revogar permissão de encaminhamento",
+    "stopNetworkAccess": "Parar o acesso à rede",
     "taskHint": "O que devo fazer neste computador?",
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo está indisponível.",
