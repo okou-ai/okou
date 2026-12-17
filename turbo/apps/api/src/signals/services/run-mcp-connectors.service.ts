@@ -1,3 +1,5 @@
+import { workspaceMcpOnly } from "./google-workspace-access";
+import { createUserFeatureSwitchContext } from "./feature-switches.service";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import type { McpConnector } from "@okouai/api-contracts/contracts/mcp-connectors";
@@ -13,7 +15,10 @@ import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { pgTextDecoder } from "../../lib/db-structured-result";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
-import { allowedMcpTools } from "./connector-tool-policy";
+import {
+  allowedMcpTools,
+  needsGmailAttachmentCheck,
+} from "./connector-tool-policy";
 import { productAllowsTool } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 
 import { db$, type ReadonlyDb } from "../external/db";
@@ -125,6 +130,7 @@ function builtinMcpConnectors(
   scope$: Computed<Promise<RunMcpConnectorScope>>,
 ): Computed<Promise<readonly McpRuntimeConnector[]>> {
   const admitted$ = builtinMcpAccounts(scope$);
+  const features$ = createUserFeatureSwitchContext(scope$);
   const catalogRequest$ = computed(async (get) => {
     const admitted = await get(admitted$);
     return admitted.length === 0
@@ -153,6 +159,8 @@ function builtinMcpConnectors(
         ? [slug]
         : [];
     });
+    const remediation =
+      restricted.includes("gmail") && workspaceMcpOnly(await get(features$));
     const overrides = await readToolOverrides(
       get(db$),
       await get(scope$),
@@ -203,13 +211,20 @@ function builtinMcpConnectors(
                 toolPermissions: {
                   presets: Object.keys(mcp.toolPermissions)
                     .filter((name) => {
-                      return productAllowsTool(row.slug, name);
+                      return (
+                        productAllowsTool(row.slug, name) &&
+                        !(
+                          remediation &&
+                          needsGmailAttachmentCheck(row.slug, name)
+                        )
+                      );
                     })
                     .sort(),
                   allowed: allowedMcpTools(
                     row.slug,
                     mcp.toolPermissions,
                     overrides?.[row.slug]?.policies,
+                    remediation,
                   ),
                 },
               }

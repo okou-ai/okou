@@ -24,6 +24,7 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
@@ -704,7 +705,7 @@ private fun ChatResourcesList(
                             externalTitle,
                             null,
                             if (external.kind == "mcp") R.drawable.ic_extension
-                            else R.drawable.ic_chat_bubble,
+                            else UiR.drawable.okou_ic_chat_bubble,
                             SegmentedRowPosition(0, 1),
                             resourceRowFocus("origin-external", clickable = link != null),
                             trailingIcon = UiR.drawable.okou_ic_open_in_new,
@@ -733,9 +734,11 @@ private fun ChatResourcesList(
                         workflow ->
                         val key = "workflow:${workflow.id}"
                         ChatResourceRow(
-                            workflow.title.ifBlank { stringResource(R.string.workspace_workflows) },
-                            stringResource(R.string.workflow_automations),
-                            R.drawable.ic_account_tree,
+                            workflow.title.ifBlank {
+                                stringResource(WorkflowsR.string.workspace_workflows)
+                            },
+                            stringResource(WorkflowsR.string.workflow_automations),
+                            UiR.drawable.okou_ic_account_tree,
                             SegmentedRowPosition(index, workflowRows.size),
                             resourceRowFocus(key),
                         ) {

@@ -62,7 +62,6 @@
     <string name="connector_load_failed">暂时无法读取连接器。</string>
     <string name="connector_load_failed_title">暂时无法读取连接器</string>
     <string name="connector_refresh_failed">暂时无法刷新连接器。</string>
-    <string name="connector_accounts_failed">暂时无法读取账号。</string>
     <string name="connector_permissions_failed">暂时无法读取权限。</string>
     <string name="connector_impact_failed">暂时无法检查此账号的使用情况。</string>
     <string name="connector_network_failed">暂时无法连接 Okou。请检查网络后重试。</string>

@@ -62,7 +62,6 @@
     <string name="connector_load_failed">Connectoren konnten nicht geladen werden.</string>
     <string name="connector_load_failed_title">Connectoren konnten nicht geladen werden</string>
     <string name="connector_refresh_failed">Connectoren konnten nicht aktualisiert werden.</string>
-    <string name="connector_accounts_failed">Konten konnten nicht geladen werden.</string>
     <string name="connector_permissions_failed">Berechtigungen konnten nicht geladen werden.</string>
     <string name="connector_impact_failed">Die Nutzung dieses Kontos konnte nicht geprüft werden.</string>
     <string name="connector_network_failed">Okou ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.</string>

@@ -25,6 +25,7 @@ import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.nextPaneFeedbackOrder
+import ai.okou.android.workflows.WorkflowDraftOrigin
 import android.os.SystemClock
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -451,26 +452,6 @@ internal fun rememberDismissedComposerOptions(): MutableState<List<String>> =
         mutableStateOf(emptyList())
     }
 
-internal data class WorkflowConnectorVisit(val slug: String, val ruleId: String?)
-
-@Composable
-internal fun rememberWorkflowConnectorVisit(): MutableState<WorkflowConnectorVisit?> =
-    rememberSaveable(
-        stateSaver =
-            listSaver<WorkflowConnectorVisit?, String>(
-                save = { visit ->
-                    if (visit == null) emptyList() else listOf(visit.slug, visit.ruleId.orEmpty())
-                },
-                restore = { values ->
-                    values.firstOrNull()?.let {
-                        WorkflowConnectorVisit(it, values[1].ifEmpty { null })
-                    }
-                },
-            ),
-    ) {
-        mutableStateOf(null)
-    }
-
 internal class ConnectorDirectoryState(
     slug: String? = null,
     category: String? = null,
@@ -536,12 +517,6 @@ internal fun rememberWorkspacePageState(): WorkspacePageState {
     val holder = rememberSaveableStateHolder()
     return remember(holder) { WorkspacePageState(holder) }
 }
-
-@Composable
-internal fun rememberWorkflowEditorReturnFocus(
-    workflowId: String?,
-    tab: WorkflowTab,
-): MutableState<String?> = rememberSaveable(workflowId, tab) { mutableStateOf(null) }
 
 @Composable
 internal fun rememberEarlierRepliesExpanded() = rememberSaveable { mutableStateOf(false) }
@@ -837,7 +812,7 @@ internal data class WorkspaceNavigation(
     val searchMessageAnchor: SearchMessageAnchor? = null,
     val forYouReturnThread: String? = null,
     val settingsReturnDirectly: Boolean = false,
-)
+) : WorkflowDraftOrigin
 
 internal const val RetainedExternalImagePreview = "external-image"
 
@@ -1566,24 +1541,6 @@ internal enum class WorkflowsMode {
     Chat,
 }
 
-internal enum class WorkflowTab {
-    Instructions,
-    Automations,
-}
-
-internal enum class WorkflowScope {
-    All,
-    Private,
-    Shared,
-}
-
-internal enum class WorkflowDraftAction {
-    Create,
-    Use,
-}
-
-internal data class WorkflowDraftReturn(val action: WorkflowDraftAction, val restoreFocus: Boolean)
-
 internal data class WorkflowsRoute(
     val mode: WorkflowsMode = WorkflowsMode.Closed,
     val id: String? = null,
@@ -1678,12 +1635,6 @@ private fun restoreWorkflowsRoute(fields: Map<*, *>): WorkflowsRoute {
                 },
     )
 }
-
-@Composable
-internal fun rememberWorkflowDiscardConfirmation(
-    workflowId: String?,
-    editing: Boolean,
-): MutableState<Boolean> = rememberSaveable(workflowId, editing) { mutableStateOf(false) }
 
 internal class SavedUiIds(private val state: MutableState<List<String>>, private val limit: Int) {
     val lastId: String?

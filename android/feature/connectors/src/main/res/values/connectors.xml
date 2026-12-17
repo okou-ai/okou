@@ -62,7 +62,6 @@
     <string name="connector_load_failed">Couldn’t load connectors.</string>
     <string name="connector_load_failed_title">Couldn’t load connectors</string>
     <string name="connector_refresh_failed">Couldn’t refresh. Showing the last loaded connectors.</string>
-    <string name="connector_accounts_failed">Couldn’t load accounts.</string>
     <string name="connector_permissions_failed">Couldn’t load permissions.</string>
     <string name="connector_impact_failed">Couldn’t check where this account is used.</string>
     <string name="connector_network_failed">Couldn’t reach Okou. Check your connection and try again.</string>

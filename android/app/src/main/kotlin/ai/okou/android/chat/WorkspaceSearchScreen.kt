@@ -1153,7 +1153,7 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(chat.searchTitle(untitled), keyword),
-                            icon = R.drawable.ic_chat_bubble.takeIf { grouped },
+                            icon = UiR.drawable.okou_ic_chat_bubble.takeIf { grouped },
                             snippet =
                                 if (hit.content.isBlank()) null
                                 else {
@@ -1175,7 +1175,7 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
-                            icon = R.drawable.ic_account_tree,
+                            icon = UiR.drawable.okou_ic_account_tree,
                             badge =
                                 if (row in topMatches) R.string.chat_search_workflow_match
                                 else null,

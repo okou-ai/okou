@@ -2703,6 +2703,25 @@ describe("Connector tool catalog promotion", () => {
   async function checkTeamApprovals(run: ToolRun) {
     const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
     const { api, actor, threadId, invoke, agent, answer, resume } = run;
+    for (const toolName of [
+      "update_draft",
+      "send_message",
+      "forward_message",
+      "reply_to_message",
+    ]) {
+      await accept(
+        api.tools({
+          headers: agent,
+          body: {
+            ...invoke,
+            action: "call",
+            toolName,
+            arguments: { draftId: "reviewed" },
+          },
+        }),
+        [404],
+      );
+    }
     const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
     );

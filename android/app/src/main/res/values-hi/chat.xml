@@ -1,6 +1,5 @@
 <resources>
     <string name="chat_syncing">चैट सिंक हो रही हैं…</string>
-    <string name="workspace_workflows">वर्कफ़्लो</string>
     <string name="chat_undo_archived">चैट संग्रहित की गई</string>
     <string name="chat_undo_unarchived">चैट संग्रह से निकाली गई</string>
     <string name="chat_undo_marked_read">चैट पढ़ी हुई चिह्नित की गई</string>
@@ -93,4 +92,8 @@
     <string name="chat_options_model">मॉडल</string>
     <string name="chat_connector_manage">कनेक्टर प्रबंधित करें</string>
     <string name="chat_connector_policies_failed">पहुँच नीतियाँ लोड नहीं हो सकीं।</string>
+    <string name="workflow_creation_prompt">एक निजी वर्कफ़्लो बनाने में मेरी मदद करें। workflow-setup स्किल का उपयोग करें। पूछें कि मैं कौन-सा काम दोहराना चाहता हूँ और सहेजने से पहले पुष्टि के लिए निर्देश दिखाएँ। मेरे कहने पर ही ऑटोमेशन बनाएँ।</string>
+    <string name="workflow_draft_unavailable">नया चैट ड्राफ़्ट नहीं खुल सका। आपका मौजूदा ड्राफ़्ट सुरक्षित है।</string>
+    <string name="workflow_search">वर्कफ़्लो खोजें</string>
+    <string name="workflow_history_scheduled">शेड्यूल किया गया ट्रिगर</string>
 </resources>

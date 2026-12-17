@@ -367,27 +367,46 @@ function createMailDispatch<Row extends MailSelectionItem>(
   return { active$, confirmed, counters, hasGmail };
 }
 
-function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
-  registry,
-  selection,
-  refresh$,
-  pending$,
-  result$,
-  resetOperation$,
-}: {
+const registerBatchDrafts$ = command(
+  (
+    { set },
+    registry: MailDraftCardSignalsRegistry,
+    mails: ReadyMails,
+    ownerSignal: AbortSignal,
+  ) => {
+    // A selection from the thread-wide list can include drafts with no mounted card.
+    const drafts = mails.map(({ mailDraftId }) => {
+      const href = `/mail/drafts/${mailDraftId}`;
+      return set(registry.register$, {
+        mailDraftId,
+        href,
+        originalUrl: new URL(href, window.location.origin).href,
+      });
+    });
+    set(registry.subscribe$, ownerSignal);
+    return drafts;
+  },
+);
+
+function createMailBulkConfirmCommand<Row extends MailSelectionItem>(options: {
   readonly registry: MailDraftCardSignalsRegistry;
   readonly selection: ReturnType<typeof createMailSelectionSignals<Row>>;
   readonly refresh$: Command<void, []>;
   readonly pending$: State<MailConfirmation<Row> | null>;
   readonly result$: State<MailResult | null>;
+  readonly remember$?: Command<Promise<void>, [ReadyMails, AbortSignal]>;
   readonly resetOperation$: ReturnType<typeof resetSignal>;
 }) {
-  const runServerBatchSend$ = createServerBatchSendCommand({
+  const {
+    registry,
     selection,
     refresh$,
     pending$,
     result$,
-  });
+    resetOperation$,
+    remember$,
+  } = options;
+  const runServerBatchSend$ = createServerBatchSendCommand(options);
   return command(async ({ get, set }, ownerSignal: AbortSignal) => {
     const pending = get(pending$);
     if (!pending || pending.confirmed) {
@@ -404,16 +423,12 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
       }
     };
     signal.addEventListener("abort", retire, { once: true });
-    // A selection from the thread-wide list can include drafts with no mounted card.
-    const drafts = pending.mails.map(({ mailDraftId }) => {
-      const href = `/mail/drafts/${mailDraftId}`;
-      return set(registry.register$, {
-        mailDraftId,
-        href,
-        originalUrl: new URL(href, window.location.origin).href,
-      });
-    });
-    set(registry.subscribe$, ownerSignal);
+    const drafts = set(
+      registerBatchDrafts$,
+      registry,
+      pending.mails,
+      ownerSignal,
+    );
     const review =
       hasGmail &&
       (await get(featureSwitches$))[FeatureSwitchKey.GoogleOAuthRemediation];
@@ -439,6 +454,13 @@ function createMailBulkConfirmCommand<Row extends MailSelectionItem>({
     };
     const worker = async () => {
       while (canDispatch() && nextIndex < drafts.length) {
+        if (review && remember$) {
+          await set(remember$, drafts.slice(nextIndex), signal);
+          signal.throwIfAborted();
+          if (!canDispatch()) {
+            return;
+          }
+        }
         const draft = drafts[nextIndex++]!;
         set(active$, draft);
         const [step] = await Promise.allSettled([
@@ -500,7 +522,13 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
   selection: ReturnType<typeof createMailSelectionSignals<Row>>,
   refresh$: Command<void, []>,
   pending$: State<MailConfirmation<Row> | null>,
-  result$: State<MailResult | null>,
+  {
+    result$,
+    remember$,
+  }: {
+    result$: State<MailResult | null>;
+    remember$?: Command<Promise<void>, [ReadyMails, AbortSignal]>;
+  },
 ) {
   const resetOperation$ = resetSignal();
   const prepareMails$ = command(
@@ -540,6 +568,7 @@ export function createMailBulkSignals<Row extends MailSelectionItem>(
     set(pending$, null);
   });
   const confirm$ = createMailBulkConfirmCommand({
+    remember$,
     registry,
     selection,
     refresh$,
@@ -781,13 +810,9 @@ export function createThreadMailSignals(
     pending$,
     result$,
   );
-  const bulk = createMailBulkSignals(
-    registry,
-    selection,
-    refresh$,
-    pending$,
+  const bulk = createMailBulkSignals(registry, selection, refresh$, pending$, {
     result$,
-  );
+  });
   const menuAnchor$ = state<HTMLElement | null>(null);
   return {
     ...location,

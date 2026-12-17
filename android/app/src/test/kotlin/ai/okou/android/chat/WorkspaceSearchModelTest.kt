@@ -21,6 +21,7 @@ import ai.okou.android.connectors.ConnectorSavedAccount
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
@@ -31,6 +32,7 @@ import java.io.File
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -685,6 +687,75 @@ class WorkspaceSearchModelTest {
             store.clear()
             Dispatchers.resetMain()
         }
+    }
+
+    @Test
+    fun workflowSearchCatalogReflectsReadStateRefreshAndVisibilityOrdering() {
+        val started = TimeSource.Monotonic.markNow()
+        val shared =
+            WorkflowSummary(
+                id = "shared-wf",
+                name = "release-shared",
+                displayName = "Shared release",
+                description = "Shared release notes",
+                visibility = WorkflowSummaryVisibility.PUBLIC,
+                ownerUserId = "user-b",
+                createdAt = CHAT_DATE,
+                canManage = false,
+                canPublish = false,
+                official = null,
+                importSource = null,
+            )
+        val privateWorkflow =
+            WorkflowSummary(
+                id = "private-wf",
+                name = "release-private",
+                displayName = "Private release",
+                description = "Personal checklist",
+                visibility = WorkflowSummaryVisibility.PRIVATE,
+                ownerUserId = "user-a",
+                createdAt = CHAT_DATE,
+                canManage = true,
+                canPublish = true,
+                official = null,
+                importSource = null,
+            )
+        val rows = listOf(shared, privateWorkflow)
+
+        assertEquals(SearchRead.Loading, WorkflowState().searchCatalog("release"))
+        assertEquals(
+            SearchRead.Loading,
+            WorkflowState(catalogStartedAt = started).searchCatalog("release"),
+        )
+        assertEquals(
+            SearchRead.Failed,
+            WorkflowState(catalogFailure = WorkflowReadFailure.Failed(1)).searchCatalog("release"),
+        )
+        assertEquals(
+            SearchRead.AccessLost,
+            WorkflowState(catalogFailure = WorkflowReadFailure.Unavailable)
+                .searchCatalog("release"),
+        )
+
+        val refreshing =
+            WorkflowState(catalog = rows, catalogStartedAt = started).searchCatalog("release")
+                as SearchRead.Ready
+        assertEquals(SearchRefresh.Reading, refreshing.refresh)
+        assertEquals(listOf("private-wf", "shared-wf"), refreshing.rows.map { it.id })
+
+        val failedRefresh =
+            WorkflowState(
+                    catalog = rows,
+                    catalogFailure = WorkflowReadFailure.Failed(2),
+                )
+                .searchCatalog("checklist") as SearchRead.Ready
+        assertEquals(SearchRefresh.Failed, failedRefresh.refresh)
+        assertEquals(listOf("private-wf"), failedRefresh.rows.map { it.id })
+
+        val idleUnmatched =
+            WorkflowState(catalog = rows).searchCatalog("unmatched") as SearchRead.Ready
+        assertEquals(SearchRefresh.Idle, idleUnmatched.refresh)
+        assertEquals(emptyList<SearchWorkflowHit>(), idleUnmatched.rows)
     }
 
     private suspend fun withStore(file: File, run: suspend (SearchRecentChatsStore) -> Unit) =

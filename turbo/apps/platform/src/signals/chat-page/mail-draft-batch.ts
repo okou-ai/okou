@@ -1,3 +1,4 @@
+import { gmailBatchSelection } from "./gmail-batch-selection.ts";
 import {
   command,
   computed,
@@ -548,13 +549,11 @@ function createMailDraftBatchSignals(
     result$,
     initialSelection,
   );
-  const bulk = createMailBulkSignals(
-    registry,
-    selection,
-    refresh$,
-    pending$,
+  const checkpoint = gmailBatchSelection(descriptor.batchId);
+  const bulk = createMailBulkSignals(registry, selection, refresh$, pending$, {
     result$,
-  );
+    remember$: checkpoint.remember$,
+  });
   const initializeSelection$ = command(
     async ({ get, set }, signal: AbortSignal) => {
       if (get(selection.selected$) !== initialSelection) {
@@ -563,6 +562,8 @@ function createMailDraftBatchSignals(
       // An interrupted first open can retry. A later open or a manual choice
       // replaces the initial set and takes precedence over this pending read.
       const rows = await get(list.rows$);
+      signal.throwIfAborted();
+      const restored = await set(checkpoint.restore$, signal);
       signal.throwIfAborted();
       if (
         get(selection.selected$) !== initialSelection ||
@@ -575,7 +576,7 @@ function createMailDraftBatchSignals(
         new Set(
           rows
             .filter((row) => {
-              return row.ready;
+              return row.ready && (!restored || restored.has(row.mailDraftId));
             })
             .map((row) => {
               return row.mailDraftId;

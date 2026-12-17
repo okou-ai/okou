@@ -5,7 +5,7 @@ import {
 import type { Data, Element, ElementContent, Root, RootContent } from "hast";
 import { Marked, Renderer, type Token, type Tokens } from "marked";
 import markedFootnote from "marked-footnote";
-import { normalizeUri } from "micromark-util-sanitize-uri";
+import { normalizeUri, sanitizeUri } from "micromark-util-sanitize-uri";
 import rehypeAttrs from "rehype-attr";
 import rehypeAutolinkHeadings from "rehype-autolink-headings";
 import rehypeIgnore from "rehype-ignore";
@@ -239,12 +239,10 @@ const VALID_HTML_TAGS: ReadonlySet<string> = new Set([
   "del",
   "details",
   "dfn",
-  "dialog",
   "div",
   "dl",
   "dt",
   "em",
-  "embed",
   "fieldset",
   "figcaption",
   "figure",
@@ -258,7 +256,6 @@ const VALID_HTML_TAGS: ReadonlySet<string> = new Set([
   "header",
   "hr",
   "i",
-  "iframe",
   "img",
   "input",
   "ins",
@@ -268,7 +265,6 @@ const VALID_HTML_TAGS: ReadonlySet<string> = new Set([
   "li",
   "main",
   "mark",
-  "menu",
   "meter",
   "nav",
   "ol",
@@ -297,7 +293,6 @@ const VALID_HTML_TAGS: ReadonlySet<string> = new Set([
   "tbody",
   "td",
   "template",
-  "textarea",
   "tfoot",
   "th",
   "thead",
@@ -637,45 +632,95 @@ function restoreIpv6AuthorityHref(node: Element): void {
   }
 }
 
-/**
- * `react-markdown` ran this over the tree after the rehype chain, before
- * handing it to `hast-util-to-jsx-runtime`. It drops elements whose tag name
- * is not plain alphanumeric — which is what makes the mermaid placeholder use
- * a `div` — and turns any leftover raw node into text.
- *
- * The url-transform step is deliberately absent: `@uiw/react-markdown-preview`
- * passed an identity transform, so reproducing it would be a no-op.
- */
+const STRIPPED_PROPERTIES: ReadonlySet<string> = new Set([
+  "title", // Authored markup must not reintroduce browser hints.
+  "srcdoc",
+  // URL lists cannot be validated as a single destination.
+  "srcset",
+  "ping",
+  // Authored markup cannot impersonate transcript or table metadata.
+  "datachatthreadcontainerid",
+  "datachatscrollanchoreventid",
+  "datacolumnlabel",
+]);
+
+const URL_PROPERTIES: ReadonlySet<string> = new Set([
+  "href",
+  "src",
+  "poster",
+  "cite",
+  "background",
+  "longdesc",
+  "action",
+  "formaction",
+  "xlinkhref",
+  "xlink:href",
+]);
+
+function isAllowedMarkdownUrl(
+  tagName: string,
+  property: string,
+  value: unknown,
+): boolean {
+  if (typeof value !== "string") {
+    return false;
+  }
+  // Embedded report images are also consumed by the document exporters.
+  if (
+    tagName === "img" &&
+    property === "src" &&
+    /^data:image\/(?:png|jpeg|gif|webp|avif|bmp);/iu.test(value)
+  ) {
+    return true;
+  }
+  const link = property === "href" && (tagName === "a" || tagName === "area");
+  // Use the protocol check only. JSX needs the original URL, without HTML escaping.
+  const protocols = link ? /^(?:https?|ftp|mailto|tel)$/iu : /^https?$/iu;
+  return sanitizeUri(value, protocols) !== "";
+}
+
+/** Check the final properties after all rehype plugins have run. */
+function filterMarkdownProperties(node: Element): void {
+  for (const [property, value] of Object.entries(node.properties)) {
+    const normalized = property.replaceAll("-", "").toLowerCase();
+    if (
+      STRIPPED_PROPERTIES.has(normalized) ||
+      normalized.startsWith("on") ||
+      normalized.startsWith("datafeedbacksource") ||
+      (URL_PROPERTIES.has(normalized) &&
+        !isAllowedMarkdownUrl(node.tagName, normalized, value))
+    ) {
+      delete node.properties[property];
+    }
+  }
+}
+
 function postProcess(
   tree: Root,
   tableExportThreadId: string | undefined,
 ): Root {
   const tables: Element[] = [];
   visit(tree, (node, index, parent) => {
-    // Authored link/image titles and raw HTML must not reintroduce browser hints.
-    // Iframe titles identify embedded documents to assistive technology.
-    if (node.type === "element" && node.tagName !== "iframe") {
-      delete node.properties.title;
+    if (
+      node.type === "element" &&
+      node.tagName === "input" &&
+      parent &&
+      typeof index === "number"
+    ) {
+      const { type, disabled, checked } = node.properties;
+      if (type !== "checkbox" || disabled !== true) {
+        parent.children[index] = { type: "text", value: "<input>" };
+        return index;
+      }
+      node.properties = { type, disabled, checked: checked === true };
     }
     if (node.type === "element") {
       restoreIpv6AuthorityHref(node);
+      filterMarkdownProperties(node);
       if (node.tagName === "table") {
         tables.push(node);
         if (tableExportThreadId !== undefined) {
           node.data = { ...node.data, tableExportThreadId };
-        }
-      }
-      // Authored markup cannot impersonate transcript, feedback-source, or
-      // table-column-label metadata.
-      for (const property of Object.keys(node.properties)) {
-        const normalized = property.replaceAll("-", "").toLowerCase();
-        if (
-          normalized === "datachatthreadcontainerid" ||
-          normalized === "datachatscrollanchoreventid" ||
-          normalized === "datacolumnlabel" ||
-          normalized.startsWith("datafeedbacksource")
-        ) {
-          delete node.properties[property];
         }
       }
     }

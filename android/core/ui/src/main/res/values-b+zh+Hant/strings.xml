@@ -22,6 +22,7 @@
     <string name="chat_rename_save_failed">未能儲存，修改已保留。</string>
     <string name="chat_search_all">全部</string>
     <string name="chat_search_no_results">沒有符合的結果</string>
+    <string name="connector_accounts_failed">暫時無法載入帳號。</string>
     <string name="instructions_save">儲存</string>
     <string name="settings_saving">正在儲存…</string>
     <string name="updates_close">關閉</string>

@@ -9,6 +9,7 @@ import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.api.generated.ComposerWorkflowsItem
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
 import ai.okou.android.rememberDestinationResumed
@@ -521,7 +522,7 @@ private fun WorkflowCandidate(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                painterResource(R.drawable.ic_account_tree),
+                painterResource(UiR.drawable.okou_ic_account_tree),
                 null,
                 Modifier.size(20.dp),
                 tint = subdued,

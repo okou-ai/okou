@@ -7,6 +7,7 @@ import ai.okou.android.connectors.formatConnectorPolicyDuration
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.Configuration
@@ -324,7 +325,7 @@ class LocalizedResourcesTest {
         )
         assertEquals(
             "Calendar event canceled",
-            english.getString(R.string.workflow_event_cancelled),
+            english.getString(WorkflowsR.string.workflow_event_cancelled),
         )
         assertTrue(
             english.getString(SettingsR.string.settings_morning_brief_detail).contains("time zone"),

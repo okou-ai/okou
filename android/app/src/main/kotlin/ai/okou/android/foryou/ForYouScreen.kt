@@ -739,7 +739,7 @@ private fun ForYouDirectionEditor(
                 ComposerDestination(
                     destinationName,
                     if (direction.chat == null) R.drawable.ic_edit_square
-                    else R.drawable.ic_chat_bubble,
+                    else UiR.drawable.okou_ic_chat_bubble,
                     endInset = closeSize,
                 ),
             hostDraftPreviewInRoute = true,

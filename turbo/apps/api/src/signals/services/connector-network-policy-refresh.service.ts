@@ -38,6 +38,7 @@ interface ConnectorPermissionPolicyBaseline {
 }
 
 export interface PreparedNetworkPolicyRefreshInputs {
+  readonly workspaceMcpOnly?: boolean;
   readonly baselines: readonly ConnectorPermissionPolicyBaseline[];
   readonly grants: readonly ResolvedPermissionGrant[];
 }
@@ -87,6 +88,7 @@ export const readActiveNetworkPolicyRefreshes$ = command(
   async (
     _context,
     args: {
+      readonly workspaceMcpOnly?: boolean;
       readonly connectorSlugs: readonly string[];
       readonly snapshot: Pick<ConnectorRuntimeLookup, "serverFirewalls">;
       readonly memberRules: readonly ResolvedPermissionGrant[];
@@ -102,7 +104,10 @@ export const readActiveNetworkPolicyRefreshes$ = command(
       connectorSlugs,
       grants: args.memberRules,
     });
-    return activeNetworkPolicyRefreshesAt(inputs, nowDate());
+    return activeNetworkPolicyRefreshesAt(
+      { ...inputs, workspaceMcpOnly: args.workspaceMcpOnly },
+      nowDate(),
+    );
   },
 );
 
@@ -178,6 +183,7 @@ export function activeNetworkPolicyRefreshesAt(
         connectorSlug,
         toolPermissions,
         overlay?.policies,
+        inputs.workspaceMcpOnly,
       );
     }
     return {
