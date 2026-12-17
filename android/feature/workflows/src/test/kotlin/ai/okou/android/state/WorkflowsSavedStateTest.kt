@@ -1,17 +1,11 @@
 package ai.okou.android.state
 
-import ai.okou.android.OkouTheme
-import androidx.activity.ComponentActivity
-import androidx.compose.material3.Button
-import androidx.compose.material3.Text
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -23,41 +17,32 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(sdk = [35])
 class WorkflowsSavedStateTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val compose = createComposeRule()
 
     @Test
     fun workflowConnectorVisitRestoresSlugAndOptionalRuleIdAcrossRecreation() {
         val restoration = StateRestorationTester(compose)
-        var observed: WorkflowConnectorVisit? = null
-        restoration.setContent {
-            var visit by rememberWorkflowConnectorVisit()
-            SideEffect { observed = visit }
-            OkouTheme(false) {
-                Button(onClick = { visit = WorkflowConnectorVisit("gmail", "rule-42") }) {
-                    Text("Visit rule connector")
-                }
-                Button(onClick = { visit = WorkflowConnectorVisit("google-calendar", null) }) {
-                    Text("Visit editor connector")
-                }
-                Button(onClick = { visit = null }) { Text("Clear visit") }
-            }
+        lateinit var visit: MutableState<WorkflowConnectorVisit?>
+        restoration.setContent { visit = rememberWorkflowConnectorVisit() }
+
+        compose.runOnIdle {
+            assertNull(visit.value)
+            visit.value = WorkflowConnectorVisit("gmail", "rule-42")
         }
-
-        compose.onNodeWithText("Visit rule connector").performClick()
-        restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertEquals(WorkflowConnectorVisit("gmail", "rule-42"), observed) }
-
-        compose.onNodeWithText("Visit editor connector").performClick()
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
-            assertEquals(WorkflowConnectorVisit("google-calendar", null), observed)
+            assertEquals(WorkflowConnectorVisit("gmail", "rule-42"), visit.value)
+            visit.value = WorkflowConnectorVisit("google-calendar", null)
         }
-
-        compose.onNodeWithText("Clear visit").performClick()
         restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertNull(observed) }
+        compose.runOnIdle {
+            assertEquals(WorkflowConnectorVisit("google-calendar", null), visit.value)
+            visit.value = null
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle { assertNull(visit.value) }
     }
 
     @Test
@@ -65,21 +50,24 @@ class WorkflowsSavedStateTest {
         val restoration = StateRestorationTester(compose)
         var workflowId by mutableStateOf<String?>("wf-1")
         var tab by mutableStateOf(WorkflowTab.Automations)
-        var observed: String? = null
-        restoration.setContent {
-            var focusKey by rememberWorkflowEditorReturnFocus(workflowId, tab)
-            SideEffect { observed = focusKey }
-            OkouTheme(false) {
-                Button(onClick = { focusKey = "rule:rule-7" }) { Text("Save focus key") }
-            }
+        lateinit var focusKey: MutableState<String?>
+        restoration.setContent { focusKey = rememberWorkflowEditorReturnFocus(workflowId, tab) }
+
+        compose.runOnIdle {
+            assertNull(focusKey.value)
+            focusKey.value = "rule:rule-7"
         }
-
-        compose.onNodeWithText("Save focus key").performClick()
         restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertEquals("rule:rule-7", observed) }
-
-        compose.runOnIdle { tab = WorkflowTab.Instructions }
-        compose.runOnIdle { assertNull(observed) }
+        compose.runOnIdle {
+            assertEquals("rule:rule-7", focusKey.value)
+            tab = WorkflowTab.Instructions
+        }
+        compose.runOnIdle {
+            assertNull(focusKey.value)
+            focusKey.value = "instructions"
+            workflowId = "wf-2"
+        }
+        compose.runOnIdle { assertNull(focusKey.value) }
     }
 
     @Test
@@ -87,20 +75,25 @@ class WorkflowsSavedStateTest {
         val restoration = StateRestorationTester(compose)
         var workflowId by mutableStateOf<String?>("wf-1")
         var editing by mutableStateOf(true)
-        var observed = false
+        lateinit var confirm: MutableState<Boolean>
         restoration.setContent {
-            var confirm by rememberWorkflowDiscardConfirmation(workflowId, editing)
-            SideEffect { observed = confirm }
-            OkouTheme(false) {
-                Button(onClick = { confirm = true }) { Text("Ask discard") }
-            }
+            confirm = rememberWorkflowDiscardConfirmation(workflowId, editing)
         }
 
-        compose.onNodeWithText("Ask discard").performClick()
+        compose.runOnIdle {
+            assertFalse(confirm.value)
+            confirm.value = true
+        }
         restoration.emulateSavedInstanceStateRestore()
-        compose.runOnIdle { assertTrue(observed) }
-
-        compose.runOnIdle { editing = false }
-        compose.runOnIdle { assertFalse(observed) }
+        compose.runOnIdle {
+            assertTrue(confirm.value)
+            workflowId = "wf-2"
+        }
+        compose.runOnIdle {
+            assertFalse(confirm.value)
+            confirm.value = true
+            editing = false
+        }
+        compose.runOnIdle { assertFalse(confirm.value) }
     }
 }
