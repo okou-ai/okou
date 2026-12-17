@@ -219,11 +219,9 @@ jobs:
         run: |
           pnpm --dir scripts/theme install --frozen-lockfile --ignore-scripts
           node scripts/theme/generate.mjs --check
-      - name: Run source checks and lint
+      - name: Run source checks and module tests
         working-directory: android
-        run: >-
-          bash scripts/check.sh --app-lint-first --no-daemon --parallel
-          --exclude-task :app:testDebugUnitTest --exclude-task :app:assembleDebug --stacktrace
+        run: bash scripts/check.sh --ci-build --no-daemon --parallel --stacktrace
       - name: Check core and feature JVM test class size
         run: >-
           python3 android/scripts/check-jvm-test-counts.py
@@ -235,6 +233,24 @@ jobs:
           android/core/ui/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
           android/feature/settings/build/test-results/testDebugUnitTest
+
+  lint:
+    needs: detect
+    if: needs.detect.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *android-checkout
+      - *android-java
+      - *android-gradle
+      - *android-cache-checksum
+      - *android-build-checksums
+      - *restore-android-r2
+      - *android-complete-history
+      - *android-sdk
+      - name: Run Debug lint
+        working-directory: android
+        run: bash scripts/check.sh --ci-lint --no-daemon --parallel --stacktrace
 
   instrumentation:
     needs: detect
@@ -554,7 +570,7 @@ jobs:
           retention-days: 1
 
   ci-gate-android:
-    needs: [detect, build, build-test, instrumentation, release-smoke]
+    needs: [detect, build, lint, build-test, instrumentation, release-smoke]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -565,6 +581,7 @@ jobs:
           IS_RELEASE: ${{ needs.detect.outputs.skip }}
           NEEDED: ${{ needs.detect.outputs.needed }}
           BUILD: ${{ needs.build.result }}
+          LINT: ${{ needs.lint.result }}
           JVM: ${{ needs.build-test.result }}
           INSTRUMENTATION: ${{ needs.instrumentation.result }}
           RELEASE_SMOKE: ${{ needs.release-smoke.result }}
@@ -581,15 +598,15 @@ jobs:
             echo 'Release-please: skipping Android validation; production builds its own APK.'
             exit 0
           fi
-          case "$NEEDED:$BUILD:$JVM:$INSTRUMENTATION:$RELEASE_SMOKE" in
-            true:success:success:success:success)
+          case "$NEEDED:$BUILD:$LINT:$JVM:$INSTRUMENTATION:$RELEASE_SMOKE" in
+            true:success:success:success:success:success)
               echo 'All Android jobs succeeded.'
               ;;
-            false:skipped:skipped:skipped:skipped)
+            false:skipped:skipped:skipped:skipped:skipped)
               echo 'Android checks were not needed for these changes.'
               ;;
             *)
-              echo "::error::Unexpected Android CI results: needed=$NEEDED, build=$BUILD, build-test=$JVM, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
+              echo "::error::Unexpected Android CI results: needed=$NEEDED, build=$BUILD, lint=$LINT, build-test=$JVM, instrumentation=$INSTRUMENTATION, release-smoke=$RELEASE_SMOKE"
               exit 1
               ;;
           esac

@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.37.0](https://github.com/okou-ai/okou/compare/cli-v11.36.1...cli-v11.37.0) (2026-12-17)
+
+
+### Features
+
+* **api:** restrict workspace agent credentials and background reads ([#57326](https://github.com/okou-ai/okou/issues/57326)) ([c84df7b](https://github.com/okou-ai/okou/commit/c84df7b2e888d48e1c677a717a22d321fbd07157))
+* **campaign:** add campaign api endpoints and okou campaign cli ([#57310](https://github.com/okou-ai/okou/issues/57310)) ([2603e5e](https://github.com/okou-ai/okou/commit/2603e5e073534d1da823179e844ef916a3cdab08))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.64.0
+    * @okouai/core bumped to 8.990.0
+    * @okouai/pi-agent-runtime bumped to 1.58.0
+
 ## [11.36.1](https://github.com/okou-ai/okou/compare/cli-v11.36.0...cli-v11.36.1) (2026-12-17)
 
 

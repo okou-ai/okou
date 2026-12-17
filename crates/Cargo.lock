@@ -1846,7 +1846,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.134.1"
+version = "0.135.0"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1889,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.10.1"
+version = "0.11.0"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -3829,7 +3829,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.274.1"
+version = "0.275.0"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3921,7 +3921,7 @@ dependencies = [
 
 [[package]]
 name = "runner-executor"
-version = "0.36.0"
+version = "0.36.1"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -3993,7 +3993,7 @@ dependencies = [
 
 [[package]]
 name = "runner-lifecycle"
-version = "0.21.0"
+version = "0.21.1"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4165,7 +4165,7 @@ dependencies = [
 
 [[package]]
 name = "runner-storage"
-version = "0.13.48"
+version = "0.13.49"
 dependencies = [
  "api-contracts",
  "async-trait",
@@ -4210,7 +4210,7 @@ dependencies = [
 
 [[package]]
 name = "runner-supervisor"
-version = "0.35.0"
+version = "0.35.1"
 dependencies = [
  "api-contracts",
  "async-trait",

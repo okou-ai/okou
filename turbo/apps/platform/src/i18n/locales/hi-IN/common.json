@@ -1976,6 +1976,11 @@
       "composerPlaceholder": "संदेश जोड़ें",
       "title": "फ़ॉरवर्ड करें"
     },
+    "gmailAttachment": {
+      "hint": "सेव की हुई फ़ाइल चुनें और भेजने से पहले चैट में जाँचें।",
+      "pick": "फ़ाइल चुनें",
+      "title": "Gmail अटैचमेंट जोड़ें"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "चेक इन हो गया",

@@ -1998,6 +1998,11 @@
       "composerPlaceholder": "Adicionar uma mensagem",
       "title": "Encaminhar para"
     },
+    "gmailAttachment": {
+      "hint": "Escolha um arquivo salvo e confira no chat antes de enviar.",
+      "pick": "Escolher arquivo",
+      "title": "Adicionar anexo do Gmail"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Check-in feito",

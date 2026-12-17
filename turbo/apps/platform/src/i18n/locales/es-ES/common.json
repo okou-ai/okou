@@ -1998,6 +1998,11 @@
       "composerPlaceholder": "Añadir un mensaje",
       "title": "Reenviar a"
     },
+    "gmailAttachment": {
+      "hint": "Elige un archivo guardado y revísalo en el chat antes de enviarlo.",
+      "pick": "Elegir archivo",
+      "title": "Añadir adjunto de Gmail"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Visita registrada",
