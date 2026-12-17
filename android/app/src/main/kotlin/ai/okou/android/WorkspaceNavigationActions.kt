@@ -10,7 +10,6 @@ import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.previewMode
-import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
@@ -360,25 +359,13 @@ internal class WorkspaceNavigationActions(private val contextState: State<Worksp
             c.navigationState.value.copy(chatArtifactLink = link, chatArtifactFocusKey = focusKey)
     }
 
-    fun conversationArtifactActions(threadId: String): ChatArtifactActions? {
-        val c = ctx
-        return c.chatArtifacts?.let { model ->
-            ChatArtifactActions(
-                open = { link, key -> openChatArtifact(link, key) },
-                restoreKey = c.navigationState.value.chatArtifactFocusKey,
-                restored = {
-                    val current = ctx
-                    current.navigationState.value =
-                        current.navigationState.value.copy(
-                            chatArtifactLink = null,
-                            chatArtifactFocusKey = null,
-                        )
-                },
-                images = model.inlineImages,
-                threadId = threadId,
-                openPreview = { visit, key -> openChatArtifact(visit.initialLink, key, visit) },
+    fun clearChatArtifactFocus() {
+        val current = ctx
+        current.navigationState.value =
+            current.navigationState.value.copy(
+                chatArtifactLink = null,
+                chatArtifactFocusKey = null,
             )
-        }
     }
 
     fun closeFind(returnToActions: Boolean = false) {

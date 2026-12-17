@@ -6,6 +6,7 @@ import ai.okou.android.artifacts.ChatArtifactResources
 import ai.okou.android.artifacts.ChatArtifactSequence
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.AssistantRecoveryPanel
+import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerField
@@ -942,6 +943,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             conversationFeedbackInOptions = conversationFeedbackInOptions,
             visibleConversationId = visibleConversationId,
             conversations = conversations,
+            chatArtifacts = chatArtifacts,
             workflows = workflows,
             listOwner = listOwner,
             listState = listState,
@@ -1119,6 +1121,7 @@ private fun WorkspaceConversationTranscriptHost(
     conversationFeedbackInOptions: Boolean,
     visibleConversationId: String?,
     conversations: ConversationUiState,
+    chatArtifacts: ArtifactCatalogModel?,
     workflows: WorkflowModel?,
     listOwner: ChatListModel?,
     listState: State<ChatListUiState>,
@@ -1190,6 +1193,30 @@ private fun WorkspaceConversationTranscriptHost(
                         it.destination?.isRun == true
                 }
                 val activeListOwner = checkNotNull(listOwner)
+                val hasArtifactActions = chatTarget == null || pageThread != null
+                val artifactActions =
+                    remember(
+                        hasArtifactActions,
+                        chatArtifacts,
+                        threadId,
+                        navigation.chatArtifactFocusKey,
+                        actions,
+                    ) {
+                        if (hasArtifactActions) {
+                            chatArtifacts?.let { model ->
+                                ChatArtifactActions(
+                                    open = { link, key -> actions.openChatArtifact(link, key) },
+                                    restoreKey = navigation.chatArtifactFocusKey,
+                                    restored = actions::clearChatArtifactFocus,
+                                    images = model.inlineImages,
+                                    threadId = threadId,
+                                    openPreview = { visit, key ->
+                                        actions.openChatArtifact(visit.initialLink, key, visit)
+                                    },
+                                )
+                            }
+                        } else null
+                    }
                 ConversationRoute(
                     activeListOwner.history,
                     threadId,
@@ -1257,10 +1284,7 @@ private fun WorkspaceConversationTranscriptHost(
                     debugRunLinksEnabled = debugRunLinksEnabled,
                     htmlPreviewEnabled = htmlPreviewEnabled,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
-                    artifactActions =
-                        if (chatTarget == null || pageThread != null) {
-                            actions.conversationArtifactActions(threadId)
-                        } else null,
+                    artifactActions = artifactActions,
                     findTarget = findVisit?.target.takeIf { currentMain },
                     linkPosition = linkPosition.takeIf { currentMain && chatTarget != null },
                     onLink =
