@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">새 대화</string>
+    <string name="shortcut_new_chat_long">새 대화 시작</string>
+    <string name="shortcut_voice_short">음성 입력</string>
+    <string name="shortcut_voice_long">음성 입력 시작</string>
+    <string name="shortcut_camera_short">사진 촬영</string>
+    <string name="shortcut_camera_long">Okou에 보낼 사진 촬영</string>
+    <string name="shortcut_disabled_message">이 바로가기를 사용할 수 없습니다</string>
+    <string name="qs_tile_new_chat_label">Okou 대화</string>
+    <string name="qs_tile_new_chat_subtitle">새 대화</string>
+    <string name="qs_tile_voice_label">Okou 음성</string>
+    <string name="qs_tile_voice_subtitle">음성 입력</string>
+</resources>

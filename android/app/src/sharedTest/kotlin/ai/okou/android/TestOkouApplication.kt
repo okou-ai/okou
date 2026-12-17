@@ -31,6 +31,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.entry.OkouDynamicShortcutPublisher
 import ai.okou.android.foryou.ForYouService
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsService
@@ -117,6 +118,8 @@ open class TestOkouApplication : OkouApplication() {
     @OptIn(DelicateCoilApi::class)
     override fun onTerminate() {
         notificationTaps.clear()
+        appEntries.clear()
+        dynamicShortcutsOverride = null
         pushRegistrarOverride = null
         notificationReconcilerOverride = null
         testPushScope?.cancel()
@@ -155,6 +158,10 @@ open class TestOkouApplication : OkouApplication() {
     var pushRegistrarOverride: AndroidPushRegistrar? = null
     override val pushRegistrar: AndroidPushRegistrar
         get() = pushRegistrarOverride ?: super.pushRegistrar
+
+    var dynamicShortcutsOverride: OkouDynamicShortcutPublisher? = null
+    override val dynamicShortcuts: OkouDynamicShortcutPublisher
+        get() = dynamicShortcutsOverride ?: super.dynamicShortcuts
 
     var notificationReconcilerOverride: AndroidNotificationReconciler? = null
     override val notificationReconciler: AndroidNotificationReconciler

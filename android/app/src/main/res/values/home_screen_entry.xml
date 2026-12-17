@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">New chat</string>
+    <string name="shortcut_new_chat_long">Start a new chat</string>
+    <string name="shortcut_voice_short">Voice input</string>
+    <string name="shortcut_voice_long">Start voice input</string>
+    <string name="shortcut_camera_short">Take photo</string>
+    <string name="shortcut_camera_long">Take a photo for Okou</string>
+    <string name="shortcut_disabled_message">This shortcut is unavailable</string>
+    <string name="qs_tile_new_chat_label">Okou Chat</string>
+    <string name="qs_tile_new_chat_subtitle">New chat</string>
+    <string name="qs_tile_voice_label">Okou Voice</string>
+    <string name="qs_tile_voice_subtitle">Voice input</string>
+</resources>

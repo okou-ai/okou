@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">新しいチャット</string>
+    <string name="shortcut_new_chat_long">新しいチャットを始める</string>
+    <string name="shortcut_voice_short">音声入力</string>
+    <string name="shortcut_voice_long">音声入力を始める</string>
+    <string name="shortcut_camera_short">写真を撮る</string>
+    <string name="shortcut_camera_long">Okou に送る写真を撮る</string>
+    <string name="shortcut_disabled_message">このショートカットは利用できません</string>
+    <string name="qs_tile_new_chat_label">Okou チャット</string>
+    <string name="qs_tile_new_chat_subtitle">新しいチャット</string>
+    <string name="qs_tile_voice_label">Okou 音声</string>
+    <string name="qs_tile_voice_subtitle">音声入力</string>
+</resources>

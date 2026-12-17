@@ -116,7 +116,24 @@ source = '''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <service
+            android:name=".entry.OkouNewChatTileService"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".entry.OkouVoiceTileService"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <activity android:name=".ShareEntryActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -136,30 +153,50 @@ source = '''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
 manifest.write_text(source)
 (root / "baseline.json").write_text("{}")
 rule = "java.android.security.exported_activity.exported_activity"
+service_rule = "java.android.security.exported_service.exported_service"
 finding = {
     "check_id": rule,
     "path": "android/app/src/main/AndroidManifest.xml",
     "start": {"line": 3},
-    "end": {"line": 8},
+    "end": {"line": 9},
+}
+new_chat_tile_finding = {
+    "check_id": service_rule,
+    "path": "android/app/src/main/AndroidManifest.xml",
+    "start": {"line": 10},
+    "end": {"line": 17},
+}
+voice_tile_finding = {
+    "check_id": service_rule,
+    "path": "android/app/src/main/AndroidManifest.xml",
+    "start": {"line": 18},
+    "end": {"line": 25},
 }
 share_finding = {
     "check_id": rule,
     "path": "android/app/src/main/AndroidManifest.xml",
-    "start": {"line": 9},
-    "end": {"line": 20},
+    "start": {"line": 26},
+    "end": {"line": 37},
 }
 sarif_finding = {
     "ruleId": rule,
     "locations": [{"physicalLocation": {
         "artifactLocation": {"uri": finding["path"]},
-        "region": {"startLine": 3, "endLine": 8},
+        "region": {"startLine": 3, "endLine": 9},
+    }}],
+}
+tile_sarif_finding = {
+    "ruleId": service_rule,
+    "locations": [{"physicalLocation": {
+        "artifactLocation": {"uri": new_chat_tile_finding["path"]},
+        "region": {"startLine": 10, "endLine": 17},
     }}],
 }
 share_sarif_finding = {
     "ruleId": rule,
     "locations": [{"physicalLocation": {
         "artifactLocation": {"uri": share_finding["path"]},
-        "region": {"startLine": 9, "endLine": 20},
+        "region": {"startLine": 26, "endLine": 37},
     }}],
 }
 
@@ -177,29 +214,33 @@ def check(findings, success=True):
         run("check", mode, "baseline.json", "results.json", success=success)
 
 
-check([finding, share_finding])
+check([finding, new_chat_tile_finding, voice_tile_finding, share_finding])
 manifest.write_text('<!-- <activity android:name=".MainActivity" android:exported="true" /> -->\n' + source)
 check([
-    dict(finding, start={"line": 4}, end={"line": 9}),
-    dict(share_finding, start={"line": 10}, end={"line": 21}),
+    dict(finding, start={"line": 4}, end={"line": 10}),
+    dict(new_chat_tile_finding, start={"line": 11}, end={"line": 18}),
+    dict(voice_tile_finding, start={"line": 19}, end={"line": 26}),
+    dict(share_finding, start={"line": 27}, end={"line": 38}),
 ])
 manifest.write_text(source)
 for changed in (
     dict(finding, check_id="other.security.rule"),
+    dict(finding, check_id=service_rule),
+    dict(new_chat_tile_finding, check_id=rule),
     dict(finding, path="other/AndroidManifest.xml"),
-    dict(finding, start={"line": 21}, end={"line": 21}),
+    dict(finding, start={"line": 38}, end={"line": 38}),
     dict(finding, start={}),
-    dict(share_finding, start={"line": 8}, end={"line": 21}),
+    dict(share_finding, start={"line": 25}, end={"line": 38}),
 ):
     check([changed], success=False)
 
 # Both report formats must preserve unrelated findings, even in the same file.
 outside = copy.deepcopy(sarif_finding)
-outside["locations"][0]["physicalLocation"]["region"] = {"startLine": 21, "endLine": 21}
+outside["locations"][0]["physicalLocation"]["region"] = {"startLine": 38, "endLine": 38}
 unrelated = {"ruleId": "other.security.rule", "message": {"text": "unreviewed"}}
 for mode in ("diff", "full"):
     (root / "input.sarif").write_text(json.dumps({"runs": [{
-        "results": [sarif_finding, share_sarif_finding, outside, unrelated],
+        "results": [sarif_finding, tile_sarif_finding, share_sarif_finding, outside, unrelated],
     }]}))
     run("filter", mode, "baseline.json", "input.sarif", "filtered.sarif")
     filtered = json.loads((root / "filtered.sarif").read_text())
@@ -212,6 +253,11 @@ mutations = (
     source.replace('android:exported="true"', '', 1),
     source.replace('.MainActivity', '.UnreviewedActivity'),
     source.replace('.ShareEntryActivity', '.OtherShareActivity'),
+    source.replace('@xml/shortcuts', '@xml/other_shortcuts'),
+    source.replace('<meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />', ''),
+    source.replace('android.permission.BIND_QUICK_SETTINGS_TILE', 'android.permission.DUMP', 1),
+    source.replace('android.service.quicksettings.action.QS_TILE', 'android.intent.action.VIEW', 1),
+    source.replace('.entry.OkouVoiceTileService', '.entry.OtherTileService'),
     source.replace('android.intent.action.SEND_MULTIPLE', 'android.intent.action.VIEW'),
     source.replace('<data android:mimeType="*/*" />', '<data android:scheme="https" android:mimeType="*/*" />', 1),
     source.replace('<category android:name="android.intent.category.DEFAULT" />', '<category android:name="android.intent.category.BROWSABLE" />', 1),

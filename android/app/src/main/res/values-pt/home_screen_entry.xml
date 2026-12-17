@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">Nova conversa</string>
+    <string name="shortcut_new_chat_long">Iniciar nova conversa</string>
+    <string name="shortcut_voice_short">Entrada de voz</string>
+    <string name="shortcut_voice_long">Iniciar entrada de voz</string>
+    <string name="shortcut_camera_short">Tirar foto</string>
+    <string name="shortcut_camera_long">Tirar uma foto para o Okou</string>
+    <string name="shortcut_disabled_message">Este atalho não está disponível</string>
+    <string name="qs_tile_new_chat_label">Conversa Okou</string>
+    <string name="qs_tile_new_chat_subtitle">Nova conversa</string>
+    <string name="qs_tile_voice_label">Voz Okou</string>
+    <string name="qs_tile_voice_subtitle">Entrada de voz</string>
+</resources>

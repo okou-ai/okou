@@ -11,11 +11,25 @@ ANDROID = "http://schemas.android.com/apk/res/android"
 NAME = f"{{{ANDROID}}}name"
 EXPORTED = f"{{{ANDROID}}}exported"
 MIME_TYPE = f"{{{ANDROID}}}mimeType"
+PERMISSION = f"{{{ANDROID}}}permission"
+RESOURCE = f"{{{ANDROID}}}resource"
 MANIFEST = "android/app/src/main/AndroidManifest.xml"
-RULE = "java.android.security.exported_activity.exported_activity"
+ACTIVITY_RULE = "java.android.security.exported_activity.exported_activity"
+SERVICE_RULE = "java.android.security.exported_service.exported_service"
+RULE = ACTIVITY_RULE
 COMPONENTS = {"activity", "activity-alias", "service", "receiver", "provider"}
 LAUNCHER_ACTIVITY = ".MainActivity"
 SHARE_ACTIVITY = ".ShareEntryActivity"
+SHORTCUTS_METADATA = {
+    NAME: "android.app.shortcuts",
+    RESOURCE: "@xml/shortcuts",
+}
+QS_TILE_SERVICES = (
+    ".entry.OkouNewChatTileService",
+    ".entry.OkouVoiceTileService",
+)
+QS_TILE_PERMISSION = "android.permission.BIND_QUICK_SETTINGS_TILE"
+QS_TILE_ACTION = "android.service.quicksettings.action.QS_TILE"
 SHARE_ACTIONS = {"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"}
 ALWAYS_SKIP_DIRS = frozenset({"build", "node_modules"})
 ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
@@ -23,72 +37,111 @@ ROOT_SKIP_DIRS = frozenset({"capture", "design", "gradle", "scripts"})
 
 @dataclass(frozen=True)
 class ReviewedLauncher:
-    ranges: tuple[tuple[int, int], ...]
+    entries: tuple[tuple[str, int, int], ...]
 
     def covers(self, rule, path, start_line, end_line):
         return (
-            rule == RULE
-            and isinstance(path, str)
+            isinstance(path, str)
             and str(PurePosixPath(path)) == MANIFEST
             and type(start_line) is int
             and type(end_line) is int
             and any(
-                entry_start <= start_line <= end_line <= entry_end
-                for entry_start, entry_end in self.ranges
+                rule == entry_rule and entry_start <= start_line <= end_line <= entry_end
+                for entry_rule, entry_start, entry_end in self.entries
             )
         )
 
 
-def reviewed_activity_lines(content, expected_names):
-    """Use XML locations, not a regex that could match an activity in a comment."""
+def reviewed_component_lines(content, expected_components):
+    """Use XML locations, not a regex that could match a component in a comment."""
     parser = expat.ParserCreate(namespace_separator="}")
+    expected_map = {
+        (tag, name): rule for tag, name, rule in expected_components
+    }
     stack = []
-    active_name = None
+    active_key = None
     active_start = None
     found = {}
 
     def start(tag, attributes):
-        nonlocal active_name, active_start
+        nonlocal active_key, active_start
         stack.append(tag)
-        if stack == ["manifest", "application", "activity"]:
+        if len(stack) == 3 and stack[:2] == ["manifest", "application"]:
             name = attributes.get(f"{ANDROID}}}name")
-            if name in expected_names:
-                active_name = name
+            key = (tag, name)
+            if key in expected_map:
+                active_key = key
                 active_start = parser.CurrentLineNumber
 
     def end(tag):
-        nonlocal active_name, active_start
-        if stack == ["manifest", "application", "activity"] and active_name is not None:
-            found[active_name] = (active_start, parser.CurrentLineNumber)
-            active_name = None
+        nonlocal active_key, active_start
+        if len(stack) == 3 and stack[:2] == ["manifest", "application"] and active_key is not None:
+            found[active_key] = (active_start, parser.CurrentLineNumber)
+            active_key = None
             active_start = None
         stack.pop()
 
     parser.StartElementHandler = start
     parser.EndElementHandler = end
     parser.Parse(content, True)
-    if set(found) != set(expected_names):
+    if set(found) != set(expected_map):
         raise ValueError("Cannot locate all reviewed Android public entries")
-    return ReviewedLauncher(tuple(found[name] for name in expected_names))
+    return ReviewedLauncher(
+        tuple(
+            (rule, found[(tag, name)][0], found[(tag, name)][1])
+            for tag, name, rule in expected_components
+        )
+    )
 
 
 def _audit_launcher(activity, relative):
-    if activity.get(EXPORTED) != "true" or len(activity) != 1:
-        raise ValueError(f"{relative}: launcher must be exported with one intent filter")
-    intent = activity[0]
+    if activity.get(EXPORTED) != "true" or len(activity) != 2:
+        raise ValueError(
+            f"{relative}: launcher must be exported with one intent filter and shortcuts metadata"
+        )
+    intents = [child for child in activity if child.tag == "intent-filter"]
+    metadata = [child for child in activity if child.tag == "meta-data"]
+    if len(intents) != 1 or len(metadata) != 1:
+        raise ValueError(
+            f"{relative}: launcher must declare exactly one intent-filter and one shortcuts meta-data"
+        )
+    intent = intents[0]
     entries = [(child.tag, child.attrib) for child in intent]
     expected = [
         ("action", {NAME: "android.intent.action.MAIN"}),
         ("category", {NAME: "android.intent.category.LAUNCHER"}),
     ]
     if (
-        intent.tag != "intent-filter"
-        or intent.attrib
+        intent.attrib
         or len(entries) != 2
         or entries not in (expected, list(reversed(expected)))
         or any(len(child) for child in intent)
     ):
         raise ValueError(f"{relative}: only MAIN/LAUNCHER is reviewed; no data or extra routes")
+    shortcuts = metadata[0]
+    if shortcuts.attrib != SHORTCUTS_METADATA or len(shortcuts):
+        raise ValueError(
+            f"{relative}: launcher metadata only permits android.app.shortcuts=@xml/shortcuts"
+        )
+
+
+def _audit_qs_tile_service(service, relative):
+    if (
+        service.get(EXPORTED) != "true"
+        or service.get(PERMISSION) != QS_TILE_PERMISSION
+        or len(service) != 1
+    ):
+        raise ValueError(
+            f"{relative}: Quick Settings tile {service.get(NAME)} must be exported with "
+            "BIND_QUICK_SETTINGS_TILE and one QS_TILE intent filter"
+        )
+    intent = service[0]
+    if intent.tag != "intent-filter" or intent.attrib or len(intent) != 1:
+        raise ValueError(f"{relative}: unexpected Quick Settings tile intent-filter shape")
+    if any(len(child) for child in intent):
+        raise ValueError(f"{relative}: unexpected nested elements in Quick Settings tile filter")
+    if [child.attrib for child in intent.findall("action")] != [{NAME: QS_TILE_ACTION}]:
+        raise ValueError(f"{relative}: Quick Settings tile only permits action QS_TILE")
 
 
 def _audit_share_entry(activity, relative):
@@ -177,6 +230,7 @@ def reviewed_launcher(root):
         manifest = ET.fromstring(content)
         launchers = []
         share_entries = []
+        qs_tile_services = []
         for component in manifest.iter():
             if component.tag not in COMPONENTS:
                 continue
@@ -192,6 +246,12 @@ def reviewed_launcher(root):
                 and component.get(NAME) == SHARE_ACTIVITY
             ):
                 share_entries.append(component)
+            elif (
+                relative == MANIFEST
+                and component.tag == "service"
+                and component.get(NAME) in QS_TILE_SERVICES
+            ):
+                qs_tile_services.append(component)
             elif component.get(EXPORTED) != "false":
                 raise ValueError(
                     f"{relative}: {component.tag} {component.get(NAME)} must explicitly "
@@ -206,7 +266,22 @@ def reviewed_launcher(root):
         if len(share_entries) != 1 or share_entries[0] not in application:
             raise ValueError(f"{relative}: expected one direct ShareEntryActivity entry")
         _audit_share_entry(share_entries[0], relative)
-        reviewed = reviewed_activity_lines(content, (LAUNCHER_ACTIVITY, SHARE_ACTIVITY))
+        if (
+            len(qs_tile_services) != len(QS_TILE_SERVICES)
+            or {service.get(NAME) for service in qs_tile_services} != set(QS_TILE_SERVICES)
+            or any(service not in application for service in qs_tile_services)
+        ):
+            raise ValueError(f"{relative}: expected each reviewed Quick Settings tile once")
+        for service in qs_tile_services:
+            _audit_qs_tile_service(service, relative)
+        reviewed = reviewed_component_lines(
+            content,
+            (
+                ("activity", LAUNCHER_ACTIVITY, ACTIVITY_RULE),
+                ("activity", SHARE_ACTIVITY, ACTIVITY_RULE),
+                *(("service", name, SERVICE_RULE) for name in QS_TILE_SERVICES),
+            ),
+        )
     if (root / MANIFEST).exists() and reviewed is None:
         raise ValueError("Android public entries were not audited")
     return reviewed
@@ -218,5 +293,6 @@ if __name__ == "__main__":
     except (ValueError, OSError, ET.ParseError, expat.ExpatError) as failure:
         sys.exit(f"Android launcher audit failed: {failure}")
     print(
-        "Android source manifests audited; only reviewed MainActivity and ShareEntryActivity may be public"
+        "Android source manifests audited; only reviewed MainActivity, ShareEntryActivity, "
+        "and Quick Settings tile services may be public"
     )

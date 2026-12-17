@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">Neuer Chat</string>
+    <string name="shortcut_new_chat_long">Neuen Chat starten</string>
+    <string name="shortcut_voice_short">Sprache</string>
+    <string name="shortcut_voice_long">Spracheingabe starten</string>
+    <string name="shortcut_camera_short">Foto aufnehmen</string>
+    <string name="shortcut_camera_long">Foto für Okou aufnehmen</string>
+    <string name="shortcut_disabled_message">Diese Verknüpfung ist nicht verfügbar</string>
+    <string name="qs_tile_new_chat_label">Okou-Chat</string>
+    <string name="qs_tile_new_chat_subtitle">Neuer Chat</string>
+    <string name="qs_tile_voice_label">Okou-Sprache</string>
+    <string name="qs_tile_voice_subtitle">Spracheingabe</string>
+</resources>

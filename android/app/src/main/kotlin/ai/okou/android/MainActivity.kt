@@ -6,6 +6,8 @@ import ai.okou.android.auth.SessionRoot
 import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.SessionVerificationDialog
 import ai.okou.android.auth.WorkspaceSessionFactory
+import ai.okou.android.entry.clearAppEntryExtras
+import ai.okou.android.entry.extractAppEntryRequest
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
 import ai.okou.android.preferences.toUiColorPalette
@@ -81,6 +83,9 @@ class MainActivity : AppCompatActivity() {
     private val notificationTaps
         get() = (application as OkouApplication).notificationTaps
 
+    private val appEntries
+        get() = (application as OkouApplication).appEntries
+
     private var notificationsRevision by mutableIntStateOf(0)
     private var notificationActionJob: Job? = null
 
@@ -125,6 +130,8 @@ class MainActivity : AppCompatActivity() {
                     pushForeground = app.pushForeground,
                     notificationTaps = app.notificationTaps,
                     notificationReconciler = app.notificationReconciler,
+                    appEntries = app.appEntries,
+                    dynamicShortcuts = app.dynamicShortcuts,
                     defaultWorkspaceName = {
                         ContextCompat.getString(app, R.string.auth_default_workspace_name)
                     },
@@ -140,8 +147,13 @@ class MainActivity : AppCompatActivity() {
             return
         }
         enableEdgeToEdge()
-        if (savedInstanceState == null) ingestNotificationTap(intent)
-        else clearNotificationDestinationExtras(intent)
+        if (savedInstanceState == null) {
+            ingestNotificationTap(intent)
+            ingestAppEntry(intent)
+        } else {
+            clearNotificationDestinationExtras(intent)
+            clearAppEntryExtras(intent)
+        }
         val authentication = session
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -303,6 +315,10 @@ class MainActivity : AppCompatActivity() {
                             notificationTaps.takeUnless {
                                 updateRequired || sessionState.signingOut
                             },
+                        appEntries =
+                            appEntries.takeUnless {
+                                updateRequired || sessionState.signingOut
+                            },
                         notificationSwitchFailureId =
                             notificationSwitchFailureId.takeUnless {
                                 updateRequired || sessionState.signingOut
@@ -342,6 +358,7 @@ class MainActivity : AppCompatActivity() {
         if (ingestNotificationTap(intent)) {
             (application as OkouApplication).notificationReconciler.requestReconcile(0L)
         }
+        ingestAppEntry(intent)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -380,7 +397,19 @@ class MainActivity : AppCompatActivity() {
         val destination = extractNotificationDestination(intent)
         clearNotificationDestinationExtras(intent)
         if (destination != null) {
+            appEntries.clear()
             notificationTaps.submit(destination)
+            return true
+        }
+        return false
+    }
+
+    private fun ingestAppEntry(intent: Intent?): Boolean {
+        val request = extractAppEntryRequest(intent)
+        clearAppEntryExtras(intent)
+        if (request != null) {
+            notificationTaps.clear()
+            appEntries.submit(request)
             return true
         }
         return false

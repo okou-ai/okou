@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">新聊天</string>
+    <string name="shortcut_new_chat_long">发起新聊天</string>
+    <string name="shortcut_voice_short">语音输入</string>
+    <string name="shortcut_voice_long">开始语音输入</string>
+    <string name="shortcut_camera_short">拍照</string>
+    <string name="shortcut_camera_long">拍照发送给 Okou</string>
+    <string name="shortcut_disabled_message">此快捷方式当前不可用</string>
+    <string name="qs_tile_new_chat_label">Okou 聊天</string>
+    <string name="qs_tile_new_chat_subtitle">新聊天</string>
+    <string name="qs_tile_voice_label">Okou 语音</string>
+    <string name="qs_tile_voice_subtitle">语音输入</string>
+</resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_new_chat_short">Nuova chat</string>
+    <string name="shortcut_new_chat_long">Avvia una nuova chat</string>
+    <string name="shortcut_voice_short">Input vocale</string>
+    <string name="shortcut_voice_long">Avvia l’input vocale</string>
+    <string name="shortcut_camera_short">Scatta foto</string>
+    <string name="shortcut_camera_long">Scatta una foto per Okou</string>
+    <string name="shortcut_disabled_message">Questa scorciatoia non è disponibile</string>
+    <string name="qs_tile_new_chat_label">Chat Okou</string>
+    <string name="qs_tile_new_chat_subtitle">Nuova chat</string>
+    <string name="qs_tile_voice_label">Voce Okou</string>
+    <string name="qs_tile_voice_subtitle">Input vocale</string>
+</resources>

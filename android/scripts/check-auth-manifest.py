@@ -13,6 +13,9 @@ REVOCATION = "com.google.android.gms.auth.api.signin.RevocationBoundService"
 UPDATES = "androidx.core.content.FileProvider"
 FCM_RECEIVER = "com.google.firebase.iid.FirebaseInstanceIdReceiver"
 FCM_SERVICE = "ai.okou.android.push.OkouFirebaseMessagingService"
+QS_NEW_CHAT_TILE = "ai.okou.android.entry.OkouNewChatTileService"
+QS_VOICE_TILE = "ai.okou.android.entry.OkouVoiceTileService"
+QS_TILE_SERVICES = {QS_NEW_CHAT_TILE, QS_VOICE_TILE}
 SDK_INIT_PROVIDERS = {
     "com.google.firebase.provider.FirebaseInitProvider",
     "io.sentry.android.core.SentryInitProvider",
@@ -42,6 +45,8 @@ def audit(path, package):
         ("receiver", PROFILE),
         ("receiver", FCM_RECEIVER),
         ("service", REVOCATION),
+        ("service", QS_NEW_CHAT_TILE),
+        ("service", QS_VOICE_TILE),
     }
     if package.endswith(".debug"):
         # Compose's debug-only test manifest; never accepted in the release APK.
@@ -143,13 +148,42 @@ def audit(path, package):
                 require([e.attrib for e in intent.findall("data")] == [{A + "mimeType": "*/*"}], "Unexpected share data filter")
                 actions.add(intent_actions[0][A + "name"])
             require(actions == {"android.intent.action.SEND", "android.intent.action.SEND_MULTIPLE"}, "Share entry must declare SEND and SEND_MULTIPLE")
+        elif name in QS_TILE_SERVICES:
+            require(
+                component.get(A + "permission") == "android.permission.BIND_QUICK_SETTINGS_TILE",
+                "Quick Settings tile permission changed",
+            )
+            filters = component.findall("intent-filter")
+            require(
+                len(component) == 1 and len(filters) == 1 and not filters[0].attrib and len(filters[0]) == 1,
+                "Unexpected Quick Settings tile filter shape",
+            )
+            require(
+                not any(len(child) for child in filters[0]),
+                "Unexpected nested Quick Settings tile filter elements",
+            )
+            require(
+                [e.attrib for e in filters[0].findall("action")]
+                == [{A + "name": "android.service.quicksettings.action.QS_TILE"}],
+                "Unexpected Quick Settings tile action",
+            )
         elif name == "androidx.activity.ComponentActivity":
             require(not component.findall("intent-filter"), "Unexpected debug activity intent filters")
         else:
             filters = component.findall("intent-filter")
-            require(len(filters) == 1 and len(filters[0]) == 2, "Unexpected launcher filter shape")
+            metadata = component.findall("meta-data")
+            require(len(component) == 2 and len(filters) == 1 and len(filters[0]) == 2, "Unexpected launcher filter shape")
             require([e.attrib for e in filters[0].findall("action")] == [{A + "name": "android.intent.action.MAIN"}], "Unexpected launcher action")
             require([e.attrib for e in filters[0].findall("category")] == [{A + "name": "android.intent.category.LAUNCHER"}], "Unexpected launcher category")
+            require(
+                len(metadata) == 1
+                and not len(metadata[0])
+                and metadata[0].attrib == {
+                    A + "name": "android.app.shortcuts",
+                    A + "resource": "@xml/shortcuts",
+                },
+                "Unexpected launcher shortcuts metadata",
+            )
     require(found == expected, f"Merged public entries changed: {found ^ expected}")
     require(shared_found, "Clerk initialization requires its disabled provider to be registered")
     require(updates_found, "Missing private update file provider")
