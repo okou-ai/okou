@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use runner_types::{
     ids::RunId,
-    types::{ExecutionContext, GuestCompletion},
+    types::{DeferredCompletion, ExecutionContext},
 };
 use subtle::ConstantTimeEq;
 
@@ -111,11 +111,11 @@ struct RunServices {
     browser_endpoint: Option<Arc<dyn LazyGuestRpcEndpoint>>,
 }
 
-/// One assignment, one set of outputs. A workload with access to the RPC
+/// One assignment, one completion handoff. A workload with access to the RPC
 /// socket alone must not be able to replace the agent's completion.
 struct CompletionSlot {
     token: zeroize::Zeroizing<String>,
-    result: OnceLock<GuestCompletion>,
+    result: OnceLock<DeferredCompletion>,
     shutdown: CancellationToken,
 }
 
@@ -140,14 +140,19 @@ impl CompletionSlot {
         #[serde(deny_unknown_fields)]
         struct Params<'a> {
             token: &'a str,
-            result: GuestCompletion,
+            result: DeferredCompletion,
         }
         let Ok(params) = serde_json::from_str::<Params>(params) else {
             return false;
         };
         // Only the Guest's explicit cancellation report can omit writeback.
-        if params.result.outputs.completion.is_none()
-            && (params.result.exit_code != 1 || params.result.failure_reason.is_some())
+        if let DeferredCompletion::Guest {
+            exit_code,
+            failure_reason,
+            outputs,
+        } = &params.result
+            && outputs.completion.is_none()
+            && (*exit_code != 1 || failure_reason.is_some())
         {
             return false;
         }
@@ -508,8 +513,8 @@ pub struct Run {
 
 impl Run {
     /// The Guest waits for the acknowledgment before exiting. Only accept
-    /// outputs from this attempt, never from an earlier VM assignment.
-    pub fn deferred_completion(&self) -> Option<GuestCompletion> {
+    /// a handoff from this attempt, never from an earlier VM assignment.
+    pub fn deferred_completion(&self) -> Option<DeferredCompletion> {
         self.completion.as_ref()?.result.get().cloned()
     }
 

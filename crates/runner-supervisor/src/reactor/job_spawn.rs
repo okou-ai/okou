@@ -761,7 +761,7 @@ pub(super) async fn run_job(
             active_sandbox.current(),
             completion_auth,
         );
-        completion_payload.guest = executor_result.outcome.deferred_completion.take();
+        completion_payload.deferred_completion = executor_result.outcome.deferred_completion.take();
         let warm_memory = executor_result.outcome.memory_published
             && executor_result.exit_code == 0
             && !cancelled_for_log;

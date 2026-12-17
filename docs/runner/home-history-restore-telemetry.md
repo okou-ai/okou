@@ -119,14 +119,15 @@ finalization omits the object. Preserve this distinction during
 
 ## Terminal publication
 
-The Guest checks Home capacity after preparing Run outputs. Under pressure,
-it offers those outputs to the assigned Runner via
+The Guest checks Home capacity after attempting to prepare Run outputs.
+Under pressure, it asks the assigned Runner to delay completion via
 [`run.deferCompletion`](runner-rpc-transport.md#low-space-run-completion).
 After acknowledgement the Guest exits without calling `/complete`. The Runner
-finishes Home finalization before posting the outputs and terminal state
-together. A continuation dispatched by that API transition can immediately
-select the published Home. The same ordering applies when Home exhaustion
-prevented the Guest from preparing outputs and the Runner reports that failure.
+finishes Home finalization before posting the terminal state and any prepared
+outputs. A continuation dispatched by that API transition can immediately
+select the published Home. If output preparation failed, the Runner retains
+its own failure report. An upload error can coincide with low space even
+when the failure reason says nothing about disk capacity.
 For a cooperative cancellation, the API can already show the Run as cancelled
 while it retains the thread slot. The Guest can still delegate the report
 that releases that slot, even if it could not prepare writeback.

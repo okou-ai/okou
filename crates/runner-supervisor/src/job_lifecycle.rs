@@ -16,7 +16,7 @@ use runner_lifecycle::resource_budget::BudgetLease;
 use runner_lifecycle::status::StatusTracker;
 use runner_provider::{CompletionAuth, CompletionReportTiming, JobProvider};
 use runner_types::ids::RunId;
-use runner_types::types::CompleteRequest;
+use runner_types::types::{CompleteRequest, DeferredCompletion};
 
 use crate::idle_lifecycle::SharedIdlePool;
 use crate::orphan_reap::OrphanedActiveRuns;
@@ -238,7 +238,7 @@ impl BudgetOwnership {
 
 /// Data required for the provider completion call.
 pub struct CompletionPayload {
-    pub(crate) guest: Option<runner_types::types::GuestCompletion>,
+    pub(crate) deferred_completion: Option<DeferredCompletion>,
     run_id: RunId,
     exit_code: i32,
     failure_reason: Option<RequestFailureReason>,
@@ -283,7 +283,7 @@ impl CompletionPayload {
         completion_auth: CompletionAuth,
     ) -> Self {
         Self {
-            guest: None,
+            deferred_completion: None,
             run_id,
             exit_code,
             failure_reason,
@@ -343,7 +343,7 @@ impl CompletionPayload {
     {
         // API completion releases the thread. Finish recovery first, including
         // Home exhaustion that prevented the Guest from preparing outputs.
-        let recovering = self.guest.is_some()
+        let recovering = self.deferred_completion.is_some()
             || self.failure_reason == Some(RequestFailureReason::GuestHomeFilesystemFull);
         let timing = if recovering {
             CompletionReportTiming::AfterFinalization
@@ -387,7 +387,7 @@ impl CompletionPayload {
 
     pub async fn report(self, provider: &dyn JobProvider) -> CompletionReportObservation {
         let Self {
-            guest,
+            deferred_completion,
             run_id,
             exit_code,
             failure_reason,
@@ -397,13 +397,13 @@ impl CompletionPayload {
         } = self;
         // A full Home can prevent writing the failure diagnostic. Late host
         // cleanup errors must not replace the outcome the Guest already handed off.
-        let (exit_code, failure_reason, guest) = match guest {
-            Some(result) => (
-                result.exit_code,
-                result.failure_reason,
-                Some(result.outputs),
-            ),
-            None => (exit_code, failure_reason, None),
+        let (exit_code, failure_reason, guest) = match deferred_completion {
+            Some(DeferredCompletion::Guest {
+                exit_code,
+                failure_reason,
+                outputs,
+            }) => (exit_code, failure_reason, Some(outputs)),
+            Some(DeferredCompletion::Runner) | None => (exit_code, failure_reason, None),
         };
         let provider_completion_started = Instant::now();
         provider

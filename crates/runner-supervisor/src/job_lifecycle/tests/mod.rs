@@ -333,8 +333,33 @@ impl runner_provider::LocalJobSource for SequencingProvider {
 
 enum HomeStatus {
     Healthy,
+    HealthyFailure,
     Deferred,
+    MissingOutputs,
     Full,
+}
+
+impl HomeStatus {
+    fn prepare(&self, payload: &mut CompletionPayload) {
+        payload.failure_reason = match self {
+            Self::MissingOutputs | Self::HealthyFailure => {
+                Some(RequestFailureReason::FinalizationFailed)
+            }
+            Self::Full => Some(RequestFailureReason::GuestHomeFilesystemFull),
+            _ => None,
+        };
+        payload.exit_code = i32::from(payload.failure_reason.is_some());
+        payload.deferred_completion = match self {
+            Self::Deferred => Some(
+                serde_json::from_value(serde_json::json!({
+                    "guest":{"exitCode":0, "outputs":{"completion":{}}}
+                }))
+                .unwrap(),
+            ),
+            Self::MissingOutputs => Some(DeferredCompletion::Runner),
+            _ => None,
+        };
+    }
 }
 
 async fn assert_completion_order(timing: CompletionReportTiming, home: HomeStatus) {
@@ -356,8 +381,10 @@ async fn assert_completion_order(timing: CompletionReportTiming, home: HomeStatu
         report_release: None,
     };
     let expected = match home {
-        HomeStatus::Healthy => timing,
-        HomeStatus::Deferred | HomeStatus::Full => CompletionReportTiming::AfterFinalization,
+        HomeStatus::Healthy | HomeStatus::HealthyFailure => timing,
+        HomeStatus::Deferred | HomeStatus::MissingOutputs | HomeStatus::Full => {
+            CompletionReportTiming::AfterFinalization
+        }
     };
     let finalize = || {
         events.lock().unwrap().push("finalize_constructed");
@@ -371,23 +398,15 @@ async fn assert_completion_order(timing: CompletionReportTiming, home: HomeStatu
             FinalizationReady::new(BudgetOwnership::active(ActiveBudgetLease::new(lease)))
         }
     };
-    let home_full = matches!(home, HomeStatus::Full);
     let mut payload = CompletionPayload::new(
         run_id,
-        i32::from(home_full),
-        home_full.then_some(RequestFailureReason::GuestHomeFilesystemFull),
+        0,
+        None,
         None,
         sandbox_id,
         CompletionAuth::sandbox_token(run_id, "completion-token".to_owned()),
     );
-    if matches!(home, HomeStatus::Deferred) {
-        payload.guest = Some(
-            serde_json::from_value(serde_json::json!({
-                "exitCode": 0, "outputs": {"completion":{}}
-            }))
-            .unwrap(),
-        );
-    }
+    home.prepare(&mut payload);
     let completion = payload.report_with_finalization(&provider, finalize);
     assert!(events.lock().unwrap().is_empty());
     assert_eq!(budget.allocated().2, 1);
@@ -463,7 +482,9 @@ async fn completion_reports_after_finalization_before_settlement() {
 #[tokio::test]
 async fn home_recovery_finishes_before_api_completion_even_when_output_preparation_failed() {
     let api = CompletionReportTiming::ConcurrentWithFinalization;
+    assert_completion_order(api, HomeStatus::HealthyFailure).await;
     assert_completion_order(api, HomeStatus::Deferred).await;
+    assert_completion_order(api, HomeStatus::MissingOutputs).await;
     assert_completion_order(api, HomeStatus::Full).await;
 }
 
@@ -474,6 +495,7 @@ async fn slow_home_publication_refreshes_only_the_deferred_run_without_delaying_
         (HomeStatus::Healthy, 130),
         (HomeStatus::Deferred, 1),
         (HomeStatus::Deferred, 130),
+        (HomeStatus::MissingOutputs, 130),
         (HomeStatus::Full, 600),
     ] {
         let provider = CompletionAuthProvider::default();
@@ -481,20 +503,13 @@ async fn slow_home_publication_refreshes_only_the_deferred_run_without_delaying_
         let full = matches!(home, HomeStatus::Full);
         let mut payload = CompletionPayload::new(
             run_id,
-            i32::from(full),
-            full.then_some(RequestFailureReason::GuestHomeFilesystemFull),
+            0,
+            None,
             None,
             SandboxId::new_v4(),
             CompletionAuth::sandbox_token(run_id, "completion-token".to_owned()),
         );
-        if matches!(home, HomeStatus::Deferred) {
-            payload.guest = Some(
-                serde_json::from_value(serde_json::json!({
-                    "exitCode": 0, "outputs": {"completion":{}}
-                }))
-                .unwrap(),
-            );
-        }
+        home.prepare(&mut payload);
         let started = Instant::now();
         let (_, ready) = payload
             .report_with_finalization(&provider, || async {
@@ -507,6 +522,15 @@ async fn slow_home_publication_refreshes_only_the_deferred_run_without_delaying_
         // timer tick should delay reporting or survive finalization.
         assert_eq!(Instant::now(), ready);
         assert!(provider.auth_matches.load(Ordering::SeqCst));
+        if matches!(home, HomeStatus::MissingOutputs) {
+            let sent = provider.request.into_inner().unwrap().unwrap();
+            assert_eq!(sent.exit_code, 1);
+            assert_eq!(
+                sent.failure_reason,
+                Some(RequestFailureReason::FinalizationFailed)
+            );
+            assert!(sent.guest.is_none());
+        }
         let beats = provider.heartbeats.into_inner().unwrap();
         if matches!(home, HomeStatus::Healthy) || seconds == 1 {
             assert!(beats.is_empty());
@@ -832,7 +856,8 @@ async fn deferred_completion_preserves_the_guest_result_when_host_diagnostics_di
         let mut result = terminal.clone();
         result["outputs"] =
             json!({"completion":writeback.then(|| json!({})), "lastEventSequence":9});
-        payload.guest = Some(serde_json::from_value(result).unwrap());
+        payload.deferred_completion =
+            Some(serde_json::from_value(json!({"guest":result})).unwrap());
         let _ = payload.report(&provider).await;
         let request = provider.request.into_inner().unwrap().unwrap();
         let mut expected = terminal;

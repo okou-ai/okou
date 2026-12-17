@@ -680,7 +680,7 @@ struct CompletionState<'a> {
 
 async fn complete_execution(
     cli_exit_code: i32,
-    mut exit_code: i32,
+    exit_code: i32,
     cli_elapsed: Duration,
     mut state: CompletionState<'_>,
     telemetry: &Telemetry,
@@ -719,132 +719,97 @@ async fn complete_execution(
         .as_ref()
         .and_then(|diagnostic| diagnostic.cli_termination.as_ref())
         .is_some_and(|termination| termination.reason == CliTerminationReason::UserCancellation);
-    let mut guest_completion_reported = false;
-    let mut memory_published = false;
-
-    // Finalization on success (skip when no API — local/test mode). The
-    // pre-finalization flush runs in `tokio::join!` with the snapshot work so
-    // its ~1s upload overlaps the ~4s finalization. The EOF-consuming final
-    // pass runs from the top-level shutdown path after telemetry producers
-    // stop, so it can safely catch finalization and `/complete` logs.
     let agent_type = config.framework.agent_type();
-    if should_finalize_success(exit_code) && http.has_api() {
+    let success = should_finalize_success(exit_code);
+    if success {
         log_info!(LOG_TAG, "{agent_type} completed successfully");
-
-        log_info!(LOG_TAG, "▷ Finalization");
-        let finalization_start = Instant::now();
-        let finalization = finalization::prepare_finalization_for_runtime(runtime);
-        let (finalization_result, _) =
-            tokio::join!(finalization, telemetry.flush(UploadMode::Live),);
-        match finalization_result {
-            Ok(finalization) => {
-                let published = finalization.memory_published();
-                // Persist outputs and terminal state together, or delegate both
-                // to the Runner if Home recovery needs exclusive ownership.
-                log_info!(LOG_TAG, "▷ Cleanup");
-                let result = complete::report_finalization_for_run(
-                    runtime,
-                    0,
-                    None,
-                    false,
-                    state.last_event_sequence,
-                    finalization,
-                )
-                .await;
-                match result {
-                    Ok(()) => {
-                        guest_completion_reported = true;
-                        memory_published = published;
-                        log_info!(
-                            LOG_TAG,
-                            "✓ Finalization complete ({}s)",
-                            finalization_start.elapsed().as_secs()
-                        );
-                    }
-                    Err(e) => {
-                        record_persistence_failure(
-                            PersistenceFailure {
-                                label: "Finalization",
-                                error: &e,
-                                elapsed: finalization_start.elapsed(),
-                                cli_exit_code,
-                                wrote_failure_diagnostic,
-                            },
-                            runtime,
-                            state.session_metadata,
-                        );
-                        exit_code = 1;
-                    }
-                }
-            }
-            Err(e) => {
-                record_persistence_failure(
-                    PersistenceFailure {
-                        label: "Finalization",
-                        error: &e,
-                        elapsed: finalization_start.elapsed(),
-                        cli_exit_code,
-                        wrote_failure_diagnostic,
-                    },
-                    runtime,
-                    state.session_metadata,
-                );
-                exit_code = 1;
-
-                // Failure path: don't call /complete from guest. The runner's
-                // provider.complete() fallback posts exitCode=1, triggering
-                // the route's "missing completion outputs → failed" branch.
-                log_info!(LOG_TAG, "▷ Cleanup");
-            }
-        }
-    } else {
-        if exit_code == 0 {
-            log_info!(LOG_TAG, "{agent_type} completed successfully");
-        } else if cli_exit_code != 0 {
-            log_info!(
-                LOG_TAG,
-                "{agent_type} failed with exit code {cli_exit_code}"
-            );
-        }
-
-        if http.has_api() {
-            log_info!(LOG_TAG, "Attempting best-effort recovery finalization");
-            match finalization::prepare_recovery_finalization_for_runtime(runtime).await {
-                Ok(finalization) => {
-                    match complete::report_finalization_for_run(
-                        runtime,
-                        exit_code,
-                        state
-                            .failure_diagnostic
-                            .as_ref()
-                            .and_then(|diagnostic| diagnostic.failure_reason),
-                        user_cancelled,
-                        state.last_event_sequence,
-                        finalization,
-                    )
-                    .await
-                    {
-                        Ok(()) => {
-                            guest_completion_reported = true;
-                            log_info!(LOG_TAG, "Recovery finalization created");
-                        }
-                        Err(e) => {
-                            log_warn!(LOG_TAG, "Recovery finalization skipped: {e}");
-                        }
-                    }
-                }
-                Err(e) => log_warn!(LOG_TAG, "Recovery finalization skipped: {e}"),
-            }
-        }
-
+    } else if cli_exit_code != 0 {
+        log_info!(
+            LOG_TAG,
+            "{agent_type} failed with exit code {cli_exit_code}"
+        );
+    }
+    if !http.has_api() {
         log_info!(LOG_TAG, "▷ Cleanup");
+        return (exit_code, false);
     }
 
-    if user_cancelled && !guest_completion_reported {
-        complete::report_user_cancellation_for_run(runtime, state.last_event_sequence).await;
-    }
+    let finalization_start = Instant::now();
+    let prepared = if success {
+        // Overlap the live telemetry upload with output preparation. The
+        // shutdown flush still collects finalization and completion logs.
+        log_info!(LOG_TAG, "▷ Finalization");
+        let finalization = finalization::prepare_finalization_for_runtime(runtime);
+        tokio::join!(finalization, telemetry.flush(UploadMode::Live)).0
+    } else {
+        log_info!(LOG_TAG, "Attempting best-effort recovery finalization");
+        finalization::prepare_recovery_finalization_for_runtime(runtime).await
+    };
 
-    (exit_code, memory_published)
+    log_info!(LOG_TAG, "▷ Cleanup");
+    let result = match prepared {
+        Ok(finalization) => {
+            let published = success && finalization.memory_published();
+            complete::report_finalization_for_run(
+                runtime,
+                exit_code,
+                state
+                    .failure_diagnostic
+                    .as_ref()
+                    .and_then(|diagnostic| diagnostic.failure_reason),
+                user_cancelled,
+                state.last_event_sequence,
+                finalization,
+            )
+            .await
+            .map(|()| published)
+        }
+        Err(error) => {
+            // Cancellation has its own metadata-free Guest report below.
+            // All other failures leave the existing Runner report in charge.
+            if !user_cancelled {
+                complete::defer_runner_completion_for_run(runtime).await;
+            }
+            Err(error)
+        }
+    };
+
+    match result {
+        Ok(published) => {
+            if success {
+                log_info!(
+                    LOG_TAG,
+                    "✓ Finalization complete ({}s)",
+                    finalization_start.elapsed().as_secs()
+                );
+            } else {
+                log_info!(LOG_TAG, "Recovery finalization created");
+            }
+            (exit_code, published)
+        }
+        Err(error) if success => {
+            record_persistence_failure(
+                PersistenceFailure {
+                    label: "Finalization",
+                    error: &error,
+                    elapsed: finalization_start.elapsed(),
+                    cli_exit_code,
+                    wrote_failure_diagnostic,
+                },
+                runtime,
+                state.session_metadata,
+            );
+            (1, false)
+        }
+        Err(error) => {
+            log_warn!(LOG_TAG, "Recovery finalization skipped: {error}");
+            if user_cancelled {
+                complete::report_user_cancellation_for_run(runtime, state.last_event_sequence)
+                    .await;
+            }
+            (exit_code, false)
+        }
+    }
 }
 
 async fn stop_background_and_flush_final_telemetry(

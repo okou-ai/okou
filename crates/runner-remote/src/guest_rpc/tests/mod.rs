@@ -247,8 +247,12 @@ async fn cooperative_stop_keeps_only_the_assigned_completion_until_teardown() {
         let mut guest = h.open("assigned-sandbox").await;
         send(&mut guest, usage).await;
         assert_eq!(frames(guest).await, error("unavailable"));
-        let result =
-            json!({"exitCode":1, "outputs":{"completion":writeback, "lastEventSequence":12}});
+        let mut result = json!({"guest":{
+            "exitCode":1, "failureReason":null, "outputs":{"lastEventSequence":12}
+        }});
+        if let Some(completion) = &writeback {
+            result["guest"]["outputs"]["completion"] = completion.clone();
+        }
         let mut guest = h.open("assigned-sandbox").await;
         let request = json!({"version":1,"method":"run.deferCompletion","remaining_ms":60000,
         "params":{"token":"current-token","result":result}});
@@ -258,10 +262,7 @@ async fn cooperative_stop_keeps_only_the_assigned_completion_until_teardown() {
             vec![json!({"type":"result","data":true})]
         );
         let captured = h.run.as_ref().unwrap().deferred_completion().unwrap();
-        assert_eq!(captured.exit_code, 1);
-        assert_eq!(captured.failure_reason, None);
-        assert_eq!(captured.outputs.completion.is_some(), writeback.is_some());
-        assert_eq!(captured.outputs.last_event_sequence, Some(12));
+        assert_eq!(serde_json::to_value(captured).unwrap(), result);
         if writeback.is_none() {
             assert!(cancellation.request_hard_cancellation().await);
             tokio::time::timeout(Duration::from_secs(5), h.incoming.closed())
@@ -276,38 +277,40 @@ async fn cooperative_stop_keeps_only_the_assigned_completion_until_teardown() {
 
 #[tokio::test]
 async fn deferred_completion_accepts_only_the_current_assignment_once() {
-    let h = completion_harness(&runner_provider::RunCancellationHandle::new());
-    let result = json!({
+    let result = json!({"guest":{
         "exitCode":1, "failureReason":"provider_rate_limited",
         "outputs":{"completion":{"storageOutputs":[{"name":"data","version":"v1"}]}, "lastEventSequence":7}
-    });
+    }});
     let mut forged = result.clone();
-    forged["runId"] = json!("other");
-    for (token, body, accepted) in [
-        ("expired-token", result.clone(), false),
-        ("current-token", forged, false),
-        ("current-token", json!({"exitCode":0, "outputs":{}}), false),
-        ("current-token", result.clone(), true),
-        (
-            "current-token",
-            json!({"exitCode":0,"outputs":{"completion":{}}}),
-            false,
-        ),
-    ] {
-        let mut guest = h.open("assigned-sandbox").await;
-        let request = json!({"version":1,"method":"run.deferCompletion","remaining_ms":60000,
-            "params": {"token":token,"result":body}});
-        send(&mut guest, request.to_string().as_bytes()).await;
-        let response = frames(guest).await;
-        if accepted {
-            assert_eq!(response, vec![json!({"type":"result","data":true})]);
-        } else {
-            assert_eq!(response, error("unavailable"));
+    forged["guest"]["runId"] = json!("other");
+    for (first, second) in [(result.clone(), json!("runner")), (json!("runner"), result)] {
+        let h = completion_harness(&runner_provider::RunCancellationHandle::new());
+        for (token, body, accepted) in [
+            ("expired-token", first.clone(), false),
+            ("current-token", forged.clone(), false),
+            (
+                "current-token",
+                json!({"guest":{"exitCode":0, "outputs":{}}}),
+                false,
+            ),
+            ("current-token", first.clone(), true),
+            ("current-token", second, false),
+        ] {
+            let mut guest = h.open("assigned-sandbox").await;
+            let request = json!({"version":1,"method":"run.deferCompletion","remaining_ms":60000,
+                "params": {"token":token,"result":body}});
+            send(&mut guest, request.to_string().as_bytes()).await;
+            let response = frames(guest).await;
+            if accepted {
+                assert_eq!(response, vec![json!({"type":"result","data":true})]);
+            } else {
+                assert_eq!(response, error("unavailable"));
+            }
         }
+        let captured = h.run.as_ref().unwrap().deferred_completion().unwrap();
+        assert_eq!(serde_json::to_value(captured).unwrap(), first);
+        h.shutdown().await;
     }
-    let captured = h.run.as_ref().unwrap().deferred_completion().unwrap();
-    assert_eq!(serde_json::to_value(captured).unwrap(), result);
-    h.shutdown().await;
 }
 
 #[tokio::test]

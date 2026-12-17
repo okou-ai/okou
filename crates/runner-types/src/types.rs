@@ -1809,29 +1809,7 @@ pub struct HeartbeatState {
 // Complete
 // ---------------------------------------------------------------------------
 
-/// The result the authenticated Guest prepared for the completion webhook.
-/// Only the Runner supplies the Run and sandbox identifiers.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GuestCompletion {
-    pub exit_code: i32,
-    pub failure_reason: Option<RequestFailureReason>,
-    pub outputs: Box<GuestOutputs>,
-}
-
-/// Output fields are omitted together when reporting without finalization.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct GuestOutputs {
-    /// Cancellation can release the slot without a prepared writeback.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub completion:
-        Option<api_contracts::generated::types::webhooks::agent::complete::RequestCompletion>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_event_sequence: Option<u32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub diagnostics: Option<serde_json::Value>,
-}
+pub use guest_contracts::deferred_completion::{DeferredCompletion, GuestOutputs};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

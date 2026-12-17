@@ -445,8 +445,8 @@ pub enum SandboxReuseRejection {
 
 /// Outcome of a job execution and ownership of any sandbox still alive afterward.
 pub struct ExecuteOutcome {
-    /// If present, the Runner owns the Guest's completion until Home finalization.
-    pub deferred_completion: Option<runner_types::types::GuestCompletion>,
+    /// If present, wait for Home finalization before reporting this Run.
+    pub deferred_completion: Option<runner_types::types::DeferredCompletion>,
     pub failure: Option<ExecutionFailure>,
     pub sandbox_reuse_disposition: SandboxReuseDisposition,
     /// Actual resolved inputs for finalization; unresolved paths remain tainted.

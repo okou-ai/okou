@@ -3,14 +3,14 @@
 //! The guest sends its terminal result and published file versions to
 //! `/complete` after execution or recovery. The API saves those outputs and the
 //! terminal state together. Normally that happens before final telemetry.
-//! Under Home pressure, hand the prepared outputs to the assigned Runner
-//! so it can publish the replacement before releasing the thread.
+//! Under Home pressure, ask the assigned Runner to report after publication,
+//! even if output preparation failed.
 //!
 //! After the executor returns, the API-backed runner posts a finalization-less
 //! fallback concurrently with sandbox park-or-destroy finalization
 //! (`ConcurrentWithFinalization`). A subsequent call for an already-terminal run
-//! is idempotent. When it accepted the Guest outputs it instead reports them
-//! after finalization. The VM may remain alive for reuse, and a parked sandbox retains
+//! is idempotent. A deferred report waits for
+//! finalization. The VM may remain alive for reuse, and a parked sandbox retains
 //! capacity. Completion alone does not prove that sandbox ownership or active
 //! status has settled, or that capacity has been released.
 //!
@@ -37,6 +37,7 @@ use crate::error::AgentError;
 use crate::finalization::PreparedFinalization;
 use crate::run_context::GuestRuntime;
 use api_contracts::generated::types::webhooks::agent::complete;
+use guest_contracts::deferred_completion::{DeferredCompletion, GuestOutputs};
 use guest_contracts::diagnostics::FailureReason;
 use guest_telemetry::{log_info, log_warn};
 use serde::Serialize;
@@ -97,29 +98,51 @@ fn as_optional(value: &str) -> Option<&str> {
 async fn defer_for_home_recovery<F: Future<Output = io::Result<tokio::net::UnixStream>>>(
     capacity: io::Result<guest_contracts::reuse_preparation::FilesystemCapacity>,
     token: &str,
-    payload: &CompletePayload<'_>,
+    payload: Option<&CompletePayload<'_>>,
     connect: impl FnOnce() -> F,
 ) -> bool {
     if !capacity.is_ok_and(|home| home.home_rejection_reason().is_some()) {
         return false;
     }
-    let params = serde_json::json!({
-        "token": token,
-        "result": {
-            "exitCode": payload.exit_code,
-            "failureReason": payload.failure_reason,
-            "outputs": {
-                "completion": payload.completion,
-                "lastEventSequence": payload.last_event_sequence,
-                "diagnostics": payload.diagnostics,
-            },
+    let result = match payload {
+        Some(payload) => DeferredCompletion::Guest {
+            exit_code: payload.exit_code,
+            failure_reason: payload.failure_reason,
+            outputs: Box::new(GuestOutputs {
+                completion: payload.completion.cloned(),
+                last_event_sequence: payload.last_event_sequence,
+                diagnostics: payload.diagnostics.clone(),
+            }),
         },
-    });
+        None => DeferredCompletion::Runner,
+    };
+    let params = serde_json::json!({"token": token, "result": result});
     let handoff = runner_rpc_client::call("run.deferCompletion", params, connect);
     matches!(
         tokio::time::timeout(std::time::Duration::from_millis(500), handoff).await,
         Ok(runner_rpc_proto::Response::Result { data }) if data.get() == "true"
     )
+}
+
+async fn defer_completion(runtime: &GuestRuntime, payload: Option<&CompletePayload<'_>>) -> bool {
+    defer_for_home_recovery(
+        crate::reuse_preparation::home_capacity(),
+        &runtime.config.api_token,
+        payload,
+        runner_rpc_client::connect_vsock,
+    )
+    .await
+}
+
+/// Output preparation failed. The Runner already owns the report. Home
+/// pressure changes its timing without changing the failure it will report.
+pub async fn defer_runner_completion_for_run(runtime: &GuestRuntime) {
+    if defer_completion(runtime, None).await {
+        log_info!(
+            LOG_TAG,
+            "Runner deferred its report pending Home finalization"
+        );
+    }
 }
 
 /// Atomically persist a prepared finalization and complete the run.
@@ -236,14 +259,7 @@ async fn report_payload(
             .is_some_and(|v| v == "1"),
     )
     .await;
-    if defer_for_home_recovery(
-        crate::reuse_preparation::home_capacity(),
-        &runtime.config.api_token,
-        &payload,
-        runner_rpc_client::connect_vsock,
-    )
-    .await
-    {
+    if defer_completion(runtime, Some(&payload)).await {
         log_info!(
             LOG_TAG,
             "Runner accepted completion pending Home finalization"
