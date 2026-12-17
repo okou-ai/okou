@@ -11,11 +11,16 @@ runner_binary_download_cancel() {
     # GNU timeout owns a separate process group. Killing that group also stops
     # a CLI ignoring TERM; a backoff sleep is a single directly owned process.
     if [ "$download_group" = true ]; then
-      kill -KILL -- "-$download_pid" 2>/dev/null || kill -KILL "$download_pid" 2>/dev/null || true
+      # Retire both the timeout process group and leader, then sweep the group
+      # again after wait in case timeout called setpgid and forked in flight.
+      kill -KILL -- "-$download_pid" 2>/dev/null || true
+      kill -KILL "$download_pid" 2>/dev/null || true
+      wait "$download_pid" 2>/dev/null || true
+      kill -KILL -- "-$download_pid" 2>/dev/null || true
     else
       kill -KILL "$download_pid" 2>/dev/null || true
+      wait "$download_pid" 2>/dev/null || true
     fi
-    wait "$download_pid" 2>/dev/null || true
   fi
   rm -rf "$download_tmp"
   printf 'R2 GET operation=%s target=%s category=cancelled exit=%s\n' \
@@ -25,13 +30,21 @@ runner_binary_download_cancel() {
 
 runner_binary_download() {
   local operation=$1 object_key=$2 range=$3 destination=$4 attempt_limit=$5 budget=$6
-  local download_tmp download_pid='' download_group=false previous_traps
+  local download_tmp download_pid='' download_group=false cancel_status=0
+  local previous_int previous_term previous_hup
   local started=$SECONDS attempt=0 deadline status=1 category=unknown bytes partial errors
   download_tmp=$(mktemp -d "$(dirname "$destination")/runner-r2-get.XXXXXX")
-  previous_traps=$(trap -p INT TERM HUP)
-  trap 'runner_binary_download_cancel 130' INT
-  trap 'runner_binary_download_cancel 143' TERM
-  trap 'runner_binary_download_cancel 129' HUP
+  previous_int=$(trap -p INT)
+  previous_term=$(trap -p TERM)
+  previous_hup=$(trap -p HUP)
+  # Defer cancellation until download_pid is captured (or wait is interrupted)
+  # so a signal arriving right after fork cannot orphan the supervised child.
+  trap 'cancel_status=130' INT
+  trap 'cancel_status=143' TERM
+  trap 'cancel_status=129' HUP
+  if [ "$cancel_status" -ne 0 ]; then
+    runner_binary_download_cancel "$cancel_status"
+  fi
 
   while [ "$attempt" -lt 3 ]; do
     # Include GNU timeout's termination grace in the total transfer budget.
@@ -42,6 +55,9 @@ runner_binary_download() {
       break
     fi
     [ "$deadline" -le "$attempt_limit" ] || deadline=$attempt_limit
+    if [ "$cancel_status" -ne 0 ]; then
+      runner_binary_download_cancel "$cancel_status"
+    fi
     attempt=$((attempt + 1))
     partial="${download_tmp}/attempt-${attempt}.partial"
     errors="${download_tmp}/attempt-${attempt}.err"
@@ -55,7 +71,12 @@ runner_binary_download() {
       "$partial" >/dev/null 2>"$errors" &
     download_pid=$!
     status=0
-    wait "$download_pid" 2>/dev/null || status=$?
+    if [ "$cancel_status" -eq 0 ]; then
+      wait "$download_pid" 2>/dev/null || status=$?
+    fi
+    if [ "$cancel_status" -ne 0 ]; then
+      runner_binary_download_cancel "$cancel_status"
+    fi
     download_pid=
     bytes=0
     [ ! -f "$partial" ] || bytes=$(stat -c '%s' "$partial")
@@ -68,6 +89,9 @@ runner_binary_download() {
       "$operation" "$EXPECTED_TARGET" "$attempt" "$((SECONDS - started))" \
       "$bytes" "$status" "$category" >&2
     if [ "$status" -eq 0 ]; then
+      if [ "$cancel_status" -ne 0 ]; then
+        runner_binary_download_cancel "$cancel_status"
+      fi
       mv "$partial" "$destination"
       break
     fi
@@ -78,16 +102,28 @@ runner_binary_download() {
       category=budget
       break
     fi
+    if [ "$cancel_status" -ne 0 ]; then
+      runner_binary_download_cancel "$cancel_status"
+    fi
     download_group=false
     sleep "$attempt" &
     download_pid=$!
-    wait "$download_pid"
+    if [ "$cancel_status" -eq 0 ]; then
+      wait "$download_pid" 2>/dev/null || true
+    fi
+    if [ "$cancel_status" -ne 0 ]; then
+      runner_binary_download_cancel "$cancel_status"
+    fi
     download_pid=
   done
 
   rm -rf "$download_tmp"
-  trap - INT TERM HUP
-  eval "$previous_traps"
+  eval "${previous_int:-trap - INT}"
+  eval "${previous_term:-trap - TERM}"
+  eval "${previous_hup:-trap - HUP}"
+  if [ "$cancel_status" -ne 0 ]; then
+    runner_binary_download_cancel "$cancel_status"
+  fi
   if [ "$status" -ne 0 ]; then
     printf 'R2 GET failed operation=%s target=%s attempts=%s/3 elapsed=%ss category=%s exit=%s\n' \
       "$operation" "$EXPECTED_TARGET" "$attempt" "$((SECONDS - started))" "$category" "$status" >&2
