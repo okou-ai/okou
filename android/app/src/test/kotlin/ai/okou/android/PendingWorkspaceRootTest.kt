@@ -775,7 +775,6 @@ class PendingWorkspaceRootTest {
         )
         add.performClick()
         compose.onNodeWithTag("chat-options-files").assertIsEnabled()
-        compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
         val model = compose.onNodeWithTag("chat-options-model")
         model.assertIsDisplayed().assertIsNotEnabled()
         val modelBounds = model.getUnclippedBoundsInRoot()

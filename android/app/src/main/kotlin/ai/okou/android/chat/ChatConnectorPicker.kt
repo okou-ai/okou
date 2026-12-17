@@ -511,7 +511,6 @@ internal fun ChatConnectorOptionsButton(
         title = title,
         onDismiss = { close() },
         modifier = Modifier.testTag(if (showingModel) "model-picker" else "connector-sheet"),
-        pinActions = true,
         pageRetainedScroll = { entryPage ->
             when (entryPage) {
                 ChatOptionsSheetPage.Options -> optionsScroll

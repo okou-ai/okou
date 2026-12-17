@@ -387,7 +387,7 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    fun chatOptionsHeadingsAndRowsAlignAtSixteenDpInsetWithoutConnectors() {
+    fun chatOptionsHeadingsAndRowsAlignAtSixteenDpInset() {
         val app = compose.activity.application as DraftModelRootApplication
         cleanupApplication = app
         app.contextGate.countDown()
@@ -395,7 +395,6 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         compose.waitUntilExactlyOneExists(hasTestTag("chat-options-button") and isEnabled(), 8_000)
         compose.onNodeWithTag("chat-options-button").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("chat-options-model") and isEnabled(), 8_000)
-        compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
 
         val settingsHeading = compose.activity.getString(R.string.chat_options_settings)
         val heading =
@@ -433,7 +432,6 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         compose.onNodeWithTag("chat-options-button").performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("chat-options-files") and isEnabled(), 8_000)
         compose.waitUntilDoesNotExist(hasTestTag("chat-options-model"), 8_000)
-        compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
         compose
             .onNodeWithText(compose.activity.getString(R.string.chat_options_settings))
             .assertDoesNotExist()

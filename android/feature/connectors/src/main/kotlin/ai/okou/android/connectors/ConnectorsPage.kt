@@ -100,7 +100,6 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
-import kotlin.time.Instant
 
 data class ConnectorCatalogSections(
     val connected: List<ConnectorEntry>,
@@ -158,7 +157,6 @@ fun DirectConnectorDetailScreen(
     handleSystemBack: Boolean = true,
     state: ConnectorUiState =
         model?.uiState?.collectAsStateWithLifecycle()?.value ?: remember { ConnectorUiState() },
-    permissionTime: Instant? = null,
     close: () -> Unit,
 ) {
     val detailAnnouncements = remember(model) { PaneReadAnnouncements() }
@@ -194,7 +192,6 @@ fun DirectConnectorDetailScreen(
         detailAnnouncements = detailAnnouncements,
         actionsEnabled = actionsEnabled,
         startupRecovery = startupRecovery,
-        permissionTime = permissionTime,
         onBack = ::closeDetail,
         modifier =
             Modifier.fillMaxSize()
@@ -219,7 +216,6 @@ fun ConnectorDetailHost(
     startupRecovery: (@Composable () -> Unit)? = null,
     pendingPermissionExit: (() -> Unit)? = null,
     dismissPermissionExit: () -> Unit = {},
-    permissionTime: Instant? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
@@ -265,7 +261,7 @@ fun ConnectorDetailHost(
             val current = matchingState ?: ConnectorUiState()
             val now =
                 if (permissionsOpen) {
-                    permissionTime ?: rememberConnectorPermissionTime(current.permissionGrants.data)
+                    rememberConnectorPermissionTime(current.permissionGrants.data)
                 } else null
             val canApply = now?.let(current::permissionSavePlan) != null
             val guardedBack = canApply || current.permissionSave == ConnectorPermissionSave.Saving
@@ -830,31 +826,28 @@ fun ConnectorDirectoryRow(
     showDescription: Boolean,
     selected: Boolean,
     modifier: Modifier,
-    accountCount: Int = accounts.size,
     enabled: Boolean = true,
-    containerColor: Color = Color.Unspecified,
     segmented: SegmentedRowPosition? = null,
     topOffset: Dp = 0.dp,
     open: () -> Unit,
 ) {
-    val hasDescription = (showDescription || accountCount == 0) && entry.description.isNotBlank()
+    val hasDescription = (showDescription || accounts.isEmpty()) && entry.description.isNotBlank()
     WorkspaceToolDirectoryRow(
         title = entry.name,
         selected = selected,
         onClick = open,
         modifier = modifier,
         enabled = enabled,
-        containerColor = containerColor,
         segmented = segmented,
         topOffset = topOffset,
         leading = { ConnectorMark(entry.icon, 20.dp) },
         supportingContent =
-            if (hasDescription || accountCount > 0) {
+            if (hasDescription || accounts.isNotEmpty()) {
                 {
                     Column {
                         if (hasDescription)
                             Text(entry.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (accountCount > 0) ConnectorDirectoryStatus(accounts, accountCount)
+                        if (accounts.isNotEmpty()) ConnectorDirectoryStatus(accounts, accounts.size)
                     }
                 }
             } else null,
@@ -956,11 +949,7 @@ fun ConnectorNavigationRow(
 }
 
 @Composable
-fun ConnectorDirectorySkeleton(
-    recommended: Boolean,
-    containerColor: Color = Color.Unspecified,
-    segmented: Boolean = true,
-) {
+fun ConnectorDirectorySkeleton(recommended: Boolean) {
     val label = stringResource(R.string.connector_loading)
     val type = MaterialTheme.typography
     val count = 3
@@ -974,8 +963,7 @@ fun ConnectorDirectorySkeleton(
         repeat(count) { index ->
             WorkspaceToolDirectoryRowSkeleton(
                 modifier = Modifier.testTag("connector-directory-skeleton-row"),
-                containerColor = containerColor,
-                segmented = if (segmented) SegmentedRowPosition(index, count) else null,
+                segmented = SegmentedRowPosition(index, count),
                 topOffset = if (recommended) 0.dp else 8.dp,
                 supportingContent = {
                     WorkspaceToolDirectorySkeletonLine(

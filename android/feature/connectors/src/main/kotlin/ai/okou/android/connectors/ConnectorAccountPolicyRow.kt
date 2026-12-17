@@ -11,7 +11,6 @@ import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -39,7 +38,6 @@ fun ConnectorAccountPolicyRow(
     enabled: Boolean,
     update: (ConnectorAccountPolicyRequestPolicy) -> Unit,
     modifier: Modifier = Modifier,
-    identity: String? = null,
 ) {
     val remaining =
         policy?.expiresAt?.let { expiration ->
@@ -72,18 +70,10 @@ fun ConnectorAccountPolicyRow(
         showExpandIcon = policy != null,
         separatorBefore = policyChoices.lastIndex,
         supportingContent = {
-            Column {
-                if (identity != null) {
-                    Text(
-                        identity,
-                        color = if (policy == null) colors.onSurfaceVariant else Color.Unspecified,
-                    )
-                }
-                if (summary != null) Text(summary)
-                else {
-                    // Retain a text baseline so M3 computes the same line count while reading.
-                    Text("\u00A0", Modifier.clearAndSetSemantics {})
-                }
+            if (summary != null) Text(summary)
+            else {
+                // Retain a text baseline so M3 computes the same line count while reading.
+                Text("\u00A0", Modifier.clearAndSetSemantics {})
             }
         },
         items = { close ->
