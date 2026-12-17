@@ -136,6 +136,7 @@ private class OkouNavLayerState<T : Any>(
     var slideOverTopSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var slideOverUnderlaySceneKey by mutableStateOf<OkouSceneKey?>(null)
     var slideOverLeadingRightEdge by mutableStateOf(false)
+    var transitionFromSceneKey by mutableStateOf<OkouSceneKey?>(null)
     var lastEntryContentKeys: List<Any> = emptyList()
     var canSeekGesture: Boolean = true
     var hostLifecycleOwner by mutableStateOf(initialHostLifecycleOwner)
@@ -267,6 +268,7 @@ private class OkouDecoratedScene<T : Any>(
                 layerState.previewDurationMillis = OkouMotion.Medium1
                 layerState.slideOverTopSceneKey = null
                 layerState.slideOverUnderlaySceneKey = null
+                layerState.transitionFromSceneKey = null
                 layerState.routesBySceneKey.keys.retainAll(
                     setOfNotNull(layerState.currentSceneKey, layerState.previousSceneKey),
                 )
@@ -275,7 +277,12 @@ private class OkouDecoratedScene<T : Any>(
         val previewActive =
             layerState.dragging || layerState.previewSceneKey == layerState.currentSceneKey
         val isUnderlay = isPrevious && previewActive
-        val isExiting = !isCurrent && !isUnderlay
+        val isSupersededExiting =
+            !isCurrent &&
+                !isUnderlay &&
+                sceneKey != layerState.transitionFromSceneKey &&
+                !(previewActive && sceneKey == layerState.previewTargetSceneKey)
+        val isExiting = !isCurrent && !isUnderlay && !isSupersededExiting
         // Drive predictive slide-over, underlay parallax, and scrim as eager transition animations
         // with edge-invariant targets so seeking never hits DeferredAnimation delay
         // desynchronization on edge changes or repeat drags after cancel.
@@ -378,6 +385,10 @@ private class OkouDecoratedScene<T : Any>(
 
         val layerModifier =
             when {
+                // AnimatedContent retains older exiting scenes until the active transition settles;
+                // suppress superseded scenes so a stale underlay or interrupted predictive top
+                // never paints over the newly entering destination.
+                isSupersededExiting -> Modifier.drawWithContent {}
                 predictiveTopProgress != null ->
                     Modifier.drawBehind {
                         if (!layerState.dragging || layerState.dragProgress > 0f) {
@@ -655,6 +666,7 @@ fun <T : Any> OkouNavDisplay(
         layerState.recordSceneTransition(fromKey = null, toKey = currentSceneKey, below = false)
     } else if (previousSceneKeyBeforeChange != currentSceneKey) {
         layerState.settledSceneKey = null
+        layerState.transitionFromSceneKey = previousSceneKeyBeforeChange
         val targetAboveInitial =
             layerState.recordSceneTransition(
                 fromKey = previousSceneKeyBeforeChange,

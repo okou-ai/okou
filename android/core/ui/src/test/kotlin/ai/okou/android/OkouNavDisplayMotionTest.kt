@@ -519,6 +519,107 @@ internal class OkouNavDisplayMotionTest {
         }
     }
 
+    @Test
+    fun popInterruptingNonPrefixPopSuppressesSupersededUnderlay() {
+        backStack = listOf(1, 2)
+        render()
+        compose.onNodeWithTag("motion-page-2").assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            // Non-prefix pop [1, 2] -> [0, 1] places page 1 above page 2, leaving page 2 as an
+            // opaque parallaxing underlay.
+            compose.runOnIdle {
+                backStack = listOf(0, 1)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("motion-page-1").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(48)
+
+            // Interrupt with prefix pop [0, 1] -> [0]; page 0 sits below page 2 in NavDisplay's
+            // z-order, so superseded page 2 must stay suppressed instead of painting over page 0.
+            compose.runOnIdle {
+                backStack = listOf(0)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("motion-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(64)
+            val midFrame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            val midY = midFrame.height / 2
+            val leftMid = midFrame[(midFrame.width * 0.35f).toInt(), midY]
+            assertTrue(
+                "Expected red page 0 under exiting blue page 1 without green page 2 ghost, " +
+                    "saw $leftMid",
+                leftMid.red > 0.75f && leftMid.green < 0.05f && leftMid.blue < 0.05f,
+            )
+            assertEquals(Color.Blue, midFrame[(midFrame.width * 0.95f).toInt(), midY])
+
+            compose.mainClock.advanceTimeBy(256)
+            val endFrame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            assertEquals(Color.Red, endFrame[endFrame.width / 2, midY])
+            assertEquals(Color.Red, endFrame[(endFrame.width * 0.95f).toInt(), midY])
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun secondPopDuringPredictiveCommitSuppressesInterruptedTopPage() {
+        backStack = listOf(0, 1, 2)
+        render()
+        compose.onNodeWithTag("motion-page-2").assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f),
+                )
+                Snapshot.sendApplyNotifications()
+            }
+            repeat(3) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+            }
+            compose.runOnIdle {
+                backInput.backCompleted()
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+
+            // Trigger a second pop before page 2 finishes its predictive commit; page 2 uses
+            // ExitTransition.None and must not snap back to x = 0 over page 1 and page 0.
+            compose.runOnIdle {
+                backStack = listOf(0)
+                Snapshot.sendApplyNotifications()
+            }
+            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
+                compose.onAllNodesWithTag("motion-page-0").fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(64)
+            val midFrame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            val midY = midFrame.height / 2
+            val leftMid = midFrame[(midFrame.width * 0.35f).toInt(), midY]
+            assertTrue(
+                "Expected red page 0 without green predictive page 2 snapping back, saw $leftMid",
+                leftMid.red > 0.75f && leftMid.green < 0.05f && leftMid.blue < 0.05f,
+            )
+            assertEquals(Color.Blue, midFrame[(midFrame.width * 0.95f).toInt(), midY])
+
+            compose.mainClock.advanceTimeBy(256)
+            val endFrame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            assertEquals(Color.Red, endFrame[endFrame.width / 2, midY])
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     private fun unclippedBounds(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
 
     private fun render() {
