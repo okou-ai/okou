@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -493,6 +494,71 @@ class PreviewChromePrimitivesTest {
         dismissAndVerifyCleared(saveFailedLabel)
     }
 
+    @Test
+    fun localPreviewExportCancelsInFlightOpenWithOnActiveKeyChange() {
+        val activeKey = mutableStateOf("first")
+        val openGate = CompletableDeferred<ArtifactOpenResult>()
+        var started = false
+        var cancelled = false
+        lateinit var export: LocalPreviewExport
+        compose.setContent {
+            InteractiveTheme {
+                val pickerTarget = remember { mutableStateOf<String?>(null) }
+                export =
+                    rememberLocalPreviewExport(
+                        activeKey = activeKey.value,
+                        pickerTarget = pickerTarget,
+                        feedbackKey = activeKey.value,
+                        writeSave = { _, _ -> ArtifactSaveResult.Saved },
+                        shouldReportShareFailure = { key -> key == activeKey.value },
+                    )
+                Box(Modifier.fillMaxSize()) {
+                    ViewerActionFeedbackOverlay(
+                        feedback =
+                            resolveViewerActionFeedback(
+                                sharing = export.isSharing(activeKey.value),
+                                saveResult = export.saveResultFor(activeKey.value),
+                                opening = export.isOpening(activeKey.value),
+                            ),
+                        snackbar = export.snackbar,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
+            }
+        }
+
+        val preparingLabel = str(MediaR.string.artifact_open_preparing)
+        compose.runOnIdle {
+            export.openWith("first") {
+                started = true
+                try {
+                    openGate.await()
+                } catch (e: CancellationException) {
+                    cancelled = true
+                    throw e
+                }
+            }
+        }
+        waitForText(preparingLabel)
+        compose.waitUntil(5_000) { started }
+        compose.runOnIdle {
+            assertTrue(export.isOpening("first"))
+            assertFalse(export.enabled)
+        }
+
+        // Switching activeKey cancels the in-flight open job and re-enables export on the new page.
+        compose.runOnIdle { activeKey.value = "second" }
+        compose.waitForIdle()
+        assertTrue(cancelled)
+        compose.onNodeWithText(preparingLabel).assertDoesNotExist()
+        compose.runOnIdle {
+            assertFalse(export.isOpening("first"))
+            assertFalse(export.isOpening("second"))
+            assertTrue(export.enabled)
+        }
+        compose.onNodeWithTag("artifact_action_feedback").assertDoesNotExist()
+    }
+
     @Composable
     private fun InteractiveTheme(
         interactive: Boolean = true,
@@ -556,6 +622,7 @@ class PreviewChromePrimitivesTest {
                                     resolveViewerActionFeedback(
                                         sharing = export.isSharing(activeKey),
                                         saveResult = export.saveResultFor(activeKey),
+                                        opening = export.isOpening(activeKey),
                                     ),
                                 snackbar = export.snackbar,
                                 modifier = bottom,

@@ -473,13 +473,15 @@ internal fun LocalFileViewer(
                         openOriginalFile(context, selectedSafeFilename, selectedMediaType) { copy ->
                             val targetFile = targetFileFor(openKey)
                             when {
-                                !currentCanAccess(openKey) -> ArtifactSaveResult.Denied
+                                openKey != currentSelectedKey || !currentCanAccess(openKey) ->
+                                    ArtifactSaveResult.Denied
                                 targetFile == null -> ArtifactSaveResult.Failed
                                 else -> {
                                     val copied =
                                         copyLocalFileToOutput(targetFile) { copy.outputStream() }
                                     when {
-                                        !currentCanAccess(openKey) -> ArtifactSaveResult.Denied
+                                        openKey != currentSelectedKey ||
+                                            !currentCanAccess(openKey) -> ArtifactSaveResult.Denied
                                         targetFileFor(openKey) == null -> ArtifactSaveResult.Failed
                                         else -> copied
                                     }

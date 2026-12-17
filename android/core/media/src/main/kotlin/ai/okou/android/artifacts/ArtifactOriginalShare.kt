@@ -53,7 +53,7 @@ private val externalOpenExtensionMimeTypes =
 private fun String.normalizedBaseMime(): String = substringBefore(';').trim().lowercase(Locale.ROOT)
 
 private fun String.normalizedExtension(): String {
-    val name = substringAfterLast('/').substringAfterLast('\\')
+    val name = substringAfterLast('/').substringAfterLast('\\').trim()
     val dot = name.lastIndexOf('.')
     return if (dot < 0 || dot == name.lastIndex) ""
     else name.substring(dot + 1).lowercase(Locale.ROOT)
@@ -113,7 +113,7 @@ private suspend fun <T> stageOriginalFile(
     var handedOff = false
     try {
         val name =
-            filename.substringAfterLast('/').substringAfterLast('\\').takeUnless {
+            filename.substringAfterLast('/').substringAfterLast('\\').trim().takeUnless {
                 it.isBlank() || it == "." || it == ".."
             } ?: "artifact"
         val extension =

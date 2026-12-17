@@ -300,28 +300,6 @@ internal fun ZipEntrySequenceScreen(
         remember(settledEntry.mimeType, settledEntry.filename) {
             normalizeExportMediaType(settledEntry.mimeType, settledEntry.filename)
         }
-    val openSettledExternally: (() -> Unit)? =
-        if (canExportSettled && canOpenOriginalExternally(exportMediaType, safeFilename)) {
-            {
-                val openKey = settledEntry.key
-                val openEntry = settledEntry
-                export.openWith(openKey) {
-                    openOriginalFile(context, safeFilename, exportMediaType) { copy ->
-                        if (!canExportEntryKey(openKey)) {
-                            ArtifactSaveResult.Denied
-                        } else {
-                            val written =
-                                streamZipEntryToExport(overlay, openEntry) { copy.outputStream() }
-                            if (!canExportEntryKey(openKey)) {
-                                ArtifactSaveResult.Denied
-                            } else {
-                                written
-                            }
-                        }
-                    }
-                }
-            }
-        } else null
     val settledPrepared =
         if (preparedKey == settledEntry.key) {
             preparedState
@@ -332,6 +310,33 @@ internal fun ZipEntrySequenceScreen(
                 else -> ZipEntryPrepared.Loading
             }
         }
+    val openSettledExternally: (() -> Unit)? =
+        if (
+            canExportSettled &&
+                settledPrepared != ZipEntryPrepared.Unsafe &&
+                settledPrepared != ZipEntryPrepared.Encrypted &&
+                canOpenOriginalExternally(exportMediaType, safeFilename)
+        ) {
+            {
+                val openKey = settledEntry.key
+                val openEntry = settledEntry
+                export.openWith(openKey) {
+                    openOriginalFile(context, safeFilename, exportMediaType) { copy ->
+                        if (openKey != currentSettledKey || !canExportEntryKey(openKey)) {
+                            ArtifactSaveResult.Denied
+                        } else {
+                            val written =
+                                streamZipEntryToExport(overlay, openEntry) { copy.outputStream() }
+                            if (openKey != currentSettledKey || !canExportEntryKey(openKey)) {
+                                ArtifactSaveResult.Denied
+                            } else {
+                                written
+                            }
+                        }
+                    }
+                }
+            }
+        } else null
     val settledUsesFullViewport =
         settledEntry.usesFullViewport &&
             (settledPrepared is ZipEntryPrepared.FileReady ||

@@ -28,7 +28,9 @@ import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -259,9 +261,17 @@ fun rememberLocalPreviewExport(
     val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     var sharingKey by remember { mutableStateOf<String?>(null) }
     var openingKey by remember { mutableStateOf<String?>(null) }
+    var openingJob by remember { mutableStateOf<Job?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
     LaunchedEffect(feedbackKey) {
         if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
+    }
+    LaunchedEffect(activeKey) {
+        if (openingKey != null && openingKey != activeKey) {
+            openingJob?.cancel()
+            openingJob = null
+            openingKey = null
+        }
     }
 
     val currentActionFailures by rememberUpdatedState(actionFailures)
@@ -349,18 +359,25 @@ fun rememberLocalPreviewExport(
                 currentCopyResult.value = null
                 currentActionFailures.clear()
                 openingKey = key
-                scope.launch {
-                    val outcome =
-                        try {
-                            executeExportOpen(performOpen)
-                        } finally {
-                            openingKey = null
+                lateinit var launchedJob: Job
+                launchedJob =
+                    scope.launch(start = CoroutineStart.LAZY) {
+                        val outcome =
+                            try {
+                                executeExportOpen(performOpen)
+                            } finally {
+                                if (openingJob === launchedJob) {
+                                    openingJob = null
+                                    openingKey = null
+                                }
+                            }
+                        val message = outcome.toOpenFailureMessageRes()
+                        if (message != null && currentShouldReportShareFailure(key)) {
+                            reportFailure(message)
                         }
-                    val message = outcome.toOpenFailureMessageRes()
-                    if (message != null && currentShouldReportShareFailure(key)) {
-                        reportFailure(message)
                     }
-                }
+                openingJob = launchedJob
+                launchedJob.start()
             }
         },
         feedbackAction = { notice ->
