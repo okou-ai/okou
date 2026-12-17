@@ -57,7 +57,7 @@ enum class RelatedChatReadFailure {
     AccessLost,
 }
 
-@Serializable internal data class WorkflowResource(val id: String, val title: String)
+@Serializable data class WorkflowResource(val id: String, val title: String)
 
 @Serializable
 data class ConfirmedWorkflowResources(
