@@ -205,10 +205,7 @@ export const prepareWorkflowAttachments$ = command(
       const completion = await settle(
         get(
           completeMultipartS3Upload(
-            bucket,
-            objectKey,
-            uploadId,
-            [part.value],
+            { bucket, key: objectKey, uploadId, parts: [part.value] },
             signal,
           ),
         ),

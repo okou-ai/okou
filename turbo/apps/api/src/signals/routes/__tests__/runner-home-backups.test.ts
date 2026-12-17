@@ -2,7 +2,11 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   GetObjectCommand,
   HeadObjectCommand,
-  PutObjectCommand,
+  CreateMultipartUploadCommand,
+  UploadPartCommand,
+  CompleteMultipartUploadCommand,
+  AbortMultipartUploadCommand,
+  DeleteObjectsCommand,
 } from "@aws-sdk/client-s3";
 import {
   runnerHomeBackupsContract,
@@ -14,6 +18,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+  TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
@@ -59,13 +64,167 @@ function access(body: HomeBackupRequest) {
 
 function revokeDuringStorageRequest() {
   const storage = context.mocks.s3.send.getMockImplementation()!;
-  context.mocks.s3.send.mockImplementationOnce(async (command) => {
-    const response = await storage(command);
+  context.mocks.s3.send.mockImplementationOnce((command) => {
+    expect(command).toBeInstanceOf(HeadObjectCommand);
     context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValueOnce(
       { data: [] },
     );
-    return response;
+    return storage(command);
   });
+}
+
+function homeStorage(key: string) {
+  const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
+  chat.chatCallbacks.acceptChatObjectStorage();
+  const other = context.mocks.s3.send.getMockImplementation()!;
+  const uploads = new Map<
+    string,
+    {
+      metadata: Record<string, string>;
+      parts: Map<number, { etag: string; bytes: number }>;
+    }
+  >();
+  const signed = new Map<string, UploadPartCommand["input"]>();
+  const downloads: GetObjectCommand["input"][] = [];
+  const completions: CompleteMultipartUploadCommand["input"][] = [];
+  const deletedKeys: string[] = [];
+  let stored:
+    | { ETag: string; Metadata: Record<string, string>; ContentLength: number }
+    | undefined;
+  context.mocks.s3.getSignedUrl.mockImplementation(
+    (_client, command, options) => {
+      if (command instanceof UploadPartCommand && command.input.Key === key) {
+        expect(command.input.Bucket).toBe(bucket);
+        expect(options).toMatchObject({
+          expiresIn: 60,
+          unhoistableHeaders: new Set(["x-amz-checksum-sha256"]),
+          signableHeaders: new Set(["content-length"]),
+        });
+        const url = `https://r2.example.com/${randomUUID()}`;
+        signed.set(url, command.input);
+        return Promise.resolve(url);
+      }
+      if (command instanceof GetObjectCommand && command.input.Key === key) {
+        expect(options).toMatchObject({
+          expiresIn: 60,
+          signableHeaders: new Set(["if-match"]),
+        });
+        downloads.push(command.input);
+      }
+      return Promise.resolve(apiTestS3PresignedUrl(command));
+    },
+  );
+
+  function complete(input: CompleteMultipartUploadCommand["input"]) {
+    expect(input).toMatchObject({ Bucket: bucket, Key: key });
+    completions.push(input);
+    const id = input.UploadId ?? "";
+    const upload = uploads.get(id);
+    if (!upload) {
+      throw Object.assign(new Error("gone"), { name: "NoSuchUpload" });
+    }
+    if (
+      (input.IfNoneMatch === "*" && stored) ||
+      (input.IfMatch && stored?.ETag !== input.IfMatch)
+    ) {
+      uploads.delete(id);
+      throw Object.assign(new Error("changed"), {
+        name: "PreconditionFailed",
+      });
+    }
+    let size = 0;
+    for (const part of input.MultipartUpload?.Parts ?? []) {
+      const data = upload.parts.get(part.PartNumber ?? 0);
+      if (!data || data.etag !== part.ETag) {
+        throw Object.assign(new Error("incomplete"), { name: "InvalidPart" });
+      }
+      size += data.bytes;
+    }
+    uploads.delete(id);
+    stored = {
+      ETag: `"${createHash("sha256").update(JSON.stringify(input.MultipartUpload?.Parts)).digest("hex")}"`,
+      Metadata: upload.metadata,
+      ContentLength: size,
+    };
+    return { ETag: stored.ETag };
+  }
+  context.mocks.s3.send.mockImplementation(async (cmd) => {
+    if (cmd instanceof CreateMultipartUploadCommand) {
+      expect(cmd.input).toMatchObject({
+        Bucket: bucket,
+        Key: key,
+        ContentType: "application/zstd",
+      });
+      const uploadId = randomUUID();
+      uploads.set(uploadId, {
+        metadata: cmd.input.Metadata ?? {},
+        parts: new Map(),
+      });
+      return { UploadId: uploadId };
+    }
+    if (cmd instanceof HeadObjectCommand && cmd.input.Key === key) {
+      expect(cmd.input.Bucket).toBe(bucket);
+      if (!stored) {
+        throw Object.assign(new Error("missing"), { name: "NotFound" });
+      }
+      return { ...stored, LastModified: new Date("2020-01-01T00:00:00Z") };
+    }
+    if (cmd instanceof CompleteMultipartUploadCommand) {
+      return complete(cmd.input);
+    }
+    if (
+      cmd instanceof DeleteObjectsCommand &&
+      cmd.input.Delete?.Objects?.some((item) => {
+        return item.Key === key;
+      })
+    ) {
+      expect(cmd.input).toMatchObject({
+        Bucket: bucket,
+        Delete: { Objects: [{ Key: key }] },
+      });
+      deletedKeys.push(key);
+      stored = undefined;
+      return {};
+    }
+    if (cmd instanceof AbortMultipartUploadCommand) {
+      uploads.delete(cmd.input.UploadId ?? "");
+      return {};
+    }
+    return await other(cmd);
+  });
+  return {
+    completions,
+    downloads,
+    deletedKeys,
+    current: () => {
+      return stored;
+    },
+    stage(
+      url: string,
+      partNumber: number,
+      data: Buffer,
+      headers: Record<string, string>,
+    ) {
+      const part = signed.get(url);
+      const upload = uploads.get(part?.UploadId ?? "");
+      if (!part || !upload) {
+        throw new Error("No signed upload");
+      }
+      const digest = createHash("sha256").update(data).digest("base64");
+      expect(part).toMatchObject({
+        PartNumber: partNumber,
+        ContentLength: data.length,
+        ChecksumSHA256: digest,
+      });
+      expect(headers).toStrictEqual({
+        "content-length": String(data.length),
+        "x-amz-checksum-sha256": digest,
+      });
+      const etag = `"${digest}"`;
+      upload.parts.set(partNumber, { bytes: data.length, etag });
+      return etag;
+    },
+  };
 }
 
 async function completedHome(entitled: EntitledChatActor) {
@@ -86,75 +245,81 @@ async function completedHome(entitled: EntitledChatActor) {
   );
   await flushWaitUntilForTest();
 
-  const storage = chat.chatCallbacks.acceptChatObjectStorage();
-  const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
-  const prefix = `home-backups/v1/${orgId}/${actor.userId}/${threadId}/${runId}/`;
-  const generation = {
+  const key = `home-backups/${orgId}/${actor.userId}/${threadId}.tar.zst`;
+  const storage = homeStorage(key);
+  const producer = {
     threadId,
     sourceRunId: runId,
     profile,
     reuseKey: `thread:${threadId}`,
+    runnerId,
+    heartbeatGeneration,
   };
-  const producer = { ...generation, runnerId, heartbeatGeneration };
-  const prepare = { action: "prepare", ...producer, archive } as const;
+  const prepare = {
+    action: "prepare" as const,
+    ...producer,
+    archive,
+    parts: [{ bytes: bytes.length, sha256: archive.compressedSha256 }],
+  };
   const ownerIds = { userId: actor.userId, orgId };
-  const signed = new Map<string, PutObjectCommand["input"]>();
-  context.mocks.s3.getSignedUrl.mockImplementation((_client, command) => {
-    if (
-      command instanceof PutObjectCommand &&
-      command.input.Key?.startsWith(prefix)
-    ) {
-      const url = `https://r2.example.com/${randomUUID()}`;
-      signed.set(url, command.input);
-      return Promise.resolve(url);
-    }
-    return Promise.resolve(apiTestS3PresignedUrl(command));
-  });
-
-  async function upload(kind: "session" | "full" = "full") {
-    const descriptor = { ...archive, kind };
+  async function upload(
+    kind: "session" | "full" = "full",
+    source = producer,
+    chunks = [Buffer.from(source.sourceRunId)],
+  ) {
+    const parts = chunks.map((chunk) => {
+      return {
+        bytes: chunk.length,
+        sha256: createHash("sha256").update(chunk).digest("hex"),
+      };
+    });
+    const descriptor = {
+      ...archive,
+      kind,
+      compressedBytes: chunks.reduce((size, chunk) => {
+        return size + chunk.length;
+      }, 0),
+      compressedSha256: createHash("sha256")
+        .update(Buffer.concat(chunks))
+        .digest("hex"),
+    };
     const grant = await accept(
-      access({ ...prepare, archive: descriptor }),
+      access({ action: "prepare", ...source, archive: descriptor, parts }),
       [200],
     );
     if (grant.body.action !== "prepare") {
-      throw new Error("Expected an upload grant");
+      throw new Error("Expected upload grant");
     }
-    const { attemptId, url, headers } = grant.body;
-    const key = `${prefix}${attemptId}.tar.zst`;
-    const put = signed.get(url);
-    expect(put).toMatchObject({
-      Key: key,
-      Bucket: bucket,
-      ContentLength: bytes.length,
-      IfNoneMatch: "*",
-      ChecksumSHA256: createHash("sha256").update(bytes).digest("base64"),
-      Metadata: { "home-backup": headers["x-amz-meta-home-backup"] },
+    const { attemptId, uploadToken, parts: signed } = grant.body;
+    expect(signed).toHaveLength(parts.length);
+    const partEtags = parts.map((p) => {
+      return `"${Buffer.from(p.sha256, "hex").toString("base64")}"`;
     });
     return {
+      attemptId,
       key,
-      commit: {
-        action: "commit",
-        ...producer,
-        attemptId,
-        archive: descriptor,
-      } as const,
+      descriptor,
+      commit: { action: "commit" as const, ...source, uploadToken, partEtags },
       finish() {
-        storage.addObject({
-          key,
-          bucket,
-          body: bytes,
-          size: bytes.length,
-          metadata: put?.Metadata,
-          lastModified: new Date("2020-01-01T00:00:00Z"),
-        });
+        for (const [i, part] of signed.entries()) {
+          const chunk = chunks[i];
+          if (!chunk) {
+            throw new Error("Unexpected part");
+          }
+          expect(storage.stage(part.url, i + 1, chunk, part.headers)).toBe(
+            partEtags[i],
+          );
+        }
       },
     };
   }
 
-  async function startReader() {
+  async function startReader(source = producer) {
     await runs.registerDirectRunner(runnerGroup, {
-      runnerIdentity: { runnerId, heartbeatGeneration },
+      runnerIdentity: {
+        runnerId: source.runnerId,
+        heartbeatGeneration: source.heartbeatGeneration,
+      },
       heartbeat: { snapshotSequence: 2, ingressServiceActive: false },
     });
     const reader = await runs.registerDirectRunner(runnerGroup);
@@ -165,7 +330,10 @@ async function completedHome(entitled: EntitledChatActor) {
     const execution = await owner.executionInput(next.runId);
     return {
       action: "read",
-      ...generation,
+      threadId,
+      profile: source.profile,
+      reuseKey: source.reuseKey,
+      sourceRunId: source.sourceRunId,
       ...ownerIds,
       ...reader,
       runId: execution.runId,
@@ -174,13 +342,25 @@ async function completedHome(entitled: EntitledChatActor) {
   }
 
   async function completeReader(id: string) {
-    const { executionContext: next } = runs.dispatchedRun(id);
+    const {
+      executionContext: next,
+      runnerId: nextId,
+      heartbeatGeneration: nextGeneration,
+      profile: nextProfile,
+    } = runs.dispatchedRun(id);
     await chat.webhooks.requestAgentComplete(
       { runId: id, exitCode: 0, completion: {} },
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
     );
     await flushWaitUntilForTest();
+    return {
+      ...producer,
+      sourceRunId: id,
+      runnerId: nextId,
+      heartbeatGeneration: nextGeneration,
+      profile: nextProfile,
+    };
   }
 
   return {
@@ -190,10 +370,31 @@ async function completedHome(entitled: EntitledChatActor) {
     completeReader,
     storage,
     sandboxToken,
-    prefix,
+    key,
     async remove() {
       await chat.chat.deleteThread(actor, threadId);
       await flushWaitUntilForTest();
+    },
+  };
+}
+
+function pauseCompletion() {
+  const storage = context.mocks.s3.send.getMockImplementation()!;
+  const started = createDeferredPromise<void>(context.signal);
+  const resume = createDeferredPromise<void>(context.signal);
+  let pending = true;
+  context.mocks.s3.send.mockImplementation(async (cmd) => {
+    if (pending && cmd instanceof CompleteMultipartUploadCommand) {
+      pending = false;
+      started.resolve();
+      await resume.promise;
+    }
+    return storage(cmd);
+  });
+  return {
+    started: started.promise,
+    resume: () => {
+      resume.resolve();
     },
   };
 }
@@ -220,11 +421,17 @@ describe("Runner Home backups", () => {
       if (result.body.action !== "read") {
         throw new Error("Expected a download grant");
       }
-      expect(result.body.manifest).toMatchObject({
+      expect(result.body.metadata).toMatchObject({
         version: 1,
-        archive,
-        attemptId: first.commit.attemptId,
+        archive: first.descriptor,
+        attemptId: first.attemptId,
       });
+      const ifMatch = home.storage.current()?.ETag;
+      expect(ifMatch).toBeDefined();
+      expect(result.body.headers).toStrictEqual({ "if-match": ifMatch });
+      expect(home.storage.downloads).toMatchObject([
+        { Key: first.key, IfMatch: ifMatch },
+      ]);
       expect(new URL(result.body.url).searchParams.get("object")).toBe(
         `${env("R2_USER_STORAGES_BUCKET_NAME")}/${first.key}`,
       );
@@ -251,11 +458,15 @@ describe("Runner Home backups", () => {
       await accept(access(first.commit), [404]);
       first.finish();
       await accept(
-        access({ ...first.commit, archive: { ...archive, kind: "session" } }),
+        access({
+          ...first.commit,
+          uploadToken: first.commit.uploadToken + "x",
+        }),
         [404],
       );
       await accept(access(first.commit), [200]);
       await accept(access(first.commit), [200]);
+      expect(home.storage.completions.at(-1)?.IfNoneMatch).toBe("*");
       const competing = await home.upload("session");
       competing.finish();
       await accept(access(competing.commit), [409]);
@@ -263,7 +474,7 @@ describe("Runner Home backups", () => {
       const winner = await accept(access(read), [200]);
       expect(winner.body).toMatchObject({
         action: "read",
-        manifest: { attemptId: first.commit.attemptId },
+        metadata: { attemptId: first.attemptId },
       });
       await home.completeReader(read.runId);
       await accept(access(first.commit), [404]);
@@ -272,7 +483,7 @@ describe("Runner Home backups", () => {
   );
 
   it(
-    "leaves the generation available if membership is revoked while verifying the upload",
+    "leaves the generation available if membership is revoked while checking the destination",
     {
       timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
     },
@@ -282,18 +493,19 @@ describe("Runner Home backups", () => {
       first.finish();
       revokeDuringStorageRequest();
       await accept(access(first.commit), [404]);
+      expect(home.storage.completions).toHaveLength(0);
 
       const next = await home.upload();
       next.finish();
       const committed = await accept(access(next.commit), [200]);
       expect(committed.body).toMatchObject({
-        attemptId: next.commit.attemptId,
+        attemptId: next.attemptId,
       });
     },
   );
 
   it(
-    "withholds the download grant if membership is revoked during the manifest read",
+    "withholds the download grant if membership is revoked while reading object metadata",
     {
       timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
     },
@@ -350,10 +562,89 @@ describe("Runner Home backups", () => {
   );
 
   it(
-    "treats an absent manifest, corrupt data and lifecycle removal as misses",
-    {
-      timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+    "the third Run can read the replacement only after its own predecessor commits",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const home = await completedHome(entitled);
+      const first = await home.upload();
+      first.finish();
+      await accept(access(first.commit), [200]);
+      const read = await home.startReader();
+      await accept(access(read), [200]);
+      const previous = home.storage.downloads[0]?.IfMatch;
+      const producer = await home.completeReader(read.runId);
+      const second = await home.upload("session", producer);
+      second.finish();
+      await accept(
+        access({ ...second.commit, uploadToken: first.commit.uploadToken }),
+        [404],
+      );
+      const third = await home.startReader(producer);
+      await accept(access(third), [404]);
+      expect(home.storage.downloads).toHaveLength(1);
+      expect(home.storage.current()?.ETag).toBe(previous);
+      await accept(access(second.commit), [200]);
+      expect(home.storage.completions).toMatchObject([
+        { Key: home.key, IfNoneMatch: "*" },
+        { Key: home.key, IfMatch: previous },
+      ]);
+      expect(home.storage.current()?.ETag).not.toBe(previous);
+      const restored = await accept(access(third), [200]);
+      expect(restored.body).toMatchObject({
+        metadata: {
+          attemptId: second.attemptId,
+          scope: { sourceRunId: read.runId },
+          archive: second.descriptor,
+        },
+        headers: { "if-match": home.storage.current()?.ETag },
+      });
+      await accept(access(first.commit), [404]);
+      await accept(access(second.commit), [200]);
+      expect(home.storage.deletedKeys).toStrictEqual([]);
     },
+  );
+
+  it(
+    "signs each part and rejects incomplete or reordered receipts",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const home = await completedHome(entitled);
+      await accept(
+        access({
+          ...home.prepare,
+          parts: [{ bytes: 1, sha256: archive.compressedSha256 }],
+        }),
+        [400],
+      );
+      const file = await home.upload("full", undefined, [
+        Buffer.alloc(5 * 1024 * 1024),
+        bytes,
+      ]);
+      file.finish();
+      await accept(
+        access({
+          ...file.commit,
+          partEtags: file.commit.partEtags.slice(0, 1),
+        }),
+        [404],
+      );
+      await accept(
+        access({
+          ...file.commit,
+          partEtags: [...file.commit.partEtags].reverse(),
+        }),
+        [404],
+      );
+      await accept(access(file.commit), [200]);
+      expect(home.storage.current()?.ContentLength).toBe(
+        file.descriptor.compressedBytes,
+      );
+    },
+  );
+
+  it(
+    "treats a staged upload, corrupt metadata and lifecycle removal as misses",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const home = await completedHome(entitled);
       const file = await home.upload("session");
@@ -362,83 +653,87 @@ describe("Runner Home backups", () => {
       await accept(access(read), [404]);
       await accept(access(file.commit), [200]);
       await accept(access(read), [200]);
-      const storage = context.mocks.s3.send.getMockImplementation()!;
-      context.mocks.s3.send.mockImplementationOnce((command) => {
-        expect(command).toBeInstanceOf(GetObjectCommand);
-        return Promise.resolve({
-          ContentLength: 1,
-          Body: {
-            async *[Symbol.asyncIterator]() {
-              yield Buffer.from("{");
-            },
-          },
-        });
+      const head = home.storage.current();
+      context.mocks.s3.send.mockResolvedValueOnce({
+        ...head,
+        Metadata: { "home-backup": "!" },
       });
       await accept(access(read), [404]);
-      let removed = false;
-      context.mocks.s3.send.mockImplementation(async (command) => {
-        if (
-          command instanceof HeadObjectCommand &&
-          command.input.Key === file.key
-        ) {
-          if (removed) {
-            throw Object.assign(new Error("Removed by lifecycle"), {
-              name: "NotFound",
-            });
-          }
-          const head = await storage(command);
-          if (!head || typeof head !== "object") {
-            throw new Error("Expected the stored object");
-          }
-          return { ...head, ETag: '"changed"' };
-        }
-        return storage(command);
+      context.mocks.s3.send.mockResolvedValueOnce({
+        ...head,
+        ContentLength: 1,
       });
       await accept(access(read), [404]);
-      removed = true;
+      context.mocks.s3.send.mockRejectedValueOnce(
+        Object.assign(new Error("expired"), { name: "NotFound" }),
+      );
       await accept(access(read), [404]);
       await home.remove();
       await accept(access(read), [404]);
-      expect(home.storage.deletedKeys).toContain(file.key);
+      expect(home.storage.downloads).toHaveLength(1);
+      expect(home.storage.deletedKeys).toStrictEqual([home.key]);
+      expect(home.storage.current()).toBeUndefined();
     },
   );
 
   it(
-    "deletion wins over manifest publication and a late upload cannot be committed",
-    {
-      timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+    "recognizes an identical retry that consumed the same multipart upload",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const home = await completedHome(entitled);
+      const file = await home.upload();
+      file.finish();
+      const gate = pauseCompletion();
+      const pending = access(file.commit);
+      await gate.started;
+      await accept(access(file.commit), [200]).finally(gate.resume);
+      const retried = await accept(pending, [200]);
+      expect(retried.body).toStrictEqual({
+        action: "commit",
+        attemptId: file.attemptId,
+      });
     },
+  );
+  it(
+    "a late completion cannot replace a newer Run on the same key",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const home = await completedHome(entitled);
+      const first = await home.upload();
+      first.finish();
+      const gate = pauseCompletion();
+      const pending = access(first.commit);
+      await gate.started;
+      const read = await home.startReader();
+      const producer = await home.completeReader(read.runId);
+      const next = await home.upload("session", producer);
+      next.finish();
+      await accept(access(next.commit), [200]).finally(gate.resume);
+      await accept(pending, [409]);
+      await accept(access(next.commit), [200]);
+      expect(home.storage.deletedKeys).toStrictEqual([]);
+    },
+  );
+
+  it(
+    "deletion wins while R2 completes the object and a late part cannot publish it",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const home = await completedHome(entitled);
       const file = await home.upload();
       const late = await home.upload();
       file.finish();
-      const storage = context.mocks.s3.send.getMockImplementation()!;
-      const started = createDeferredPromise<void>(context.signal);
-      const resume = createDeferredPromise<void>(context.signal);
-      const manifest = `${home.prefix}manifest.json`;
-      context.mocks.s3.send.mockImplementation(async (command) => {
-        if (
-          command instanceof PutObjectCommand &&
-          command.input.Key === manifest
-        ) {
-          started.resolve();
-          await resume.promise;
-        }
-        return storage(command);
-      });
+      const gate = pauseCompletion();
       const pending = access(file.commit);
-      await started.promise;
-      await home.remove().finally(() => {
-        resume.resolve();
-      });
+      await gate.started;
+      await home.remove().finally(gate.resume);
       await accept(pending, [404]);
-      expect(home.storage.deletedKeys).toStrictEqual(
-        expect.arrayContaining([file.key, manifest]),
-      );
+      expect(home.storage.current()).toBeUndefined();
+      expect(home.storage.deletedKeys).toStrictEqual([home.key, home.key]);
       late.finish();
       await accept(access(late.commit), [404]);
       await accept(access(home.prepare), [404]);
+      expect(home.storage.current()).toBeUndefined();
     },
   );
 });

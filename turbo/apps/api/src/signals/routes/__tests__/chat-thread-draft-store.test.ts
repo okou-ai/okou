@@ -211,7 +211,7 @@ describe("thread drafts", () => {
     );
     await expect(draftThreadIds(owner)).resolves.toContain(threadId);
 
-    createRouteMocks(context).s3.listObjects([]);
+    context.mocks.s3.send.mockResolvedValue({});
     await accept(
       threadsClient(owner)(chatThreadByIdContract).delete({
         headers: sessionHeaders,

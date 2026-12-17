@@ -1,4 +1,5 @@
 import {
+  array,
   discriminatedUnion,
   literal,
   number,
@@ -52,22 +53,39 @@ export const homeBackupScopeSchema = object({
   runnerGroup: runnerGroupSchema,
 }).strict();
 
-export const homeBackupManifestSchema = object({
+export const homeBackupMetadataSchema = object({
   version: literal(1),
   scope: homeBackupScopeSchema,
   attemptId: uuid(),
   archive,
-  etag: string().min(1).max(128),
 }).strict();
 
+// The Runner submits parts in order and returns their ETags in that order.
+// A single part uses the same publication protocol as a large archive.
+const part = object({
+  bytes: number()
+    .int()
+    .positive()
+    .max(5 * 1024 ** 3),
+  sha256,
+}).strict();
+const grant = object({
+  url: url(),
+  headers: record(string(), string()),
+});
 const request = { ...generation, ...processIdentity };
 const body = discriminatedUnion("action", [
-  object({ action: literal("prepare"), ...request, archive }).strict(),
+  object({
+    action: literal("prepare"),
+    ...request,
+    archive,
+    parts: array(part).min(1).max(1000),
+  }).strict(),
   object({
     action: literal("commit"),
     ...request,
-    archive,
-    attemptId: uuid(),
+    uploadToken: string().min(1).max(8192),
+    partEtags: array(string().min(1).max(128)).min(1).max(1000),
   }).strict(),
   object({
     action: literal("read"),
@@ -80,7 +98,7 @@ const body = discriminatedUnion("action", [
 
 export type HomeBackupRequest = zInfer<typeof body>;
 export type HomeBackupScope = zInfer<typeof homeBackupScopeSchema>;
-export type HomeBackupManifest = zInfer<typeof homeBackupManifestSchema>;
+export type HomeBackupMetadata = zInfer<typeof homeBackupMetadataSchema>;
 
 export const runnerHomeBackupsContract = initContract().router({
   access: {
@@ -93,14 +111,14 @@ export const runnerHomeBackupsContract = initContract().router({
         object({
           action: literal("prepare"),
           attemptId: uuid(),
-          url: url(),
-          headers: record(string(), string()),
+          uploadToken: string(),
+          parts: array(grant),
         }),
         object({ action: literal("commit"), attemptId: uuid() }),
         object({
           action: literal("read"),
-          manifest: homeBackupManifestSchema,
-          url: url(),
+          metadata: homeBackupMetadataSchema,
+          ...grant.shape,
         }),
       ]),
       400: apiErrorSchema,
@@ -109,7 +127,6 @@ export const runnerHomeBackupsContract = initContract().router({
       409: apiErrorSchema,
       500: apiErrorSchema,
     },
-    summary:
-      "Authorize one private backup of the expected Thread Home generation",
+    summary: "Publish or read the single private Home backup for a Thread",
   },
 });

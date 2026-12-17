@@ -1116,6 +1116,11 @@ export function generatePresignedUploadPartUrl(
   key: string,
   uploadId: string,
   partNumber: number,
+  options?: {
+    readonly expiresInSeconds: number;
+    readonly contentLength: number;
+    readonly checksumSha256: string;
+  },
 ): Computed<Promise<string>> {
   return computed((get): Promise<string> => {
     const client = get(s3ClientForBucket(bucket, true));
@@ -1126,8 +1131,18 @@ export function generatePresignedUploadPartUrl(
         Key: key,
         UploadId: uploadId,
         PartNumber: partNumber,
+        ContentLength: options?.contentLength,
+        ChecksumSHA256: options?.checksumSha256,
       }),
-      { expiresIn: PRESIGNED_URL_TTL_SECONDS },
+      {
+        expiresIn: options?.expiresInSeconds ?? PRESIGNED_URL_TTL_SECONDS,
+        ...(options
+          ? {
+              signableHeaders: new Set(["content-length"]),
+              unhoistableHeaders: new Set(["x-amz-checksum-sha256"]),
+            }
+          : {}),
+      },
     );
   });
 }
@@ -1221,19 +1236,28 @@ export function tryListMultipartS3Parts(
 }
 
 export function completeMultipartS3Upload(
-  bucket: string,
-  key: string,
-  uploadId: string,
-  parts: readonly MultipartS3Part[],
+  args: {
+    readonly bucket: string;
+    readonly key: string;
+    readonly uploadId: string;
+    readonly parts: readonly MultipartS3Part[];
+    /** Omit for unconditional writes. null requires an absent destination. */
+    readonly expectedEtag?: string | null;
+  },
   signal?: AbortSignal,
 ): Computed<Promise<void>> {
   return computed(async (get): Promise<void> => {
+    const { bucket, key, uploadId, parts, expectedEtag } = args;
     const client = get(s3ClientForBucket(bucket));
     await client.send(
       new CompleteMultipartUploadCommand({
         Bucket: bucket,
         Key: key,
         UploadId: uploadId,
+        // R2 evaluates the destination condition atomically at completion.
+        // A condition on CreateMultipartUpload alone cannot fence replacements.
+        IfMatch: expectedEtag ?? undefined,
+        IfNoneMatch: expectedEtag === null ? "*" : undefined,
         MultipartUpload: {
           Parts: parts.map((part) => {
             return { ETag: part.etag, PartNumber: part.partNumber };
@@ -1421,6 +1445,7 @@ function signPresignedGetUrl(
   key: string,
   options?: {
     readonly expiresInSeconds?: number;
+    readonly ifMatch?: string;
     readonly filename?: string;
     readonly responseCacheControl?: string;
     readonly signingDate?: Date;
@@ -1429,6 +1454,7 @@ function signPresignedGetUrl(
   const command = new GetObjectCommand({
     Bucket: bucket,
     Key: key,
+    IfMatch: options?.ifMatch,
     ...(options?.responseCacheControl
       ? { ResponseCacheControl: options.responseCacheControl }
       : {}),
@@ -1444,6 +1470,7 @@ function signPresignedGetUrl(
   });
   return getSignedUrl(client, command, {
     expiresIn: options?.expiresInSeconds ?? PRESIGNED_URL_TTL_SECONDS,
+    ...(options?.ifMatch ? { signableHeaders: new Set(["if-match"]) } : {}),
     ...(options?.signingDate ? { signingDate: options.signingDate } : {}),
   });
 }
@@ -1554,6 +1581,7 @@ export const signPresignedGetUrl$ = command(
       readonly key: string;
       readonly publicEndpoint: boolean;
       readonly expiresInSeconds?: number;
+      readonly ifMatch?: string;
       readonly filename?: string;
       readonly responseCacheControl?: string;
       readonly signingDate?: Date;
