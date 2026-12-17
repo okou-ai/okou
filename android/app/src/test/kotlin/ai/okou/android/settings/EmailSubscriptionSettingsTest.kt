@@ -450,7 +450,9 @@ class EmailSubscriptionSettingsTest {
     private fun stubSession(
         api: ChatListApiFixture,
         onRead: suspend () -> EmailSubscription = { initial },
-        onUpdate: suspend (Boolean) -> EmailSubscriptionUpdate = { EmailSubscriptionUpdate(it) },
+        onUpdate: suspend (Boolean) -> EmailSubscriptionUpdate = {
+            api.service.updateEmailSubscription(it)
+        },
     ): WorkspaceSession =
         object : WorkspaceSession by api.service {
             override suspend fun emailSubscription() = onRead()

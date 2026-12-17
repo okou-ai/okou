@@ -55,7 +55,7 @@ class BrowserSessionModelTest {
         changes: Flow<ChatChanges> = emptyFlow(),
         onSessionFailure: (ApiFailure) -> Unit = { fail("Unexpected session failure") },
         onFinally: () -> Unit = {},
-        block: suspend TestScope.(MockWebServer, BrowserSessionModel) -> Unit,
+        block: suspend TestScope.(MockWebServer, BrowserSessionModel, ViewModelStore) -> Unit,
     ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
@@ -63,7 +63,7 @@ class BrowserSessionModelTest {
             withService(dispatcher) { server, service ->
                 val model = createModel(store, service, changes, onSessionFailure)
                 try {
-                    block(server, model)
+                    block(server, model, store)
                 } finally {
                     onFinally()
                     store.clear()
@@ -78,7 +78,7 @@ class BrowserSessionModelTest {
 
     @Test
     fun summariesFollowMountedConversationsAndRetainForegroundHandoffContent() =
-        withModelServer { server, model ->
+        withModelServer { server, model, _ ->
             server.enqueue(MockResponse().setBody(browserSessionWire()))
             server.enqueue(
                 MockResponse()
@@ -120,13 +120,17 @@ class BrowserSessionModelTest {
                         .setBody(browserSessionWire(name = if (first) "Obsolete" else "Fresh"))
                 }
             }
-        withModelServer(dispatcher = dispatcher, onFinally = { release.countDown() }) { _, model ->
+        withModelServer(dispatcher = dispatcher, onFinally = { release.countDown() }) {
+            _,
+            model,
+            store ->
             model.activate(CHAT_PERSONAL)
             entered.await()
             model.deactivate(CHAT_PERSONAL)
             model.activate(CHAT_PERSONAL)
             model.state.first { it[CHAT_PERSONAL]?.summary?.name == "Fresh" }
             release.countDown()
+            store.clear()
             runCurrent()
             assertEquals("Fresh", model.state.value[CHAT_PERSONAL]?.summary?.name)
         }
@@ -211,7 +215,7 @@ class BrowserSessionModelTest {
             dispatcher = dispatcher,
             changes = changes,
             onFinally = { gate.countDown() },
-        ) { _, model ->
+        ) { _, model, _ ->
             model.activate(CHAT_PERSONAL)
             model.activate(CHAT_PERSONAL)
             entered.await()
@@ -238,7 +242,7 @@ class BrowserSessionModelTest {
     @Test
     fun failedRefreshRetainsSummaryAndForegroundEntryRecovers() {
         val changes = MutableSharedFlow<ChatChanges>()
-        withModelServer(changes = changes) { server, model ->
+        withModelServer(changes = changes) { server, model, _ ->
             server.enqueue(MockResponse().setBody(browserSessionWire()))
             server.enqueue(MockResponse().setResponseCode(400))
             server.enqueue(MockResponse().setBody(browserSessionWire(active = false)))
@@ -288,7 +292,7 @@ class BrowserSessionModelTest {
             changes = changes,
             onSessionFailure = { failures.add(it) },
             onFinally = { gate.countDown() },
-        ) { _, model ->
+        ) { _, model, _ ->
             model.activate(CHAT_PERSONAL)
             model.state.first { it[CHAT_PERSONAL]?.summary != null }
             changes.emit(ChatChanges(browserSessionThreads = setOf(CHAT_PERSONAL)))
@@ -309,7 +313,7 @@ class BrowserSessionModelTest {
     @Test
     fun observeIsolatesSiblingThreadUpdates() {
         val changes = MutableSharedFlow<ChatChanges>()
-        withModelServer(changes = changes) { server, model ->
+        withModelServer(changes = changes) { server, model, _ ->
             server.enqueue(MockResponse().setBody(browserSessionWire(name = "First browser")))
             server.enqueue(
                 MockResponse()

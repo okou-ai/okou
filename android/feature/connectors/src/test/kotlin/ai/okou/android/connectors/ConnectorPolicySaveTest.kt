@@ -433,7 +433,7 @@ class ConnectorPolicySaveTest {
     private suspend fun ChatConnectorOptions.awaitSingleFailure(key: ConnectorAccountKey) =
         withTimeout(10.seconds) {
             state
-                .first { key !in it.pendingPolicies && it.policyFailures.size == 1 }
+                .first { key !in it.pendingPolicies && it.policyFailures.isNotEmpty() }
                 .policyFailures
                 .single()
         }

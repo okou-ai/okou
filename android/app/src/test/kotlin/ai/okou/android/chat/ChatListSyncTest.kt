@@ -57,10 +57,12 @@ class ChatListSyncTest {
         eventId: String?,
         seqId: Long,
         path: String = "/archive",
-    ) =
-        jsonResponse(
-            """{"url":"${server.url(path)}","expiresInSeconds":60,"latestEventId":"$eventId","latestSeqId":$seqId}""",
+    ): MockResponse {
+        val latestEventId = eventId?.let { "\"$it\"" } ?: "null"
+        return jsonResponse(
+            """{"url":"${server.url(path)}","expiresInSeconds":60,"latestEventId":$latestEventId,"latestSeqId":$seqId}""",
         )
+    }
 
     private fun emptyCheckpoint(cursor: ChatCursor = ChatCursor()) =
         ChatCheckpoint(ChatArchive(emptyList()), cursor, emptyList(), cursor)

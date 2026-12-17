@@ -191,7 +191,7 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
                 ),
             )
             .forEach { (from, to, expected) ->
-                assertEquals(expected, workspacePhoneTransition(from, to))
+                assertEquals("$from -> $to", expected, workspacePhoneTransition(from, to))
             }
 
         listOf(
@@ -203,7 +203,9 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
                 wideStart to compactDetail,
                 compactStart to wideStart,
             )
-            .forEach { (from, to) -> assertNull(workspacePhoneTransition(from, to)) }
+            .forEach { (from, to) ->
+                assertNull("$from -> $to", workspacePhoneTransition(from, to))
+            }
     }
 
     @Test

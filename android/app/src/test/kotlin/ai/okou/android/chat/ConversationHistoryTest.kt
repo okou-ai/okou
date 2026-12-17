@@ -187,7 +187,7 @@ internal abstract class ConversationHistoryTestFixture {
         scope: WorkspaceIdentity = identity,
     ): ChatCacheStore.Lease = store.open(scope) { true }
 
-    protected fun ConversationHistoryModel.openReadyVisit(
+    protected fun ConversationHistoryModel.openVisit(
         threadId: String = CHAT_PERSONAL,
     ): ConversationReadSession {
         open(thread(threadId))
@@ -478,14 +478,14 @@ internal class ConversationHistoryTest : ConversationHistoryTestFixture() {
                     model.uiState
                         .first {
                             it.phase != HistoryPhase.Loading ||
-                                it.consecutiveReadFailures == expected
+                                it.consecutiveReadFailures >= expected
                         }
                         .also {
                             assertEquals(HistoryPhase.Loading, it.phase)
                             assertEquals(expected, it.consecutiveReadFailures)
                         }
 
-                model.openReadyVisit()
+                model.openVisit()
                 assertNull(awaitFailure(1).transcript)
 
                 fixture.historyArchive = {
@@ -1230,7 +1230,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
         val lease = openLease().apply { saveHistory(checkpoint(), 100) }
         withHistoryModel(service, lease = lease) { model, _ ->
             try {
-                val first = model.openReadyVisit()
+                val first = model.openVisit()
                 model.uiState.first { it.source == ChatListSource.Cache }
                 assertEquals(HISTORY_RUN, model.output.target.value?.runId)
                 held.complete(Unit)
@@ -1274,7 +1274,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 }
             }
         withHistoryModel(service) { model, _ ->
-            var visit = model.openReadyVisit()
+            var visit = model.openVisit()
             model.awaitPhase(HistoryPhase.Ready)
             visit.confirmCurrent(model)
             service.marked.await()
@@ -1324,7 +1324,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             }
         withHistoryModel(service, onRead = { firstConfirmed.complete(Unit) }) { model, _ ->
             try {
-                val visit = model.openReadyVisit()
+                val visit = model.openVisit()
                 model.awaitPhase(HistoryPhase.Ready)
                 visit.confirmCurrent(model)
                 firstRead.await()
@@ -1367,7 +1367,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             precedingReadWrite = { if (started.isCompleted) explicitWrite else null },
         ) { model, _ ->
             try {
-                val visit = model.openReadyVisit()
+                val visit = model.openVisit()
                 model.awaitPhase(HistoryPhase.Ready)
                 visit.confirmCurrent(model)
                 started.await()
@@ -1420,7 +1420,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             }
         val failures = mutableListOf<Exception>()
         withHistoryModel(service, onFailure = { failures += it }) { model, _ ->
-            val visit = model.openReadyVisit()
+            val visit = model.openVisit()
             model.awaitPhase(HistoryPhase.Ready)
             val previous = checkNotNull(model.uiState.value.confirmation)
             service.rowsRead = { id, cursor ->
@@ -1511,12 +1511,12 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     fun aDisplayReceiptFromAnEarlierSelectionCannotConfirmTheReopenedThread() = runTest {
         val service = Service()
         withHistoryModel(service) { model, _ ->
-            var visit = model.openReadyVisit()
+            var visit = model.openVisit()
             model.awaitPhase(HistoryPhase.Ready)
             val previous = checkNotNull(model.uiState.value.confirmation)
             val earlierVisit = visit
             model.open(thread(CHAT_IN_PROJECT))
-            visit = model.openReadyVisit()
+            visit = model.openVisit()
             model.awaitPhase(HistoryPhase.Ready)
             earlierVisit.confirmCurrent(model)
             visit.confirmDisplayed(previous)
@@ -1555,7 +1555,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
             }
         withHistoryModel(service, onRead = { publications++ }) { model, _ ->
             try {
-                val old = model.openReadyVisit()
+                val old = model.openVisit()
                 model.awaitPhase(HistoryPhase.Ready)
                 val transcript = model.uiState.value.transcript
                 old.confirmCurrent(model)
@@ -1721,11 +1721,11 @@ internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixtur
     }
 }
 
-private fun page(vararg events: HistoryEvent, hasMore: Boolean = false): HistoryPage =
+private fun page(vararg events: HistoryEvent): HistoryPage =
     HistoryPage(
         events.toList(),
         HistoryCursor(events.last().id, events.last().seqId),
-        hasMore,
+        false,
     )
 
 private fun singlePageRowsRead(

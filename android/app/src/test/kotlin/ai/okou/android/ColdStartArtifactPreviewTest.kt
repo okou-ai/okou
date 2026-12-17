@@ -121,7 +121,7 @@ class ColdStartArtifactPreviewTest {
     fun restoredWideFileImageKeepsItsOpeningScopeInsetsAndBackFocus() =
         assertRestoredWideFilePreview(
             createFixture = { ArtifactApiFixture(it, includeGalleryImages = true) },
-            ownerPrefix = "",
+            ownerSuffix = "",
             openedTitle = { it.galleryImages.first().title },
             expandDescription = "Expand image viewer",
             skeletonTag = "artifact_image_loading_skeleton",
@@ -158,7 +158,7 @@ class ColdStartArtifactPreviewTest {
     fun restoredWideFileVideoKeepsItsOpeningScopeInsetsAndBackFocus() =
         assertRestoredWideFilePreview(
             createFixture = { ArtifactApiFixture(it, includeVideo = true) },
-            ownerPrefix = "-video",
+            ownerSuffix = "-video",
             openedTitle = { it.video.title },
             expandDescription = "Expand preview",
             skeletonTag = "artifact_video_loading_skeleton",
@@ -267,7 +267,7 @@ class ColdStartArtifactPreviewTest {
 
     private fun assertRestoredWideFilePreview(
         createFixture: (ChatListApiFixture) -> ArtifactApiFixture,
-        ownerPrefix: String,
+        ownerSuffix: String,
         openedTitle: (ArtifactApiFixture) -> String,
         expandDescription: String,
         skeletonTag: String,
@@ -278,8 +278,8 @@ class ColdStartArtifactPreviewTest {
         ChatListApiFixture().use { api ->
             val fixture = createFixture(api).apply { install() }
             withKeyboardMode {
-                val warm = artifactOwner(api, "warm$ownerPrefix")
-                val scoped = artifactOwner(api, "scoped$ownerPrefix")
+                val warm = artifactOwner(api, "warm$ownerSuffix")
+                val scoped = artifactOwner(api, "scoped$ownerSuffix")
                 var model by mutableStateOf<ArtifactCatalogModel?>(warm)
                 val restoration = StateRestorationTester(compose)
                 restoration.setContent {

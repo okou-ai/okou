@@ -14,6 +14,7 @@ import ai.okou.android.connectors.ConnectorModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import java.io.Closeable
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.seconds
@@ -45,20 +46,25 @@ class ConversationConnectorAuthorizationTest {
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
 
-    private fun withStore(block: suspend TestScope.(TestStore) -> Unit) =
+    private fun <F : Closeable> withFixtureStore(
+        createFixture: () -> F,
+        block: suspend TestScope.(F, TestStore) -> Unit,
+    ) =
         runTest(timeout = 5.seconds) {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-            val store = TestStore()
-            try {
-                block(store)
-            } finally {
-                store.close()
+            createFixture().use { fixture ->
+                Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+                val store = TestStore()
+                try {
+                    block(fixture, store)
+                } finally {
+                    store.close()
+                }
             }
         }
 
     private fun withConnectorStore(
         block: suspend TestScope.(ConnectorApiFixture, TestStore) -> Unit,
-    ) = withStore { store -> ConnectorApiFixture().use { fixture -> block(fixture, store) } }
+    ) = withFixtureStore({ ConnectorApiFixture() }, block)
 
     private fun reconnectDraft(): MailDraft =
         mailDraft()
@@ -244,172 +250,167 @@ class ConversationConnectorAuthorizationTest {
 
     @Test
     fun bankingObserveReconcilesHistoryInModelAndIgnoresUnrelatedContinuations() =
-        withStore { store ->
-            BankingApiFixture().use { api ->
-                api.status = bankingStatusFixture(granted = true)
-                val history = MutableStateFlow(ConversationUiState())
-                val model =
-                    checkNotNull(
-                        store
-                            .addCards("banking") { scope ->
-                                ConversationActionCardStores(
-                                    bankingActions =
-                                        BankingActionModel(
-                                            api.service,
-                                            api.composer.service,
-                                            {},
-                                            { throw it },
-                                            scope,
-                                            history = history,
-                                        ),
-                                )
-                            }
-                            .bankingActions,
-                    )
-                val keyA = BankingCardKey.forCard(bankingRequest, "msg-a", bankingBlock.originalUrl)
-                val keyB = BankingCardKey.forCard(bankingRequest, "msg-b", bankingBlock.originalUrl)
-                val keyC = BankingCardKey.forCard(bankingRequest, "msg-c", bankingBlock.originalUrl)
-                model.activate(keyA)
-                model.activate(keyB)
-                model.observe(keyA, bankingRequest).first { !it.workspace.reading }
-
-                val emissions = mutableListOf<BankingCardState>()
-                val collector = launch {
-                    model.observe(keyA, bankingRequest).collect { emissions += it }
-                }
-                runCurrent()
-                val baseline = emissions.size
-
-                history.value =
-                    historyWithInput(otherThreadId, keyA.clientEventId, FollowupDelivery.Rejected)
-                runCurrent()
-                assertEquals(baseline, emissions.size)
-                assertEquals(FollowupState.Idle, model.currentCard(keyA, bankingRequest).followup)
-
-                history.value =
-                    historyWithInput(
-                        bankingRequest.threadId,
-                        keyC.clientEventId,
-                        FollowupDelivery.Sent,
-                    )
-                runCurrent()
-                assertEquals(baseline, emissions.size)
-
-                model.continueRequest(keyB, bankingRequest)
-                model.observe(keyB, bankingRequest).first { it.followup == FollowupState.Sent }
-                runCurrent()
-                // Only workspace busy transitions reach card A; card B continuation updates do not.
-                assertEquals(
-                    listOf(true, false),
-                    emissions.drop(baseline).map { it.workspace.busy },
+        withFixtureStore({ BankingApiFixture() }) { api, store ->
+            api.status = bankingStatusFixture(granted = true)
+            val history = MutableStateFlow(ConversationUiState())
+            val model =
+                checkNotNull(
+                    store
+                        .addCards("banking") { scope ->
+                            ConversationActionCardStores(
+                                bankingActions =
+                                    BankingActionModel(
+                                        api.service,
+                                        api.composer.service,
+                                        {},
+                                        { throw it },
+                                        scope,
+                                        history = history,
+                                    ),
+                            )
+                        }
+                        .bankingActions,
                 )
-                assertTrue(
-                    emissions.all {
-                        it.followup == FollowupState.Idle && it.workspace.continuations.isEmpty()
-                    },
-                )
+            val keyA = BankingCardKey.forCard(bankingRequest, "msg-a", bankingBlock.originalUrl)
+            val keyB = BankingCardKey.forCard(bankingRequest, "msg-b", bankingBlock.originalUrl)
+            val keyC = BankingCardKey.forCard(bankingRequest, "msg-c", bankingBlock.originalUrl)
+            model.activate(keyA)
+            model.activate(keyB)
+            model.observe(keyA, bankingRequest).first { !it.workspace.reading }
 
-                history.value =
-                    historyWithInput(
-                        bankingRequest.threadId,
-                        keyA.clientEventId,
-                        FollowupDelivery.Rejected,
-                    )
-                val reconciled =
-                    model.observe(keyA, bankingRequest).first {
-                        it.followup == FollowupState.Rejected
-                    }
-                assertEquals(FollowupState.Rejected, reconciled.followup)
-                model.continueRequest(keyA, bankingRequest)
-                runCurrent()
-                assertEquals(1, api.composer.requests.count { it.method == "POST" })
-                collector.cancel()
+            val emissions = mutableListOf<BankingCardState>()
+            val collector = launch {
+                model.observe(keyA, bankingRequest).collect { emissions += it }
             }
+            runCurrent()
+            val baseline = emissions.size
+
+            history.value =
+                historyWithInput(otherThreadId, keyA.clientEventId, FollowupDelivery.Rejected)
+            runCurrent()
+            assertEquals(baseline, emissions.size)
+            assertEquals(FollowupState.Idle, model.currentCard(keyA, bankingRequest).followup)
+
+            history.value =
+                historyWithInput(
+                    bankingRequest.threadId,
+                    keyC.clientEventId,
+                    FollowupDelivery.Sent,
+                )
+            runCurrent()
+            assertEquals(baseline, emissions.size)
+
+            model.continueRequest(keyB, bankingRequest)
+            model.observe(keyB, bankingRequest).first { it.followup == FollowupState.Sent }
+            runCurrent()
+            // Only workspace busy transitions reach card A; card B continuation updates do not.
+            assertEquals(
+                listOf(true, false),
+                emissions.drop(baseline).map { it.workspace.busy },
+            )
+            assertTrue(
+                emissions.all {
+                    it.followup == FollowupState.Idle && it.workspace.continuations.isEmpty()
+                },
+            )
+
+            history.value =
+                historyWithInput(
+                    bankingRequest.threadId,
+                    keyA.clientEventId,
+                    FollowupDelivery.Rejected,
+                )
+            val reconciled =
+                model.observe(keyA, bankingRequest).first {
+                    it.followup == FollowupState.Rejected
+                }
+            assertEquals(FollowupState.Rejected, reconciled.followup)
+            model.continueRequest(keyA, bankingRequest)
+            runCurrent()
+            assertEquals(1, api.composer.requests.count { it.method == "POST" })
+            collector.cancel()
         }
 
     @Test
     fun browserObserveReconcilesHistoryClearsReadFailedAndIgnoresUnrelatedEntries() =
-        withStore { store ->
-            BrowserUserActionFixture().use { api ->
-                val action = browserInputResponse(state = ActionState.SUCCEEDED)
-                api.response = action
-                val history = MutableStateFlow(ConversationUiState())
-                val model =
-                    checkNotNull(
-                        store
-                            .addCards("browser") { scope ->
-                                ConversationActionCardStores(
-                                    browserUserActions =
-                                        BrowserUserActionModel(
-                                            api.service,
-                                            api.composer.service,
-                                            {},
-                                            { throw it },
-                                            scope,
-                                            history = history,
-                                        ),
-                                )
-                            }
-                            .browserUserActions,
-                    )
-                val requestA = browserInputRequest
-                val requestB = browserInputRequest.copy(token = "other-token")
-                model.activate(requestA)
-                model.observe(requestA).first {
-                    it != null && it.operation == null && it.action != null
-                }
-
-                api.readFailure = MockResponse().setResponseCode(422)
-                model.onChatChanges(ChatChanges(resync = true))
-                val failed =
-                    model.observe(requestA).first {
-                        it != null &&
-                            it.operation == null &&
-                            it.problem == BrowserActionProblem.ReadFailed
-                    }
-                assertNotNull(failed)
-                api.readFailure = null
-
-                val emissions = mutableListOf<BrowserActionEntry?>()
-                val collector = launch { model.observe(requestA).collect { emissions += it } }
-                runCurrent()
-                val baseline = emissions.size
-
-                model.activate(requestB)
-                model.observe(requestB).first { it != null && it.operation == null }
-                runCurrent()
-                assertEquals(baseline, emissions.size)
-
-                history.value =
-                    historyWithInput(
-                        otherThreadId,
-                        action.callbackIds.success.clientEventId,
-                        FollowupDelivery.Revoked,
-                    )
-                runCurrent()
-                assertEquals(baseline, emissions.size)
-                assertEquals(failed?.followup, model.currentEntry(requestA)?.followup)
-                assertEquals(
-                    BrowserActionProblem.ReadFailed,
-                    model.currentEntry(requestA)?.problem,
+        withFixtureStore({ BrowserUserActionFixture() }) { api, store ->
+            val action = browserInputResponse(state = ActionState.SUCCEEDED)
+            api.response = action
+            val history = MutableStateFlow(ConversationUiState())
+            val model =
+                checkNotNull(
+                    store
+                        .addCards("browser") { scope ->
+                            ConversationActionCardStores(
+                                browserUserActions =
+                                    BrowserUserActionModel(
+                                        api.service,
+                                        api.composer.service,
+                                        {},
+                                        { throw it },
+                                        scope,
+                                        history = history,
+                                    ),
+                            )
+                        }
+                        .browserUserActions,
                 )
-
-                history.value =
-                    historyWithInput(
-                        requestA.threadId,
-                        action.callbackIds.success.clientEventId,
-                        FollowupDelivery.Revoked,
-                    )
-                val reconciled =
-                    model.observe(requestA).first { it?.followup == FollowupState.Revoked }
-                assertNull(reconciled?.problem)
-                assertEquals(FollowupState.Revoked, model.currentEntry(requestA)?.followup)
-                assertNull(model.currentEntry(requestA)?.problem)
-                model.continueRequest(requestA)
-                runCurrent()
-                assertTrue(api.composer.requests.none { it.method == "POST" })
-                collector.cancel()
+            val requestA = browserInputRequest
+            val requestB = browserInputRequest.copy(token = "other-token")
+            model.activate(requestA)
+            model.observe(requestA).first {
+                it != null && it.operation == null && it.action != null
             }
+
+            api.readFailure = MockResponse().setResponseCode(422)
+            model.onChatChanges(ChatChanges(resync = true))
+            val failed =
+                model.observe(requestA).first {
+                    it != null &&
+                        it.operation == null &&
+                        it.problem == BrowserActionProblem.ReadFailed
+                }
+            assertNotNull(failed)
+            api.readFailure = null
+
+            val emissions = mutableListOf<BrowserActionEntry?>()
+            val collector = launch { model.observe(requestA).collect { emissions += it } }
+            runCurrent()
+            val baseline = emissions.size
+
+            model.activate(requestB)
+            model.observe(requestB).first { it != null && it.operation == null }
+            runCurrent()
+            assertEquals(baseline, emissions.size)
+
+            history.value =
+                historyWithInput(
+                    otherThreadId,
+                    action.callbackIds.success.clientEventId,
+                    FollowupDelivery.Revoked,
+                )
+            runCurrent()
+            assertEquals(baseline, emissions.size)
+            assertEquals(failed?.followup, model.currentEntry(requestA)?.followup)
+            assertEquals(
+                BrowserActionProblem.ReadFailed,
+                model.currentEntry(requestA)?.problem,
+            )
+
+            history.value =
+                historyWithInput(
+                    requestA.threadId,
+                    action.callbackIds.success.clientEventId,
+                    FollowupDelivery.Revoked,
+                )
+            val reconciled = model.observe(requestA).first { it?.followup == FollowupState.Revoked }
+            assertNull(reconciled?.problem)
+            assertEquals(FollowupState.Revoked, model.currentEntry(requestA)?.followup)
+            assertNull(model.currentEntry(requestA)?.problem)
+            model.continueRequest(requestA)
+            runCurrent()
+            assertTrue(api.composer.requests.none { it.method == "POST" })
+            collector.cancel()
         }
 
     private class TestStore {

@@ -300,20 +300,20 @@ internal class WorkspaceMenuMotionTest {
 
     private fun setMenuContent(keyboard: Boolean = false, content: @Composable () -> Unit) {
         compose.setContent {
-            val wrapped: @Composable () -> Unit = {
-                OkouTheme(false) { Box(Modifier.padding(24.dp)) { content() } }
-            }
-            if (keyboard) {
-                CompositionLocalProvider(
-                    LocalPlatformAnimationScale provides scale,
-                    LocalInputModeManager provides keyboardMode,
-                    content = wrapped,
-                )
-            } else {
-                CompositionLocalProvider(
-                    LocalPlatformAnimationScale provides scale,
-                    content = wrapped,
-                )
+            OkouTheme(false) {
+                val wrapped: @Composable () -> Unit = { Box(Modifier.padding(24.dp)) { content() } }
+                if (keyboard) {
+                    CompositionLocalProvider(
+                        LocalPlatformAnimationScale provides scale,
+                        LocalInputModeManager provides keyboardMode,
+                        content = wrapped,
+                    )
+                } else {
+                    CompositionLocalProvider(
+                        LocalPlatformAnimationScale provides scale,
+                        content = wrapped,
+                    )
+                }
             }
         }
     }
@@ -334,10 +334,18 @@ internal class WorkspaceMenuMotionTest {
 
     private fun assertPopupFlags(focusable: Boolean, touchable: Boolean) {
         val flags = popupFlags(popupWindows().single())
-        val notFocusable = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0
-        val notTouchable = (flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0
-        assertEquals(!focusable, notFocusable)
-        assertEquals(!touchable, notTouchable)
+        val isFocusable = (flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0
+        val isTouchable = (flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) == 0
+        assertEquals(
+            "Popup focusable mismatch (flags=0x${flags.toString(16)})",
+            focusable,
+            isFocusable,
+        )
+        assertEquals(
+            "Popup touchable mismatch (flags=0x${flags.toString(16)})",
+            touchable,
+            isTouchable,
+        )
     }
 
     private fun popupWindows() =

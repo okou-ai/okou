@@ -369,24 +369,32 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         instrumentation.setInTouchMode(false)
         val sendGate = CompletableDeferred<Unit>()
         val discardGate = CompletableDeferred<Unit>()
-        val fixture =
-            Fixture(batchEnabled = true).apply {
-                onSendBatch = { ids ->
-                    sendGate.await()
-                    SendMailDraftsResponse(
-                        ids.map { id ->
-                            MailDraftBatchSendResult(
-                                id,
-                                MailDraftBatchSendOutcome.SENT,
-                                mailDraft().copy(status = MailDraftStatus.SENT),
-                            )
-                        },
-                    )
-                }
-            }
         try {
             compose.activityRule.scenario.recreate()
-            withBatch(fixture, checkboxTag(firstMailId), keyboard = true) {
+            val fixture =
+                Fixture(batchEnabled = true).apply {
+                    onSendBatch = { ids ->
+                        sendGate.await()
+                        SendMailDraftsResponse(
+                            ids.map { id ->
+                                MailDraftBatchSendResult(
+                                    id,
+                                    MailDraftBatchSendOutcome.SENT,
+                                    mailDraft().copy(status = MailDraftStatus.SENT),
+                                )
+                            },
+                        )
+                    }
+                }
+            withBatch(
+                fixture,
+                checkboxTag(firstMailId),
+                keyboard = true,
+                onFinally = {
+                    sendGate.complete(Unit)
+                    discardGate.complete(Unit)
+                },
+            ) {
                 checkbox(firstMailId).performClick()
 
                 val sendButton = inPanel and hasText("Send 1") and hasClickAction()
@@ -463,6 +471,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         fixture: Fixture = Fixture(batchEnabled = true),
         waitFor: SemanticsMatcher? = null,
         keyboard: Boolean = false,
+        onFinally: () -> Unit = {},
         block: (Fixture) -> Unit,
     ) {
         try {
@@ -471,6 +480,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             if (waitFor != null) waitMatcher(waitFor)
             block(fixture)
         } finally {
+            onFinally()
             compose.runOnIdle { fixture.close() }
         }
     }

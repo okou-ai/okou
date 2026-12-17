@@ -581,7 +581,10 @@ class BuiltInToolsSettingsTest {
         override suspend fun setEnabled(id: String, enabled: Boolean) =
             setEnabledOverride?.invoke(id, enabled) ?: applyEnabled(id, enabled)
 
-        override suspend fun imageModel() = imageModelOverride?.invoke() ?: image
+        override suspend fun imageModel(): String? {
+            val override = imageModelOverride
+            return if (override != null) override() else image
+        }
 
         override suspend fun paidImageModelsAvailable() = paidModelsOverride?.invoke() ?: paidModels
 

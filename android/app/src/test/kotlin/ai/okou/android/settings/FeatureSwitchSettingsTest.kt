@@ -226,7 +226,7 @@ class FeatureSwitchSettingsTest {
             val entered = CompletableDeferred<Unit>()
             val effective = mutableListOf<Map<String, Boolean>>()
             withFeatureSwitches(
-                canMutate = { authorized },
+                authorized = { authorized },
                 effective = effective,
                 loadInitial = false,
                 serviceFactory = { api ->
@@ -258,7 +258,7 @@ class FeatureSwitchSettingsTest {
             val entered = CompletableDeferred<Unit>()
             val effective = mutableListOf<Map<String, Boolean>>()
             withFeatureSwitches(
-                canMutate = { authorized },
+                authorized = { authorized },
                 effective = effective,
                 serviceFactory = { api ->
                     object : WorkspaceSession by api.service {
@@ -296,7 +296,7 @@ class FeatureSwitchSettingsTest {
 
     private suspend fun TestScope.withFeatureSwitches(
         enabled: List<String>? = null,
-        canMutate: () -> Boolean = { true },
+        authorized: () -> Boolean = { true },
         onFailure: (Throwable) -> Unit = {},
         notices: MutableList<SettingsNotice> = mutableListOf(),
         effective: MutableList<Map<String, Boolean>> = mutableListOf(),
@@ -312,7 +312,7 @@ class FeatureSwitchSettingsTest {
                 FeatureSwitchSettings(
                     backgroundScope,
                     serviceFactory(api),
-                    canMutate,
+                    authorized,
                     onFailure,
                     notices::add,
                     effective::add,
