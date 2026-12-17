@@ -1,7 +1,10 @@
 import type { FirewallMcpRequest } from "@okouai/api-contracts/contracts/webhooks";
 import { createFirewallApi, secretTemplate } from "./api-bdd-firewall";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
-import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  mcpConnectorsContract,
+  type ToolRequest,
+} from "@okouai/api-contracts/contracts/mcp-connectors";
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 
@@ -204,37 +207,42 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       input: Record<string, string>,
       toolName = invoke.toolName,
       message = "Allow operation?",
+      requestBytes?: number,
     ) => {
-      return api.tools({
-        headers: agent,
-        body: {
-          ...account,
-          action: "confirm",
-          toolName,
-          server: "gmail",
-          arguments: input,
-          prompt: {
-            key: "decision",
-            state: "provider-state",
-            payload: {
-              v: 1,
-              source: "gmail",
-              message,
-              requestedSchema: {
-                type: "object",
-                properties: {
-                  approval_choice: {
-                    type: "string",
-                    enum: ["ALLOW_ONCE", "DENY_ONCE"],
-                  },
-                  label: { type: "string" },
+      const body: ToolRequest = {
+        ...account,
+        action: "confirm",
+        toolName,
+        server: "gmail",
+        arguments: input,
+        prompt: {
+          key: "decision",
+          state: "provider-state",
+          payload: {
+            v: 1,
+            source: "gmail",
+            message,
+            requestedSchema: {
+              type: "object",
+              properties: {
+                approval_choice: {
+                  type: "string",
+                  enum: ["ALLOW_ONCE", "DENY_ONCE"],
                 },
-                required: ["approval_choice"],
+                label: { type: "string" },
               },
+              required: ["approval_choice"],
             },
           },
         },
-      });
+      };
+      if (requestBytes !== undefined) {
+        // A multibyte state can approach the byte budget within the character limit.
+        body.prompt.state = "";
+        const room = requestBytes - Buffer.byteLength(JSON.stringify(body));
+        body.prompt.state = "字".repeat(Math.floor(room / 3));
+      }
+      return api.tools({ headers: agent, body });
     };
     const saveAnswer = async (
       requestId: string,
@@ -259,6 +267,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
         payload: form.body.payload,
         callback: saved.body,
       });
+      return saved.body;
     };
     const resume = (requestId: string) => {
       return api.tools({

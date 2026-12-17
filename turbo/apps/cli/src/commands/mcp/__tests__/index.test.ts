@@ -10,6 +10,7 @@ import {
   type Tool,
 } from "@modelcontextprotocol/client";
 import chalk from "chalk";
+import { Command } from "commander";
 import { http, HttpResponse } from "msw";
 import {
   afterAll,
@@ -23,6 +24,7 @@ import {
 } from "vitest";
 
 import { server } from "../../../mocks/server";
+import { registerRequestedCommand } from "../../../okou";
 import {
   customConnector,
   runMcpConnector,
@@ -273,8 +275,9 @@ describe("okou mcp command", () => {
   function stubAccountTool(
     response: (request: Request) => Response | Promise<Response>,
     allowed: string[] = [],
+    slug = "gmail",
   ) {
-    const account = { slug: "gmail", connectionId: CONNECTOR_ID };
+    const account = { slug, connectionId: CONNECTOR_ID };
     const bodies: unknown[] = [];
     server.use(
       stubRunMcpConnectors([
@@ -680,6 +683,39 @@ describe("okou mcp command", () => {
       },
     ]);
     expect(outputText(consoleLog)).toContain("done");
+  });
+
+  it("resumes an approved tool whose name looks like a CLI option", async () => {
+    const { account, bodies } = stubAccountTool(
+      () => {
+        return HttpResponse.json({
+          kind: "ready",
+          server: "mail",
+          arguments: {},
+        });
+      },
+      ["-lookup"],
+      "notion",
+    );
+    const seen = stubMcpServer({
+      era: "modern",
+      pages: [[{ name: "-lookup", inputSchema: { type: "object" } }]],
+    });
+    const requestId = "88888888-8888-4888-8888-888888888888";
+    const command = `okou mcp call --elicitation-id ${requestId} -- builtin:notion -lookup`;
+    const argv = ["node", ...command.split(" ")];
+    const program = new Command("okou");
+    await registerRequestedCommand(program, argv);
+    await program.parseAsync(argv);
+    expect(bodies).toStrictEqual([
+      { ...account, action: "resume", toolName: "-lookup", requestId },
+    ]);
+    expect(seen).toContainEqual(
+      expect.objectContaining({
+        method: "tools/call",
+        params: expect.objectContaining({ name: "-lookup" }),
+      }),
+    );
   });
 
   it("resumes a protected tool on the saved server without accepting an agent answer", async () => {

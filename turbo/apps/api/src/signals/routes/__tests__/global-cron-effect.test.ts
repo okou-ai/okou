@@ -2034,7 +2034,12 @@ describe("Connector tool catalog promotion", () => {
     }
     // The shared HTTP rule must refresh even before Chat resumes the tool.
     context.mocks.ably.batchPublish.mockClear();
-    await saveAnswer(pending.body.requestId, { duration: "always" });
+    const callback = await saveAnswer(pending.body.requestId, {
+      duration: "always",
+    });
+    expect(callback.message).toContain(
+      `okou mcp call --elicitation-id ${pending.body.requestId} -- builtin:notion read_page`,
+    );
     expect(context.mocks.ably.batchPublish).toHaveBeenCalledExactlyOnceWith({
       channels: [`runner-group:${run.runnerGroup}`],
       messages: [
@@ -2716,8 +2721,15 @@ describe("Connector tool catalog promotion", () => {
     const id = "x".repeat(
       budget - Buffer.byteLength(JSON.stringify({ id: "" })),
     );
+    // The request can fit while the account binding and one-time token do not.
+    const limit = MCP_ELICITATION_MAX_INVOCATION_BYTES;
+    const oversized = await accept(
+      run.confirm({ id }, search.toolName, question, limit - 1),
+      [400],
+    );
+    expect(oversized.body.error.message).toContain("256 KiB");
     const atLimit = await accept(
-      run.confirm({ id }, search.toolName, question),
+      run.confirm({ id }, search.toolName, question, limit - 2048),
       [200],
     );
     if (
@@ -2737,6 +2749,29 @@ describe("Connector tool catalog promotion", () => {
       message: question,
       toolContext: expect.stringContaining("gmail · search_threads · "),
     });
+    if (!("token" in questionForm.body)) {
+      throw new Error("Expected a pending provider confirmation");
+    }
+    // An oversized answer cannot consume the form. A shorter one still works below.
+    const tooLarge = await accept(
+      api.answerToolForm({
+        headers,
+        body: {
+          threadId,
+          requestId: atLimit.body.requestId,
+          token: questionForm.body.token,
+          answer: {
+            action: "accept",
+            content: {
+              approval_choice: "ALLOW_ONCE",
+              label: "字".repeat(2000),
+            },
+          },
+        },
+      }),
+      [400],
+    );
+    expect(tooLarge.body.error.message).toContain("256 KiB");
     const result = await accept(
       api.tools({
         headers: agent,
