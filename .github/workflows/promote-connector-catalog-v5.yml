@@ -1,0 +1,61 @@
+name: Promote connector catalog v5
+
+# One-time cutover for #56588. Remove with the v4 reader in #56599.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: promote-connector-catalog-v5
+  cancel-in-progress: false
+
+env:
+  PROMOTION: >-
+    {
+      "baselineHash": "sha256:5c94b261283f5fb6bb12931259fe23ed2bd2b35f9b526883dda33daad5e23d0f",
+      "catalogHash": "sha256:538ca2c83ca52c3b863e1273e19c115f4de8ec4c30377fcd9d81ceb340385036"
+    }
+
+# A timeout can follow a committed promotion. Check the serving digest before
+# any further action. Never replay a request through a workflow rerun.
+jobs:
+  staging:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Promote the verified staging catalog
+        shell: bash
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          PREVIEW_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          status=$(curl --disable --silent --show-error --max-time 315 \
+            --header "Authorization: Bearer ${CRON_SECRET:?}" \
+            --header "x-vercel-protection-bypass: ${PREVIEW_SECRET:?}" \
+            --json "$PROMOTION" --output "$RUNNER_TEMP/result.json" --write-out '%{http_code}' \
+            https://staging-api.vm6.ai/api/cron/connector-catalog-promote)
+          echo "Staging promotion returned HTTP $status"
+          test "$status" = 200
+          jq -e '.success == true' "$RUNNER_TEMP/result.json"
+
+  production:
+    needs: staging
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 8
+    steps:
+      - name: Promote the verified production catalog
+        shell: bash
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          status=$(curl --disable --silent --show-error --max-time 315 \
+            --header "Authorization: Bearer ${CRON_SECRET:?}" \
+            --json "$PROMOTION" --output "$RUNNER_TEMP/result.json" --write-out '%{http_code}' \
+            https://api.okou.ai/api/cron/connector-catalog-promote)
+          echo "Production promotion returned HTTP $status"
+          test "$status" = 200
+          jq -e '.success == true' "$RUNNER_TEMP/result.json"
