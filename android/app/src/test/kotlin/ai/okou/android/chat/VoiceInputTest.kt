@@ -922,11 +922,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 otherReceipt.await()
                 AcceptedInput(checkNotNull(it.threadId))
             }
-            val receipt = service.gate()
-            service.firstWrite = {
-                receipt.await()
-                AcceptedInput(it.clientThreadId)
-            }
+            val receipt = service.holdFirstInput()
             val model = create(false, identity)
             val target = ComposerTarget()
             model.open(existing)
@@ -1010,11 +1006,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     @Test
     fun lateRecordingFollowsTheFirstMessageIntoTheConfirmedChat() = check { service, _, create ->
         service.enableAttachments()
-        val receipt = service.gate()
-        service.firstWrite = {
-            receipt.await()
-            AcceptedInput(it.clientThreadId)
-        }
+        val receipt = service.holdFirstInput()
         val model = create(false, identity)
         val target = ComposerTarget()
         model.open(target)
@@ -1088,15 +1080,47 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         }
 
     @Test
+    fun recordingKeptInNewChatCannotBeClaimedByALaterFirstSendFromTheSameEntry() =
+        check { service, _, create ->
+            service.enableAttachments()
+            val first = service.holdFirstInput()
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val home = ComposerTarget()
+            val model = openModel(create, project)
+            editAndSend(model, project, "First")
+            val original = service.firstInputs.single().clientThreadId
+            model.open(home)
+            runCurrent()
+            val release = service.gate()
+            val voice = startDraftRecording(model, home, release)
+            voice.interrupt()
+            first.complete(Unit)
+            runCurrent()
+            model.acknowledge(original)
+
+            val second = service.holdFirstInput()
+            editAndSend(model, home, "Second")
+            assertEquals(2, service.firstInputs.size)
+            val next = service.firstInputs.last().clientThreadId
+            release.complete(Unit)
+            runCurrent()
+            assertTrue(model.attachments(home).single().voice)
+            second.complete(Unit)
+            runCurrent()
+            model.acknowledge(next)
+            assertTrue(model.attachments(home).single().voice)
+            val ready =
+                model.uiState.first { it.attachments(home).singleOrNull()?.reference != null }
+            assertTrue(ready.attachments(ComposerTarget(original)).isEmpty())
+            assertTrue(ready.attachments(ComposerTarget(next)).isEmpty())
+        }
+
+    @Test
     fun interruptedRecordingCannotMoveHomeEditsIntoAnOlderProjectChat() {
         for (finishBeforeReceipt in listOf(true, false)) {
             check { service, _, create ->
                 service.enableAttachments()
-                val receipt = service.gate()
-                service.firstWrite = {
-                    receipt.await()
-                    AcceptedInput(it.clientThreadId)
-                }
+                val receipt = service.holdFirstInput()
                 val model = create(false, identity)
                 val project = ComposerTarget(projectId = CHAT_PROJECT)
                 val home = ComposerTarget()
@@ -1137,11 +1161,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     fun recordingStaysWithLocalTextWhenTheConfirmedChatHasItsOwnDraft() =
         check { service, _, create ->
             service.enableAttachments()
-            val receipt = service.gate()
-            service.firstWrite = {
-                receipt.await()
-                AcceptedInput(it.clientThreadId)
-            }
+            val receipt = service.holdFirstInput()
             val model = create(false, identity)
             val target = ComposerTarget()
             model.open(target)
@@ -1171,6 +1191,127 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             assertTrue(state.attachments(thread).isEmpty())
             assertEquals("Local follow-up", state.entry(target).text)
             assertTrue(state.attachments(target).single().voice)
+            assertEquals(1, service.firstInputs.size)
+        }
+
+    @Test
+    fun recordingFromAnotherEntryKeepsTheWholeDraftInNewChatInEitherOrder() {
+        val home = ComposerTarget()
+        val project = ComposerTarget(projectId = CHAT_PROJECT)
+        for ((first, other) in listOf(home to project, project to home)) {
+            for (finishFirst in listOf(false, true)) {
+                check { service, _, create ->
+                    service.enableAttachments()
+                    val receipt = service.holdFirstInput()
+                    val model = openModel(create, first)
+                    editAndSend(model, first, "First")
+                    val id = service.firstInputs.single().clientThreadId
+                    val thread = ComposerTarget(id)
+                    model.edit(first, "Notes")
+                    model.open(other)
+                    runCurrent()
+                    val release = service.gate()
+                    val editor = JournalEditor(TextFieldState(model.entry(other).text))
+                    val voice = startDraftRecording(model, other, release, editor)
+                    runCurrent()
+                    if (finishFirst) {
+                        release.complete(Unit)
+                        runCurrent()
+                        assertTrue(model.attachments(other).single().voice)
+                    }
+                    receipt.complete(Unit)
+                    runCurrent()
+                    model.acknowledge(id)
+                    assertEquals("Notes", model.entry(other).text)
+                    if (!finishFirst) release.complete(Unit)
+                    val ready =
+                        model.uiState.first {
+                            it.attachments(other).singleOrNull()?.reference != null
+                        }
+                    assertTrue(ready.attachments(other).single().voice)
+                    assertEquals("Notes", ready.entry(other).text)
+                    assertTrue(ready.entry(thread).text.isEmpty())
+                    assertTrue(ready.attachments(thread).isEmpty())
+                    assertFalse(voice.busy)
+                    assertEquals(1, service.firstInputs.size)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun emptyRecordingFromAnotherEntryReleasesTheDraftBeforeConfirmation() =
+        check { service, _, create ->
+            service.enableAttachments()
+            val receipt = service.holdFirstInput()
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val home = ComposerTarget()
+            val model = openModel(create, project)
+            editAndSend(model, project, "First")
+            val thread = ComposerTarget(service.firstInputs.single().clientThreadId)
+            model.edit(project, "Keep in project")
+            model.open(home)
+            runCurrent()
+            val editor = JournalEditor(TextFieldState(model.entry(home).text))
+            val voice =
+                VoiceInput(
+                    ComposerTextController(editor, model, home),
+                    model.uiState.value.draftKey(home),
+                    Speech(),
+                    null,
+                    record = { null },
+                ) {
+                    error("Unexpected send")
+                }
+            voice.start(false)
+            runCurrent()
+            assertEquals(R.string.voice_record_failed, voice.error)
+            receipt.complete(Unit)
+            runCurrent()
+            assertEquals("Keep in project", model.entry(thread).text)
+            assertTrue(model.entry(home).text.isEmpty())
+            assertTrue(model.attachments(home).isEmpty())
+        }
+
+    @Test
+    fun homeTranscriptionKeepsTheSharedTextWhileWaitingForTheTranscript() =
+        check { service, _, create ->
+            service.enableAttachments { error("Unexpected upload") }
+            val receipt = service.holdFirstInput()
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val home = ComposerTarget()
+            val model = openModel(create, project)
+            editAndSend(model, project, "First")
+            val thread = ComposerTarget(service.firstInputs.single().clientThreadId)
+            model.edit(project, "Meeting")
+            model.open(home)
+            runCurrent()
+            val editor = JournalEditor(TextFieldState("Meeting", TextRange(7)))
+            val transcript = service.gate()
+            val voice =
+                VoiceInput(
+                    ComposerTextController(editor, model, home),
+                    model.uiState.value.draftKey(home),
+                    Speech {
+                        transcript.await()
+                        " notes"
+                    },
+                    null,
+                    record = { VoiceResult(wave, VoiceAction.Text) },
+                ) {
+                    error("Unexpected send")
+                }
+            voice.start(false)
+            runCurrent()
+            assertTrue(voice.converting)
+            receipt.complete(Unit)
+            runCurrent()
+            assertEquals("Meeting", model.entry(home).text)
+            transcript.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("Meeting notes", model.entry(home).text)
+            assertTrue(model.attachments(home).isEmpty())
+            assertTrue(model.entry(thread).text.isEmpty())
             assertEquals(1, service.firstInputs.size)
         }
 

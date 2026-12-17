@@ -1074,6 +1074,7 @@ internal fun ChatComposerField(
                             editAvailable = editingEnabled,
                             horizontalContentPadding = horizontalPadding,
                             dismissToken = dismissOverlaysToken,
+                            source = target.key,
                         )
                     }
                 }
@@ -1098,12 +1099,13 @@ internal fun ChatComposerField(
                     rows,
                     editingEnabled,
                     overview,
+                    target.key,
                 ) {
                     attachmentsOpen?.value = true
                 }
                 if (sheetOpen)
                     ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
-                        VoiceDrafts(voice?.input, model, clips, editingEnabled) {
+                        VoiceDrafts(voice?.input, model, clips, editingEnabled, target.key) {
                             attachmentsOpen.value = false
                         }
                         if (attachments.isNotEmpty()) attachmentContent(0.dp)

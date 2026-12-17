@@ -10,8 +10,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 internal enum class VoiceMode {
@@ -144,43 +147,45 @@ internal class VoiceInput(
                 sendAvailable && current.canStartSend(target, entry) -> VoiceMode.Message
                 else -> VoiceMode.Draft
             }
-        val draft = model.draftInput(draftKey, target.key)
         val session = VoiceCapture(holding, mode)
         capture = session
-        model.viewModelScope.launch {
-            playback?.active = session
-            val result =
-                try {
-                    record(session)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                } finally {
-                    if (playback != null && playback.active === session) playback.active = null
-                    capture = null
+        model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            model.draftInput(draftKey, target.key).use { draft ->
+                playback?.active = session
+                val result =
+                    try {
+                        record(session)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        if (playback != null && playback.active === session) playback.active = null
+                        capture = null
+                    }
+                if (result == null) {
+                    if (!session.interrupted) error = R.string.voice_record_failed
+                    return@launch
                 }
-            if (result == null) {
-                if (!session.interrupted) error = R.string.voice_record_failed
-                return@launch
-            }
-            val action =
-                when {
-                    session.interrupted ||
-                        draft.editorTarget(model.uiState.value, target) == null -> VoiceAction.Draft
-                    result.action == VoiceAction.Send && mode != VoiceMode.Message ->
-                        VoiceAction.Draft
-                    else -> result.action
-                }
-            when (action) {
-                VoiceAction.Draft -> save(draft, result.wav)
-                VoiceAction.Text -> {
-                    if (session.holding) editor.editor.keyboardRequested = true
-                    dictate(input, draft, result.wav, null)
-                }
-                VoiceAction.Send -> {
-                    val key = save(draft, result.wav) ?: return@launch
-                    sendAfterUpload(key, input)
+                val action =
+                    when {
+                        session.interrupted ||
+                            draft.editorTarget(model.uiState.value, target) == null ->
+                            VoiceAction.Draft
+                        result.action == VoiceAction.Send && mode != VoiceMode.Message ->
+                            VoiceAction.Draft
+                        else -> result.action
+                    }
+                when (action) {
+                    VoiceAction.Draft -> save(draft, result.wav)
+                    VoiceAction.Text -> {
+                        if (session.holding) editor.editor.keyboardRequested = true
+                        dictate(input, draft, result.wav, null)
+                    }
+                    VoiceAction.Send -> {
+                        val key = save(draft, result.wav) ?: return@launch
+                        sendAfterUpload(key, input)
+                    }
                 }
             }
         }
@@ -235,11 +240,16 @@ internal class VoiceInput(
     }
 
     fun convert(clip: DraftChatAttachment) {
-        if (!busy && editor.editingEnabled && playback?.recording != true)
-            dictate(snapshot(), model.draftInput(draftKey, target.key), null, clip)
+        if (busy || !editor.editingEnabled || playback?.recording == true) return
+        val input = snapshot()
+        model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            model.draftInput(draftKey, target.key).use { draft ->
+                dictate(input, draft, null, clip)
+            }
+        }
     }
 
-    private fun dictate(
+    private suspend fun dictate(
         input: VoiceEditorSnapshot,
         draft: DraftInput,
         recording: ByteArray?,
@@ -249,87 +259,80 @@ internal class VoiceInput(
         playback?.active = null
         error = 0
         converting = true
-        pending =
-            model.viewModelScope.launch {
-                var settled = false
-                try {
-                    val wav =
-                        recording
-                            ?: voiceService.readClip(
-                                clip?.takeIf { it.staged }?.let { model.attachmentFile(it.key) },
-                                clip?.reference?.id,
-                            )
-                    if (!model.isVoiceAuthorized()) {
-                        settled = true
-                        return@launch
-                    }
-                    val range = input.selection
-                    val transcript = voiceService.dictate(wav, input.text, range.min, range.max)
-                    if (!model.isVoiceAuthorized()) {
-                        settled = true
-                        return@launch
-                    }
-                    if (transcript.isNullOrBlank()) {
-                        error =
-                            if (dictationOnly) R.string.dictation_no_speech
-                            else R.string.voice_no_speech
-                        return@launch
-                    }
-                    val current = model.uiState.value
-                    val destination = draft.editorTarget(current, target)
-                    if (
-                        !editor.editingEnabled ||
-                            destination == null ||
-                            current.entry(destination).text != input.text ||
-                            snapshot(destination) != input ||
-                            (clip != null &&
-                                current.attachments(destination).none { it.key == clip.key })
-                    ) {
-                        error =
-                            if (dictationOnly) R.string.dictation_changed
-                            else R.string.voice_changed
-                        return@launch
-                    }
-                    val text = input.text.replaceRange(range.min, range.max, transcript)
-                    val mentions =
-                        input.mentions.afterTextEdit(range.min, range.max, transcript.length)
-                    editor.editor.replace(text, TextRange(range.min + transcript.length))
-                    model.edit(destination, text, mentions)
-                    editor.recordProgrammaticEdit(text)
-                    if (clip != null) model.removeAttachment(clip.key)
-                    insertions++
-                    settled = true
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (failure: Exception) {
-                    if (!model.isVoiceAuthorized()) {
-                        settled = true
-                        return@launch
-                    }
-                    if (failure.isWorkspaceSessionFailure()) {
-                        if (recording != null) {
-                            save(draft, recording)
-                            settled = true
-                        }
-                        model.reportVoiceFailure(failure)
-                    } else {
-                        error =
-                            if (
-                                failure is VoiceQuotaExceeded ||
-                                    failure is ApiFailure.Http &&
-                                        (failure.status == 402 || failure.status == 429)
-                            )
-                                if (dictationOnly) R.string.dictation_quota
-                                else R.string.voice_quota
-                            else if (dictationOnly) R.string.dictation_failed
-                            else R.string.voice_dictation_failed
-                    }
-                } finally {
-                    if (!settled && recording != null && model.isVoiceAuthorized()) {
-                        save(draft, recording)
-                    }
-                    converting = false
-                }
+        pending = currentCoroutineContext().job
+        var settled = false
+        try {
+            val wav =
+                recording
+                    ?: voiceService.readClip(
+                        clip?.takeIf { it.staged }?.let { model.attachmentFile(it.key) },
+                        clip?.reference?.id,
+                    )
+            if (!model.isVoiceAuthorized()) {
+                settled = true
+                return
             }
+            val range = input.selection
+            val transcript = voiceService.dictate(wav, input.text, range.min, range.max)
+            if (!model.isVoiceAuthorized()) {
+                settled = true
+                return
+            }
+            if (transcript.isNullOrBlank()) {
+                error =
+                    if (dictationOnly) R.string.dictation_no_speech else R.string.voice_no_speech
+                return
+            }
+            val current = model.uiState.value
+            val destination = draft.editorTarget(current, target)
+            if (
+                !editor.editingEnabled ||
+                    destination == null ||
+                    current.entry(destination).text != input.text ||
+                    snapshot(destination) != input ||
+                    (clip != null && current.attachments(destination).none { it.key == clip.key })
+            ) {
+                error = if (dictationOnly) R.string.dictation_changed else R.string.voice_changed
+                return
+            }
+            val text = input.text.replaceRange(range.min, range.max, transcript)
+            val mentions = input.mentions.afterTextEdit(range.min, range.max, transcript.length)
+            editor.editor.replace(text, TextRange(range.min + transcript.length))
+            model.edit(destination, text, mentions)
+            editor.recordProgrammaticEdit(text)
+            if (clip != null) model.removeAttachment(clip.key, destination.key)
+            insertions++
+            settled = true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            if (!model.isVoiceAuthorized()) {
+                settled = true
+                return
+            }
+            if (failure.isWorkspaceSessionFailure()) {
+                if (recording != null) {
+                    save(draft, recording)
+                    settled = true
+                }
+                model.reportVoiceFailure(failure)
+            } else {
+                error =
+                    if (
+                        failure is VoiceQuotaExceeded ||
+                            failure is ApiFailure.Http &&
+                                (failure.status == 402 || failure.status == 429)
+                    )
+                        if (dictationOnly) R.string.dictation_quota else R.string.voice_quota
+                    else if (dictationOnly) R.string.dictation_failed
+                    else R.string.voice_dictation_failed
+            }
+        } finally {
+            if (!settled && recording != null && model.isVoiceAuthorized()) {
+                save(draft, recording)
+            }
+            pending = null
+            converting = false
+        }
     }
 }

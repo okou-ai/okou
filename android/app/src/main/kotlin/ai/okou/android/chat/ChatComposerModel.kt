@@ -240,7 +240,8 @@ class ChatComposerModel(
         replacing: String? = null,
     ) = owner.addAttachmentSources(connection, DraftInput(draftKey, source), incoming, replacing)
 
-    internal fun removeAttachment(key: String) = owner.removeAttachment(connection, key)
+    internal fun removeAttachment(key: String, source: String? = null) =
+        owner.removeAttachment(connection, key, source)
 
     internal fun retryAttachment(key: String) = owner.retryAttachment(connection, key)
 

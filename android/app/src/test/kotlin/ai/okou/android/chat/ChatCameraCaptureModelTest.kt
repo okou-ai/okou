@@ -3,10 +3,10 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_EVENT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.HISTORY_RUN
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.api.generated.AcceptedInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -80,14 +80,66 @@ internal class ChatCameraCaptureModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun photoStartedInHomeStaysWithTheProjectFollowUpAfterConfirmation() =
+        check { service, store, create ->
+            service.enableAttachments()
+            val receipt = service.holdFirstInput()
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val home = ComposerTarget()
+            val model = openModel(create, project)
+            editAndSend(model, project, "First")
+            val id = service.firstInputs.single().clientThreadId
+            val thread = ComposerTarget(id)
+            model.edit(project, "Photo notes")
+            model.open(home)
+            runCurrent()
+            val capture = model.draftInput(model.uiState.value.draftKey(home), home.key)
+            receipt.complete(Unit)
+            runCurrent()
+            model.acknowledge(id)
+            assertEquals("Photo notes", model.entry(home).text)
+            val photo = createCaptureFile(store.cacheDir)
+            assertTrue(model.addCapturedPhoto(capture, photo, photo.name))
+            val ready =
+                model.uiState.first { it.attachments(home).singleOrNull()?.reference != null }
+            assertEquals(photo.name, ready.attachments(home).single().filename)
+            assertTrue(ready.entry(thread).text.isEmpty())
+            assertTrue(ready.attachments(thread).isEmpty())
+        }
+
+    @Test
+    fun cancelledCameraOnlyAffectsWhereTheDraftStaysIfItWasOpenAtConfirmation() {
+        for (cancelFirst in listOf(true, false)) {
+            check { service, _, create ->
+                service.enableAttachments()
+                val receipt = service.holdFirstInput()
+                val project = ComposerTarget(projectId = CHAT_PROJECT)
+                val home = ComposerTarget()
+                val model = openModel(create, project)
+                editAndSend(model, project, "First")
+                val thread = ComposerTarget(service.firstInputs.single().clientThreadId)
+                model.edit(project, "Notes")
+                model.open(home)
+                runCurrent()
+                val capture = model.draftInput(model.uiState.value.draftKey(home), home.key)
+                if (cancelFirst) capture.close()
+                receipt.complete(Unit)
+                runCurrent()
+                if (!cancelFirst) capture.close()
+                val expected = if (cancelFirst) thread else home
+                val other = if (cancelFirst) home else thread
+                assertEquals("Notes", model.entry(expected).text)
+                assertTrue(model.entry(other).text.isEmpty())
+                assertTrue(model.attachments(expected).isEmpty())
+            }
+        }
+    }
+
+    @Test
     fun photoReturnedAfterAcknowledgementJoinsTheOriginalConversation() =
         check { service, store, create ->
             service.enableAttachments()
-            val receipt = service.gate()
-            service.firstWrite = {
-                receipt.await()
-                AcceptedInput(it.clientThreadId)
-            }
+            val receipt = service.holdFirstInput()
             val model = create(false, identity)
             val target = ComposerTarget()
             model.open(target)

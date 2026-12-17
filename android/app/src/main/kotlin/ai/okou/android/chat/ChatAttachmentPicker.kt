@@ -76,6 +76,7 @@ internal fun rememberChatCameraCapture(
             if (saved) {
                 pending = current.copy(captured = true)
             } else {
+                current.draft.close()
                 pending = null
                 deletePendingCapture(current.captureId)
             }
@@ -86,6 +87,7 @@ internal fun rememberChatCameraCapture(
             clearPending ||
                 (activeWorkspaceKey != null && activeWorkspaceKey != current.workspaceKey)
         if (shouldDiscard) {
+            current.draft.close()
             pending = null
             withContext(NonCancellable + Dispatchers.IO) {
                 deleteCameraCapture(context.cacheDir, current.captureId)
@@ -97,6 +99,7 @@ internal fun rememberChatCameraCapture(
         if (activeWorkspaceKey != current.workspaceKey) return@LaunchedEffect
         val file = cameraCaptureFile(context.cacheDir, current.captureId, current.filename)
         if (file == null) {
+            current.draft.close()
             pending = null
             withContext(NonCancellable + Dispatchers.IO) {
                 deleteCameraCapture(context.cacheDir, current.captureId)
@@ -121,6 +124,7 @@ internal fun rememberChatCameraCapture(
         val captureId = UUID.randomUUID().toString()
         val filename = cameraCaptureFilename()
         fun failLaunch() {
+            pending?.draft?.close()
             pending = null
             deletePendingCapture(captureId)
             onUnavailable()
@@ -194,6 +198,8 @@ internal fun rememberChatAttachmentPicker(
                         photos.launch(PickVisualMediaRequest(PickVisualMedia.ImageAndVideo))
                     else files.launch(arrayOf("*/*"))
                 } catch (_: ActivityNotFoundException) {
+                    picked(emptyList())
+                } catch (_: SecurityException) {
                     picked(emptyList())
                 }
             }

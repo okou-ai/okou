@@ -14,6 +14,7 @@ import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.DraftInput
+import ai.okou.android.chat.FollowUpDraft
 import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.chat.ProjectNameLimit
 import ai.okou.android.chat.SearchMessageAnchor
@@ -66,7 +67,8 @@ class SavedUiPayloadTest {
                 }
             }
         }
-        val draft = DraftInput("new:", "new:project", "first")
+        val followUp = FollowUpDraft("new:project")
+        val draft = DraftInput("new:", "new:project").apply { bind(null, followUp) }
         attach()
         compose.runOnIdle {
             selection.value = AttachmentPickerSelection(draft, "replace")
@@ -77,7 +79,7 @@ class SavedUiPayloadTest {
         attach()
         compose.runOnIdle {
             assertNotSame(previous, selection)
-            draft.moveTo("created")
+            followUp.moveTo("created")
             assertEquals("thread:created", selection.value?.draft?.key)
             assertEquals("replace", selection.value?.replacing)
             assertEquals("thread:created", camera.value?.draft?.key)
@@ -96,11 +98,12 @@ class SavedUiPayloadTest {
                 camera = rememberPendingCameraCapture()
             }
         }
-        val draft = DraftInput("new:", "new:project", "first")
+        val followUp = FollowUpDraft("new:project")
+        val draft = DraftInput("new:", "new:project").apply { bind(null, followUp) }
         compose.runOnIdle {
             selection.value = AttachmentPickerSelection(draft, null)
             camera.value = PendingCameraCapture("workspace", draft, "photo", "image.jpg", true)
-            draft.moveTo("created")
+            followUp.moveTo("created")
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
@@ -110,7 +113,6 @@ class SavedUiPayloadTest {
                 assertNotSame(draft, restored)
                 assertEquals("thread:created", restored.key)
                 assertEquals("new:project", restored.source)
-                assertNull(restored.firstEventId)
             }
             assertNull(file.replacing)
             assertTrue(photo.captured)

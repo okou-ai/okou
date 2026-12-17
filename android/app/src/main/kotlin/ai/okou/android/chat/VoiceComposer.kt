@@ -190,6 +190,7 @@ internal fun Transition<VoicePanel>.VoiceComposerPanel(
     clips: List<DraftChatAttachment>,
     enabled: Boolean,
     summary: List<DraftChatAttachment>?,
+    source: String? = null,
     openSummary: () -> Unit,
 ) {
     @Composable
@@ -199,7 +200,7 @@ internal fun Transition<VoicePanel>.VoiceComposerPanel(
         Column(Modifier.fillMaxWidth()) {
             VoiceComposerStatus(input, state)
             if (overview != null) ChatDraftAttachmentSummary(overview, rows.size, openSummary)
-            else VoiceDrafts(input, model, rows, enabled) {}
+            else VoiceDrafts(input, model, rows, enabled, source) {}
         }
     }
     if (rememberReducedMotion()) {
@@ -301,6 +302,7 @@ internal fun VoiceDrafts(
     model: ChatComposerModel,
     clips: List<DraftChatAttachment>,
     enabled: Boolean,
+    source: String?,
     onConvert: () -> Unit,
 ) {
     if (clips.isEmpty()) return
@@ -349,7 +351,7 @@ internal fun VoiceDrafts(
                             }
                         }
                         VoiceButton(R.drawable.ic_delete, R.string.voice_delete, canEdit) {
-                            model.removeAttachment(clip.key)
+                            model.removeAttachment(clip.key, source)
                             input?.error = 0
                         }
                     }

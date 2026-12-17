@@ -68,10 +68,13 @@ data class PendingText(
 }
 
 @Serializable
-data class PendingFirstInput(
+@ConsistentCopyVisibility
+data class PendingFirstInput
+internal constructor(
     val request: SendRequestVariant4,
     val draft: EditableComposerDraft,
     val confirmationOnly: Boolean = false,
+    @Transient internal val followUp: FollowUpDraft? = null,
 )
 
 internal fun PendingFirstInput.canReplayAt(wallMillis: Long): Boolean {
@@ -157,6 +160,10 @@ data class ComposerJournal(
 )
 
 @Serializable data class NewProjectChild(val threadId: String, val name: String)
+
+// Home and Project share one editable draft while a single first message is pending.
+internal val ComposerJournal.followUp: FollowUpDraft?
+    get() = entries.values.firstNotNullOfOrNull { it.pending?.firstInput?.followUp }
 
 internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjectChild> =
     entries.values
@@ -358,10 +365,7 @@ internal constructor(
             (target.fork != null || !firstInputPending)
 
     internal val firstInputPending: Boolean
-        get() =
-            journal?.entries?.any { (key, entry) ->
-                key.startsWith("new:") && entry.pending?.firstInput != null
-            } == true
+        get() = journal?.followUp != null
 
     internal val canReceiveShare: Boolean
         get() {

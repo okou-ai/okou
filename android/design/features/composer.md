@@ -233,9 +233,14 @@ scroll and keyboard across resize, Back and returns from other surfaces.
   recording, file selection and camera capture together, including results
   still in progress. Keep file and camera results bound to the same draft
   across rotation while the system picker or camera is open.
-  If the conversation already has its own draft or the
-  user edited the shared draft from another New Chat entry while waiting,
-  keep the follow-up together in New Chat. If creation fails, keep the follow-up
+  Keep the whole follow-up in New Chat if the conversation already has a
+  draft or the user edited the shared draft from another New Chat entry
+  while waiting. An unfinished recording, transcription, file selection or
+  camera capture from that other entry counts as an edit at confirmation.
+  Simply opening another entry or cancelling there before confirmation
+  does not count. Once confirmed, keep the draft in its chosen location
+  even if the user cancels an unfinished input. A later first message cannot
+  claim an earlier recording, file or photo. If creation fails, keep the follow-up
   with the restored first message. Apply a transcript only if its original
   editor text, mentions and selection still match.
 - Update existing chat draft indicators at edit, clear and send. Meaningful
