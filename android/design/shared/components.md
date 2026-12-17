@@ -595,17 +595,18 @@ and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.m
 
 Primary page push and pop and secondary destinations that drill down or
 return use official Jetpack Navigation 3 `NavDisplay` `ContentTransform`
-transitions with a 250ms (`Medium1`) full-width opaque horizontal slide-over
-(`OkouMotion.Standard`). On push, slide the opaque entering destination across
-100% of the viewport width from end to start with a subtle 16dp leading-edge
-shadow (peaking at 14% black and clearing cleanly at rest), while parallaxing
-the departing underlay 25% toward start under a subtle darkening scrim (0% to
-12% black). On standard pop (including toolbar Back, programmatic pop, and
-edge-free 3-button Back), slide the opaque top page across 100% of the viewport
-width toward end (or from start on a non-prefix pop) with its 16dp leading-edge
-shadow fading cleanly at rest, while parallaxing the underlay across 10% of the
-viewport width (returning from 10% toward start to rest as the 12% darkening
-scrim lifts, or departing 10% toward end under the 12% darkening scrim on a
+transitions with a symmetric 250ms (`Medium1`) full-width opaque horizontal
+slide-over and 25% underlay parallax (`OkouMotion.Standard`). On push, slide
+the opaque entering destination across 100% of the viewport width from end to
+start with a subtle 16dp leading-edge shadow (peaking at 14% black and clearing
+cleanly at rest), while parallaxing the departing underlay 25% toward start
+under a subtle darkening scrim (0% to 12% black). Standard pop (including
+toolbar Back, programmatic pop, and edge-free 3-button Back) is the symmetric
+inverse: slide the opaque top page across 100% of the viewport width toward end
+(or from start on a non-prefix pop) with its 16dp leading-edge shadow fading
+cleanly at rest, while parallaxing the underlay across 25% of the viewport
+width (returning from 25% toward start to rest as the 12% darkening scrim
+lifts, or departing 25% toward end under the 12% darkening scrim on a
 non-prefix pop). Mirror start and end in RTL. When a pop interrupts an
 in-flight push, the already-parallaxed underlay returns smoothly from its
 current visible offset to rest without snapping.
@@ -626,8 +627,8 @@ source: track the opaque current page linearly 1:1 with the gesture progress
 across 100% of the viewport width away from the physical swipe edge (`EDGE_LEFT`
 slides right, `EDGE_RIGHT` slides left) with its 16dp leading-edge shadow
 fading cleanly as it exits, while parallaxing the live underlay linearly across
-10% of the viewport width in the matching swipe direction (`EDGE_LEFT` returns
-from 10% left to rest moving right, `EDGE_RIGHT` returns from 10% right to rest
+25% of the viewport width in the matching swipe direction (`EDGE_LEFT` returns
+from 25% left to rest moving right, `EDGE_RIGHT` returns from 25% right to rest
 moving left) as its 12% darkening scrim lifts.
 Finish the predictive slide-over from the current progress on completion.
 Clip the page and underlay inside the owning viewport, and skip drawing the
