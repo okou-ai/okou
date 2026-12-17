@@ -2319,18 +2319,22 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
         val field = compose.onNodeWithTag("chat_search_bar")
         val expanded = field.getUnclippedBoundsInRoot()
         compose.onNode(hasText("Personal chat") and inTag("chat_search_results")).performClick()
-        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
+        val conversationLeft = conversation.getUnclippedBoundsInRoot().left
         withManualClock {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.advanceTimeBy(32)
-            val returning = field.getUnclippedBoundsInRoot()
-            assertTrue(returning.left < expanded.left)
-            assertEquals(expanded.top, returning.top)
+            assertEquals(expanded, field.getUnclippedBoundsInRoot())
+            compose.mainClock.advanceTimeBy(48)
+            assertEquals(expanded, field.getUnclippedBoundsInRoot())
+            val exitingConversation =
+                compose
+                    .onNodeWithTag("conversation", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
             assertTrue(
-                abs(
-                    (expanded.right - expanded.left).value -
-                        (returning.right - returning.left).value,
-                ) < 1f,
+                "Expected exiting conversation to slide right of $conversationLeft, " +
+                    "saw $exitingConversation",
+                exitingConversation.left > conversationLeft,
             )
             compose.mainClock.advanceTimeBy(250)
             assertEquals(expanded, field.getUnclippedBoundsInRoot())

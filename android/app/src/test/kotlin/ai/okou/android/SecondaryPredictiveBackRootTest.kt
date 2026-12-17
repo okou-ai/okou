@@ -178,12 +178,16 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 compose.onAllNodesWithTag("chat_list").fetchSemanticsNodes().isNotEmpty()
             }
             code.assertDoesNotExist()
-            // The list is already live and parallaxing back to rest beneath the finishing exit.
-            val finishingBounds = list.getUnclippedBoundsInRoot()
+            // The list is already live and stationary beneath the finishing exit and lifting scrim.
+            assertEquals(listBounds, list.getUnclippedBoundsInRoot())
+            val exitingCode =
+                compose
+                    .onNodeWithTag("conversation_full_code", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
             assertTrue(
-                "Expected returning list underlay to parallax from left of $listBounds, " +
-                    "saw $finishingBounds",
-                finishingBounds.left < listBounds.left,
+                "Expected exiting code viewer to keep sliding right past $expanded, " +
+                    "saw $exitingCode",
+                exitingCode.left > expanded.left,
             )
             val finishing = listRow.captureToImage().toPixelMap()
             compose.mainClock.advanceTimeBy(250)
@@ -366,13 +370,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.assertSlides(settings)
         val revealed = compose.onNodeWithTag(tag, useUnmergedTree = true)
         val revealedBounds = revealed.getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected underlay pane to parallax left of $bounds, saw $revealedBounds",
-            revealedBounds.left < bounds.left,
-        )
-        assertEquals(bounds.width.value, revealedBounds.width.value, 0.5f)
-        assertEquals(bounds.top, revealedBounds.top)
-        assertEquals(bounds.bottom, revealedBounds.bottom)
+        assertEquals(bounds, revealedBounds)
         pane.assertDoesNotExist()
 
         back.commit()
@@ -387,6 +385,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val original = list.getUnclippedBoundsInRoot()
         compose.onNodeWithContentDescription("Expand code viewer").performClick()
         list.assertDoesNotExist()
+        val expanded = code.getUnclippedBoundsInRoot()
 
         compose.mainClock.autoAdvance = false
         try {
@@ -398,7 +397,15 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 .performClick()
             compose.mainClock.advanceTimeBy(128)
             code.assertDoesNotExist()
-            assertTrue(list.getUnclippedBoundsInRoot().left < original.left)
+            assertEquals(original, list.getUnclippedBoundsInRoot())
+            val exitingCode =
+                compose
+                    .onNodeWithTag("conversation_full_code", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected exiting code viewer to slide right of $expanded, saw $exitingCode",
+                exitingCode.left > expanded.left,
+            )
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -615,13 +622,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         back.assertSlides(settings)
         val revealedList = compose.onNodeWithTag("chat_list", useUnmergedTree = true)
         val revealedBounds = revealedList.getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected chat list underlay to parallax left of $listBounds, saw $revealedBounds",
-            revealedBounds.left < listBounds.left,
-        )
-        assertEquals(listBounds.width.value, revealedBounds.width.value, 0.5f)
-        assertEquals(listBounds.top, revealedBounds.top)
-        assertEquals(listBounds.bottom, revealedBounds.bottom)
+        assertEquals(listBounds, revealedBounds)
         compose.onNodeWithTag("chat_search", useUnmergedTree = true).assertDoesNotExist()
 
         back.commit()
