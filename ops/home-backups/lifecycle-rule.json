@@ -1,6 +1,0 @@
-{
-  "ID": "expire-home-backups",
-  "Status": "Enabled",
-  "Filter": { "Prefix": "home-backups/" },
-  "Expiration": { "Days": 90 }
-}
