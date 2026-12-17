@@ -114,7 +114,7 @@ PY
 
     def test_scaled_clip_publishes_both_versions_alongside_an_ordinary_clip_and_still(self):
         original = VIDEO.read_bytes()
-        # Test Storage supplies the timing. A free atom distinguishes the two device files.
+        # Test Storage supplies the timing. An MP4 "free" box distinguishes the two files.
         playback = original + struct.pack(">I4s", 8, b"free")
         scale = 2.500001
         recipe = self.device_output("flow.mp4", original,
