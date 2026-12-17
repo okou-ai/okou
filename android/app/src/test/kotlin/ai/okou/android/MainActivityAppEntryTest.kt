@@ -8,8 +8,10 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.MembershipAccess
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceMembership
 import ai.okou.android.auth.WorkspaceSession
@@ -390,6 +392,23 @@ class MainActivityAppEntryTest {
             model.signOut(model.uiState.value.generation)
             waitUntilIdle { store.clearCount > 0 && store.latest.isEmpty() }
             assertTrue(store.latest.isEmpty())
+        }
+    }
+
+    @Test
+    fun restoringSessionDoesNotClearDynamicShortcutsUntilSignedOut() {
+        val store = RecordingShortcutStore()
+        app.dynamicShortcutsOverride = OkouDynamicShortcutPublisher(store) { "New chat" }
+        val auth = app.authentication as TestAuthentication
+        auth.state.value = AuthenticationState(initialized = false)
+
+        withMainController { activity, _ ->
+            waitUntilIdle { sessionModel(activity).uiState.value.stage == SessionStage.Restoring }
+            assertEquals(0, store.clearCount)
+
+            auth.state.value = AuthenticationState(initialized = true)
+            waitUntilIdle { sessionModel(activity).uiState.value.stage == SessionStage.SignIn }
+            assertEquals(1, store.clearCount)
         }
     }
 

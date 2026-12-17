@@ -29,10 +29,10 @@ interface DynamicShortcutStore {
 }
 
 /**
- * Selects eligible chats for home-screen surfaces using the shared cross-surface contract:
- * active confirmed workspace flattened across non-archived Projects, excluding archived, hidden,
- * muted, and archived-Project chats, ordered unread -> working -> pinned -> recent (`sortAt`
- * descending within each group).
+ * Selects eligible chats for home-screen surfaces using the shared cross-surface contract: active
+ * confirmed workspace flattened across non-archived Projects, excluding archived, hidden, muted,
+ * and archived-Project chats, ordered unread -> working -> pinned -> recent (`sortAt` descending
+ * within each group).
  */
 internal fun selectPriorityChats(
     threads: List<ConfirmedChat>,
@@ -103,15 +103,14 @@ class OkouDynamicShortcutPublisher(
                 unreadChatIds = state.projectUnreadChatIds(),
                 limit = MAX_DYNAMIC_SHORTCUTS,
             )
-        val entries =
-            selected.map { thread ->
-                DynamicChatShortcut(
-                    userId = identity.userId,
-                    workspaceId = identity.workspaceId,
-                    threadId = thread.id,
-                    title = thread.title?.trim()?.takeIf { it.isNotEmpty() } ?: untitledLabel(),
-                )
-            }
+        val entries = selected.map { thread ->
+            DynamicChatShortcut(
+                userId = identity.userId,
+                workspaceId = identity.workspaceId,
+                threadId = thread.id,
+                title = thread.title?.trim()?.takeIf { it.isNotEmpty() } ?: untitledLabel(),
+            )
+        }
         synchronized(lock) {
             if (lastPublished == entries) return
             lastPublished = entries
@@ -134,25 +133,24 @@ class OkouDynamicShortcutPublisher(
 
 class AndroidDynamicShortcutStore(private val context: Context) : DynamicShortcutStore {
     override fun setDynamicShortcuts(entries: List<DynamicChatShortcut>) {
-        val shortcuts =
-            entries.mapIndexed { index, entry ->
-                ShortcutInfoCompat.Builder(context, "chat_${entry.threadId}")
-                    .setShortLabel(entry.title)
-                    .setLongLabel(entry.title)
-                    .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_chat))
-                    .setIntent(
-                        buildAppEntryIntent(
-                            context,
-                            AppEntryAction.OpenChat(
-                                userId = entry.userId,
-                                workspaceId = entry.workspaceId,
-                                threadId = entry.threadId,
-                            ),
+        val shortcuts = entries.mapIndexed { index, entry ->
+            ShortcutInfoCompat.Builder(context, "chat_${entry.threadId}")
+                .setShortLabel(entry.title)
+                .setLongLabel(entry.title)
+                .setIcon(IconCompat.createWithResource(context, R.drawable.ic_shortcut_chat))
+                .setIntent(
+                    buildAppEntryIntent(
+                        context,
+                        AppEntryAction.OpenChat(
+                            userId = entry.userId,
+                            workspaceId = entry.workspaceId,
+                            threadId = entry.threadId,
                         ),
-                    )
-                    .setRank(index)
-                    .build()
-            }
+                    ),
+                )
+                .setRank(index)
+                .build()
+        }
         try {
             ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)
         } catch (_: RuntimeException) {

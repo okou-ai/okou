@@ -23,8 +23,7 @@ import org.robolectric.annotation.Config
 class OkouQuickSettingsTileServiceTest {
     @Test
     fun newChatTileSetsInactiveStateLabelAndSubtitle() {
-        val controller = Robolectric.buildService(OkouNewChatTileService::class.java)
-        val service = controller.create().get()
+        val service = Robolectric.buildService(OkouNewChatTileService::class.java).create().get()
         service.onStartListening()
         val tile = checkNotNull(service.qsTile)
         assertEquals(Tile.STATE_INACTIVE, tile.state)
@@ -32,13 +31,12 @@ class OkouQuickSettingsTileServiceTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             assertEquals(service.getString(R.string.qs_tile_new_chat_subtitle), tile.subtitle)
         }
-        controller.destroy()
+        service.onStopListening()
     }
 
     @Test
     fun voiceTileSetsInactiveStateLabelAndSubtitle() {
-        val controller = Robolectric.buildService(OkouVoiceTileService::class.java)
-        val service = controller.create().get()
+        val service = Robolectric.buildService(OkouVoiceTileService::class.java).create().get()
         service.onStartListening()
         val tile = checkNotNull(service.qsTile)
         assertEquals(Tile.STATE_INACTIVE, tile.state)
@@ -46,7 +44,7 @@ class OkouQuickSettingsTileServiceTest {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             assertEquals(service.getString(R.string.qs_tile_voice_subtitle), tile.subtitle)
         }
-        controller.destroy()
+        service.onStopListening()
     }
 
     @Test
@@ -57,8 +55,7 @@ class OkouQuickSettingsTileServiceTest {
                 OkouVoiceTileService::class.java to ACTION_ENTRY_VOICE_INPUT,
             )
         for ((serviceClass, expectedAction) in cases) {
-            val controller = Robolectric.buildService(serviceClass)
-            val service = controller.create().get()
+            val service = Robolectric.buildService(serviceClass).create().get()
             service.lockedCheck = { false }
             var launchedLegacy: Intent? = null
             var launchedPending: PendingIntent? = null
@@ -77,14 +74,12 @@ class OkouQuickSettingsTileServiceTest {
             assertNotNull(intent)
             assertEquals(expectedAction, intent?.action)
             assertEquals(ComponentName(service, MainActivity::class.java), intent?.component)
-            controller.destroy()
         }
     }
 
     @Test
     fun lockedClickRequestsUnlockBeforeLaunchingEntryActivity() {
-        val controller = Robolectric.buildService(OkouVoiceTileService::class.java)
-        val service = controller.create().get()
+        val service = Robolectric.buildService(OkouVoiceTileService::class.java).create().get()
         service.lockedCheck = { true }
         var unlockRunnable: Runnable? = null
         var launched = false
@@ -98,6 +93,5 @@ class OkouQuickSettingsTileServiceTest {
         assertTrue(!launched)
         checkNotNull(unlockRunnable).run()
         assertTrue(launched)
-        controller.destroy()
     }
 }

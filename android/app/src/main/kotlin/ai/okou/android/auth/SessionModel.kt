@@ -451,17 +451,16 @@ class SessionModel(
 
     private fun handleNotificationTap(pending: NotificationDestination?, state: SessionUiState) {
         val taps = notificationTaps ?: return
-        val request =
-            pending?.let {
-                ExternalWorkspaceSwitchRequest(
-                    id = it.id,
-                    userId = it.userId,
-                    workspaceId = it.workspaceId,
-                    isCurrent = { taps.pending.value?.id == it.id },
-                    clear = { taps.clearIfId(it.id) },
-                    consume = { taps.consume(it.id) != null },
-                )
-            }
+        val request = pending?.let {
+            ExternalWorkspaceSwitchRequest(
+                id = it.id,
+                userId = it.userId,
+                workspaceId = it.workspaceId,
+                isCurrent = { taps.pending.value?.id == it.id },
+                clear = { taps.clearIfId(it.id) },
+                consume = { taps.consume(it.id) != null },
+            )
+        }
         handleExternalWorkspaceSwitch(notificationSwitch, request, state)
     }
 
@@ -615,7 +614,6 @@ class SessionModel(
         val shouldClear =
             state.signingOut ||
                 requiredUpdate ||
-                activeIdentity == null ||
                 state.stage == SessionStage.SignIn ||
                 state.stage == SessionStage.ChooseWorkspace ||
                 state.stage == SessionStage.AccessRemoved ||
@@ -625,6 +623,11 @@ class SessionModel(
             shortcutSyncJob = null
             shortcutSyncIdentity = null
             publisher.clear()
+            return
+        }
+        if (activeIdentity == null) {
+            shortcutSyncJob?.cancel()
+            shortcutSyncJob = null
             return
         }
         if (shortcutSyncIdentity != null && shortcutSyncIdentity != activeIdentity) {

@@ -1085,12 +1085,16 @@ internal fun ChatComposerField(
                 }
             }
             PendingComposerEntryKind.StartVoice -> {
-                val controls = voice?.takeIf { voiceAvailable && !voiceBusy }
-                if (controls != null) {
-                    controls.request(false)
-                } else if (editAvailable) {
-                    latestActiveFocus.requestFocus()
-                    keyboard?.show()
+                if (voiceBusy) {
+                    // Leave an active voice capture or transcription untouched.
+                } else {
+                    val controls = voice?.takeIf { voiceAvailable }
+                    if (controls != null) {
+                        controls.request(false)
+                    } else if (editAvailable) {
+                        latestActiveFocus.requestFocus()
+                        keyboard?.show()
+                    }
                 }
             }
             PendingComposerEntryKind.TakePhoto -> {
