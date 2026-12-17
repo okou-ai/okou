@@ -1,3 +1,4 @@
+import { GmailAttachmentCard } from "./gmail-attachment-card.tsx";
 import type { Computed } from "ccstate";
 import { isTextPreviewKind } from "../../signals/text-preview.ts";
 import { useCardReceipt } from "./use-card-receipt.ts";
@@ -359,6 +360,9 @@ function renderMarkdownActionCard(
     }
     case "plan-upgrade": {
       return <PlanUpgradeCard signals={card.signals} />;
+    }
+    case "gmail-attachment": {
+      return <GmailAttachmentCard input$={card.signals} />;
     }
     case "mail-draft": {
       return <MailDraftCard signals={card.signals} />;

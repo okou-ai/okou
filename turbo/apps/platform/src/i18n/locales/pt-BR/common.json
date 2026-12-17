@@ -1302,6 +1302,11 @@
     "windowSize": "Tamanho da janela"
   },
   "chat": {
+    "gmailAttachment": {
+      "title": "Adicionar anexo do Gmail",
+      "hint": "Escolha um arquivo salvo e confira no chat antes de enviar.",
+      "pick": "Escolher arquivo"
+    },
     "actions": {
       "cancel": "Cancelar",
       "confirm": "Confirmar",

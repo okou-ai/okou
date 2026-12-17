@@ -1286,6 +1286,11 @@
     "windowSize": "視窗大小"
   },
   "chat": {
+    "gmailAttachment": {
+      "title": "新增 Gmail 附件",
+      "hint": "選擇已儲存的檔案，在聊天框確認後傳送。",
+      "pick": "選擇檔案"
+    },
     "actions": {
       "cancel": "取消",
       "confirm": "確認",

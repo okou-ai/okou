@@ -1290,6 +1290,11 @@
     "windowSize": "Window size"
   },
   "chat": {
+    "gmailAttachment": {
+      "title": "Add a Gmail attachment",
+      "hint": "Choose a saved file. Review it in chat before sending.",
+      "pick": "Choose file"
+    },
     "actions": {
       "cancel": "Cancel",
       "confirm": "Confirm",

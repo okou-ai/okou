@@ -1302,6 +1302,11 @@
     "windowSize": "Dimensioni finestra"
   },
   "chat": {
+    "gmailAttachment": {
+      "title": "Aggiungi allegato Gmail",
+      "hint": "Scegli un file salvato e controllalo in chat prima di inviarlo.",
+      "pick": "Scegli file"
+    },
     "actions": {
       "cancel": "Annulla",
       "confirm": "Conferma",

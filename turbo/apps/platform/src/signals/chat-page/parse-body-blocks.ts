@@ -137,6 +137,13 @@ export type CardDescriptorBlock =
       descriptor: PlanUpgradeDescriptor;
     }
   | {
+      type: "gmail-attachment";
+      descriptor: {
+        originalUrl: string;
+        input$: NonNullable<ChatActionContext["gmailFileInput$"]>;
+      };
+    }
+  | {
       type: "mail-draft";
       descriptor: MailDraftDescriptor;
     }
@@ -193,7 +200,7 @@ const PLATFORM_FILE_CDN_HOSTS = [
   "cdn.vm7.io",
 ] as const;
 const HOSTED_SITE_SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u;
-const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
+const URL_TOKEN_PATTERN = String.raw`(?:https?:\/\/|\/(?:agents|connectors|elicitation|f|artifacts|browsers)\/|\/api\/web\/file-url\?|\/browser\/(?:actions|authorize)\/|\/subscriptions\/|\/chats#gmail-|\/mail\/drafts\/|\/\?settings=billing&billingView=)[^\s<>"'()（）【】《》「」『』“”‘’，。；：！？、]+`;
 
 // ---------------------------------------------------------------------------
 // classifyChatAttachment helpers
@@ -593,6 +600,17 @@ function platformCard(
     actionCard("elicitation-action", parseElicitationActionUrl(link, context));
   if (action) {
     return action;
+  }
+  if (
+    context?.gmailFileInput$ &&
+    link.url.pathname === "/chats" &&
+    link.url.hash === "#gmail-attachment" &&
+    !link.url.search
+  ) {
+    return {
+      type: "gmail-attachment",
+      descriptor: { originalUrl: link.value, input$: context.gmailFileInput$ },
+    };
   }
   const authorization = parseBrowserAuthorizationUrl(link);
   if (authorization) {

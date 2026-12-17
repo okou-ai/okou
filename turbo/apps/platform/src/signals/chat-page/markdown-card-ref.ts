@@ -24,6 +24,10 @@ import type { WalletActionSignals } from "./wallet-action-block.ts";
  */
 export type MarkdownCardRef =
   | {
+      readonly kind: "gmail-attachment";
+      readonly signals: import("ccstate").Computed<HTMLInputElement | null>;
+    }
+  | {
       readonly kind: "artifact";
       readonly signals: ArtifactSignals;
       /** The occurrence owns navigation; the URL-keyed card can appear in several groups. */

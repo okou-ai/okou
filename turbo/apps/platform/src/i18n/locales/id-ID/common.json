@@ -1286,6 +1286,11 @@
     "windowSize": "Ukuran jendela"
   },
   "chat": {
+    "gmailAttachment": {
+      "title": "Tambahkan lampiran Gmail",
+      "hint": "Pilih file tersimpan dan periksa di chat sebelum mengirim.",
+      "pick": "Pilih file"
+    },
     "actions": {
       "cancel": "Batal",
       "confirm": "Konfirmasi",

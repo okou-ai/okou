@@ -1286,6 +1286,11 @@
     "windowSize": "창 크기"
   },
   "chat": {
+    "gmailAttachment": {
+      "title": "Gmail 첨부파일 추가",
+      "hint": "저장된 파일을 선택하고 채팅에서 확인한 후 보내세요.",
+      "pick": "파일 선택"
+    },
     "actions": {
       "cancel": "취소",
       "confirm": "확인",
