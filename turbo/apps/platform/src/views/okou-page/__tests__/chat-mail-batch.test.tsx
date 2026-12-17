@@ -1,3 +1,6 @@
+import { authenticatedSessionKey$ } from "../../../signals/auth.ts";
+import { now } from "../../../lib/time.ts";
+import { sessionStorageSignals } from "../../../signals/external/session-storage.ts";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mailContract,
@@ -1900,10 +1903,62 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   expect(calls).toStrictEqual([first]);
   click(await findMailButton("Allow once", panel));
   await within(panel).findByText("Review Proposal 2");
+  const checkpoint = context.store.get(
+    sessionStorageSignals("gmail_batch_selection").get$,
+  );
+  expect(checkpoint).toContain(second);
+  expect(checkpoint).not.toContain(first);
+  expect(checkpoint).not.toContain("Proposal");
+  expect(checkpoint).not.toContain("requestId");
   expect(calls).toStrictEqual([first, first, second]);
   click(await findMailButton("Deny", panel));
   await waitFor(() => {
     expect(calls).toStrictEqual([first, first, second, second]);
   });
   expect(mailbox.sends).toHaveLength(0);
+});
+
+test("Gmail batch recovery narrows the selection to ready drafts and never sends on open", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const third = batchMailId(3);
+  const url = batchMailUrl(context, [first, second, third], "Resume review");
+  const mailbox = installBatchMailApi(context, [
+    [
+      first,
+      batchGmailDraft(1, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
+    ],
+    [second, batchGmailDraft(2)],
+    [third, batchGmailDraft(3)],
+  ]);
+  installCapabilityChat({ events: completedConversation(url) });
+  const fixture = batchMailPageFixture();
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...fixture,
+    featureSwitches: {
+      ...fixture.featureSwitches,
+      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+    },
+  });
+  await readyChat();
+  context.store.set(
+    sessionStorageSignals("gmail_batch_selection").set$,
+    JSON.stringify({
+      owner: context.store.get(authenticatedSessionKey$),
+      batchId: new URL(url).searchParams.get("batch"),
+      ids: [first, third],
+      expiresAt: now() + 600_000,
+    }),
+  );
+  const panel = await openBatch();
+  await findBatchSendButton(panel, "Send 1 email");
+  expectSelectionBlocked(batchRow(panel, first), "Proposal 1");
+  expect(
+    within(batchRow(panel, second)).getByRole("checkbox"),
+  ).not.toBeChecked();
+  expect(within(batchRow(panel, third)).getByRole("checkbox")).toBeChecked();
+  expect(mailbox.sends).toStrictEqual([]);
 });
