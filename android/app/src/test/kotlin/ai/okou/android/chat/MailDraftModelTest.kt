@@ -643,8 +643,8 @@ class MailDraftBulkModelTest {
             ),
             sendResult(fifthMailId, Outcome.SKIPPED),
         )
-        sendBatch(*allIds).check {
-            copy(
+        sendBatch(*allIds)
+            .assertFields(
                 sent = 1,
                 queued = 1,
                 awaitingConfirmation = 1,
@@ -653,7 +653,6 @@ class MailDraftBulkModelTest {
                 failed = 0,
                 clearedIds = allIds.toSet(),
             )
-        }
         assertEquals(Status.SENT, statusOf(firstMailId))
         assertStatusClean(secondMailId, Status.QUEUED)
         assertSendLocked(thirdMailId, Status.SENDING)
@@ -676,7 +675,7 @@ class MailDraftBulkModelTest {
         // First: FAILED without rate limit refreshes detail to reveal reconnect requirement.
         fixture[firstMailId] = fixture[firstMailId].asReconnect(detailAvailable = true)
         respondBatch(sendResult(firstMailId, Outcome.FAILED))
-        sendBatch(firstMailId).check { copy(failed = 1, clearedIds = emptySet()) }
+        sendBatch(firstMailId).assertFields(failed = 1, clearedIds = emptySet())
         assertReconnect(firstMailId)
         // Second: RATE_LIMITED + NOT_STARTED keep items selected and trigger zero reloads.
         val before = readCounts()
@@ -684,9 +683,8 @@ class MailDraftBulkModelTest {
             sendResult(secondMailId, Outcome.RATE_LIMITED),
             sendResult(thirdMailId, Outcome.NOT_STARTED),
         )
-        sendBatch(secondMailId, thirdMailId).check {
-            copy(notStarted = 2, rateLimited = true, clearedIds = emptySet())
-        }
+        sendBatch(secondMailId, thirdMailId)
+            .assertFields(notStarted = 2, rateLimited = true, clearedIds = emptySet())
         assertEquals(MailError.RateLimited, errorOf(secondMailId))
         assertNull(errorOf(thirdMailId))
         assertEquals(before, readCounts())
@@ -698,20 +696,18 @@ class MailDraftBulkModelTest {
         // HTTP 429 MAIL_RATE_LIMITED keeps draft selected with no reload storm.
         val before = readCounts()
         fixture.onSendBatch = { throw httpFailure(429, "MAIL_RATE_LIMITED", retryAfter = 30) }
-        sendBatch(firstMailId).check {
-            copy(notStarted = 1, rateLimited = true, clearedIds = emptySet())
-        }
+        sendBatch(firstMailId)
+            .assertFields(notStarted = 1, rateLimited = true, clearedIds = emptySet())
         assertEquals(before, readCounts())
         // HTTP 400 definitively rejected clears unconfirmed write and reports failed.
         fixture.onSendBatch = { throw httpFailure(400) }
-        sendBatch(firstMailId).check { copy(failed = 1) }
+        sendBatch(firstMailId).assertFields(failed = 1)
         assertEquals(MailError.WriteRejected, errorOf(firstMailId))
         assertTrue(entryOf(firstMailId).canSend)
         // HTTP 502 ambiguous leaves PendingWrite.Send + SendUnconfirmed and clears selection.
         fixture.onSendBatch = { throw httpFailure(502) }
-        sendBatch(secondMailId).check {
-            copy(awaitingConfirmation = 1, clearedIds = setOf(secondMailId))
-        }
+        sendBatch(secondMailId)
+            .assertFields(awaitingConfirmation = 1, clearedIds = setOf(secondMailId))
         assertSendLocked(secondMailId)
     }
 
@@ -750,9 +746,13 @@ class MailDraftBulkModelTest {
             }
         }
         fixture.failReadbackAfterDelete(fourthMailId, httpFailure(502))
-        discardBatch(*allIds).check {
-            copy(discarded = 2, failed = 1, awaitingConfirmation = 1, clearedIds = allIds.toSet())
-        }
+        discardBatch(*allIds)
+            .assertFields(
+                discarded = 2,
+                failed = 1,
+                awaitingConfirmation = 1,
+                clearedIds = allIds.toSet(),
+            )
         assertEquals(Status.DELETED, statusOf(firstMailId))
         assertEquals(Status.DELETED, statusOf(secondMailId))
         assertReconnect(thirdMailId)
@@ -767,9 +767,8 @@ class MailDraftBulkModelTest {
         // Rate limit on draft 1 stops before draft 2 without GET/batch reload storm.
         val beforeRateLimit = readCounts()
         fixture.deleteFailure = { httpFailure(409, "MAIL_RATE_LIMITED", retryAfter = 30) }
-        discardBatch(firstMailId, secondMailId).check {
-            copy(notStarted = 2, rateLimited = true, clearedIds = emptySet())
-        }
+        discardBatch(firstMailId, secondMailId)
+            .assertFields(notStarted = 2, rateLimited = true, clearedIds = emptySet())
         assertEquals(listOf(firstMailId), fixture.deletes)
         assertEquals(MailError.RateLimited, errorOf(firstMailId))
         assertNull(errorOf(secondMailId))
@@ -779,7 +778,7 @@ class MailDraftBulkModelTest {
         fixture.deletes.clear()
         val batchBefore403 = fixture.batchReads.size
         fixture.deleteFailure = { httpFailure(403) }
-        discardBatch(firstMailId, secondMailId).check { copy(failed = 1, notStarted = 1) }
+        discardBatch(firstMailId, secondMailId).assertFields(failed = 1, notStarted = 1)
         assertEquals(listOf(firstMailId), fixture.deletes)
         assertEquals(MailError.WriteRejected, errorOf(firstMailId))
         assertNull(errorOf(secondMailId))
@@ -804,13 +803,12 @@ class MailDraftBulkModelTest {
             step { model.sendBatch(mailBatchId, listOf(firstMailId, secondMailId)) }
             step { fixture.emitRawChange("mailDraftChanged:$secondMailId") }
             idle { release.complete(Unit) }
-            batchResult().check {
-                copy(
+            batchResult()
+                .assertFields(
                     awaitingConfirmation = 1,
                     queued = 1,
                     clearedIds = setOf(firstMailId, secondMailId),
                 )
-            }
             assertSendLocked(firstMailId)
             assertEquals(readsBeforeMissing, fixture.reads.size)
             // 2. Reviewed snapshot mismatch skips sending and marks Error.ReviewChanged.
@@ -826,7 +824,7 @@ class MailDraftBulkModelTest {
                 )
             }
             assertTrue(fixture.batchSends.isEmpty())
-            batchResult().check { copy(skipped = 1, clearedIds = setOf(thirdMailId)) }
+            batchResult().assertFields(skipped = 1, clearedIds = setOf(thirdMailId))
             assertEquals(MailError.ReviewChanged, errorOf(thirdMailId))
             // 3. Workspace session failure (401) does not trigger doomed batch/draft reloads.
             val before401 = readCounts()
@@ -854,15 +852,14 @@ class MailDraftBulkModelTest {
             httpFailure(429, "MAIL_RATE_LIMITED", retryAfter = 30),
         )
         val batchBefore = fixture.batchReads.size
-        discardBatch(*allIds).check {
-            copy(
+        discardBatch(*allIds)
+            .assertFields(
                 skipped = 1,
                 awaitingConfirmation = 1,
                 notStarted = 1,
                 rateLimited = true,
                 clearedIds = setOf(firstMailId, secondMailId),
             )
-        }
         assertEquals(listOf(firstMailId, secondMailId), fixture.deletes)
         assertEquals(batchBefore, fixture.batchReads.size)
     }
@@ -884,9 +881,8 @@ class MailDraftBulkModelTest {
             // Outlook draft whose send rolled back on auth failure: must clear PendingWrite,
             // report failed (not unconfirmed), and allow sending again after reconnect.
             respondBatch(sendResult(firstMailId, Outcome.SENDING, outlook.asReconnect()))
-            sendBatch(firstMailId).check {
-                copy(failed = 1, awaitingConfirmation = 0, clearedIds = setOf(firstMailId))
-            }
+            sendBatch(firstMailId)
+                .assertFields(failed = 1, awaitingConfirmation = 0, clearedIds = setOf(firstMailId))
             assertReconnect(firstMailId, noError = true)
             // After Outlook reconnects, refreshing restores write actions cleanly.
             fixture[firstMailId] = outlook
@@ -914,7 +910,7 @@ class MailDraftBulkModelTest {
             // reporting a workspace session sign-out.
             val before403 = readCounts()
             fixture.onSendBatch = { throw httpFailure(403) }
-            sendBatch(firstMailId).check { copy(failed = 1) }
+            sendBatch(firstMailId).assertFields(failed = 1)
             assertEquals(MailError.WriteRejected, errorOf(firstMailId))
             assertTrue(fixture.sessionFailures.isEmpty())
             assertEquals(before403, readCounts())
@@ -927,16 +923,13 @@ class MailDraftBulkModelTest {
             advanceUntilIdle()
             val before429Send = readCounts()
             fixture.onSendBatch = { throw httpFailure(429, retryAfter = 15) }
-            sendBatch(secondMailId, thirdMailId).check {
-                copy(notStarted = 2, rateLimited = true, clearedIds = emptySet())
-            }
+            sendBatch(secondMailId, thirdMailId)
+                .assertFields(notStarted = 2, rateLimited = true, clearedIds = emptySet())
             assertEquals(MailError.RateLimited, errorOf(secondMailId))
             assertEquals(before429Send, readCounts())
             val before429Discard = readCounts()
             fixture.onDelete = { throw httpFailure(429, retryAfter = 15) }
-            discardBatch(secondMailId, thirdMailId).check {
-                copy(notStarted = 2, rateLimited = true)
-            }
+            discardBatch(secondMailId, thirdMailId).assertFields(notStarted = 2, rateLimited = true)
             assertEquals(listOf(secondMailId), fixture.deletes)
             assertEquals(before429Discard, readCounts())
             // 5. Outlook unconfirmed SENDING with returned mailDraft suppresses redundant
@@ -958,7 +951,7 @@ class MailDraftBulkModelTest {
             step { model.sendBatch(mailBatchId, listOf(firstMailId)) }
             step { fixture.emitDraftChange(firstMailId) }
             idle { releaseSending.complete(Unit) }
-            batchResult().check { copy(awaitingConfirmation = 1) }
+            batchResult().assertFields(awaitingConfirmation = 1)
             assertSendLocked(firstMailId)
             assertEquals(readsBeforeSending, fixture.reads.size)
         }
@@ -1134,8 +1127,31 @@ private suspend fun TestScope.withMailScope(block: suspend MailTestScope.() -> U
     }
 }
 
-private fun BatchResult.check(expected: BatchResult.() -> BatchResult) =
-    assertEquals(expected(), this)
+private fun BatchResult.assertFields(
+    sent: Int? = null,
+    queued: Int? = null,
+    discarded: Int? = null,
+    deleted: Int? = null,
+    failed: Int? = null,
+    awaitingConfirmation: Int? = null,
+    notStarted: Int? = null,
+    skipped: Int? = null,
+    rateLimited: Boolean? = null,
+    clearedIds: Set<String>? = null,
+) {
+    if (sent != null) assertEquals("sent", sent, this.sent)
+    if (queued != null) assertEquals("queued", queued, this.queued)
+    if (discarded != null) assertEquals("discarded", discarded, this.discarded)
+    if (deleted != null) assertEquals("deleted", deleted, this.deleted)
+    if (failed != null) assertEquals("failed", failed, this.failed)
+    if (awaitingConfirmation != null) {
+        assertEquals("awaitingConfirmation", awaitingConfirmation, this.awaitingConfirmation)
+    }
+    if (notStarted != null) assertEquals("notStarted", notStarted, this.notStarted)
+    if (skipped != null) assertEquals("skipped", skipped, this.skipped)
+    if (rateLimited != null) assertEquals("rateLimited", rateLimited, this.rateLimited)
+    if (clearedIds != null) assertEquals("clearedIds", clearedIds, this.clearedIds)
+}
 
 private fun httpFailure(
     status: Int,

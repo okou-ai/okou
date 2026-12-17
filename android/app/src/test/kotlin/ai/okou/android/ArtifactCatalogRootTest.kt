@@ -667,14 +667,14 @@ private fun ArtifactCatalogRootTestFixture.installAndOpen(
     setup: ArtifactApiFixture.() -> Unit = {},
 ): ArtifactApiFixture {
     val api =
-        (fixture
-                ?: ArtifactApiFixture(
-                    listApp.fixture,
-                    includeVideo = includeVideo,
-                    extraFiles = extraFiles,
-                ))
-            .apply(setup)
+        fixture
+            ?: ArtifactApiFixture(
+                listApp.fixture,
+                includeVideo = includeVideo,
+                extraFiles = extraFiles,
+            )
     api.install()
+    api.setup()
     if (openHub) openFilteredItem(api, filter)
     else {
         listApp.responseGate.countDown()
