@@ -170,6 +170,8 @@ describe("Runner execution and builtin firewalls", () => {
                 "GET /codex/responses",
                 "POST /codex/responses",
                 "GET /codex/models",
+                "POST /codex/images/generations",
+                "POST /codex/images/edits",
                 "GET /wham/accounts/check",
                 "GET /wham/usage",
               ],

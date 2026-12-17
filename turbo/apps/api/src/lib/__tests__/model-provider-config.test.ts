@@ -310,6 +310,8 @@ describe("codex-oauth-token codex provider", () => {
     ["GET", "/backend-api/codex/responses"],
     ["POST", "/backend-api/codex/responses"],
     ["GET", "/backend-api/codex/models?client_version=0.175.0"],
+    ["POST", "/backend-api/codex/images/generations"],
+    ["POST", "/backend-api/codex/images/edits"],
     ["GET", "/backend-api/wham/accounts/check"],
     ["GET", "/backend-api/wham/usage"],
   ] as const)("authorizes Codex runtime request %s %s", (method, path) => {
@@ -329,6 +331,8 @@ describe("codex-oauth-token codex provider", () => {
     ["GET", "/backend-api/wham/settings/user"],
     ["POST", "/backend-api/wham/rate-limit-reset-credits/consume"],
     ["POST", "/backend-api/codex/models"],
+    ["GET", "/backend-api/codex/images/generations"],
+    ["POST", "/backend-api/codex/images/variations"],
     ["GET", "/backend-api/future/backend-route"],
   ] as const)("blocks broad Codex request %s %s", (method, path) => {
     expect(decideCodex(method, path)).toMatchObject({
