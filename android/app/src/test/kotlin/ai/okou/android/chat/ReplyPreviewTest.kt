@@ -13,12 +13,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -36,6 +41,7 @@ internal class ReplyPreviewTest {
     private var opened: Pair<ArtifactPreviewVisit, String>? = null
     private var replies by mutableStateOf(emptyList<HistoryMessage>())
     private var restoreKey by mutableStateOf<String?>(null)
+    private var linkRestoreKey by mutableStateOf<String?>(null)
 
     @Test
     fun tableVideosBodyAndRepeatedFooterCardsOpenTheSameEightPagesAtTheTappedItem() {
@@ -123,6 +129,35 @@ internal class ReplyPreviewTest {
     }
 
     @Test
+    fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
+        val clip = "/artifacts/recording1.mp4"
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            ChatListApiFixture().use { api ->
+                showReply(
+                    api,
+                    "Preparing",
+                    "[Info](https://example.org) [Clip]($clip) [Replay]($clip)",
+                )
+                compose.onNodeWithText("Replay", substring = true).performFirstLinkClick()
+                val (visit, key) = awaitVisit(listOf(clip), 0)
+                assertEquals("Replay", visit.entries.single().description)
+                compose.runOnIdle {
+                    replies += reply("final", "Ready")
+                    linkRestoreKey = key.removePrefix("link/")
+                }
+                val links =
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                        hasAnyAncestor(hasText("Info Clip Replay"))
+                compose.onAllNodes(links, useUnmergedTree = true)[1].assertIsFocused()
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
     fun returningAfterANewReplyFocusesTheMovedCardWithoutExpandingEarlierMessages() {
         val clip = "/artifacts/recording1.mp4"
         val chart = "/artifacts/frames0001.png"
@@ -170,8 +205,8 @@ internal class ReplyPreviewTest {
                     links =
                         ConversationLinkActions(
                             open = { _, _ -> error("Artifact left the reply") },
-                            restoreKey = null,
-                            restored = {},
+                            restoreKey = linkRestoreKey,
+                            restored = { linkRestoreKey = null },
                         ),
                 )
             }

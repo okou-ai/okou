@@ -132,6 +132,8 @@ repeated inline media tiles in reading order with their own descriptions.
 Back returns to the control that opened the preview. If a new reply in
 the same turn moved the card below the reply, focus it there without
 expanding the earlier messages. If the card disappeared, focus the reply.
+For a text link, reveal its message and focus the same link even if a
+card moved out of the paragraph while the preview was open.
 Expanded earlier messages each have their own sequence. Ordinary links
 and images with active outer links keep their link navigation.
 

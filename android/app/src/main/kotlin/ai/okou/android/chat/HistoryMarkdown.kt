@@ -732,7 +732,7 @@ private fun HistoryMarkdownContent(
             )
         }
     if (inserts.isEmpty()) {
-        ConversationLinkText(text, style, "$focusPrefix/0", links, modifier, alignment)
+        ConversationLinkText(text, style, focusPrefix, links, modifier, alignment)
         return
     }
     val omitStandaloneWrappers =
@@ -758,9 +758,10 @@ private fun HistoryMarkdownContent(
                 ConversationLinkText(
                     before,
                     style,
-                    "$focusPrefix/$start",
+                    focusPrefix,
                     links,
                     alignment = alignment,
+                    textOffset = start,
                 )
                 Spacer(Modifier.height(HistoryMarkdownBlockSpacing))
             } else if (previous != null) {
@@ -838,9 +839,10 @@ private fun HistoryMarkdownContent(
                                 ConversationLinkText(
                                     text.subSequence(insert.start, insert.end),
                                     style,
-                                    "$focusPrefix/${insert.start}",
+                                    focusPrefix,
                                     links,
                                     alignment = alignment,
+                                    textOffset = insert.start,
                                 )
                             }
                     }
@@ -867,7 +869,14 @@ private fun HistoryMarkdownContent(
             else text.subSequence(start, text.length)
         if (after.isNotBlank()) {
             Spacer(Modifier.height(HistoryMarkdownBlockSpacing))
-            ConversationLinkText(after, style, "$focusPrefix/$start", links, alignment = alignment)
+            ConversationLinkText(
+                after,
+                style,
+                focusPrefix,
+                links,
+                alignment = alignment,
+                textOffset = start,
+            )
         }
     }
 }
@@ -1082,7 +1091,7 @@ private data class MarkdownCard(
     override val end: Int,
     val link: String,
     val title: String,
-    val inlineKey: String? = null,
+    val inlineLink: Boolean = false,
 ) : MarkdownInsert
 
 private data class MarkdownAction(
@@ -1209,7 +1218,7 @@ private fun List<HistoryMarkdownBlock>.indexedImages(prefix: String = "") =
 private fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): String =
     when (this) {
         is MarkdownCard ->
-            if (inlineKey != null) "link/$messageBlock/$path/$inlineKey"
+            if (inlineLink) "link/${inlineLinkFocusKey("$messageBlock/$path", start)}"
             else imageFocusKey(messageBlock, "$path/card/$start", link)
         is MarkdownImage -> imageFocusKey(messageBlock, "$path/$ordinal", source)
         is MarkdownAction -> imageFocusKey(messageBlock, "$path/action/$start", block.originalUrl)
@@ -1241,16 +1250,16 @@ private fun HistoryMarkdownContent.artifactLinks(
         .flatMap { (offset, segment) ->
             segment
                 .getStringAnnotations(ConversationLinkAnnotation, 0, segment.length)
-                .mapIndexedNotNull { index, range ->
-                    val link = conversationLink(range.item) ?: return@mapIndexedNotNull null
-                    val artifact = link.replyArtifact() ?: return@mapIndexedNotNull null
-                    if (!canOpenLink(link)) return@mapIndexedNotNull null
+                .mapNotNull { range ->
+                    val link = conversationLink(range.item) ?: return@mapNotNull null
+                    val artifact = link.replyArtifact() ?: return@mapNotNull null
+                    if (!canOpenLink(link)) return@mapNotNull null
                     MarkdownCard(
                         offset + range.start,
                         offset + range.end,
                         artifact.previewLink,
                         segment.text.substring(range.start, range.end),
-                        inlineLinkFocusKey(offset.toString(), index),
+                        inlineLink = true,
                     )
                 }
         }
@@ -1343,9 +1352,9 @@ private fun List<HistoryMarkdownBlock>.hasRenderedLinkFocusKey(
             content.renderedLinkKeys(focusPrefix, showImages, showCards).contains(targetKey)
         }
 
-private fun AnnotatedString.inlineLinkKeys(textKey: String): Sequence<String> =
-    getStringAnnotations(ConversationLinkAnnotation, 0, length).indices.asSequence().map {
-        inlineLinkFocusKey(textKey, it)
+private fun AnnotatedString.inlineLinkKeys(textKey: String, offset: Int): Sequence<String> =
+    getStringAnnotations(ConversationLinkAnnotation, 0, length).asSequence().map {
+        inlineLinkFocusKey(textKey, offset + it.start)
     }
 
 private fun HistoryMarkdownContent.renderedLinkKeys(
@@ -1359,16 +1368,16 @@ private fun HistoryMarkdownContent.renderedLinkKeys(
             yieldAll(
                 text
                     .subSequence(action.start, action.end)
-                    .inlineLinkKeys("$focusPrefix/${action.start}"),
+                    .inlineLinkKeys(focusPrefix, action.start),
             )
         }
     }
     for ((offset, segment) in renderedTextSegments(showImages, showCards)) {
-        yieldAll(segment.inlineLinkKeys("$focusPrefix/$offset"))
+        yieldAll(segment.inlineLinkKeys(focusPrefix, offset))
     }
 }
 
-// Each text segment starts a new link index after an image, card or action.
+// Match the text fragments rendered around images, cards and actions.
 private fun HistoryMarkdownContent.renderedTextSegments(
     showImages: Boolean,
     showCards: Boolean,

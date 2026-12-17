@@ -259,11 +259,12 @@ internal fun ConversationLinkText(
     actions: ConversationLinkActions?,
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
+    textOffset: Int = 0,
 ) {
     val formulas =
         remember(text) { text.getStringAnnotations(ConversationMathAnnotation, 0, text.length) }
     if (formulas.isEmpty()) {
-        ConversationFormattedText(text, style, key, actions, modifier, alignment)
+        ConversationFormattedText(text, style, key, textOffset, actions, modifier, alignment)
         return
     }
     val ink = mathInk(style)
@@ -285,7 +286,15 @@ internal fun ConversationLinkText(
                     }
                 }
             }
-        ConversationFormattedText(text, style, key, actions, alignment = alignment, math = inline)
+        ConversationFormattedText(
+            text,
+            style,
+            key,
+            textOffset,
+            actions,
+            alignment = alignment,
+            math = inline,
+        )
     }
 }
 
@@ -324,14 +333,16 @@ internal fun QuotedMathText(text: String, style: TextStyle) {
     }
 }
 
-internal fun inlineLinkFocusKey(textKey: String, index: Int): String =
-    if (index == 0) textKey else "$textKey/link/$index"
+// Cards can move below a later reply, joining the text on either side of them.
+// The link's start in its paragraph or cell stays the same across that change.
+internal fun inlineLinkFocusKey(textKey: String, start: Int): String = "$textKey/link/$start"
 
 @Composable
 private fun ConversationFormattedText(
     text: AnnotatedString,
     style: TextStyle,
     key: String,
+    textOffset: Int,
     actions: ConversationLinkActions?,
     modifier: Modifier = Modifier,
     alignment: TextAlign? = null,
@@ -363,7 +374,7 @@ private fun ConversationFormattedText(
     val latestActions = rememberUpdatedState(actions)
     val mathRanges = remember(math.keys) { math.keys.sortedBy { it.start } }
     val rendered =
-        remember(text, links, colors, mathRanges, onSurface, key) {
+        remember(text, links, colors, mathRanges, onSurface, key, textOffset) {
             buildAnnotatedString {
                 var start = 0
                 var swatch = 0
@@ -398,8 +409,7 @@ private fun ConversationFormattedText(
                     appendSlice(start, end)
                     start = end
                 }
-                for ((index, entry) in links.withIndex()) {
-                    val (range, link) = entry
+                for ((range, link) in links) {
                     appendSegments(range.start)
                     val chat = link is ConversationLink.Chat
                     val struckThrough =
@@ -427,7 +437,7 @@ private fun ConversationFormattedText(
                             if (latestInteractive) {
                                 latestActions.value
                                     ?.takeIf { it.canOpen(link) }
-                                    ?.open(link, inlineLinkFocusKey(key, index))
+                                    ?.open(link, inlineLinkFocusKey(key, textOffset + range.start))
                             }
                         },
                     ) {
@@ -479,11 +489,12 @@ private fun ConversationFormattedText(
     }
     var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
     val focusManager = LocalFocusManager.current
-    LaunchedWhenInteractive(actions.restoreKey, key) {
+    LaunchedWhenInteractive(actions.restoreKey, key, textOffset, links) {
         val restore = actions.restoreKey ?: return@LaunchedWhenInteractive
-        val index =
-            links.indices.firstOrNull { inlineLinkFocusKey(key, it) == restore }
-                ?: return@LaunchedWhenInteractive
+        val index = links.indexOfFirst { (range, _) ->
+            inlineLinkFocusKey(key, textOffset + range.start) == restore
+        }
+        if (index < 0) return@LaunchedWhenInteractive
         // Text owns its link nodes. After a page is recreated, enter its focus group
         // and follow native tab order to the link that opened the destination.
         if (focus.requestFocus()) {
