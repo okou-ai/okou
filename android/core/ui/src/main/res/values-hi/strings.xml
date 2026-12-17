@@ -28,4 +28,7 @@
     <string name="workflow_discard">छोड़ें</string>
     <string name="workflow_discard_detail">इस डिवाइस पर “%1$s” में किए गए बिना सहेजे बदलाव छोड़ दिए जाएँगे।</string>
     <string name="workflow_discard_title">बिना सहेजे बदलाव छोड़ दें?</string>
+    <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="settings_timezone_utc">समन्वित सार्वभौमिक समय</string>
+    <string name="workflow_keep_editing">संपादन जारी रखें</string>
 </resources>

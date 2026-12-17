@@ -27,11 +27,13 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    api(project(":core:api"))
     api(libs.coroutines.core)
-    implementation(project(":core:api"))
+    api(libs.lifecycle.viewmodel.ktx)
     implementation(libs.clerk.api)
     implementation(libs.coroutines.android)
     implementation(libs.okhttp)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)
     testImplementation(libs.serialization.json)
 }

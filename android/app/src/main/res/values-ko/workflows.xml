@@ -47,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">지침</string>
     <string name="workflow_instructions_heading">워크플로 지침</string>
-    <string name="workflow_keep_editing">계속 편집</string>
     <string name="workflow_rules_load_failed">트리거 규칙을 불러올 수 없습니다.</string>
     <string name="workflow_mail_from_contains">보낸 사람이 %1$s 포함</string>
     <string name="workflow_mail_field_body">본문</string>

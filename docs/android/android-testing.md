@@ -139,7 +139,7 @@ and report clearly which checks ran locally and which were deferred to CI.
 When a local Android SDK is installed in a memory-constrained sandbox
 (~4 GiB RAM, no swap), scope iterative verification to the affected surface:
 formatting (`spotlessCheck` / `spotlessApply`), relevant script or policy
-tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
+tests, targeted JVM tests (`:core:api:test --tests ...`, `:core:auth:testDebugUnitTest --tests ...`, `:core:markdown:testDebugUnitTest --tests ...`, `:core:push:testDebugUnitTest --tests ...`, `:core:ui:testDebugUnitTest --tests ...`, `:feature:connectors:testDebugUnitTest --tests ...`, `:feature:settings:testDebugUnitTest --tests ...`, or `:app:testDebugUnitTest --tests ...`), or
 `:app:lintDebug`. Invoke Gradle through `bash android/scripts/gradle.sh` so the
 daemon heap adapts to available host/cgroup memory and warm runs reuse the local
 Gradle daemon instead of paying a cold JVM/classpath startup on every command.
@@ -149,7 +149,8 @@ complete main and unit-test source sets (`:core:api` for `:core:api:test`,
 `:core:auth` for `:core:auth:testDebugUnitTest`, `:core:markdown` for
 `:core:markdown:testDebugUnitTest`, `:core:push` for `:core:push:testDebugUnitTest`, `:core:ui`
 for `:core:ui:testDebugUnitTest`, `:feature:connectors` for
-`:feature:connectors:testDebugUnitTest`, or `:app`'s Debug main and unit-test source sets
+`:feature:connectors:testDebugUnitTest`, `:feature:settings` for
+`:feature:settings:testDebugUnitTest`, or `:app`'s Debug main and unit-test source sets
 for `:app:testDebugUnitTest`). It
 shortens test execution, not Kotlin compilation memory or cold build time within
 that module. Stop the idle Gradle daemon
@@ -166,7 +167,8 @@ Exercise the actual Activity save path. Debug saves use the shared
 future `:feature:*` modules, so long-editor and navigation/recreation tests exercise the same
 check. Keep raw saveable APIs inside the explicit per-module boundary files listed in
 `android/scripts/check-saved-state.py` (`SavedUiState.kt` in `:app`, `CoreUiSavedState.kt` in
-`:core:ui`, `ConnectorsSavedState.kt` in `:feature:connectors`). Do not add independent per-feature byte thresholds or treat a supported Saver type
+`:core:ui`, `ConnectorsSavedState.kt` in `:feature:connectors`, `SettingsSavedState.kt` in
+`:feature:settings`). Do not add independent per-feature byte thresholds or treat a supported Saver type
 as proof of size.
 
 Use a real registered saved-state provider to establish that oversized nested
@@ -187,8 +189,8 @@ Keep each translatable string present across all 12 supported `values*` locale d
 its owning module (`:core:ui` for shared UI chrome, `:core:push` for push notification copy,
 `:app` or the owning `:feature:*` module for feature copy) with zero duplicate keys across
 modules. Run `:core:ui:lintDebug` / `:core:push:lintDebug` / `:feature:connectors:lintDebug` /
-`:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s `LocalizedResourcesTest` to verify merged
-12-locale resolution.
+`:feature:settings:lintDebug` / `:app:lintDebug` (`warningsAsErrors = true`) and `:app`'s
+`LocalizedResourcesTest` to verify merged 12-locale resolution.
 
 ## First Display With Pending API Requests
 

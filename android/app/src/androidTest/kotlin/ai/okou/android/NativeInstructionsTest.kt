@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.InstructionsPhase
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.instructions.PersonalInstructionsModel
@@ -146,8 +147,8 @@ class NativeInstructionsTest {
             }
             device.awaitChatList(app)
             device.openChatListSettings(app)
-            reveal(app.getString(R.string.appearance))
-            click(R.string.instructions_title)
+            reveal(app.getString(SettingsR.string.appearance))
+            click(SettingsR.string.instructions_title)
             assertTrue(entered.await(10, TimeUnit.SECONDS))
             scenario.onActivity {
                 model =
@@ -169,14 +170,14 @@ class NativeInstructionsTest {
             assertEquals(0, fixture.requests.count { it.method == "PUT" })
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             awaitIme(false)
-            reveal(app.getString(R.string.instructions_title))
+            reveal(app.getString(SettingsR.string.instructions_title))
             device.waitForIdle()
             scenario.recreate()
             assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
             device.waitForIdle()
             assertFalse("Recreation reopened the dismissed keyboard", imeVisible())
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            reveal(app.getString(R.string.instructions_unsaved))
+            reveal(app.getString(SettingsR.string.instructions_unsaved))
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             assertTrue(editor(requireFocus = true).text.contains("Native **instructions** 👋"))
 
@@ -198,12 +199,12 @@ class NativeInstructionsTest {
                 ) == true,
             )
             assertTrue(fixture.saved.content.contains("Native **instructions** 👋"))
-            reveal(app.getString(R.string.appearance))
+            reveal(app.getString(SettingsR.string.appearance))
             fixture.beforeRead = {
                 refreshEntered.countDown()
                 refreshHeld.await()
             }
-            click(R.string.instructions_title)
+            click(SettingsR.string.instructions_title)
             assertTrue(refreshEntered.await(10, TimeUnit.SECONDS))
             assertTrue(editor().text.contains("Native **instructions** 👋"))
             val localDraft = "Keep this local draft"
@@ -266,13 +267,13 @@ class NativeInstructionsTest {
             assertEquals(1, fixture.requests.count { it.method == "PUT" })
             assertTrue(text(app.getString(UiR.string.instructions_save)).isEnabled)
             click(UiR.string.settings_cancel)
-            reveal(app.getString(R.string.instructions_unsaved))
+            reveal(app.getString(SettingsR.string.instructions_unsaved))
             device.confirmInstructionsDiscard(app)
-            reveal(app.getString(R.string.appearance))
-            click(R.string.instructions_title)
+            reveal(app.getString(SettingsR.string.appearance))
+            click(SettingsR.string.instructions_title)
             assertEquals(webText, editor(expectedText = webText).text)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            reveal(app.getString(R.string.appearance))
+            reveal(app.getString(SettingsR.string.appearance))
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
         } catch (error: Throwable) {
@@ -330,7 +331,7 @@ private fun instructionsInputConnection(instrumentation: Instrumentation): Input
 }
 
 internal fun UiDevice.confirmInstructionsDiscard(context: Context) {
-    val label = By.pkg(context.packageName).text(context.getString(R.string.instructions_discard))
+    val label = By.pkg(context.packageName).text(context.getString(SettingsR.string.instructions_discard))
     val button =
         checkNotNull(
             wait(

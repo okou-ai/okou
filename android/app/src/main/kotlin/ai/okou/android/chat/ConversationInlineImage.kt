@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
@@ -362,7 +363,7 @@ internal fun ConversationInlineImage(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_open_in_new),
+                        painterResource(UiR.drawable.okou_ic_open_in_new),
                         null,
                         Modifier.size(16.dp),
                         tint = colors.onSurface,

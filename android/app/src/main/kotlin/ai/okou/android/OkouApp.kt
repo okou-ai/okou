@@ -111,6 +111,7 @@ import ai.okou.android.connectors.ConnectorVisibilityLifecycle
 import ai.okou.android.connectors.DirectConnectorDetailScreen
 import ai.okou.android.connectors.rememberConnectorPermissionTime
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouScreen
@@ -2827,21 +2828,21 @@ internal fun OkouApp(
         when (destination) {
             SettingsDestination.Overview,
             SettingsDestination.Instructions -> stringResource(R.string.settings)
-            SettingsDestination.ModelAccounts -> stringResource(R.string.settings_model_accounts)
-            SettingsDestination.ModelUsage -> stringResource(R.string.settings_model_usage)
-            SettingsDestination.CreditBalance -> stringResource(R.string.settings_credit_balance)
+            SettingsDestination.ModelAccounts -> stringResource(SettingsR.string.settings_model_accounts)
+            SettingsDestination.ModelUsage -> stringResource(SettingsR.string.settings_model_usage)
+            SettingsDestination.CreditBalance -> stringResource(SettingsR.string.settings_credit_balance)
             SettingsDestination.ProactiveServices ->
-                stringResource(R.string.settings_proactive_services)
-            SettingsDestination.BuiltInTools -> stringResource(R.string.settings_built_in_tools)
+                stringResource(SettingsR.string.settings_proactive_services)
+            SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)
             SettingsDestination.DeveloperOptions ->
-                stringResource(R.string.settings_developer_options)
+                stringResource(SettingsR.string.settings_developer_options)
             SettingsDestination.FeatureSwitches ->
-                stringResource(R.string.settings_feature_switches)
+                stringResource(SettingsR.string.settings_feature_switches)
             SettingsDestination.OpenSourceLicenses ->
-                stringResource(R.string.settings_open_source_licenses)
+                stringResource(SettingsR.string.settings_open_source_licenses)
             SettingsDestination.OpenSourceLicenseDetail ->
-                licenseName ?: stringResource(R.string.settings_open_source_licenses)
-            SettingsDestination.Account -> stringResource(R.string.settings_account_security)
+                licenseName ?: stringResource(SettingsR.string.settings_open_source_licenses)
+            SettingsDestination.Account -> stringResource(SettingsR.string.settings_account_security)
         }
     @Composable
     fun detailTitle(target: WorkspaceTarget, thread: ConfirmedChat?) =

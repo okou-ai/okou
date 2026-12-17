@@ -574,7 +574,7 @@ internal fun ArtifactKind.label(): Int =
 internal fun ArtifactKind.icon(): Int =
     when (this) {
         ArtifactKind.File,
-        ArtifactKind.Pdf -> R.drawable.ic_description
+        ArtifactKind.Pdf -> UiR.drawable.okou_ic_description
         ArtifactKind.Website -> R.drawable.ic_language
         ArtifactKind.Image -> R.drawable.ic_image
         ArtifactKind.Presentation,

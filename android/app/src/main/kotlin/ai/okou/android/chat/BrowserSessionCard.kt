@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
@@ -86,7 +87,7 @@ internal fun BrowserSessionCard(
                 },
                 trailing = {
                     if (!waitingForModel) {
-                        ConversationResourceCardTrailingIcon(R.drawable.ic_open_in_new, 20.dp)
+                        ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_open_in_new, 20.dp)
                     }
                 },
             ) {

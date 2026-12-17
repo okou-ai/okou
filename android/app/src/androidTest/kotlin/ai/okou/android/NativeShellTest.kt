@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.feature.settings.R as SettingsR
 import android.app.LocaleManager
 import android.app.UiModeManager
 import android.content.Intent
@@ -49,10 +50,10 @@ class NativeShellTest {
             launch()
             var systemDark = false
             requireNotNull(scenario).onActivity { systemDark = isNight(it) }
-            val manual = if (systemDark) R.string.appearance_light else R.string.appearance_dark
+            val manual = if (systemDark) SettingsR.string.appearance_light else SettingsR.string.appearance_dark
             device.openChatListSettings(app)
             openAppearance()
-            awaitSelectable(R.string.appearance_system)
+            awaitSelectable(SettingsR.string.appearance_system)
             selectAppearance(manual)
             awaitBars(light = systemDark)
             closeActivity()
@@ -61,7 +62,7 @@ class NativeShellTest {
             device.openChatListSettings(app)
             openAppearance()
             awaitSelected(manual)
-            selectAppearance(R.string.appearance_system)
+            selectAppearance(SettingsR.string.appearance_system)
             awaitBars(light = !systemDark)
         }
 
@@ -75,15 +76,15 @@ class NativeShellTest {
             awaitBars(light = true)
             device.openChatListSettings(app)
             openAppearance()
-            awaitSelected(R.string.appearance_system)
+            awaitSelected(SettingsR.string.appearance_system)
             dismissAppearance()
             mode.nightMode = UiModeManager.MODE_NIGHT_YES
             awaitActivity("Android night configuration applies") { isNight(it) }
-            reveal(label(R.string.appearance_system), app.getString(R.string.appearance_system))
+            reveal(label(SettingsR.string.appearance_system), app.getString(SettingsR.string.appearance_system))
             awaitBars(light = false)
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
             awaitActivity("Android light configuration applies") { !isNight(it) }
-            reveal(label(R.string.appearance_system), app.getString(R.string.appearance_system))
+            reveal(label(SettingsR.string.appearance_system), app.getString(SettingsR.string.appearance_system))
             awaitBars(light = true)
             assertTrue("System Back key injected", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
@@ -127,29 +128,29 @@ class NativeShellTest {
             await("Update details are dismissed") {
                 findCurrent(label(R.string.updates_check)) == null
             }
-            openPicker(R.string.preference_color_theme, R.string.palette_default)
-            option(R.string.palette_blue_horizon, R.string.palette_default).click()
-            openPicker(R.string.preference_color_theme, R.string.palette_blue_horizon)
-            dismissPicker(R.string.palette_blue_horizon)
-            openPicker(R.string.language_en_us, R.string.language_en_us)
-            option(R.string.language_zh_hant, R.string.language_en_us).click()
+            openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
+            option(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_default).click()
+            openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_blue_horizon)
+            dismissPicker(SettingsR.string.palette_blue_horizon)
+            openPicker(SettingsR.string.language_en_us, SettingsR.string.language_en_us)
+            option(SettingsR.string.language_zh_hant, SettingsR.string.language_en_us).click()
             awaitActivity("Traditional Chinese is applied by Android") {
                 it.resources.configuration.locales[0].toLanguageTag() == "zh-Hant"
             }
-            openPicker(R.string.language_zh_hant, R.string.language_zh_hant)
-            dismissPicker(R.string.language_zh_hant)
+            openPicker(SettingsR.string.language_zh_hant, SettingsR.string.language_zh_hant)
+            dismissPicker(SettingsR.string.language_zh_hant)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
             closeActivity()
             launch()
             device.openChatListSettings(app)
-            openPicker(R.string.palette_blue_horizon, R.string.palette_blue_horizon)
-            dismissPicker(R.string.palette_blue_horizon)
+            openPicker(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_blue_horizon)
+            dismissPicker(SettingsR.string.palette_blue_horizon)
             await("Restored palette label is Traditional Chinese") {
                 findCurrent(By.pkg(app.packageName).text("藍色地平線")) != null
             }
-            openPicker(R.string.language_zh_hant, R.string.language_zh_hant)
-            dismissPicker(R.string.language_zh_hant)
+            openPicker(SettingsR.string.language_zh_hant, SettingsR.string.language_zh_hant)
+            dismissPicker(SettingsR.string.language_zh_hant)
         }
 
     @Test
@@ -358,11 +359,11 @@ class NativeShellTest {
             .clickable(true)
             .checkable(false)
             .enabled(true)
-            .hasDescendant(label(R.string.appearance))
+            .hasDescendant(label(SettingsR.string.appearance))
 
     private fun openAppearance() {
         text(R.string.settings)
-        reveal(appearanceRow(), app.getString(R.string.appearance)).click()
+        reveal(appearanceRow(), app.getString(SettingsR.string.appearance)).click()
     }
 
     private fun selectAppearance(id: Int) {
@@ -377,7 +378,7 @@ class NativeShellTest {
     private fun dismissAppearance() {
         assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
         await("Appearance sheet is dismissed") {
-            !device.hasObject(appearanceOption(R.string.appearance_system))
+            !device.hasObject(appearanceOption(SettingsR.string.appearance_system))
         }
     }
 

@@ -1,0 +1,1112 @@
+package ai.okou.android.settings
+
+import ai.okou.android.ContentEmpty
+import ai.okou.android.ContentIllustrationLayout
+import ai.okou.android.ContentReadFailure
+import ai.okou.android.ContentReadProgress
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouMotion
+import ai.okou.android.PackagedBuildCommit
+import ai.okou.android.PaneFeedback
+import ai.okou.android.PaneFeedbackError
+import ai.okou.android.PaneFeedbackFailure
+import ai.okou.android.SettingsDetailRow
+import ai.okou.android.SettingsGroup
+import ai.okou.android.SettingsRow
+import ai.okou.android.SettingsSection
+import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.api.generated.CanonicalOptional
+import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
+import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R
+import ai.okou.android.openWebLink
+import ai.okou.android.preferences.MemberPreferencesModel
+import ai.okou.android.preferences.memberPreferenceSaveError
+import ai.okou.android.rememberContentPresentationSkeleton
+import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.settingsDetailsStacked
+import ai.okou.android.settingsRowRipple
+import ai.okou.android.showFeedbackFailure
+import ai.okou.android.state.SettingsDestination
+import ai.okou.android.updateFocusOutline
+import android.icu.util.Calendar
+import androidx.activity.compose.LocalActivity
+import androidx.annotation.StringRes
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.currentStateAsState
+import java.text.DateFormat
+import java.text.NumberFormat
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.time.Instant
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
+
+@Composable
+fun WorkspaceSettingsProgress(
+    destination: SettingsDestination,
+    model: WorkspaceSettingsModel,
+) {
+    if (destination == SettingsDestination.FeatureSwitches) {
+        val state by model.featureSwitches.state.collectAsStateWithLifecycle()
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_feature_switches_refreshing,
+                visible = state.catalog.refreshing,
+            )
+        }
+        return
+    }
+    if (destination == SettingsDestination.ModelUsage) {
+        val state by model.modelUsage.state.collectAsStateWithLifecycle()
+        ContentReadProgress(
+            R.string.settings_refreshing_model_usage,
+            visible = state.data.refreshing,
+        )
+        return
+    }
+    val label =
+        when (destination) {
+            SettingsDestination.ModelAccounts -> R.string.settings_refreshing_model_accounts
+            SettingsDestination.CreditBalance -> R.string.settings_refreshing_credit_balance
+            else -> return
+        }
+    val state by model.uiState.collectAsStateWithLifecycle()
+    val refreshing =
+        when (destination) {
+            SettingsDestination.ModelAccounts -> state.accounts.refreshing
+            else -> state.usagePack.refreshing || state.workspaceCredits.refreshing
+        }
+    key(model, destination) {
+        ContentReadProgress(label, visible = refreshing)
+    }
+}
+
+@Composable
+fun WorkspaceSettingsVisibility(
+    model: WorkspaceSettingsModel?,
+    destination: SettingsDestination?,
+) {
+    if (model == null || destination == null) return
+    val activity = LocalActivity.current
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    SideEffect {
+        model.visible(destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) })
+    }
+    DisposableEffect(model, activity) {
+        onDispose {
+            model.visible(null)
+            model.builtInTools?.leaveSettings()
+            model.proactive?.leaveSettings()
+            if (activity?.isChangingConfigurations == true) {
+                model.modelUsage.hide()
+            } else {
+                model.modelUsage.leaveSettings()
+            }
+        }
+    }
+}
+
+@Composable
+fun ConversationDebugVisibility(
+    model: WorkspaceSettingsModel?,
+    visible: Boolean,
+) {
+    if (model == null || !visible) return
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    SideEffect {
+        model.showConversation(lifecycle.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(model) { onDispose { model.showConversation(false) } }
+}
+
+@Composable
+fun WorkspaceSettingsFeedback(
+    model: WorkspaceSettingsModel,
+    preferences: MemberPreferencesModel?,
+    snackbar: SnackbarHostState,
+    destination: SettingsDestination,
+) {
+    if (!rememberDestinationResumed()) return
+
+    val state by model.uiState.collectAsStateWithLifecycle()
+    val defaultModel by model.defaultModel.state.collectAsStateWithLifecycle()
+    val tools = model.builtInTools
+    val refreshError =
+        when (destination) {
+            SettingsDestination.ModelAccounts ->
+                settingsRefreshError(
+                    snackbar,
+                    state.accounts.refreshFailure,
+                    R.string.settings_accounts_update_failed,
+                    model::dismissRefreshFailure,
+                )
+            SettingsDestination.ModelUsage -> {
+                val usageState by model.modelUsage.state.collectAsStateWithLifecycle()
+                settingsRefreshError(
+                    snackbar,
+                    usageState.data.refreshFailure,
+                    R.string.settings_model_usage_refresh_failed,
+                    model.modelUsage::dismissRefreshFailure,
+                )
+            }
+            SettingsDestination.CreditBalance ->
+                settingsRefreshError(
+                    snackbar,
+                    state.creditRefreshFailure,
+                    R.string.settings_credit_unavailable,
+                    model::dismissRefreshFailure,
+                )
+            SettingsDestination.Overview ->
+                settingsRefreshError(
+                    snackbar,
+                    defaultModel.settingsCatalogRefreshFailure,
+                    R.string.settings_model_catalog_refresh_failed,
+                    model.defaultModel::dismissCatalogFailure,
+                )
+            SettingsDestination.BuiltInTools ->
+                tools?.let {
+                    val toolsState by it.state.collectAsStateWithLifecycle()
+                    settingsRefreshError(
+                        snackbar,
+                        toolsState.catalog.refreshFailure,
+                        R.string.settings_tools_unavailable,
+                        it::dismissCatalogFailure,
+                    )
+                }
+            else -> null
+        }
+    PaneFeedback(
+        errors =
+            listOf(
+                refreshError,
+                state.actionFailures.firstOrNull()?.let { receipt ->
+                    PaneFeedbackError(receipt.order) {
+                        PaneFeedbackFailure(
+                            snackbar,
+                            receipt,
+                            stringResource(receipt.value.message),
+                        ) {
+                            model.dismissActionFailure(receipt)
+                        }
+                    }
+                },
+                defaultModel.saveFeedback?.let { receipt ->
+                    PaneFeedbackError(receipt.order) {
+                        PaneFeedbackFailure(
+                            snackbar,
+                            receipt,
+                            stringResource(R.string.settings_model_save_failed),
+                        ) {
+                            model.defaultModel.dismissSaveFailure(receipt)
+                        }
+                    }
+                },
+                preferences?.let { memberPreferenceSaveError(it, snackbar) },
+            ),
+    )
+}
+
+private val SettingsNotice.message: Int
+    get() =
+        when (this) {
+            SettingsNotice.ModelAccountSwitchFailed -> R.string.settings_account_switch_failed
+            SettingsNotice.ModelAccountResetFailed -> R.string.settings_account_reset_failed
+            SettingsNotice.ModelAccountResetNothingToReset ->
+                R.string.settings_account_reset_nothing
+            SettingsNotice.ModelAccountResetNoCredit -> R.string.settings_account_reset_no_credit
+            SettingsNotice.FeatureSwitchSaveFailed -> R.string.settings_feature_switches_save_failed
+            SettingsNotice.FeatureSwitchRefreshFailed ->
+                R.string.settings_feature_switches_refresh_failed
+            SettingsNotice.EmailSubscriptionFailed -> R.string.settings_email_save_failed
+            SettingsNotice.ImageModelSaveFailed -> R.string.settings_tool_image_save_failed
+            SettingsNotice.ToolSaveFailed -> R.string.settings_preferences_save_failed
+            SettingsNotice.ToolSaveUnconfirmed -> R.string.settings_tool_save_failed
+            SettingsNotice.MorningBriefSaveFailed -> R.string.settings_morning_brief_save_failed
+            SettingsNotice.SuggestionsSaveFailed -> R.string.settings_suggestions_save_failed
+            SettingsNotice.WhatsNewSaveFailed -> R.string.settings_whats_new_save_failed
+            SettingsNotice.OffersSaveFailed -> R.string.settings_offers_save_failed
+            SettingsNotice.SystemUpdatesSaveFailed -> R.string.settings_system_updates_save_failed
+        }
+
+fun settingsRefreshError(
+    snackbar: SnackbarHostState,
+    failure: SettingsRefreshFailure?,
+    @StringRes message: Int,
+    dismiss: (SettingsRefreshFailure) -> Unit,
+): PaneFeedbackError? = failure?.let {
+    PaneFeedbackError(it.order) {
+        PaneFeedbackFailure(snackbar, it, stringResource(message)) { dismiss(it) }
+    }
+}
+
+@Composable
+fun WorkspaceSettingsDataPage(
+    destination: SettingsDestination,
+    workspace: String,
+    model: WorkspaceSettingsModel?,
+    viewportHeight: Dp,
+    snackbar: SnackbarHostState,
+    webOrigin: String,
+    actionsEnabled: Boolean = true,
+    startupReadFailed: Boolean = false,
+) {
+    val modelState = model?.uiState?.collectAsStateWithLifecycle()
+    val current = modelState?.value ?: remember { WorkspaceSettingsState() }
+    val state =
+        if (startupReadFailed) {
+            current.copy(
+                accounts = current.accounts.copy(unavailable = true),
+                usagePack = current.usagePack.copy(unavailable = true),
+                workspaceCredits = current.workspaceCredits.copy(unavailable = true),
+            )
+        } else current
+    when (destination) {
+        SettingsDestination.ModelAccounts ->
+            ModelAccounts(
+                workspace,
+                state,
+                viewportHeight,
+                { model?.activate(it) },
+                openOnWeb = settingsWebClick(webOrigin, "model", snackbar),
+                actionsEnabled = actionsEnabled,
+                waitingForWorkspace = model == null,
+                resetAccount = { model?.reset(it) },
+            )
+        SettingsDestination.CreditBalance ->
+            CreditBalance(
+                workspace,
+                state,
+                openOnWeb = settingsWebClick(webOrigin, "usage", snackbar),
+                waitingForWorkspace = model == null,
+            )
+        else -> Unit
+    }
+}
+
+@Composable
+private fun SettingsWebAction(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    TextButton(onClick = onClick, modifier = modifier) {
+        Text(label)
+    }
+}
+
+private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/commit"
+
+fun githubCommitUrl(commitSha: String): HttpUrl =
+    GITHUB_COMMIT_BASE_URL.toHttpUrl().newBuilder().addPathSegment(commitSha).build()
+
+@Composable
+fun DeveloperOptionsPage(
+    snackbar: SnackbarHostState,
+    commitSha: String = PackagedBuildCommit.read(LocalContext.current.assets),
+    pushDiagnostics: @Composable (() -> Unit)? = null,
+    featureSwitches: @Composable (() -> Unit)? = null,
+) {
+    val commitUrl = remember(commitSha) { githubCommitUrl(commitSha) }
+    SettingsGroup {
+        SettingsRow(
+            stringResource(R.string.settings_developer_build_commit),
+            leading = {},
+            supportingText = commitSha,
+            supportingTextStyle =
+                MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+            trailingIcon = UiR.drawable.okou_ic_open_in_new,
+            onClick = settingsWebClick(commitUrl, snackbar),
+        )
+    }
+    featureSwitches?.invoke()
+    pushDiagnostics?.invoke()
+}
+
+@Composable
+fun settingsWebClick(
+    webOrigin: String,
+    section: String,
+    snackbar: SnackbarHostState,
+): () -> Unit {
+    val url =
+        remember(webOrigin, section) {
+            webOrigin.toHttpUrl().newBuilder().addQueryParameter("settings", section).build()
+        }
+    return settingsWebClick(url, snackbar)
+}
+
+@Composable
+fun settingsWebClick(url: HttpUrl, snackbar: SnackbarHostState): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val browserUnavailable = stringResource(UiR.string.browser_unavailable)
+    return {
+        if (!openWebLink(context, url)) {
+            scope.launch { snackbar.showFeedbackFailure(browserUnavailable) }
+        }
+    }
+}
+
+@Composable
+fun SettingsDetailStatus(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
+    Text(
+        text,
+        modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = color,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+@Composable
+fun SettingsReadError(
+    failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Section,
+) {
+    ContentReadFailure(
+        UiR.string.chat_list_first_load_failed,
+        Modifier.fillMaxWidth(),
+        failureLayout,
+    )
+}
+
+@Composable
+fun SettingsPlaceholder(
+    loadingLabel: String? = null,
+    visible: Boolean,
+    layoutReference: (@Composable () -> Unit)? = null,
+) {
+    val semantics =
+        if (visible && loadingLabel != null)
+            Modifier.semantics { contentDescription = loadingLabel }
+        else Modifier
+    Box(Modifier.alpha(if (visible) 1f else 0f).then(semantics)) {
+        SettingsGroup {
+            Box(contentAlignment = Alignment.CenterStart) {
+                if (layoutReference != null) {
+                    Box(Modifier.alpha(0f).clearAndSetSemantics { hideFromAccessibility() }) {
+                        layoutReference()
+                    }
+                }
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (width in listOf(144.dp, 94.dp)) {
+                        Box(
+                            Modifier.width(width)
+                                .height(14.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    RoundedCornerShape(8.dp),
+                                ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private val defaultModelAccountProviders =
+    listOf(ModelAccountProvider.ChatGPT, ModelAccountProvider.Claude)
+
+@get:StringRes
+private val ModelAccountProvider.title: Int
+    get() =
+        when (this) {
+            ModelAccountProvider.ChatGPT -> R.string.settings_account_provider_chatgpt
+            ModelAccountProvider.Claude -> R.string.settings_account_provider_claude
+            ModelAccountProvider.GoogleAi -> R.string.settings_account_provider_google_ai
+        }
+
+@Composable
+fun ModelAccounts(
+    workspace: String,
+    state: WorkspaceSettingsState,
+    viewportHeight: Dp,
+    activateAccount: (String) -> Unit,
+    openOnWeb: () -> Unit,
+    actionsEnabled: Boolean = true,
+    waitingForWorkspace: Boolean = false,
+    resetAccount: (String) -> Unit = {},
+    nowMillis: () -> Long = System::currentTimeMillis,
+) {
+    val accounts = state.accounts.value
+    var confirmResetAccountId by remember { mutableStateOf<String?>(null) }
+    var pendingResetFocusAccountId by remember { mutableStateOf<String?>(null) }
+    val confirmResetAccount = accounts?.find { it.id == confirmResetAccountId }
+    val confirmResetCredits = confirmResetAccount?.availableResetCredits()
+    LaunchedEffect(confirmResetAccountId, confirmResetCredits != null) {
+        if (confirmResetAccountId != null && confirmResetCredits == null) {
+            confirmResetAccountId = null
+        }
+    }
+    if (confirmResetAccount != null && confirmResetCredits != null) {
+        val provider = confirmResetAccount.provider
+        val accountIndex =
+            accounts
+                .filter { it.provider == provider }
+                .indexOfFirst { it.id == confirmResetAccount.id } + 1
+        val accountName = accountDisplayName(confirmResetAccount, accountIndex)
+        val remaining =
+            NumberFormat.getIntegerInstance(LocalLocale.current.platformLocale)
+                .format(confirmResetCredits)
+        val resetBusy =
+            !actionsEnabled ||
+                confirmResetAccount.id in state.resetting ||
+                (provider != null && state.switching[provider] == confirmResetAccount.id)
+        OkouConfirmationDialog(
+            title = stringResource(R.string.settings_account_reset_title),
+            confirm = stringResource(R.string.settings_account_reset_action),
+            onDismiss = { confirmResetAccountId = null },
+            onConfirm = {
+                val id = confirmResetAccount.id
+                confirmResetAccountId = null
+                resetAccount(id)
+            },
+            confirmEnabled = !resetBusy,
+        ) {
+            Text(stringResource(R.string.settings_account_reset_confirm, accountName, remaining))
+        }
+    }
+    if (accounts?.isEmpty() == true) {
+        ContentEmpty(
+            R.string.settings_accounts_empty,
+            viewportHeight,
+            supportingText = R.string.settings_accounts_empty_help,
+            leadingContent = {
+                SettingsDetailStatus(
+                    stringResource(R.string.settings_accounts_scope_empty, workspace),
+                )
+            },
+        ) {
+            SettingsWebAction(stringResource(R.string.settings_accounts_web_connect), openOnWeb)
+        }
+        return
+    }
+    SettingsDetailStatus(stringResource(R.string.settings_accounts_scope, workspace))
+    when {
+        accounts == null && state.accounts.unavailable -> SettingsReadError()
+        accounts == null -> {
+            val showSkeleton =
+                rememberContentPresentationSkeleton(
+                    state.accounts.initialReadStartedAt,
+                    preparing = waitingForWorkspace,
+                )
+            defaultModelAccountProviders.forEach { provider ->
+                SettingsSection(
+                    stringResource(provider.title),
+                    leading = { ModelAccountProviderIcon(provider) },
+                ) {
+                    SettingsPlaceholder(visible = showSkeleton)
+                }
+            }
+        }
+        else -> {
+            val groups = accounts.groupBy { it.provider }
+            val providers =
+                if (ModelAccountProvider.GoogleAi in groups)
+                    defaultModelAccountProviders + ModelAccountProvider.GoogleAi
+                else defaultModelAccountProviders
+            for (provider in providers) {
+                val group = groups[provider].orEmpty()
+                val providerName = stringResource(provider.title)
+                SettingsSection(
+                    providerName,
+                    leading = { ModelAccountProviderIcon(provider) },
+                ) {
+                    SettingsGroup {
+                        if (group.isEmpty()) {
+                            Text(
+                                stringResource(R.string.settings_account_not_connected),
+                                Modifier.padding(16.dp).heightIn(min = 24.dp),
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                        } else {
+                            Column(Modifier.fillMaxWidth().selectableGroup()) {
+                                group.forEachIndexed { index, account ->
+                                    key(account.id) {
+                                        if (index > 0) HorizontalDivider()
+                                        val switch = state.switching[provider]
+                                        ModelAccountRow(
+                                            account,
+                                            providerName,
+                                            index + 1,
+                                            switch == account.id,
+                                            switch != null,
+                                            account.id in state.resetting,
+                                            confirmResetAccountId == account.id &&
+                                                confirmResetCredits != null,
+                                            pendingResetFocusAccountId == account.id,
+                                            actionsEnabled,
+                                            activateAccount,
+                                            openOnWeb,
+                                            { restoreFocus ->
+                                                confirmResetAccountId = account.id
+                                                pendingResetFocusAccountId =
+                                                    account.id.takeIf { restoreFocus }
+                                            },
+                                            {
+                                                if (pendingResetFocusAccountId == account.id) {
+                                                    pendingResetFocusAccountId = null
+                                                }
+                                            },
+                                            nowMillis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            SettingsWebAction(stringResource(R.string.settings_accounts_web_manage), openOnWeb)
+        }
+    }
+}
+
+@Composable
+private fun accountDisplayName(
+    account: RecoverySubscriptionsSubscriptionsItem,
+    index: Int,
+): String =
+    account.accountEmail?.takeIf(String::isNotBlank)
+        ?: account.workspaceName?.takeIf(String::isNotBlank)
+        ?: stringResource(R.string.settings_model_account_fallback, index)
+
+@Composable
+private fun ModelAccountRow(
+    account: RecoverySubscriptionsSubscriptionsItem,
+    providerName: String,
+    index: Int,
+    switching: Boolean,
+    groupSwitching: Boolean,
+    resetting: Boolean,
+    resetDialogOpen: Boolean,
+    restoreFocusAfterReset: Boolean,
+    actionsEnabled: Boolean,
+    activateAccount: (String) -> Unit,
+    openOnWeb: () -> Unit,
+    requestReset: (restoreFocus: Boolean) -> Unit,
+    onResetFocusRestored: () -> Unit,
+    nowMillis: () -> Long,
+) {
+    val name = accountDisplayName(account, index)
+    val isActive = account.isActive == true
+    val plan =
+        account.planType?.trim()?.takeIf(String::isNotEmpty)?.replaceFirstChar { it.titlecase() }
+    val statusText =
+        if (account.needsReconnect) stringResource(R.string.settings_account_reconnect) else null
+    val colors = MaterialTheme.colorScheme
+    val selectionEnabled = actionsEnabled && !account.needsReconnect
+    val foreground = colors.onSurface
+    val showStacked = settingsDetailsStacked()
+    val supportingStyle = MaterialTheme.typography.bodyMedium
+    val resetCredits = account.availableResetCredits()
+    val showReset = resetCredits != null
+    val rowFocus = remember { FocusRequester() }
+    val reconnectFocus = remember { FocusRequester() }
+    val resetButtonFocus = remember { FocusRequester() }
+    var resetFocused by remember { mutableStateOf(false) }
+    // Capture focus before Compose detaches a hidden reset button.
+    val restoreHiddenResetFocus = !showReset && resetFocused
+    LaunchedWhenInteractive(
+        resetDialogOpen,
+        resetting,
+        showReset,
+        account.needsReconnect,
+        restoreFocusAfterReset,
+        restoreHiddenResetFocus,
+    ) {
+        if (restoreFocusAfterReset) {
+            if (resetDialogOpen || resetting) return@LaunchedWhenInteractive
+            onResetFocusRestored()
+            if (!showReset || !resetButtonFocus.requestFocus()) {
+                if (!rowFocus.requestFocus() && account.needsReconnect) {
+                    reconnectFocus.requestFocus()
+                }
+            }
+        } else if (restoreHiddenResetFocus) {
+            resetFocused = false
+            if (!rowFocus.requestFocus() && account.needsReconnect) {
+                reconnectFocus.requestFocus()
+            }
+        }
+    }
+    CompositionLocalProvider(LocalContentColor provides foreground) {
+        Row(
+            Modifier.fillMaxWidth()
+                .focusRequester(rowFocus)
+                .semantics { if (groupSwitching) disabled() }
+                .updateFocusOutline(RoundedCornerShape(12.dp), foreground, keyboardOnly = true)
+                .selectable(
+                    selected = isActive,
+                    interactionSource = null,
+                    indication = settingsRowRipple,
+                    enabled = selectionEnabled,
+                    role = Role.RadioButton,
+                    onClick = { if (!groupSwitching) activateAccount(account.id) },
+                )
+                .heightIn(min = 56.dp)
+                .padding(ListItemDefaults.ContentPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(name, color = foreground, style = MaterialTheme.typography.bodyLarge)
+                if (plan != null || statusText != null) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        plan?.let {
+                            Text(
+                                it,
+                                style = supportingStyle,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+                        statusText?.let {
+                            Text(
+                                it,
+                                color = foreground,
+                                style = supportingStyle,
+                            )
+                        }
+                    }
+                }
+            }
+            Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                if (switching) {
+                    val switchingDescription = stringResource(R.string.settings_account_switching)
+                    OkouCircularProgressIndicator(
+                        Modifier.size(20.dp).semantics {
+                            contentDescription = switchingDescription
+                            liveRegion = LiveRegionMode.Polite
+                        },
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    RadioButton(
+                        selected = isActive,
+                        onClick = null,
+                        enabled = selectionEnabled && !groupSwitching,
+                    )
+                }
+            }
+        }
+    }
+
+    Column(
+        Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)
+            .animateContentSize(OkouMotion.ContentSize),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (account.needsReconnect) {
+            SettingsWebAction(
+                stringResource(R.string.settings_accounts_web_reconnect),
+                openOnWeb,
+                Modifier.focusRequester(reconnectFocus),
+            )
+        } else {
+            val quotas = account.quotas()
+            val currentTime = nowMillis()
+            when {
+                quotas.isEmpty() ->
+                    SettingsDetailStatus(stringResource(R.string.settings_quota_unavailable))
+                showStacked ->
+                    quotas.forEach { QuotaView(it, Modifier.fillMaxWidth(), currentTime) }
+                else ->
+                    quotas.chunked(2).forEach { rowQuotas ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            for (quota in rowQuotas) {
+                                QuotaView(quota, Modifier.weight(1f), currentTime)
+                            }
+                        }
+                    }
+            }
+            val providerCredits = account.subscriptionCredits
+            if (providerCredits is CanonicalOptional.Present) {
+                val credits = providerCredits.value
+                val balance = credits?.balance
+                val value =
+                    when {
+                        credits?.unlimited == true ->
+                            stringResource(R.string.settings_credits_unlimited)
+                        balance == null ->
+                            stringResource(R.string.settings_credits_unavailable_value)
+                        balance > 0 && balance < 0.01 ->
+                            stringResource(R.string.settings_credits_less_than, formatBalance(0.01))
+                        else -> formatBalance(balance)
+                    }
+                SettingsDetailRow(
+                    stringResource(R.string.settings_provider_credit_balance, providerName),
+                    value,
+                )
+            }
+            if (resetCredits != null) {
+                ModelAccountResetSection(
+                    credits = resetCredits,
+                    expiresAt = account.resetCreditExpiresAt(currentTime),
+                    nowMillis = currentTime,
+                    resetting = resetting,
+                    enabled = actionsEnabled && !resetting && !switching,
+                    stacked = showStacked,
+                    resetButtonFocus = resetButtonFocus,
+                    onResetFocusChanged = { resetFocused = it },
+                    onRequestReset = { requestReset(resetFocused) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelAccountResetSection(
+    credits: Long,
+    expiresAt: Instant?,
+    nowMillis: Long,
+    resetting: Boolean,
+    enabled: Boolean,
+    stacked: Boolean,
+    resetButtonFocus: FocusRequester,
+    onResetFocusChanged: (Boolean) -> Unit,
+    onRequestReset: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val locale = LocalLocale.current.platformLocale
+    val countText = NumberFormat.getIntegerInstance(locale).format(credits)
+    val expiration: @Composable (Modifier) -> Unit = { modifier ->
+        if (expiresAt != null) {
+            val expiringSoon = expiresAt.isResetCreditExpiringSoon(nowMillis)
+            Text(
+                expiryLabel(expiresAt, locale, nowMillis),
+                modifier,
+                color = if (expiringSoon) colors.error else colors.onSurfaceVariant,
+                fontWeight = if (expiringSoon) FontWeight.Medium else null,
+                style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            )
+        }
+    }
+    val action: @Composable () -> Unit = {
+        val resetLabelText = stringResource(R.string.settings_account_reset_action)
+        val resettingLabelText = stringResource(R.string.settings_account_resetting)
+        WithButtonFocusOutline(colors.onSurface) {
+            OkouActionButton(
+                label = if (resetting) resettingLabelText else resetLabelText,
+                onClick = onRequestReset,
+                enabled = enabled,
+                treatment = OkouActionTreatment.Text,
+                layoutLabels = listOf(resetLabelText, resettingLabelText),
+                modifier =
+                    Modifier.focusRequester(resetButtonFocus)
+                        .onFocusChanged { onResetFocusChanged(it.isFocused) }
+                        .heightIn(min = 48.dp)
+                        .semantics { if (resetting) liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+    SettingsDetailRow(stringResource(R.string.settings_account_reset_available), countText)
+    if (stacked) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            expiration(Modifier.fillMaxWidth())
+            action()
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(Modifier.weight(1f)) { expiration(Modifier.fillMaxWidth()) }
+            action()
+        }
+    }
+}
+
+@Composable
+fun modelAccountQuotaLabel(quota: ModelAccountQuota): String {
+    val modelLabel = quota.modelLabel?.trim()?.takeIf(String::isNotEmpty)
+    if (quota.period == QuotaPeriod.ModelWeek && modelLabel != null) {
+        return stringResource(R.string.settings_model_weekly_quota, modelLabel)
+    }
+    val seconds = quota.windowSeconds
+    val isWeekly = quota.period == QuotaPeriod.Week || quota.period == QuotaPeriod.ModelWeek
+    return when {
+        seconds == 604_800.0 || seconds == null && isWeekly ->
+            stringResource(R.string.settings_weekly_quota)
+        seconds != null && seconds >= 86_400 && seconds % 86_400 == 0.0 ->
+            stringResource(R.string.settings_day_quota, (seconds / 86_400).toInt())
+        seconds != null && seconds >= 3_600 && seconds % 3_600 == 0.0 ->
+            stringResource(R.string.settings_hour_quota, (seconds / 3_600).toInt())
+        seconds != null && seconds >= 60 && seconds % 60 == 0.0 ->
+            stringResource(R.string.settings_minute_quota, (seconds / 60).toInt())
+        seconds == null && quota.period == QuotaPeriod.Short ->
+            stringResource(R.string.settings_hour_quota, 5)
+        else -> stringResource(R.string.settings_quota)
+    }
+}
+
+@Composable
+private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: Long) {
+    val typography = MaterialTheme.typography
+    val colors = MaterialTheme.colorScheme
+    val locale = LocalLocale.current.platformLocale
+    val label = modelAccountQuotaLabel(quota)
+    val remaining = quota.remaining
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, Modifier.weight(1f), style = typography.bodyMedium)
+            if (remaining != null) {
+                val percent =
+                    NumberFormat.getPercentInstance(locale)
+                        .apply { maximumFractionDigits = 1 }
+                        .format(remaining / 100)
+                Text(
+                    percent,
+                    style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+        if (remaining != null) {
+            LinearProgressIndicator(
+                progress = { (remaining / 100).toFloat() },
+                modifier =
+                    Modifier.fillMaxWidth().height(4.dp).semantics { contentDescription = label },
+                color = colors.primary,
+                trackColor = colors.secondaryContainer,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+        }
+        if (quota.resetAt != null) {
+            Text(
+                resetLabel(quota.resetAt, locale, nowMillis),
+                style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = colors.onSurfaceVariant,
+            )
+        } else if (remaining == null) {
+            SettingsDetailStatus(stringResource(R.string.settings_quota_unavailable))
+        }
+    }
+}
+
+@Composable
+private fun resetLabel(value: Instant, locale: Locale, nowMillis: Long): String =
+    formatRelativeDateTime(
+        value,
+        locale,
+        nowMillis,
+        todayRes = R.string.settings_quota_resets_today,
+        otherRes = R.string.settings_quota_resets,
+    )
+
+@Composable
+private fun expiryLabel(value: Instant, locale: Locale, nowMillis: Long): String =
+    formatRelativeDateTime(
+        value,
+        locale,
+        nowMillis,
+        todayRes = R.string.settings_account_reset_expires_today,
+        otherRes = R.string.settings_account_reset_expires,
+    )
+
+@Composable
+private fun formatRelativeDateTime(
+    value: Instant,
+    locale: Locale,
+    nowMillis: Long,
+    @StringRes todayRes: Int,
+    @StringRes otherRes: Int,
+): String {
+    val target = Date(value.toEpochMilliseconds())
+    val calendar = Calendar.getInstance(locale)
+    calendar.timeInMillis = nowMillis
+    val today = calendar.get(Calendar.JULIAN_DAY)
+    calendar.time = target
+    val days = calendar.get(Calendar.JULIAN_DAY) - today
+    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(target)
+    return when {
+        days == 0 -> stringResource(todayRes, time)
+        days in 1..6 ->
+            stringResource(
+                otherRes,
+                SimpleDateFormat("EEE", locale).format(target),
+                time,
+            )
+        else ->
+            stringResource(
+                otherRes,
+                DateFormat.getDateInstance(DateFormat.SHORT, locale).format(target),
+                time,
+            )
+    }
+}
+
+@Composable
+private fun CreditBalance(
+    workspace: String,
+    state: WorkspaceSettingsState,
+    openOnWeb: () -> Unit,
+    waitingForWorkspace: Boolean,
+) {
+    val member = state.usagePack.value
+    val shared = state.workspaceCredits.value
+    SettingsDetailStatus(stringResource(R.string.settings_credit_scope, workspace))
+    SettingsSection(stringResource(R.string.settings_credit_member)) {
+        if (member != null) {
+            CreditCard(
+                member.totalCredits,
+                listOf(
+                    stringResource(R.string.settings_credit_purchased) to member.purchasedCredits,
+                    stringResource(R.string.settings_credit_bonus) to member.bonusCredits,
+                ),
+            )
+        } else CreditReadState(state.usagePack, waitingForWorkspace)
+    }
+    if (state.showWorkspaceCredits) {
+        SettingsSection(stringResource(R.string.settings_credit_workspace)) {
+            if (shared != null) {
+                val byCategory =
+                    shared.creditBreakdown
+                        .groupingBy { it.category }
+                        .fold(0.0) { credits, item -> credits + item.credits }
+                CreditCard(
+                    shared.credits,
+                    byCategory.map { (category, credits) ->
+                        val label =
+                            when (category) {
+                                RecoveryBillingCreditBreakdownItemCategory.PLAN ->
+                                    R.string.settings_credit_plan
+                                RecoveryBillingCreditBreakdownItemCategory.FREE ->
+                                    R.string.settings_credit_free
+                                RecoveryBillingCreditBreakdownItemCategory.PROMOTIONAL ->
+                                    R.string.settings_credit_bonus
+                                RecoveryBillingCreditBreakdownItemCategory.PAYASYOUGO ->
+                                    R.string.settings_credit_top_up
+                            }
+                        stringResource(label) to credits
+                    },
+                )
+            } else CreditReadState(state.workspaceCredits, waitingForWorkspace)
+        }
+    }
+    SettingsWebAction(stringResource(R.string.settings_credit_web), openOnWeb)
+}
+
+@Composable
+private fun CreditReadState(state: SettingsRead<*>, waitingForWorkspace: Boolean) {
+    if (state.initialFailure) {
+        SettingsReadError()
+    } else
+        SettingsPlaceholder(
+            visible =
+                rememberContentPresentationSkeleton(
+                    state.initialReadStartedAt,
+                    preparing = waitingForWorkspace,
+                ),
+        )
+}
+
+@Composable
+private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
+    val typography = MaterialTheme.typography
+    SettingsGroup {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                itemVerticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    formatBalance(balance),
+                    style = typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    stringResource(R.string.settings_credit_unit),
+                    Modifier.padding(bottom = 2.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = typography.bodyMedium,
+                )
+            }
+            breakdown.forEach { (label, value) ->
+                SettingsDetailRow(label, formatBalance(value))
+            }
+        }
+    }
+}
+
+@Composable
+private fun formatBalance(value: Number): String =
+    NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
+        .apply { maximumFractionDigits = 2 }
+        .format(value)

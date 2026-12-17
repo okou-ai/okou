@@ -316,7 +316,7 @@ internal fun MailReviewCard(
             modifier = cardContent,
             leading = {
                 if (icon == null)
-                    Icon(painterResource(R.drawable.ic_mail), null, Modifier.size(20.dp))
+                    Icon(painterResource(UiR.drawable.okou_ic_mail), null, Modifier.size(20.dp))
                 else ConnectorMark(icon, 20.dp)
             },
             trailing = {

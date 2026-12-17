@@ -1207,7 +1207,7 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
-                            icon = R.drawable.ic_description,
+                            icon = UiR.drawable.okou_ic_description,
                             metadata = stringResource(hit.kind.label()),
                         ) {
                             val visit =

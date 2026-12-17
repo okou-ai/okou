@@ -1249,7 +1249,7 @@ private fun WorkflowTime(
         value,
         Modifier.workflowRuleControlFocus(WorkflowRuleControl.Time, fieldFocus),
         enabled = enabled,
-        icon = R.drawable.ic_schedule,
+        icon = UiR.drawable.okou_ic_schedule,
         onClick = {
             fieldFocus.rememberControl(WorkflowRuleControl.Time)
             showing = true

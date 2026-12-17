@@ -650,7 +650,7 @@ internal fun attachmentIcon(type: String) =
         type.isAttachmentVideo -> R.drawable.ic_videocam
         type.isAttachmentAudio -> R.drawable.ic_audio_file
         type.isAttachmentImage -> R.drawable.ic_image
-        type.isAttachmentPdf -> R.drawable.ic_description
+        type.isAttachmentPdf -> UiR.drawable.okou_ic_description
         else -> R.drawable.ic_folder
     }
 

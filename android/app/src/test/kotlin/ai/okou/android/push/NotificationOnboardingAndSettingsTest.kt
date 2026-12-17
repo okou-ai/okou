@@ -3,12 +3,12 @@ package ai.okou.android.push
 import ai.okou.android.ComposerRootApplication
 import ai.okou.android.MainActivity
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.SettingsGroup
 import ai.okou.android.TestAndroidPushService
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import ai.okou.android.auth.NativeSession
+import ai.okou.android.feature.settings.R as SettingsR
 import android.Manifest
 import android.app.NotificationManager
 import android.content.res.Configuration
@@ -476,7 +476,7 @@ class NotificationOnboardingAndSettingsTest {
     @Test
     fun settingsRowUpdatesToUnavailableWhenPushTargetBecomesUnavailableOnNonGmsDevice() {
         shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val explanation = app.getString(R.string.settings_notifications_unavailable_detail)
+        val explanation = app.getString(SettingsR.string.settings_notifications_unavailable_detail)
         var playServicesAvailable = true
         val registrar =
             installPushRegistrar(
@@ -616,11 +616,11 @@ class NotificationSettingsRowLayoutAndLocaleTest {
                     setLocales(LocaleList.forLanguageTags(tag))
                 }
             val res = context.createConfigurationContext(config).resources
-            val title = res.getString(R.string.settings_notifications)
-            val on = res.getString(R.string.settings_notifications_on)
-            val off = res.getString(R.string.settings_notifications_off)
-            val unavailable = res.getString(R.string.settings_notifications_unavailable)
-            val explanation = res.getString(R.string.settings_notifications_unavailable_detail)
+            val title = res.getString(SettingsR.string.settings_notifications)
+            val on = res.getString(SettingsR.string.settings_notifications_on)
+            val off = res.getString(SettingsR.string.settings_notifications_off)
+            val unavailable = res.getString(SettingsR.string.settings_notifications_unavailable)
+            val explanation = res.getString(SettingsR.string.settings_notifications_unavailable_detail)
             assertTrue(tag, title.isNotBlank())
             assertTrue(tag, on.isNotBlank())
             assertTrue(tag, off.isNotBlank())
