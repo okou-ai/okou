@@ -478,6 +478,9 @@ function printUrlPermissionDiagnostic(
   );
   console.log("");
 
+  const builtinTarget = result.connector.target.kind === "builtin";
+  let emittedBuiltinPermissionRequest = false;
+
   if (result.permission.kind === "matched") {
     console.log(
       `Matched permissions: [${result.permission.permissions
@@ -495,6 +498,13 @@ function printUrlPermissionDiagnostic(
         request,
         platformOrigin,
       );
+      if (
+        builtinTarget &&
+        (permission.policy.outcome === "deny" ||
+          permission.policy.outcome === "ask")
+      ) {
+        emittedBuiltinPermissionRequest = true;
+      }
     }
   } else {
     console.log(
@@ -511,6 +521,19 @@ function printUrlPermissionDiagnostic(
       request,
       platformOrigin,
       awsContextIncomplete,
+    );
+    if (
+      builtinTarget &&
+      !awsContextIncomplete &&
+      (result.permission.policy.outcome === "deny" ||
+        result.permission.policy.outcome === "ask")
+    ) {
+      emittedBuiltinPermissionRequest = true;
+    }
+  }
+  if (emittedBuiltinPermissionRequest) {
+    console.log(
+      "Generating an approval link does not grant access. If the user's task needs this operation and the user has not already declined it, run the permission-request command above directly and return the link instead of asking whether to request permission.",
     );
   }
   console.log("");
@@ -653,8 +676,11 @@ How connectors work:
 
 Permission recovery:
   First inspect okou whoami --permissions and skip access already granted. For
-  builtin deny/ask outcomes, use the permission-request template printed
-  for the failed URL and method, one concrete permission at a time. Do not turn
+  builtin deny/ask outcomes, run the permission-request template printed for the
+  failed URL and method directly when the user's task needs the operation and
+  the user has not already declined it — generating an approval link does not
+  grant access, so do not ask whether to request permission first. Request one
+  concrete permission at a time. Do not turn
   provider OAuth errors such as missing_scope or needed into Okou permissions.
   Review custom HTTP permissions in Connectors settings.
   MCP connectors have no HTTP permission bundle.

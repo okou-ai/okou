@@ -874,6 +874,11 @@ describe("server policy", () => {
     expect(out).toContain("--permission 'chat:write'");
     expect(out).toContain("--permission 'chat:admin'");
     expect(out).not.toContain("--permission 'chat:read'");
+    const guidanceLines = out.split("\n").filter((line) => {
+      return line.includes("Generating an approval link does not grant access");
+    });
+    expect(guidanceLines).toHaveLength(1);
+    expect(out).toContain("instead of asking whether to request permission");
     const body = await json(...byUrl);
     const commands = out.split("\n").filter((line) => {
       return line.includes("okou connector permission-request");
@@ -917,6 +922,9 @@ describe("server policy", () => {
       expect(out.includes("--permission '__unknown__'")).toBe(
         outcome === "deny" || outcome === "ask",
       );
+      expect(
+        out.includes("Generating an approval link does not grant access"),
+      ).toBe(outcome === "deny" || outcome === "ask");
     },
   );
 });
