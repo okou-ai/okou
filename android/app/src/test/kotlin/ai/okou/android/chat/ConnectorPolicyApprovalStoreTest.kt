@@ -10,7 +10,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.*
-import kotlin.time.Duration.Companion.*
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -118,7 +119,7 @@ class ConnectorPolicyApprovalStoreTest {
         policy: ConnectorPolicyApprovalStore,
         id: String,
         failReads: Boolean = false,
-        trigger: () -> Unit = policy::notifyPerms,
+        trigger: () -> Unit = { policy.notifyPerms() },
         whileBlocked: suspend () -> Unit,
     ) {
         val started = CountDownLatch(1)

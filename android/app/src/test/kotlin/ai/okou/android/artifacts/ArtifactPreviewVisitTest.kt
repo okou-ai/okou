@@ -70,9 +70,12 @@ class ArtifactPreviewVisitTest {
                 val v = model.previewVisit
                 if (v != null) {
                     holder.SaveableStateProvider("chat-artifact-link") {
-                        ChatArtifactSequence(model, v, wide = false) {
-                            model.showArtifactVisit(null)
-                        }
+                        ChatArtifactSequence(
+                            model,
+                            v,
+                            wide = false,
+                            onBack = { model.showArtifactVisit(null) },
+                        )
                     }
                 }
             }

@@ -146,7 +146,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             barrier.release()
             writer.await()
             if (error is ApiFailure.Http) {
-                assertNull(lease.load())
+                assertNull(lease.cachedHistory())
                 assertEquals(Missing, model.st().phase)
                 assertNull(model.st().transcript)
                 assertNull(model.st().cachedConfirmation)
@@ -205,7 +205,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                     val queued = asyncNow {
                         model.denyWarmRead(baselines.getValue(CHAT_IN_PROJECT))
                     }
-                    assertNull(lease.load(CHAT_IN_PROJECT))
+                    assertNull(lease.cachedHistory(CHAT_IN_PROJECT))
                     barrier.release()
                     eviction.await()
                     queued.await()
@@ -252,7 +252,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
 
                 assertNull(model.refreshPhase(Failed).transcript)
                 assertEquals(listOf(emptyCursor, emptyCursor), svc.requested)
-                assertNull(lease.load())
+                assertNull(lease.cachedHistory())
 
                 // The same cursor can become authorized again. Its commit must outlive the delete.
                 svc.rowsRead = read
@@ -278,7 +278,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             model.denyWarmRead(baseline)
             model.assertOpenFailsEmpty()
             assertNull(model.anchor())
-            assertNull(lease.load())
+            assertNull(lease.cachedHistory())
         }
 
     @Test
@@ -357,9 +357,9 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                 val later = lease.baseline()
                 barrier.release()
                 writer.await()
-                assertEquals(2345L, lease.load()?.confirmedAt)
+                assertEquals(2345L, lease.cachedHistory()?.confirmedAt)
                 model.denyWarmRead(later)
-                assertNull(lease.load())
+                assertNull(lease.cachedHistory())
             }
         }
 
@@ -442,7 +442,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
                 }
                 assertSqlDenial(lease, model)
                 driver.beforeDelete = {}
-                assertNull(lease.load())
+                assertNull(lease.cachedHistory())
                 svc.rowsRead = { id, cursor ->
                     request.complete(cursor)
                     resume.await()
@@ -482,7 +482,7 @@ internal class HistoryAccessTest : HistoryCacheTestFixture() {
             driver.beforePayload = {
                 throw SQLException("Error code: 11, message: corrupt database")
             }
-            assertNull(lease.load(CHAT_IN_PROJECT))
+            assertNull(lease.cachedHistory(CHAT_IN_PROJECT))
             driver.beforePayload = {}
             model.denyWarmRead(baseline)
             svc.failOffline()
@@ -673,7 +673,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
                 barrier.hold()
                 if (failRead) throw IOException("Unreadable old snapshot")
             }
-            val reader = async { runCatching { lease.load() } }
+            val reader = async { runCatching { lease.cachedHistory() } }
             val replacement = history(range)
             barrier.run {
                 barrier.await()
@@ -703,7 +703,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             throw SQLException("Error code: 11, message: corrupt database")
         }
         val epoch = lease.databaseEpoch
-        val readers = List(2) { async { lease.load() } }
+        val readers = List(2) { async { lease.cachedHistory() } }
         readers.forEachIndexed { index, reader -> assertNull("reader $index", reader.await()) }
         assertEquals(epoch + 1, lease.databaseEpoch)
         driver.beforePayload = {}
@@ -720,7 +720,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
         lease.save(data)
         val barrier = Barrier()
         driver.beforePayload = barrier::hold
-        val reader = async { runCatching { lease.load() } }
+        val reader = async { runCatching { lease.cachedHistory() } }
         barrier.await()
         withContext(Dispatchers.IO) {
             val closing = async(start = CoroutineStart.UNDISPATCHED) { store.close() }
@@ -757,7 +757,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             val original = history(2..2, CHAT_IN_PROJECT)
             val oldReceipt = lease.saveChecked(original)
             driver.failRead.set(true)
-            assertTrue(runCatching { lease.load(CHAT_IN_PROJECT) }.isFailure)
+            assertTrue(runCatching { lease.cachedHistory(CHAT_IN_PROJECT) }.isFailure)
             assertFalse(driver.failRead.get())
             val repaired = history(1..2, CHAT_IN_PROJECT)
             val baselines = lease.historyBaselines(listOf(CHAT_IN_PROJECT))
@@ -805,7 +805,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
             )
             assertNull(driver.insertFailure.get())
 
-            val stored = checkNotNull(lease.load())
+            val stored = checkNotNull(lease.cachedHistory())
             driver.resetCounts()
             assertEquals(original.rows, lease.saveChecked(original, 1234, receipt).checkpoint.rows)
             assertEquals(original.rows, stored.checkpoint.rows)
@@ -824,7 +824,7 @@ internal class HistoryCacheRevisionTest : HistoryCacheTestFixture() {
 
             assertNotNull(lease.save(rebuilt, 2345))
             assertNull(lease.save(original, 2345, receipt))
-            val readback = checkNotNull(lease.load())
+            val readback = checkNotNull(lease.cachedHistory())
             assertEquals(original.cursor, readback.checkpoint.cursor)
             assertEquals(rebuilt.rows, readback.checkpoint.rows)
             assertEquals(2345L, readback.confirmedAt)
@@ -1012,7 +1012,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
 
     protected fun ConversationHistoryModel.st() = uiState.value
 
-    protected fun ConversationHistoryModel.anchor() = restoreReadingAnchor(CHAT_PERSONAL)
+    protected suspend fun ConversationHistoryModel.anchor() = restoreReadingAnchor(CHAT_PERSONAL)
 
     protected suspend fun ConversationHistoryModel.awaitPhase(phase: HistoryPhase) = uiState.first {
         it.phase == phase
@@ -1021,15 +1021,23 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     protected suspend fun ConversationHistoryModel.openPhase(
         id: String = CHAT_PERSONAL,
         phase: HistoryPhase = Ready,
-    ) = awaitPhase(phase.also { open(thread(id)) })
+    ): ConversationUiState {
+        open(thread(id))
+        return awaitPhase(phase)
+    }
 
     protected suspend fun ConversationHistoryModel.assertOpenFailsEmpty() =
         assertNull(openPhase(phase = Failed).transcript)
 
-    protected suspend fun ConversationHistoryModel.refreshPhase(phase: HistoryPhase = Ready) =
-        awaitPhase(phase.also { refresh() })
+    protected suspend fun ConversationHistoryModel.refreshPhase(
+        phase: HistoryPhase = Ready,
+    ): ConversationUiState {
+        refresh()
+        return awaitPhase(phase)
+    }
 
-    protected suspend fun ChatCacheStore.Lease.load(id: String = CHAT_PERSONAL) = loadHistory(id)
+    protected suspend fun ChatCacheStore.Lease.cachedHistory(id: String = CHAT_PERSONAL) =
+        loadHistory(id)
 
     protected suspend fun ChatCacheStore.Lease.cp(id: String = CHAT_PERSONAL) =
         loadHistory(id)?.checkpoint

@@ -213,7 +213,7 @@ class BuiltInToolsCatalogCacheTest {
             object : FixtureService() {
                 override suspend fun catalog() = holdCatalog?.await() ?: finance
 
-                override suspend fun disabledTools() =
+                override suspend fun disabledTools(): Set<String> =
                     if (failDisabled) throw http(401) else emptySet()
 
                 override suspend fun setEnabled(id: String, enabled: Boolean) =

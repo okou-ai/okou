@@ -265,7 +265,12 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         model.edit(existing, text)
         val editor = JournalEditor(TextFieldState(text, TextRange(7, 10)))
         startVoice(
-            voiceInput(model, editor = editor, speech = Speech { "new" }, record = waveRecord()),
+            voiceInput(
+                model,
+                editor = editor,
+                speech = Speech(transcript = { "new" }),
+                record = waveRecord(),
+            ),
             idle = true,
         )
         assertEquals("before new after", editor.text)
@@ -531,7 +536,11 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                 val beforeKeys = model.attachments().map { it.key }.toSet()
                 assertEquals(label, index, beforeKeys.size)
                 val voice =
-                    voiceInput(model, speech = Speech { throw failure }, record = waveRecord())
+                    voiceInput(
+                        model,
+                        speech = Speech(transcript = { throw failure }),
+                        record = waveRecord(),
+                    )
                 voice.start(holding = false)
                 val state =
                     model.uiState.first { current ->
@@ -676,7 +685,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                     model,
                     target,
                     editor,
-                    speech = Speech { transcript },
+                    speech = Speech(transcript = { transcript }),
                     record = { VoiceResult(wave, it.action) },
                 )
             startVoice(voice, holding = true, idle = true)
@@ -826,10 +835,12 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                     editor,
                     draftKey = pending.draftKey(home),
                     speech =
-                        Speech {
-                            transcript.await()
-                            "Next"
-                        },
+                        Speech(
+                            transcript = {
+                                transcript.await()
+                                "Next"
+                            },
+                        ),
                     record = {
                         release.await()
                         VoiceResult(wave, VoiceAction.Text)
@@ -1058,10 +1069,12 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                     home,
                     JournalEditor(TextFieldState("Meeting", TextRange(7))),
                     speech =
-                        Speech {
-                            transcript.await()
-                            " notes"
-                        },
+                        Speech(
+                            transcript = {
+                                transcript.await()
+                                " notes"
+                            },
+                        ),
                     record = waveRecord(),
                 )
             startVoice(voice)

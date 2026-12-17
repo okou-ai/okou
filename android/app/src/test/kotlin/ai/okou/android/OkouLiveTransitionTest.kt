@@ -767,7 +767,10 @@ internal class OkouLiveTransitionTest {
                         Box(
                             Modifier.size(48.dp)
                                 .conversationFindHighlight(
-                                    ConversationFindHighlight(findTarget) { highlightReveals++ },
+                                    ConversationFindHighlight(
+                                        findTarget,
+                                        reveal = { highlightReveals++ },
+                                    ),
                                 ),
                         )
                         ChatDraftAttachments(

@@ -115,22 +115,14 @@ internal class ArtifactPdfViewerTest {
         attachDisplay: Boolean = true,
     ) {
         if (attachDisplay) attachRobolectricDisplay(compose.activity)
+        val documentOpener = opener?.let { fn -> PdfDocumentOpener { _, u, p -> fn(u, p) } }
+        val linkLauncher = launcher?.let { fn -> PdfExternalLinkLauncher { _, link -> fn(link) } }
         compose.setContent {
             val locals = buildList {
                 if (interactive != null) add(LocalDestinationInteractive provides interactive())
-                if (opener != null) {
-                    add(
-                        LocalPdfDocumentOpener provides
-                            PdfDocumentOpener { _, u, p -> opener(u, p) },
-                    )
-                }
+                if (documentOpener != null) add(LocalPdfDocumentOpener provides documentOpener)
                 if (unlock != null) add(LocalPdfPasswordUnlockSupported provides unlock)
-                if (launcher != null) {
-                    add(
-                        LocalPdfExternalLinkLauncher provides
-                            PdfExternalLinkLauncher { _, link -> launcher(link) },
-                    )
-                }
+                if (linkLauncher != null) add(LocalPdfExternalLinkLauncher provides linkLauncher)
             }
             val body: @Composable () -> Unit = {
                 CompositionLocalProvider(*locals.toTypedArray()) {

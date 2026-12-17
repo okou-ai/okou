@@ -631,7 +631,7 @@ class StructuredUserMessageTest {
             transcript.messages[1].blocks.userSummaryText(),
         )
 
-        fun find(query: String) =
+        suspend fun find(query: String) =
             conversationFindResults(transcript.messages, rows, false, emptyMap(), query)
         val browse = find("")
         assertEquals(

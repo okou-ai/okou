@@ -234,7 +234,7 @@ internal class WorkspaceNavigationTransitionsTest {
         assertEquals(
             RetiredLinkPageKeys(
                 listOf("chat-b"),
-                listOf(unique.navigation.inlineArtifactPageKey()),
+                listOf(checkNotNull(unique.navigation.inlineArtifactPageKey())),
             ),
             actual,
         )
