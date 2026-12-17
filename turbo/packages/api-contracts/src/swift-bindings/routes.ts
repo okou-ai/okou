@@ -3,6 +3,7 @@ import { computerUseSessionHostsContract } from "../contracts/computer-use";
 import { desktopUpdatesContract } from "../contracts/desktop-updates";
 import { featureSwitchesContract } from "../contracts/feature-switches";
 import { orgContract } from "../contracts/org-routes";
+import { personalModelProvidersMainContract } from "../contracts/personal-model-providers";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 
@@ -109,5 +110,9 @@ export const swiftRouteBindings = [
   {
     swiftName: "remoteDeviceSetServiceAccess",
     route: remoteDevicesContract.setServiceAccess,
+  },
+  {
+    swiftName: "personalModelProviderUpsert",
+    route: personalModelProvidersMainContract.upsert,
   },
 ] as const satisfies readonly SwiftRouteBinding[];

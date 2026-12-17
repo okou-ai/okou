@@ -67,6 +67,10 @@ final class DesktopModel: ObservableObject {
   @Published var error: String?
   @Published var busy = false
   @Published var keepAwake = false
+  @Published var antigravityAvailable = false
+  @Published var subscriptionSyncing = false
+  @Published var subscriptionSyncMessage: String?
+  @Published var subscriptionSyncError: String?
   @Published var canCheckForUpdates = false
   @Published var showDiagnostics = false
   @Published var windowMode: WindowMode = .status
@@ -91,6 +95,8 @@ final class DesktopModel: ObservableObject {
   private var startupComplete = false
   private var authTask: Task<Void, Never>?
   private var refreshTask: Task<Void, Never>?
+  private var subscriptionSyncTask: Task<Void, Never>?
+  private var lastSessionIdentity: DesktopSessionIdentity?
   private var awakeAssertion: IOPMAssertionID = 0
   var didChange: (() -> Void)?
   var permissionsReady: Bool {
@@ -190,12 +196,22 @@ final class DesktopModel: ObservableObject {
       stopHost: { [weak self] in await self?.host.stop() },
       onChange: { [weak self] state in
         guard let self else { return }
+        let identityChanged = self.lastSessionIdentity != state.identity
+        self.lastSessionIdentity = state.identity
         self.preparing = !self.startupComplete || state.preparing
         self.signedIn = state.signedIn
         self.email = state.email
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
+        self.antigravityAvailable = state.antigravityAvailable
         self.error = state.error
+        if identityChanged || !state.antigravityAvailable {
+          self.subscriptionSyncTask?.cancel()
+          self.subscriptionSyncTask = nil
+          self.subscriptionSyncing = false
+          self.subscriptionSyncMessage = nil
+          self.subscriptionSyncError = nil
+        }
         if state.updateRequired {
           self.compatibilityRevision += 1
           self.compatibility.reject(minimum: state.minimumSupportedVersion)
@@ -491,6 +507,53 @@ final class DesktopModel: ObservableObject {
       didChange?()
     } catch { self.error = error.localizedDescription }
   }
+  func syncAntigravitySubscription() {
+    guard !subscriptionSyncing, !busy, antigravityAvailable, signedIn, organizationID != nil else {
+      return
+    }
+    let expectedIdentity = sessionCoordinator.state.identity
+    subscriptionSyncing = true
+    subscriptionSyncMessage = nil
+    subscriptionSyncError = nil
+    didChange?()
+    subscriptionSyncTask?.cancel()
+    subscriptionSyncTask = Task { [weak self] in
+      guard let self else { return }
+      let syncer = AntigravitySubscriptionSyncer(api: self.api) { [weak self] forceRefresh in
+        guard let self else { throw CancellationError() }
+        return try await self.sessionToken(forceRefresh: forceRefresh)
+      }
+      do {
+        let outcome = try await syncer.sync()
+        guard !Task.isCancelled, self.sessionCoordinator.state.identity == expectedIdentity else {
+          return
+        }
+        self.subscriptionSyncing = false
+        self.subscriptionSyncTask = nil
+        if let email = outcome.accountEmail, !email.isEmpty {
+          self.subscriptionSyncMessage =
+            outcome.created ? "Added \(email)" : "Updated \(email)"
+        } else {
+          self.subscriptionSyncMessage =
+            outcome.created ? "Antigravity subscription added" : "Antigravity subscription updated"
+        }
+        self.didChange?()
+      } catch is CancellationError {
+        guard self.sessionCoordinator.state.identity == expectedIdentity else { return }
+        self.subscriptionSyncing = false
+        self.subscriptionSyncTask = nil
+        self.didChange?()
+      } catch {
+        guard !Task.isCancelled, self.sessionCoordinator.state.identity == expectedIdentity else {
+          return
+        }
+        self.subscriptionSyncing = false
+        self.subscriptionSyncTask = nil
+        self.subscriptionSyncError = error.localizedDescription
+        self.didChange?()
+      }
+    }
+  }
   func setWindowMode(_ mode: WindowMode) {
     guard windowMode != mode else { return }
     windowMode = mode
@@ -573,6 +636,8 @@ final class DesktopModel: ObservableObject {
     compatibilityTask?.cancel()
     authTask?.cancel()
     refreshTask?.cancel()
+    subscriptionSyncTask?.cancel()
+    subscriptionSyncTask = nil
     accessTickerTask?.cancel()
     accessTickerTask = nil
     remoteActivityRefreshTask?.cancel()

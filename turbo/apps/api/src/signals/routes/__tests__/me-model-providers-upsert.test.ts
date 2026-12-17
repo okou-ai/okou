@@ -9,7 +9,7 @@ import {
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
@@ -721,4 +721,250 @@ test("does not persist a Codex reset period on import when no window has reset_a
     subscriptionResetPeriod: null,
     subscriptionNextResetAt: null,
   });
+});
+
+const ANTIGRAVITY_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const ANTIGRAVITY_USERINFO_URL =
+  "https://www.googleapis.com/oauth2/v1/userinfo";
+const ANTIGRAVITY_LOAD_CODE_ASSIST_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
+const ANTIGRAVITY_QUOTA_URL =
+  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
+
+function configureAntigravityOAuth() {
+  const clientId = `client-${randomUUID()}.apps.googleusercontent.com`;
+  const clientSecret = `secret-${randomUUID()}`;
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", clientId);
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", clientSecret);
+  return { clientId, clientSecret };
+}
+
+function mockAntigravityGoogle(options: {
+  readonly accounts: Readonly<
+    Record<
+      string,
+      {
+        readonly id: string;
+        readonly email: string;
+        readonly accessToken?: string;
+        readonly scope?: string;
+        readonly planName?: string;
+      }
+    >
+  >;
+}) {
+  const exchanges: URLSearchParams[] = [];
+  const tokenByAccess = new Map<
+    string,
+    { readonly id: string; readonly email: string; readonly planName?: string }
+  >();
+  server.use(
+    http.post(ANTIGRAVITY_TOKEN_URL, async ({ request }) => {
+      const form = new URLSearchParams(await request.text());
+      exchanges.push(form);
+      const refreshToken = form.get("refresh_token") ?? "";
+      const account = options.accounts[refreshToken];
+      if (!account) {
+        return HttpResponse.json(
+          {
+            error: "invalid_grant",
+            error_description: "Token has been revoked",
+          },
+          { status: 400 },
+        );
+      }
+      const accessToken = account.accessToken ?? `access-${account.id}`;
+      tokenByAccess.set(accessToken, account);
+      return HttpResponse.json({
+        access_token: accessToken,
+        expires_in: 3600,
+        ...(account.scope === undefined ? {} : { scope: account.scope }),
+      });
+    }),
+    http.get(ANTIGRAVITY_USERINFO_URL, ({ request }) => {
+      const token = (request.headers.get("authorization") ?? "").replace(
+        /^Bearer /,
+        "",
+      );
+      const account = tokenByAccess.get(token);
+      if (!account) {
+        return HttpResponse.json({ error: "unauthorized" }, { status: 401 });
+      }
+      return HttpResponse.json({ id: account.id, email: account.email });
+    }),
+    http.post(ANTIGRAVITY_LOAD_CODE_ASSIST_URL, ({ request }) => {
+      const token = (request.headers.get("authorization") ?? "").replace(
+        /^Bearer /,
+        "",
+      );
+      const account = tokenByAccess.get(token);
+      return HttpResponse.json({
+        cloudaicompanionProject: "default-cloud-project",
+        currentTier: {
+          id: "pro-tier",
+          name: account?.planName ?? "Google AI Pro",
+        },
+      });
+    }),
+    http.post(ANTIGRAVITY_QUOTA_URL, () => {
+      return HttpResponse.json({
+        groups: [
+          {
+            displayName: "Gemini",
+            buckets: [
+              {
+                bucketId: "gemini-5h",
+                window: "5h",
+                remainingFraction: 0.8,
+                resetTime: new Date(now() + 3_600_000).toISOString(),
+              },
+            ],
+          },
+        ],
+      });
+    }),
+  );
+  return { exchanges };
+}
+
+test("imports, updates, and adds personal Antigravity subscriptions from local refresh tokens without requiring the feature switch", async () => {
+  const oauth = configureAntigravityOAuth();
+  const google = mockAntigravityGoogle({
+    accounts: {
+      "agy-refresh-1": {
+        id: "google-sub-1",
+        email: "first@example.test",
+        scope:
+          "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/aicode",
+        planName: "Google AI Pro",
+      },
+      "agy-refresh-1-rotated": {
+        id: "google-sub-1",
+        email: "first@example.test",
+        scope:
+          "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/aicode",
+        planName: "Google AI Ultra",
+      },
+      "agy-refresh-2": {
+        id: "google-sub-2",
+        email: "second@example.test",
+        scope:
+          "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/aicode",
+        planName: "Google AI Pro",
+      },
+    },
+  });
+
+  // Regular member without _geminiAntigravity enabled should still succeed.
+  const client = member();
+
+  const first = await accept(
+    client.upsert({
+      headers,
+      body: { type: "antigravity", secret: "agy-refresh-1" },
+    }),
+    [201],
+  );
+  expect(first.body.created).toBeTruthy();
+  expect(first.body.provider).toMatchObject({
+    type: "antigravity",
+    accountEmail: "first@example.test",
+    planType: "pro",
+    needsReconnect: false,
+  });
+  expect(google.exchanges[0]?.get("client_id")).toBe(oauth.clientId);
+  expect(google.exchanges[0]?.get("client_secret")).toBe(oauth.clientSecret);
+  expect(google.exchanges[0]?.get("grant_type")).toBe("refresh_token");
+  expect(google.exchanges[0]?.get("refresh_token")).toBe("agy-refresh-1");
+
+  // Re-syncing the same Google identity updates the existing account in place.
+  const updated = await accept(
+    client.upsert({
+      headers,
+      body: { type: "antigravity", secret: "agy-refresh-1-rotated" },
+    }),
+    [200],
+  );
+  expect(updated.body.created).toBeFalsy();
+  expect(updated.body.provider.id).toBe(first.body.provider.id);
+  expect(updated.body.provider.planType).toBe("ultra");
+
+  // Syncing a distinct Google identity adds a second account without replacing the first.
+  const second = await accept(
+    client.upsert({
+      headers,
+      body: { type: "antigravity", secret: "agy-refresh-2" },
+    }),
+    [201],
+  );
+  expect(second.body.created).toBeTruthy();
+  expect(second.body.provider.id).not.toBe(first.body.provider.id);
+  expect(second.body.provider.accountEmail).toBe("second@example.test");
+
+  const listed = await accept(client.list({ headers }), [200]);
+  const antigravityAccounts = listed.body.modelProviders.filter((p) => {
+    return p.type === "antigravity";
+  });
+  expect(antigravityAccounts).toHaveLength(2);
+  expect(
+    antigravityAccounts
+      .map((p) => {
+        return p.accountEmail;
+      })
+      .sort(),
+  ).toStrictEqual(["first@example.test", "second@example.test"]);
+});
+
+test("rejects invalid, missing-scope, and unconfigured Antigravity refresh token imports", async () => {
+  const client = member();
+
+  const missingSecret = await accept(
+    client.upsert({
+      headers,
+      body: { type: "antigravity" },
+    }),
+    [400],
+  );
+  expect(missingSecret.body.error.message).toContain("secret");
+
+  // Unconfigured OAuth client returns 503.
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_ID", undefined);
+  mockOptionalEnv("ANTIGRAVITY_OAUTH_CLIENT_SECRET", undefined);
+  const unconfigured = await accept(
+    client.upsert({
+      headers,
+      body: { type: "antigravity", secret: "any-token" },
+    }),
+    [503],
+  );
+  expect(unconfigured.body.error.code).toBe("NOT_CONFIGURED");
+
+  configureAntigravityOAuth();
+  mockAntigravityGoogle({
+    accounts: {
+      "missing-aicode-scope": {
+        id: "google-sub-3",
+        email: "noscope@example.test",
+        scope: "https://www.googleapis.com/auth/cloud-platform",
+      },
+    },
+  });
+
+  const revoked = await accept(
+    client.upsert({
+      headers,
+      body: { type: "antigravity", secret: "revoked-refresh-token" },
+    }),
+    [400],
+  );
+  expect(revoked.body.error.message).toContain("invalid or expired");
+
+  const missingScope = await accept(
+    client.upsert({
+      headers,
+      body: { type: "antigravity", secret: "missing-aicode-scope" },
+    }),
+    [400],
+  );
+  expect(missingScope.body.error.message).toContain("Antigravity access");
 });

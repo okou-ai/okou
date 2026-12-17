@@ -49,6 +49,7 @@ public struct DesktopSessionState: Sendable {
   public var email = ""
   public var organizationName: String?
   public var developerToolsAvailable = false
+  public var antigravityAvailable = false
   public var error: String?
   public var updateRequired = false
   public var minimumSupportedVersion: String?
@@ -218,6 +219,7 @@ public final class DesktopSessionCoordinator {
       state.retryingConnection = false
       state.preparing = false
       state.developerToolsAvailable = false
+      state.antigravityAvailable = false
       if identity.organizationId != nil {
         let switches = try await authenticatedGet(
           ApiRoutes.enabledFeatureSwitches, identity: identity, generation: current)
@@ -234,6 +236,7 @@ public final class DesktopSessionCoordinator {
         }
         let enabled = Set(try switches.decode(EnabledFeatureSwitches.self).enabled)
         state.developerToolsAvailable = enabled.contains("_debug")
+        state.antigravityAvailable = enabled.contains("_geminiAntigravity")
       }
       try checkIdentity(identity, generation: current)
       state.error = nil
@@ -251,6 +254,7 @@ public final class DesktopSessionCoordinator {
       state.preparing = state.retryingConnection && !state.signedIn
       state.error = error.localizedDescription
       state.developerToolsAvailable = false
+      state.antigravityAvailable = false
       publish()
       scheduleRetry(refreshSource: authenticationFailed)
     }
@@ -337,6 +341,7 @@ public final class DesktopSessionCoordinator {
     setOnlineIntent(false)
     if failure == .permissionDenied {
       state.developerToolsAvailable = false
+      state.antigravityAvailable = false
       publish()
     }
     requestRefresh(refreshSource: failure == .authentication)
