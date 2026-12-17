@@ -340,6 +340,28 @@ class VoiceGestureTest {
     }
 
     @Test
+    fun changingDirectionBeforeHoldUsesTheNewMicPosition() {
+        val mic = mountMic()
+        val oldCenter = mic.screenCenter()
+        compose.runOnIdle {
+            compose.activity
+                .requireViewById<android.view.View>(android.R.id.content)
+                .layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+            inset = 196
+        }
+        val origin = mic.screenCenter()
+        assertTrue(origin.x < oldCenter.x && origin.y < oldCenter.y)
+        mic.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(1000)
+        val popupMic = compose.onNodeWithTag("voice_overlay_mic")
+        assertTrue((popupMic.screenCenter() - origin).getDistance() <= 1f)
+        val send = compose.onNodeWithText(compose.activity.getString(R.string.composer_send))
+        assertTrue(send.screenCenter().x > origin.x)
+        mic.performTouchInput { up() }
+        compose.runOnIdle { assertEquals(VoiceAction.Draft, recording?.recorder?.requestedAction) }
+    }
+
+    @Test
     fun stationaryReleaseAfterKeyboardMovementKeepsDraft() {
         inset = 132
         val mic = holdMic()

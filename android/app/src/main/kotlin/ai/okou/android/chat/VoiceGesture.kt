@@ -48,6 +48,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.neverEqualPolicy
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -72,6 +73,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
@@ -256,9 +258,14 @@ private fun Modifier.voiceGesture(
     enabled: Boolean,
     onHold: (VoiceHold?) -> Unit,
 ): Modifier {
-    var corner by remember { mutableStateOf(Offset.Zero) }
-    val positioned = onGloballyPositioned { corner = it.positionOnScreen() }
+    // A parent can move the button after placement, including when layout direction changes.
+    // Read the screen transform at the event. The exit also observes each placement, even
+    // when Compose reuses the same LayoutCoordinates as the keyboard retracts.
+    var button by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
+    val positioned = onGloballyPositioned { button = it }
     if (request == null) return positioned
+    fun onScreen(point: Offset) =
+        button?.takeIf { it.isAttached }?.localToScreen(point) ?: Offset.Unspecified
     val haptic = LocalHapticFeedback.current
     val keyboard = LocalSoftwareKeyboardController.current
     val latestRequest by rememberUpdatedState(request)
@@ -269,7 +276,7 @@ private fun Modifier.voiceGesture(
             // Start on Main after the icon button has seen this down. Starting on
             // Initial would feed its consumed down back to the long-press detector.
             val down = awaitFirstDown(requireUnconsumed = false)
-            val start = corner + down.position
+            val start = onScreen(down.position)
             awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
             // A previous capture can still be finishing when another press arrives.
             val session =
@@ -278,11 +285,10 @@ private fun Modifier.voiceGesture(
                     latestRequest(true)
                     currentCapture()?.takeIf { it.holding }
                 }
-            // The IME moves the button. Freeze its center, but keep translating
-            // local pointer events with the live corner.
+            // Freeze only the original center. The IME can move subsequent pointer events.
             val hold = session?.let {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                VoiceHold(it, keyboard) { corner + center }
+                VoiceHold(it, keyboard) { onScreen(center) }
             }
             if (hold != null) {
                 onHold(hold)
@@ -296,9 +302,13 @@ private fun Modifier.voiceGesture(
                     pointer.consume()
                     if (cancelled) break
                     if (session != null && session === currentCapture()) {
-                        val position = corner + pointer.position
+                        val position = onScreen(pointer.position)
                         val hit =
-                            if ((position - start).getDistance() <= viewConfiguration.touchSlop)
+                            if (
+                                !position.isSpecified ||
+                                    !start.isSpecified ||
+                                    (position - start).getDistance() <= viewConfiguration.touchSlop
+                            )
                                 VoiceAction.Draft
                             else session.targets?.hit(position) ?: VoiceAction.Draft
                         if (hit != session.action) {
