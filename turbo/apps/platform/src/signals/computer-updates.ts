@@ -5,8 +5,10 @@ import { accept } from "../lib/accept.ts";
 import { pageVersion$ } from "./page-signal.ts";
 import { now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
-import { computers$ } from "./computer-signals.ts";
-import { invalidateRemoteDeviceDirectory$ } from "./remote-devices.ts";
+import {
+  invalidateRemoteDeviceDirectory$,
+  remoteDeviceDirectory$,
+} from "./remote-devices.ts";
 import { waitLoopUntil } from "./utils.ts";
 
 export const computerReleases$ = computed(async (get) => {
@@ -43,8 +45,9 @@ export const updateComputer$ = command(
       set(invalidateRemoteDeviceDirectory$);
       return false;
     }
-    // Registration and presence notifications invalidate this host's read.
-    // Refresh once at the deadline in case a notification was missed.
+    // The updated app re-registers with its new version, which proves it
+    // restarted; presence is not needed. Registration notifications refresh
+    // the directory, and the deadline refreshes once in case one was missed.
     const deadline = now() + 180_000;
     let verified = false;
     await waitLoopUntil(
@@ -53,13 +56,14 @@ export const updateComputer$ = command(
         if (expired) {
           set(invalidateRemoteDeviceDirectory$);
         }
-        const computer = (await get(computers$)).get(deviceId);
-        const host = computer ? await get(computer.host$) : null;
+        const device = (await get(remoteDeviceDirectory$)).find((item) => {
+          return item.id === deviceId;
+        });
         signal.throwIfAborted();
+        const version = device?.software?.version;
         verified =
-          host?.status === "online" &&
-          (host.appVersion === latest ||
-            hasComputerUpdate(latest, host.appVersion));
+          version !== undefined &&
+          (version === latest || hasComputerUpdate(latest, version));
         return verified || expired;
       },
       2000,
