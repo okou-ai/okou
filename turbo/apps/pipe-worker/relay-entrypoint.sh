@@ -59,9 +59,10 @@ escape_toml_string() {
 
 RELAY_URLS_TOML=""
 if [ -n "$CANONICAL_URLS" ]; then
-  OLD_IFS="$IFS"
-  IFS=','
-  for raw_url in $CANONICAL_URLS; do
+  remaining="${CANONICAL_URLS},"
+  while [ -n "$remaining" ]; do
+    raw_url="${remaining%%,*}"
+    remaining="${remaining#*,}"
     trimmed="$(printf '%s' "$raw_url" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
     if [ -n "$trimmed" ]; then
       escaped="$(escape_toml_string "$trimmed")"
@@ -72,7 +73,6 @@ if [ -n "$CANONICAL_URLS" ]; then
       fi
     fi
   done
-  IFS="$OLD_IFS"
 fi
 
 AUTH_URL_ESCAPED="$(escape_toml_string "$AUTH_URL")"

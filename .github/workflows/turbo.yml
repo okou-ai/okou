@@ -1181,7 +1181,10 @@ jobs:
     needs: [detect-turbo-ts-checks]
     if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -1194,10 +1197,7 @@ jobs:
       - name: Build upstream iroh-relay Docker image
         run: docker build -t okou-iroh-relay:ci turbo/apps/pipe-worker
       - name: Test Containerized iroh-relay interop and unauthorized rejection
-        run: |
-          set -euo pipefail
-          rustup show active-toolchain
-          node turbo/apps/pipe-worker/scripts/interop-iroh-test.mjs --docker-image okou-iroh-relay:ci
+        run: node turbo/apps/pipe-worker/scripts/interop-iroh-test.mjs --docker-image okou-iroh-relay:ci
 
   test-wechat-gateway:
     needs: [detect-turbo-ts-checks]
@@ -1365,17 +1365,7 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          : "${CLOUDFLARE_API_TOKEN:?CF_API_WORKER_DEPLOY_API_TOKEN secret is required}"
-          : "${CLOUDFLARE_ACCOUNT_ID:?CF_ACCOUNT_ID variable is required}"
-          short_sha="${GITHUB_SHA:0:12}"
-          image_tag="okou-iroh-relay:${short_sha}"
-          cd turbo
-          pnpm --filter @okouai/pipe-worker exec wrangler containers build . \
-            --tag "$image_tag" \
-            --push
-          echo "image-uri=registry.cloudflare.com/${CLOUDFLARE_ACCOUNT_ID}/${image_tag}" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/build-iroh-relay-image.sh
 
   # Deploy both API targets with one toolchain and prepared preview database.
   deploy-api:

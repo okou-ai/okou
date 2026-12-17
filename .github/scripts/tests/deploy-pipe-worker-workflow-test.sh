@@ -4,6 +4,7 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 
 bash -n "${repo_root}/.github/scripts/deploy-pipe-worker.sh"
+bash -n "${repo_root}/.github/scripts/build-iroh-relay-image.sh"
 
 python3 - \
   "${repo_root}/.github/workflows/release-please.yml" \
@@ -43,6 +44,10 @@ assert "build-iroh-relay-image" in api["needs"]
 build_img = turbo["jobs"]["build-iroh-relay-image"]
 assert "container" not in build_img
 assert build_img["runs-on"] == "ubuntu-latest"
+push_step = next(
+    step for step in build_img["steps"] if step.get("name") == "Build and push iroh-relay Container image"
+)
+assert push_step["run"] == "bash .github/scripts/build-iroh-relay-image.sh"
 
 release = yaml.safe_load(Path(release_path).read_text())
 job = release["jobs"]["deploy-pipe-worker-production"]

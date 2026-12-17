@@ -1843,6 +1843,7 @@ async fn builtin_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert(
                 "--no-bridge",
             ])
             .env("SSL_CERT_FILE", &trusted_ca_pem)
+            .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
             .spawn()
@@ -1919,6 +1920,7 @@ async fn builtin_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert(
             );
         }
 
+        drop(srv.stdin.take());
         let _ = srv.kill().await;
         let _ = srv.wait().await;
     }

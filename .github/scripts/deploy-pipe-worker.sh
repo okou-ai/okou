@@ -220,14 +220,33 @@ wait_for_preview_pipe() {
 
 verify_preview_iroh_relay() {
   local base_url="$1"
-  local status
-  if ! status=$(curl -q -sS --max-time 10 --output "$health_body" --write-out '%{http_code}' \
-    "$base_url/ping"); then
-    echo "Preview iroh-relay /ping failed" >&2
-    return 1
-  fi
-  if [[ "$status" != 200 ]] || ! cmp -s "$health_body" <(printf ok); then
-    echo "Preview iroh-relay /ping unexpected response (HTTP $status)" >&2
+  local deadline=$((SECONDS + 90)) max_attempts=18 interval=5
+  local attempt remaining status ping_ok=0
+  for ((attempt = 1; attempt <= max_attempts; attempt++)); do
+    remaining=$((deadline - SECONDS))
+    ((remaining > 0)) || break
+    if status=$(curl -q -sS --max-time "$((remaining < 15 ? remaining : 15))" \
+      --output "$health_body" --write-out '%{http_code}' "$base_url/ping"); then
+      if [[ "$status" == 200 ]] && cmp -s "$health_body" <(printf ok); then
+        ping_ok=1
+        break
+      fi
+      echo "Preview iroh-relay /ping not ready (HTTP $status, attempt $attempt)" >&2
+      case "$status" in
+        404|408|429|5??) ;;
+        *) return 1 ;;
+      esac
+    else
+      case $? in
+        6|7|16|18|28|35|52|55|56|92) ;;
+        *) return 1 ;;
+      esac
+    fi
+    ((attempt < max_attempts && SECONDS + interval < deadline)) || break
+    sleep "$interval"
+  done
+  if ((ping_ok != 1)); then
+    echo "Preview iroh-relay /ping did not become ready at $base_url/ping" >&2
     return 1
   fi
 
