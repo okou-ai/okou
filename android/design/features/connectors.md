@@ -180,7 +180,8 @@ Save once, locking editing and page exit during the request. Use
 leaves the expiry of untouched grants intact. Selecting permanent allow
 clears a timed grant's expiry. A staged reset replaces grants with the final
 non-default rules and timed overrides. A reset alone clears explicit grants,
-including grants that matched the defaults.
+including grants that matched the defaults. Keep reset available if the
+last saved grant expires while the editor is open.
 
 Reuse confirmed catalog and grant reads within the workspace's ten-minute
 memory cache. Connector permission changes refresh visible approval cards

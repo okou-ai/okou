@@ -107,7 +107,7 @@ class ConnectorFirewallPermissionsDraftTest {
                 .stage(listOf("events_read"), ConnectorFirewallChoice.AllowHour)
                 .stage(listOf("events_read"), ConnectorFirewallChoice.AllowAlways)
         assertNull(draft.savePlan(catalog, emptyMap(), now))
-        assertFalse(draft.canReset(catalog, emptyMap(), now))
+        assertFalse(draft.canReset(catalog, emptyMap()))
     }
 
     @Test
@@ -118,7 +118,7 @@ class ConnectorFirewallPermissionsDraftTest {
                 OTHER_CONNECTOR_ENDPOINTS to
                     ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null),
             )
-        assertTrue(ConnectorFirewallDraft().canReset(catalog, grants, now))
+        assertTrue(ConnectorFirewallDraft().canReset(catalog, grants))
         val reset = ConnectorFirewallDraft(resetPending = true)
         assertEquals(
             ConnectorFirewallSavePlan(true, emptyMap()),
@@ -157,6 +157,12 @@ class ConnectorFirewallPermissionsDraftTest {
             draft.rule(catalog, grants, "events_write", expiry),
         )
         assertNull(draft.savePlan(catalog, grants, expiry))
+        assertTrue(draft.canReset(catalog, grants))
+        val reset = ConnectorFirewallDraft(resetPending = true).prune(catalog, grants, expiry)
+        assertEquals(
+            ConnectorFirewallSavePlan(true, emptyMap()),
+            reset.savePlan(catalog, grants, expiry),
+        )
     }
 
     @Test

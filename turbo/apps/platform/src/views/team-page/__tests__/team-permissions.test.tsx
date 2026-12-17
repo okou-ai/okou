@@ -425,6 +425,41 @@ test("an in-flight refresh keeps bulk edits scoped to the tools originally shown
   });
 });
 
+test("Restore removes a personal tool that expires while the drawer is open", async () => {
+  mockNow(new Date(policyTime), context.signal);
+  const metadata = {
+    ...permissionMetadataFixture("gmail", "Gmail", ["create_filter"], {
+      permissionDefault: "deny",
+    }),
+    supportsUnknownEndpoints: false,
+  };
+  const expiresAt = expiresInHours(1);
+  const applied = mockConnectorPermissionRules(context, metadata, [
+    { permission: "create_filter", action: "allow", expiresAt },
+  ]);
+  const dialog = await openConnectorPermissions(context, "Gmail");
+  const row = permissionRow(dialog, "create_filter");
+  expect(policyButton(row, "Allow")).toHaveAttribute("aria-pressed", "true");
+
+  mockNow(new Date(expiresAt), context.signal);
+  await fill(within(dialog).getByRole("textbox"), "create_filter");
+  expect(policyButton(row, "Deny")).toHaveAttribute("aria-pressed", "true");
+  expect(dialogAction(dialog, "Restore")).toBeEnabled();
+  click(dialogAction(dialog, "Restore"));
+  expect(dialogAction(dialog, "Apply")).toBeEnabled();
+  click(dialogAction(dialog, "Apply"));
+  await waitFor(() => {
+    return expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  expect(applied).toStrictEqual([
+    {
+      target: { kind: "builtin", connectorSlug: "gmail" },
+      mode: "replace",
+      grants: [],
+    },
+  ]);
+});
+
 test("a filtered tool reset replaces all grants, including the hidden personal entry", async () => {
   const metadata = {
     ...permissionMetadataFixture("gmail", "Gmail", [

@@ -93,7 +93,7 @@ internal fun ConnectorPermissionsScreen(
     val ready = catalog != null && accountsKnown && (readOnly || grants != null)
     val draft = state.permissionDraft
     val editable = actionsEnabled && model != null && ready && !readOnly
-    val canReset = editable && draft.canReset(catalog, state.confirmedPermissionGrants, now)
+    val canReset = editable && draft.canReset(catalog, state.confirmedPermissionGrants)
     var confirmDiscard by remember { mutableStateOf(false) }
     LaunchedEffect(canApply) { if (!canApply) confirmDiscard = false }
     LaunchedWhenInteractive(pendingExit, catalog, canApply) {

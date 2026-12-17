@@ -580,20 +580,20 @@ function comparePermissionOverrides(
 }
 
 export function hasPermissionDraftResetPersistedEffect(
-  args: PermissionDraftComparison,
+  args: PermissionDraftEntriesArgs,
+  savedGrants: readonly PlatformUserPermissionGrant[],
 ): boolean {
   if (!args.draft.resetPending) {
     return false;
   }
 
-  // Restore clears saved expiries. Selecting a duration requests a new grant,
-  // even when the member selects the original duration again.
+  // Restore deletes saved rules even if they expired while the drawer was open.
   const saved: PermissionOverride[] = [];
-  for (const [permission, grant] of args.explicitGrants) {
+  for (const grant of savedGrants) {
     if (grant.action === "allow" && grant.expiresAt) {
       return true;
     }
-    saved.push({ permission, action: grant.action });
+    saved.push({ permission: grant.permission, action: grant.action });
   }
 
   const overrides: PermissionOverride[] = [];

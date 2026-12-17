@@ -1009,7 +1009,8 @@ function LoadedPermissionsDrawerContent({
   readonly stateKey: PermissionDrawerSnapshot;
 }) {
   const { metadata, grants } = stateKey;
-  const snapshot = activeUserPermissionGrantSnapshot(grants ?? []);
+  const savedGrants = grants ?? [];
+  const snapshot = activeUserPermissionGrantSnapshot(savedGrants);
   const initialPolicies = snapshot.policies ?? {};
   const explicitGrants = new Map(
     snapshot.grants.map((grant) => {
@@ -1045,9 +1046,9 @@ function LoadedPermissionsDrawerContent({
   const draftPristine = isPermissionDraftPristine(draft);
   const comparison = { context, draft, permissions, explicitGrants };
   const hasPermissionChanges =
-    hasPermissionDraftResetPersistedEffect(comparison) ||
+    hasPermissionDraftResetPersistedEffect(comparison, savedGrants) ||
     (!draftPristine && hasAnyPermissionDraftChange(comparison));
-  const resetAvailable = explicitGrants.size > 0 || hasPermissionChanges;
+  const resetAvailable = savedGrants.length > 0 || hasPermissionChanges;
 
   return (
     <>
