@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +78,7 @@ internal class VoiceControls(val input: VoiceInput, val request: (Boolean) -> Un
 internal fun rememberVoiceControls(
     controller: ComposerTextController,
     draftKey: String,
+    voiceKey: String,
     enabled: Boolean,
     onHoldToText: () -> Unit,
     send: () -> Boolean,
@@ -89,7 +91,7 @@ internal fun rememberVoiceControls(
     val latestHoldToText by rememberUpdatedState(onHoldToText)
     val latestSend by rememberUpdatedState(send)
     val input =
-        remember(controller, draftKey, playback) {
+        remember(controller.editor, controller.model, voiceKey, playback) {
             VoiceInput(
                 controller,
                 draftKey,
@@ -100,6 +102,7 @@ internal fun rememberVoiceControls(
                 latestSend()
             }
         }
+    SideEffect { input.bind(controller, draftKey) }
     var requestedHold by remember(input) { mutableStateOf<Boolean?>(null) }
     var startAfterGrant by remember(input) { mutableStateOf(false) }
     val permission =
@@ -248,7 +251,7 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
             }
             if (active.mode == VoiceMode.Dictation)
                 VoiceButton(UiR.drawable.okou_ic_close, UiR.string.settings_cancel) {
-                    active.finish()
+                    active.interrupt()
                 }
             else VoiceButton(R.drawable.ic_stop, R.string.voice_stop) { active.finish() }
         }

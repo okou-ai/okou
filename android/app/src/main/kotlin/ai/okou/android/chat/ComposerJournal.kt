@@ -424,7 +424,7 @@ internal constructor(
 
     internal fun canStartSend(
         target: ComposerTarget,
-        entry: ComposerEntry = entry(target),
+        entry: ComposerEntry,
     ): Boolean {
         return journal != null &&
             (target.fork == null || target.key in journal.drafts) &&

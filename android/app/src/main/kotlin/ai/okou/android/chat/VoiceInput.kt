@@ -20,6 +20,10 @@ internal enum class VoiceMode {
     Dictation,
 }
 
+// The pending first input and its accepted thread share the same mounted editor.
+internal fun ComposerEntry.voiceKey(draftKey: String): String =
+    if (draftKey == "new:" && pending != null) "thread:${pending.threadId}" else draftKey
+
 internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMode.Message) {
     val recorder = VoiceRecorder(dictationOnly = mode == VoiceMode.Dictation)
     var seconds by mutableIntStateOf(0)
@@ -27,6 +31,7 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
     var action by mutableStateOf(releaseAction(VoiceAction.Draft))
     var targets: VoiceTargets? = null
     var interrupted = false
+        private set
 
     fun releaseAction(hit: VoiceAction): VoiceAction =
         when (mode) {
@@ -43,6 +48,11 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
     fun finish(action: VoiceAction = VoiceAction.Draft) {
         recorder.finish(action)
     }
+
+    fun interrupt() {
+        interrupted = true
+        finish()
+    }
 }
 
 private data class VoiceEditorSnapshot(
@@ -50,13 +60,13 @@ private data class VoiceEditorSnapshot(
     val selection: TextRange,
     val mentions: List<ComposerInlineMention>,
     val destination: DraftSendDestination?,
-    val pendingChatId: String?,
+    val voiceKey: String,
 )
 
 /** Scoped to one live editor. A pending slide-to-send intent is never persisted. */
 internal class VoiceInput(
-    private val editor: ComposerTextController,
-    private val draftKey: String,
+    private var editor: ComposerTextController,
+    private var draftKey: String,
     private val service: VoiceService,
     private val playback: VoicePlayback?,
     private val record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
@@ -64,7 +74,9 @@ internal class VoiceInput(
     private val send: () -> Boolean,
 ) {
     private val model = editor.model
-    private val target = editor.target
+    private val target
+        get() = editor.target
+
     private val dictationOnly = target.suggestionId != null
     private val voiceService =
         (service as? CanonicalVoiceService)?.withReadGate(model::isVoiceAuthorized) ?: service
@@ -86,11 +98,13 @@ internal class VoiceInput(
 
     private var pending: Job? = null
 
+    fun bind(controller: ComposerTextController, key: String) {
+        editor = controller
+        draftKey = key
+    }
+
     fun interrupt() {
-        capture?.let {
-            it.interrupted = true
-            it.finish()
-        }
+        capture?.interrupt()
         pending?.cancel()
     }
 
@@ -99,12 +113,13 @@ internal class VoiceInput(
         val state = model.uiState.value
         val mentions = state.mentions(target)
         val entry = state.entry(target)
+        val voiceKey = entry.voiceKey(draftKey)
         return VoiceEditorSnapshot(
             editor.editor.text,
             snapMentionSelection(editor.editor.selection, null, mentions),
             mentions,
-            entry.sendDestination,
-            if (draftKey == "new:") entry.pending?.threadId else null,
+            entry.sendDestination.takeIf { voiceKey == "new:" },
+            voiceKey,
         )
     }
 
@@ -175,9 +190,8 @@ internal class VoiceInput(
         if (dictationOnly) return null
         // Opening the confirmed chat clears createdThreadId before AudioRecord can finish.
         val confirmed =
-            input.pendingChatId?.let { id ->
-                val thread = ComposerTarget(threadId = id)
-                thread.key.takeIf { model.uiState.value.entry(thread).receipt != null }
+            input.voiceKey.takeIf { key ->
+                key != draftKey && model.uiState.value.journal?.entries?.get(key)?.receipt != null
             }
         val key = model.addVoice(confirmed ?: draftKey, confirmed ?: target.key, wav)
         if (key == null) error = R.string.voice_record_failed

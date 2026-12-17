@@ -407,6 +407,57 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun firstMessageConfirmationKeepsDictationInTheSameEditor() = check { service, _, create ->
+        val receipt = service.gate()
+        service.firstWrite = {
+            receipt.await()
+            AcceptedInput(it.clientThreadId)
+        }
+        val model = create(false, identity)
+        val target = ComposerTarget()
+        model.open(target)
+        runCurrent()
+        model.edit(target, "First")
+        model.send(target)
+        runCurrent()
+        val threadId = service.firstInputs.single().clientThreadId
+        val thread = ComposerTarget(threadId = threadId)
+        val editor = JournalEditor(TextFieldState())
+        val release = service.gate()
+        val pending = model.uiState.value
+        val voice =
+            VoiceInput(
+                ComposerTextController(editor, model, target),
+                pending.draftKey(target),
+                Speech { "Next" },
+                null,
+                record = {
+                    release.await()
+                    VoiceResult(wave, VoiceAction.Text)
+                },
+            ) {
+                error("No automatic send during handoff")
+            }
+        voice.start(true)
+        runCurrent()
+        receipt.complete(Unit)
+        runCurrent()
+        model.acknowledge(threadId)
+        val accepted = model.uiState.value
+        assertEquals(
+            pending.entry(target).voiceKey(pending.draftKey(target)),
+            accepted.entry(thread).voiceKey(accepted.draftKey(thread)),
+        )
+        voice.bind(ComposerTextController(editor, model, thread), accepted.draftKey(thread))
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("Next", editor.text)
+        assertEquals("Next", model.uiState.value.entry(thread).text)
+        assertTrue(model.uiState.value.entry(target).text.isEmpty())
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
     fun lateRecordingFollowsTheFirstMessageIntoTheConfirmedChat() = check { service, _, create ->
         service.enableAttachments()
         val receipt = service.gate()

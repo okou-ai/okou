@@ -102,8 +102,9 @@ In a reply fork, keep voice clips in the sheet's temporary draft until
 submission. Dismissing an unsent fork also discards unfinished recordings.
 In chats where the user can type the next draft during confirmation,
 allow recording and dictation. Omit the Send target for the entire hold
-if confirmation was pending when recording started. Acknowledge the
-previous message independently and keep the new recording with its chat.
+if confirmation was pending when recording started. Keep recording in
+the same editor when the first message establishes the new chat. A late
+result belongs to that chat, even after navigation releases the editor.
 For You supports dictation only. The voice draft and send actions below
 apply to chats and forks.
 

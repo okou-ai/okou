@@ -818,6 +818,7 @@ internal fun ChatComposerField(
         rememberVoiceControls(
             controller,
             draftKey,
+            entry.voiceKey(draftKey),
             voiceAvailable,
             onHoldToText = { restoreKeyboard = true },
             send = { send(null) },
