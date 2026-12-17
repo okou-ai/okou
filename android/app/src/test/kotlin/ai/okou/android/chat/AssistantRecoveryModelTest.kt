@@ -809,7 +809,7 @@ class AssistantRecoveryModelTest {
     fun unavailableModelRequiresAnEligibleSavedReplacementBeforeSending() {
         val saving = AtomicBoolean(false)
         recoveryTest(
-            modelSaving = saving::get,
+            modelSaving = { saving.get() },
             before = { _, remote, _ ->
                 remote.set(
                     RecoveryApiFixture.input(),

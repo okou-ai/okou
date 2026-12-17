@@ -1242,7 +1242,7 @@ internal class ConnectorAccountModelTest : ConnectorModelTestFixture() {
     fun aDelayedRenameUsesNormalSyncAfterFailure() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             val picker = model.chatOptions
-            fun primaryOverviewName() =
+            suspend fun primaryOverviewName() =
                 picker
                     .overviewAccounts(CONNECTOR_CALENDAR)
                     .single { it.connectionId == CONNECTOR_CALENDAR_PRIMARY }

@@ -109,7 +109,7 @@ private fun checkpointOf(events: ChatEvents) =
 private fun projectItem(name: String = "Research", id: String = CHAT_PROJECT) =
     ProjectSnapshotVariant1ProjectsItem(id, name, CHAT_DATE, CHAT_DATE)
 
-private fun projectSnapshot(
+private fun singleProjectSnapshot(
     name: String = "Research",
     id: String = CHAT_PROJECT,
     eventId: String? = null,
@@ -1524,7 +1524,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             assertEquals(CHAT_IN_PROJECT, awaitingProject.threads.single().id)
             assertEquals(CHAT_PERSONAL, outside.threads.single().id)
 
-            projectResponse.complete(projectSnapshot("Research"))
+            projectResponse.complete(singleProjectSnapshot("Research"))
             runCurrent()
             val ready = model.state
             assertEquals(project, chatListGroups(ready).first().project)
@@ -3644,7 +3644,7 @@ internal class ChatListProjectRenameModelTest : ChatListModelTestFixture() {
         var event: ProjectEventsEventsItem? = null
         val service =
             object : Service() {
-                override suspend fun projectSnapshot() = projectSnapshot("Before")
+                override suspend fun projectSnapshot() = singleProjectSnapshot("Before")
 
                 override suspend fun renameProject(
                     projectId: String,
@@ -4366,7 +4366,7 @@ internal class ChatListProjectMembershipModelTest : ChatListModelTestFixture() {
 internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
     private fun researchProjectService() =
         object : Service() {
-            override suspend fun projectSnapshot() = projectSnapshot("Research")
+            override suspend fun projectSnapshot() = singleProjectSnapshot("Research")
 
             override suspend fun projectEvents(since: Long) = EmptyProjectEvents
         }
@@ -4438,7 +4438,7 @@ internal class ChatListProjectMetadataModelTest : ChatListModelTestFixture() {
         var page = EmptyProjectEvents
         val service =
             object : TestChatService() {
-                override suspend fun projectSnapshot() = projectSnapshot("Before")
+                override suspend fun projectSnapshot() = singleProjectSnapshot("Before")
 
                 override suspend fun projectEvents(since: Long) = page
             }
@@ -5059,7 +5059,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
                     return page(events)
                 }
 
-                override suspend fun projectSnapshot() = projectSnapshot()
+                override suspend fun projectSnapshot() = singleProjectSnapshot()
 
                 override suspend fun reorderPinnedThread(
                     threadId: String,
@@ -5274,7 +5274,7 @@ internal class ChatListPinModelTest : ChatListModelTestFixture() {
                         return page(events)
                     }
 
-                    override suspend fun projectSnapshot() = projectSnapshot()
+                    override suspend fun projectSnapshot() = singleProjectSnapshot()
 
                     override suspend fun reorderPinnedThread(
                         threadId: String,

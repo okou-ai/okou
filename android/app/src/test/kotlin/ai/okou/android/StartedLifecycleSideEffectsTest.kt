@@ -1214,7 +1214,7 @@ internal class StartedLifecycleSideEffectsTest {
         ScopedLifecycle().also { lifecycle ->
             compose.setContent {
                 val body: @Composable () -> Unit = {
-                    ScopedEntryLifecycleOwner(lifecycle.maxState, content)
+                    ScopedEntryLifecycleOwner(lifecycle.maxState, content = content)
                 }
                 when (theme) {
                     ScopedTheme.None -> body()
@@ -1261,13 +1261,13 @@ internal class StartedLifecycleSideEffectsTest {
     }
 
     private fun withHttpsServer(
-        dispatch: (RecordedRequest) -> MockResponse,
+        onRequest: (RecordedRequest) -> MockResponse,
         block: (FixtureHttpsServer) -> Unit,
     ) {
         FixtureHttpsServer().use { transport ->
             transport.server.dispatcher =
                 object : Dispatcher() {
-                    override fun dispatch(request: RecordedRequest) = dispatch(request)
+                    override fun dispatch(request: RecordedRequest) = onRequest(request)
                 }
             transport.server.start()
             block(transport)

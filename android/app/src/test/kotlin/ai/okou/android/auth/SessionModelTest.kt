@@ -285,8 +285,8 @@ abstract class SessionModelTestFixture {
             )
             .let { if (id != null) it.copy(id = id) else it }
 
-    protected fun httpError(code: Int, retryAfter: Long? = null, body: String? = null) =
-        ApiFailure.Http(code, body, null, retryAfter)
+    protected fun httpError(code: Int, retryAfter: Long? = null, errorCode: String? = null) =
+        ApiFailure.Http(code, errorCode, null, retryAfter)
 
     protected fun TestScope.advance(ms: Long) {
         advanceTimeBy(ms)
@@ -801,7 +801,7 @@ class SessionEntryModelTest : SessionModelTestFixture() {
             notificationTaps = taps,
             configure = { resource ->
                 resource.verifyOrganization = {
-                    if (failOrganization) throw httpError(403, body = "FORBIDDEN")
+                    if (failOrganization) throw httpError(403, errorCode = "FORBIDDEN")
                     testOrganization(resource.identity.workspaceId)
                 }
             },
