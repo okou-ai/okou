@@ -90,11 +90,24 @@ fun Modifier.updateFocusOutline(
 }
 
 @Composable
-fun Modifier.keyboardReadingScroll(scroll: ScrollState): Modifier =
-    updateFocusOutline(
-            RectangleShape,
-            MaterialTheme.colorScheme.onSurface,
-            includeDescendantFocus = true,
-        )
+fun Modifier.keyboardReadingScroll(scroll: ScrollState): Modifier {
+    val focused = remember { mutableStateOf(false) }
+    val scrollable = scroll.canScrollForward || scroll.canScrollBackward
+    val color = MaterialTheme.colorScheme.onSurface
+    return drawWithContent {
+            drawContent()
+            if (focused.value && scrollable) {
+                val width = 2.dp.toPx()
+                inset(2.dp.toPx()) {
+                    drawOutline(
+                        RectangleShape.createOutline(size, layoutDirection, this),
+                        color,
+                        style = Stroke(width),
+                    )
+                }
+            }
+        }
         .verticalScroll(scroll)
-        .focusable(scroll.canScrollForward || scroll.canScrollBackward)
+        .onFocusChanged { focused.value = it.isFocused }
+        .focusable(scrollable)
+}

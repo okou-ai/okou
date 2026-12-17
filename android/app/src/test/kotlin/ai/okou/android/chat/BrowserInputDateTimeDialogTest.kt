@@ -6,6 +6,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -49,6 +50,7 @@ class BrowserInputDateTimeDialogTest {
 
         compose.onNodeWithText("Choose time").performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
+        assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
         compose.runOnIdle {
             val dialog = checkNotNull(ShadowDialog.getLatestDialog())
             assertTrue(
@@ -108,6 +110,7 @@ class BrowserInputDateTimeDialogTest {
 
         compose.onNodeWithText("Choose time").performClick()
         compose.onNode(isDialog()).assertIsDisplayed()
+        assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty())
         compose.onNodeWithText("Select").performScrollTo().assertIsDisplayed().performClick()
 
         compose.runOnIdle { assertEquals(listOf("08:15"), picked) }
