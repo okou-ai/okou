@@ -1,13 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import android.content.Intent
@@ -91,8 +91,7 @@ class ConversationHandoffCardTest {
                 } else null
             }
             val skeleton = compose.onNodeWithTag("conversation_handoff_skeleton")
-            val fill =
-                resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true).surfaceContainerHigh
+            val fill = resolvePalette(OkouColorPalette.DEFAULT, dark = true).surfaceContainerHigh
             fun skeletonFill() =
                 skeleton.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
 
@@ -148,7 +147,7 @@ class ConversationHandoffCardTest {
             }
             render(fixture, "[Authorize Link Wallet]($url)")
             waitFor("Couldn’t check authorization.")
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             assertStatusColor("Couldn’t check authorization.", colors.onSurfaceVariant)
             assertEquals(3, reads.get())
             compose.onNodeWithText("Continue").assertDoesNotExist()
@@ -171,7 +170,7 @@ class ConversationHandoffCardTest {
             }
             render(fixture, "[Authorize Link Wallet]($url)", dark = true)
             waitFor("Authorization not completed")
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
             assertStatusColor("Authorization not completed", colors.error)
         }
     }
@@ -180,7 +179,7 @@ class ConversationHandoffCardTest {
     fun walletConsentKeepsContinueAfterAFailedSendAndDoesNotAutoSendOnResume() {
         ChatListApiFixture().use { fixture ->
             val url = "https://login.link.com/auth?scope=userinfo%3Aread&state=${"a".repeat(43)}"
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val releaseSend = CompletableDeferred<Unit>()
             val reads = AtomicInteger()
             val composer =

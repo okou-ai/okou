@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.NativeAccount
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -115,7 +114,7 @@ class MainActivityTest {
         val choice = compose.onNode(isSelectable() and hasText("Cotton sky"))
         choice.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         choice.assertDoesNotExist()
-        val colors = resolvePalette(UserPreferencesColorTheme.COTTON_SKY, dark = false)
+        val colors = resolvePalette(OkouColorPalette.COTTON_SKY, dark = false)
         fun readable(value: String) {
             val layouts = mutableListOf<TextLayoutResult>()
             val node = compose.onNodeWithText(value, useUnmergedTree = true)

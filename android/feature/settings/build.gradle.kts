@@ -55,5 +55,5 @@ dependencies {
     testImplementation(libs.mockwebserver)
     testImplementation(libs.robolectric)
     testImplementation(libs.test.core.ktx)
-    testImplementation(testFixtures(project(":core:api")))
+    testImplementation(testFixtures(project(":core:network")))
 }

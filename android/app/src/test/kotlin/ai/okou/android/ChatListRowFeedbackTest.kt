@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
@@ -45,7 +44,7 @@ internal class ChatListRowFeedbackTest : ChatListRootTestFixture() {
 
         val chat = compose.onNodeWithTag("chat_$CHAT_PERSONAL")
         val project = compose.onNodeWithText("Research")
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val ordinaryHover = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
         val selectedHover =
             colors.onSecondaryContainer.copy(alpha = .08f).compositeOver(colors.secondaryContainer)

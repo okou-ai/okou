@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
-import ai.okou.android.api.generated.UserPreferencesTheme
 import ai.okou.android.core.ui.R
 import android.content.Context
 import android.graphics.Typeface
@@ -118,18 +116,35 @@ val GeistFontFamily =
 
 val OkouTypography = Typography(fontFamily = GeistFontFamily)
 
-fun UserPreferencesTheme.resolveDark(systemDark: Boolean): Boolean =
-    when (this) {
-        UserPreferencesTheme.SYSTEM -> systemDark
-        UserPreferencesTheme.LIGHT -> false
-        UserPreferencesTheme.DARK -> true
-    }
+enum class OkouThemeMode {
+    LIGHT,
+    DARK,
+    SYSTEM;
+
+    fun resolveDark(systemDark: Boolean): Boolean =
+        when (this) {
+            SYSTEM -> systemDark
+            LIGHT -> false
+            DARK -> true
+        }
+}
+
+enum class OkouColorPalette {
+    DEFAULT,
+    GOLDEN_HOUR,
+    CITRUS_SPARK,
+    BERRY_BLUSH,
+    COTTON_SKY,
+    BLUE_HORIZON,
+    DAYDREAM,
+    DEEP_LAGOON,
+}
 
 /** Uses the Android Tonal Spot palette selected by the synced workspace preference. */
 @Composable
 fun OkouTheme(
     dark: Boolean = isSystemInDarkTheme(),
-    palette: UserPreferencesColorTheme = UserPreferencesColorTheme.DEFAULT,
+    palette: OkouColorPalette = OkouColorPalette.DEFAULT,
     content: @Composable () -> Unit,
 ) {
     val colors = remember(dark, palette) { resolvePalette(palette, dark) }

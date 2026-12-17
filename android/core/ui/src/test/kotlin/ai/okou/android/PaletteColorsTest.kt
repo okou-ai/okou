@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
@@ -14,7 +13,7 @@ class PaletteColorsTest {
     fun allEightPalettesResolveInBothModesWithReadableTextAndControls() {
         for (dark in listOf(false, true)) {
             val primaries =
-                UserPreferencesColorTheme.entries.map { palette ->
+                OkouColorPalette.entries.map { palette ->
                     val colors = resolvePalette(palette, dark)
                     fun check(role: String, foreground: Color, background: Color, minimum: Float) {
                         val brighter = maxOf(foreground.luminance(), background.luminance())
@@ -39,7 +38,7 @@ class PaletteColorsTest {
                     check("error container", colors.onErrorContainer, colors.errorContainer, 4.5f)
                     check("Snackbar text", colors.inverseOnSurface, colors.inverseSurface, 4.5f)
                     check("Snackbar action", colors.inversePrimary, colors.inverseSurface, 4.5f)
-                    for (candidate in UserPreferencesColorTheme.entries) {
+                    for (candidate in OkouColorPalette.entries) {
                         val background =
                             if (candidate == palette) colors.secondaryContainer
                             else colors.surfaceContainerLow
@@ -91,8 +90,8 @@ class PaletteColorsTest {
 
     @Test
     fun defaultPaletteUsesThePublishedTonalSpotColorsInBothModes() {
-        val light = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
-        val dark = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true)
+        val light = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        val dark = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
         assertEquals(Color(0xFF815512), light.primary)
         assertEquals(Color(0xFFF7BB70), dark.primary)
         assertEquals(Color(0xFF827568), light.outline)

@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.layout.Box
@@ -156,7 +156,7 @@ class ConversationShareMessageTest {
         )
 
         fun assertAssistantForeground(isDark: Boolean, isSelected: Boolean) {
-            val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
+            val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             assertEquals(
                 if (isSelected) palette.onSecondaryContainer else palette.onSurface,
                 textLayout(compose.onNodeWithText(linksLine, useUnmergedTree = true))
@@ -201,7 +201,7 @@ class ConversationShareMessageTest {
 
         compose.setContent { OkouTheme(dark = false) { ConversationShareMessage(message) } }
 
-        val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose.onNodeWithText("First update.").assertIsDisplayed()
         compose.onNodeWithText("Second update.").assertIsDisplayed()
         assertStyledText("summary.pdf", 14.sp, palette.onSurfaceVariant)
@@ -263,7 +263,7 @@ class ConversationShareMessageTest {
             }
         }
 
-        val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose.onNodeWithText("Review spec.md before release").assertIsDisplayed()
         compose.onNodeWithText("spec.md").assertDoesNotExist()
         assertStyledText("Reference", 12.sp, palette.onSurfaceVariant)
@@ -314,7 +314,7 @@ class ConversationShareMessageTest {
         }
 
         fun assertHierarchyAndColors(isDark: Boolean, isSelected: Boolean) {
-            val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
+            val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             val expectedForeground =
                 if (isSelected) palette.onSecondaryContainer else palette.onSurface
             val expectedMuted =
@@ -594,7 +594,7 @@ class ConversationShareMessageTest {
             }
         }
 
-        val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val row = compose.onNodeWithTag("conversation_share_choice_focus-choice")
         val outlineY = with(compose.density) { 2.dp.roundToPx() }
         fun assertOutlineColor(expected: Color) {

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
@@ -9,7 +10,6 @@ import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason as BounceReason
 import ai.okou.android.api.generated.SendMailDraftsResponse
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
@@ -357,7 +357,7 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
             val chevron =
                 compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
             chevron.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
-            val tint = resolvePalette(UserPreferencesColorTheme.DEFAULT, false).onSurfaceVariant
+            val tint = resolvePalette(OkouColorPalette.DEFAULT, false).onSurfaceVariant
             assertTrue(
                 "Mail chevron should render in OnSurfaceVariant",
                 tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,
@@ -1072,7 +1072,7 @@ class MailReviewBounceTest : MailReviewPanelFixture() {
             waitNode(inPanel and hasText("Bounced"))
             scrollDisplayedText(BOUNCE_REASON)
             panelText("Sent").assertDoesNotExist()
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             panelText("Bounced").assertIsDisplayed().assertTextColor(colors.error)
             scrollDisplayedText("Open in Gmail")
             assertTextNotShown("Send", "Delete")

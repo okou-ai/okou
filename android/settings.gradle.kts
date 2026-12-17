@@ -34,6 +34,8 @@ include(":core:markdown")
 
 include(":core:media")
 
+include(":core:network")
+
 include(":core:push")
 
 include(":core:ui")

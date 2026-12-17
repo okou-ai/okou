@@ -5,7 +5,6 @@ import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGran
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConfirmedProject
@@ -303,7 +302,7 @@ class FormAndChoiceControlsTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     fun connectorRenameKeepsNewerInFlightEditsOpenAndRadioChoiceRowsUseStateForegrounds() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         ConnectorApiFixture().use { fixture ->
             val store = ViewModelStore()
             val releaseRename = CountDownLatch(1)
@@ -411,7 +410,7 @@ class FormAndChoiceControlsTest {
     fun connectorAuthorizationMultipleMethodsUseSharedRadioRows() {
         ConnectorApiFixture().use { fixture ->
             val model = ConnectorModel(fixture.service, authorized = { true }, sessionFailure = {})
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val detail =
                 ConnectorServiceDetail(
                     entry = ConnectorEntry("sample", "Sample", "Sample service", null, null, null),
@@ -477,7 +476,7 @@ class FormAndChoiceControlsTest {
 
     @Test
     fun firstInputDestinationSheetUsesSharedChoiceRowsWithoutFocusingInTouchMode() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val projects =
             listOf(
                 ConfirmedProject("p-1", "Roadmap", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
@@ -549,7 +548,7 @@ class FormAndChoiceControlsTest {
 
     @Test
     fun modelAccountHeadersUseRadioSelectionOnTheProviderCardSurface() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val activeEmail = "personal.account@example.test"
         val active =
             RecoverySubscriptionsSubscriptionsItem(
@@ -783,7 +782,7 @@ class FormAndChoiceControlsTest {
 
     @Test
     fun settingsSwitchRowRestoresRowIndicationAndConversationTextActionStaysTransparentOnHoverAndFocus() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val hoverExpected = colors.onSurface.copy(alpha = .08f).compositeOver(colors.surface)
         val checked = mutableStateOf(false)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -1058,7 +1057,7 @@ class FormAndChoiceControlsTest {
     @Test
     fun pendingConfirmationKeepsItsFocusAndSizeAndBlocksRepeatActivation() {
         val input = InstrumentationRegistry.getInstrumentation()
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         input.setInTouchMode(false)
         try {
             val pending = mutableStateOf(false)

@@ -63,7 +63,6 @@ androidComponents.onVariants { variant ->
 }
 
 dependencies {
-    api(project(":core:api"))
     api(platform(libs.compose.bom))
     api(libs.compose.foundation)
     api(libs.compose.material3)

@@ -605,6 +605,7 @@ assert core_count_step['run'] == (
     'android/core/auth/build/test-results/testDebugUnitTest '
     'android/core/markdown/build/test-results/testDebugUnitTest '
     'android/core/media/build/test-results/testDebugUnitTest '
+    'android/core/network/build/test-results/test '
     'android/core/push/build/test-results/testDebugUnitTest '
     'android/core/ui/build/test-results/testDebugUnitTest '
     'android/feature/artifacts/build/test-results/testDebugUnitTest '
@@ -761,10 +762,10 @@ fi
     script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
     build_tasks = [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
-        ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:push:testDebugUnitTest',
-        ':core:ui:testDebugUnitTest', ':feature:artifacts:testDebugUnitTest',
-        ':feature:connectors:testDebugUnitTest', ':feature:settings:testDebugUnitTest',
-        ':feature:workflows:testDebugUnitTest',
+        ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:network:test',
+        ':core:push:testDebugUnitTest', ':core:ui:testDebugUnitTest',
+        ':feature:artifacts:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
+        ':feature:settings:testDebugUnitTest', ':feature:workflows:testDebugUnitTest',
     ]
     module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',

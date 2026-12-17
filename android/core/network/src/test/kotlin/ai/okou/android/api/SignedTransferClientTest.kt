@@ -1,5 +1,6 @@
 package ai.okou.android.api
 
+import ai.okou.android.requireRequest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
@@ -188,7 +189,7 @@ class SignedTransferClientTest {
             ),
         )
         failure<IllegalArgumentException> {
-            ApiClient(
+            ApiTransport(
                     "http://localhost:8080/".toHttpUrl(),
                     WorkspaceTokenProvider { "unused" },
                     version = "0.1.0",

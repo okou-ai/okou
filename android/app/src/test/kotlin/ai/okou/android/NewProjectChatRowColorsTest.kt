@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.ChatListScreen
 import ai.okou.android.chat.ChatListSource
@@ -81,7 +80,7 @@ internal class NewProjectChatRowColorsTest {
             val label = compose.onNodeWithText("New chat in this Project", useUnmergedTree = true)
             for (isDark in listOf(false, true)) {
                 compose.runOnIdle { dark.value = isDark }
-                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
                 action.assertIsDisplayed().assertIsEnabled()
                 assertEquals(colors.primary, textColor(label))
 
@@ -125,7 +124,7 @@ internal class NewProjectChatRowColorsTest {
         val label = compose.onNodeWithText("New chat in this Project", useUnmergedTree = true)
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             val disabled = colors.onSurface.copy(alpha = 0.38f)
             val disabledOnSurface = disabled.compositeOver(colors.surface)
 
@@ -182,7 +181,7 @@ internal class NewProjectChatRowColorsTest {
         val listBounds = list.getUnclippedBoundsInRoot()
         val slotBounds =
             compose.onNodeWithTag("chat_$ACTION_COLOR_CHAT_A").getUnclippedBoundsInRoot()
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val disabledOnSurface = colors.onSurface.copy(alpha = 0.38f).compositeOver(colors.surface)
 
         compose.mainClock.autoAdvance = false

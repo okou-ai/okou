@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -209,7 +208,7 @@ internal class ComposerMentionRootTest : ChatComposerRootTestFixture() {
         }
         val text = layouts.single().layoutInput.text
         val span = text.spanStyles.single { it.start == 0 && it.end == "@Research".length }
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
         assertEquals(colors.secondaryContainer, span.item.background)
         assertEquals(colors.onSecondaryContainer, span.item.color)
         assertEquals(FontWeight.Medium, span.item.fontWeight)

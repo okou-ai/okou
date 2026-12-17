@@ -1,10 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -300,7 +300,7 @@ class ElicitationActionCardTest {
         api.send = { throw ApiFailure.Network(IOException("Response lost")) }
         compose.onNodeWithText("Submit").performClick()
         await("Couldn’t submit your response. Try again.")
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
             .onNode(
                 hasText("Couldn’t submit your response. Try again.") and

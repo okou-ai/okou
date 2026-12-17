@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
@@ -14,7 +15,6 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
@@ -298,7 +298,7 @@ class ConversationTurnFeedbackTest {
         dark: Boolean,
         label: String,
     ) {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = dark)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = dark)
         val pixels = node.captureToImage().toPixelMap()
         assertTrue(
             "dark=$dark $label uses OnSurfaceVariant",
@@ -925,7 +925,7 @@ class ConversationTurnFeedbackTest {
             val stopLabel = compose.activity.getString(R.string.controls_stop)
             val slot = compose.onNodeWithTag("stop_inline")
             for (isDark in listOf(false, true)) {
-                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
                 compose.runOnIdle {
                     dark.value = isDark
                     stopPending.value = false

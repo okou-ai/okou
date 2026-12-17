@@ -1,10 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LocalPlatformAnimationScale
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.OkouTypography
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -80,7 +80,7 @@ class ChatRowSwipeTest {
             }
         }
         val row = compose.onNodeWithTag("swipe")
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         // Only icon and text pixels are darker than the two light surfaces.
         val labelLuminance =
             minOf(colors.surface.luminance(), colors.secondaryContainer.luminance()) * 0.9f
@@ -177,7 +177,7 @@ class ChatRowSwipeTest {
             }
         }
         val row = compose.onNodeWithTag("swipe")
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val resting = colors.secondaryContainer.toArgb()
         val armed = colors.primary.toArgb()
         fun revealedColor(sign: Int): Int {
@@ -247,7 +247,7 @@ class ChatRowSwipeTest {
             }
         }
         val row = compose.onNodeWithTag("swipe")
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
         fun assertPixel(location: String, expected: Color, actual: Color) {
             // Blending equal colors can round by one channel value at the clipped edge.
             val rounding = 1.01f / 255f
@@ -484,7 +484,7 @@ class ChatRowSwipeTest {
         val row = compose.onNodeWithTag("swipe")
         val foreground = compose.onNodeWithTag("swipe_foreground")
         val restingLeft = foreground.getUnclippedBoundsInRoot().left
-        val armed = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).primary.toArgb()
+        val armed = resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
         fun revealedColor(): Int = row.captureToImage().toPixelMap()[64, 5].toArgb()
         val unrevealed = revealedColor()
         fun firstVisibleColor(): Int {

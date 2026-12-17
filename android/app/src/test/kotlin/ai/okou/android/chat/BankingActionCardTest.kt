@@ -1,11 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.BankingWorkspaceStatusGrantStatus
 import ai.okou.android.api.generated.SaveBankingGrantRequest
 import ai.okou.android.api.generated.SaveBankingGrantRequestDuration
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -624,7 +624,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             render(api, store, changes)
             waitForText("Manage")
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose
                 .onNodeWithText("Bank connection needs repair.", useUnmergedTree = true)
                 .assertTextColor(colors.error)
@@ -665,7 +665,7 @@ class BankingActionCardTest : BankingActionCardFixture() {
         withBankingSession({ it.readStatus = 400 }) { api, store ->
             render(api, store)
             waitForText("Couldn’t load banking access.")
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose
                 .onNodeWithText("Couldn’t load banking access.", useUnmergedTree = true)
                 .assertTextColor(colors.onSurfaceVariant)

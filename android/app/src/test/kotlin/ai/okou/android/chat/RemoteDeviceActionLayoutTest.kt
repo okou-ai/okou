@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestChatComposerService
@@ -17,7 +18,6 @@ import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesIte
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
 import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -245,8 +245,7 @@ class RemoteDeviceActionLayoutTest {
                 approveService = { _, _, _ -> error("The grant must stay disabled while reading") },
             )
         val skeleton = compose.onNodeWithTag("remote_device_name_skeleton")
-        val fill =
-            resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerHigh
+        val fill = resolvePalette(OkouColorPalette.DEFAULT, dark = false).surfaceContainerHigh
         fun sampleFill() =
             skeleton.captureToImage().toPixelMap().let { it[it.width / 2, it.height / 2] }
 
@@ -288,7 +287,7 @@ class RemoteDeviceActionLayoutTest {
         compose
             .onNodeWithText("Couldn’t allow access.", useUnmergedTree = true)
             .assertIsDisplayed()
-            .assertTextColor(resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).error)
+            .assertTextColor(resolvePalette(OkouColorPalette.DEFAULT, dark = false).error)
 
         compose.runOnIdle {
             devices = emptyList()
@@ -314,7 +313,7 @@ class RemoteDeviceActionLayoutTest {
             )
         setApprovalCard(service, request = request(followup = "Continue"), changes = changes)
         val failure = compose.onNodeWithText("Couldn’t check this request.", useUnmergedTree = true)
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         failure.assertIsDisplayed().assertTextColor(colors.onSurfaceVariant)
         compose.onNodeWithText("Try again").assertDoesNotExist()
 
@@ -708,7 +707,7 @@ class RemoteDeviceActionLayoutTest {
         val checkFailed = compose.activity.getString(R.string.conversation_action_check_failed)
         val approvalFailed = compose.activity.getString(R.string.chat_remote_approval_failed)
         val allowed = compose.activity.getString(R.string.chat_remote_allowed)
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
 
         compose.onNodeWithText("Allow for 1 hour").performClick()
         compose.onNodeWithText(approvalFailed).assertIsDisplayed()

@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
@@ -88,7 +88,7 @@ class ChatRunningWaveTest {
                 2_399_999_999L,
                 2_400_000_000L,
             )
-        for (palette in UserPreferencesColorTheme.entries) {
+        for (palette in OkouColorPalette.entries) {
             for (dark in listOf(false, true)) {
                 val colors = resolvePalette(palette, dark)
                 for ((background, content) in
@@ -284,7 +284,7 @@ class ChatRunningWaveTest {
                 1_600_000_000L,
             )
         val paths = ConversationRunningMarkPaths()
-        for (palette in UserPreferencesColorTheme.entries) {
+        for (palette in OkouColorPalette.entries) {
             for (dark in listOf(false, true)) {
                 val colors = resolvePalette(palette, dark)
                 for (frame in frames) {
@@ -420,13 +420,13 @@ class ChatRunningWaveTest {
 
     private fun renderRipple(
         frame: Long,
-        colors: ColorScheme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false),
+        colors: ColorScheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false),
         background: Color = Color.Transparent,
     ): PixelMap = renderIndicator(background) { drawRunningWave(colors, frame, row = 0) }
 
     private fun renderConversationMark(
         frame: Long,
-        colors: ColorScheme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false),
+        colors: ColorScheme = resolvePalette(OkouColorPalette.DEFAULT, dark = false),
         background: Color = Color.Transparent,
         paths: ConversationRunningMarkPaths = ConversationRunningMarkPaths(),
     ): PixelMap =

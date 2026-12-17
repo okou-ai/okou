@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -26,7 +26,7 @@ class ConversationMermaidColorsTest {
         val pie = layout("pie")
         val xy = layout("xy")
         val gantt = layout("gantt")
-        for (palette in UserPreferencesColorTheme.entries) {
+        for (palette in OkouColorPalette.entries) {
             for (dark in listOf(false, true)) {
                 val colors = resolvePalette(palette, dark)
                 val request =

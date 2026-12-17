@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.connectors.ConnectorEntry
@@ -118,7 +118,7 @@ class WorkspaceSearchScreenTest {
         height: () -> Dp? = { null },
         fontScale: () -> Float? = { null },
         dark: () -> Boolean = { false },
-        palette: () -> UserPreferencesColorTheme = { UserPreferencesColorTheme.DEFAULT },
+        palette: () -> OkouColorPalette = { OkouColorPalette.DEFAULT },
     ) {
         compose.setContent {
             val render: @Composable () -> Unit = {
@@ -183,7 +183,7 @@ class WorkspaceSearchScreenTest {
         val field = compose.onNodeWithTag("chat_search_query")
         val bounds = field.getUnclippedBoundsInRoot()
         assertEquals(barBounds, bounds)
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         fun assertSurface() {
             val pixels = bar.captureToImage().toPixelMap()
             assertEquals(colors.surfaceContainerHigh.toArgb(), pixels[pixels.width / 2, 0].toArgb())
@@ -288,7 +288,7 @@ class WorkspaceSearchScreenTest {
         assertEquals(match + keyword.length, style.end)
         assertEquals(FontWeight.Bold, style.item.fontWeight)
         assertEquals(
-            resolvePalette(UserPreferencesColorTheme.DEFAULT, false).onSurface,
+            resolvePalette(OkouColorPalette.DEFAULT, false).onSurface,
             style.item.color,
         )
     }
@@ -592,7 +592,7 @@ class WorkspaceSearchScreenTest {
             }
             val style = layouts.single().layoutInput.style
             assertEquals(
-                resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).primary,
+                resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary,
                 style.color,
             )
             assertEquals(14.sp, style.fontSize)
@@ -1231,8 +1231,7 @@ class WorkspaceSearchScreenTest {
             onOpenArtifact = { _, _ -> },
             dark = { dark },
             palette = {
-                if (dark) UserPreferencesColorTheme.BLUE_HORIZON
-                else UserPreferencesColorTheme.DEFAULT
+                if (dark) OkouColorPalette.BLUE_HORIZON else OkouColorPalette.DEFAULT
             },
         )
 
@@ -1255,7 +1254,7 @@ class WorkspaceSearchScreenTest {
                 pixels[pixels.width * 7 / 8, centerY].toArgb(),
             )
         }
-        fun assertColors(palette: UserPreferencesColorTheme, dark: Boolean) {
+        fun assertColors(palette: OkouColorPalette, dark: Boolean) {
             val (active, track) = colors()
             val expected = resolvePalette(palette, dark)
             assertEquals(expected.primary.toArgb(), active)
@@ -1270,12 +1269,12 @@ class WorkspaceSearchScreenTest {
                 )
             }
         }
-        assertColors(UserPreferencesColorTheme.DEFAULT, dark = false)
+        assertColors(OkouColorPalette.DEFAULT, dark = false)
         val light = colors()
         compose.mainClock.advanceTimeBy(600)
         assertEquals(light, colors())
         compose.runOnIdle { dark = true }
-        assertColors(UserPreferencesColorTheme.BLUE_HORIZON, dark = true)
+        assertColors(OkouColorPalette.BLUE_HORIZON, dark = true)
         assertEquals(bounds, progress.getUnclippedBoundsInRoot())
     }
 }

@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -175,8 +174,7 @@ class OkouSharedPrimitivesTest {
 
     @Test
     fun okouSkeletonPrimitivesUseSurfaceContainerHighAndReserveLineHeight() {
-        val expected =
-            resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerHigh
+        val expected = resolvePalette(OkouColorPalette.DEFAULT, dark = false).surfaceContainerHigh
         compose.setContent {
             OkouTheme(dark = false) {
                 val measurer = rememberTextMeasurer()

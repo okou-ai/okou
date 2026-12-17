@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.AndroidUpdatesRelease
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.SessionRoot
 import ai.okou.android.auth.SessionStage
@@ -9,6 +8,8 @@ import ai.okou.android.auth.SessionVerificationDialog
 import ai.okou.android.auth.WorkspaceSessionFactory
 import ai.okou.android.preferences.applyApplicationLocale
 import ai.okou.android.preferences.resetApplicationLocale
+import ai.okou.android.preferences.toUiColorPalette
+import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationsSettings
 import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.clearNotificationDestinationExtras
@@ -190,7 +191,7 @@ class MainActivity : AppCompatActivity() {
             }
             val systemDark = isSystemInDarkTheme()
             val theme = preferences?.theme ?: cachedPreferences?.theme
-            val dark = theme?.resolveDark(systemDark) ?: systemDark
+            val dark = theme?.toUiThemeMode()?.resolveDark(systemDark) ?: systemDark
             LaunchedEffect(dark) {
                 val style =
                     if (dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -203,9 +204,8 @@ class MainActivity : AppCompatActivity() {
             }
             OkouTheme(
                 dark,
-                preferences?.colorTheme
-                    ?: cachedPreferences?.colorTheme
-                    ?: UserPreferencesColorTheme.DEFAULT,
+                (preferences?.colorTheme ?: cachedPreferences?.colorTheme)?.toUiColorPalette()
+                    ?: OkouColorPalette.DEFAULT,
             ) {
                 SessionVerificationDialog(authentication.verification)
                 val windowBackground = MaterialTheme.colorScheme.background.toArgb()

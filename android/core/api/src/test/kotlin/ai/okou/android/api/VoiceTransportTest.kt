@@ -1,5 +1,6 @@
 package ai.okou.android.api
 
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive

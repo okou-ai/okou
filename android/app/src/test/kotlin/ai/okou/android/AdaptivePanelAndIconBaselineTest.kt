@@ -728,7 +728,7 @@ class AdaptivePanelAndIconBaselineTest {
         assertEquals(FontWeight.SemiBold, titleStyle.fontWeight)
         val chevron = compose.onNodeWithTag("resource-card-trailing-icon", useUnmergedTree = true)
         chevron.assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
-        val tint = resolvePalette(UserPreferencesColorTheme.DEFAULT, false).onSurfaceVariant
+        val tint = resolvePalette(OkouColorPalette.DEFAULT, false).onSurfaceVariant
         assertTrue(
             "Artifact chevron should render in OnSurfaceVariant",
             tint.toArgb() in chevron.captureToImage().toPixelMap().buffer,

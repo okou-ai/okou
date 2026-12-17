@@ -3,6 +3,7 @@ package ai.okou.android.auth
 import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.RemoteDeviceAccessTarget
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.SignedTransferClient
@@ -39,6 +40,7 @@ import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
 import ai.okou.android.api.generated.UpdateWorkflowRequest
 import ai.okou.android.api.generated.UserPreferences
+import ai.okou.android.api.initialLocale
 import ai.okou.android.api.uploadChatAttachment
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
@@ -215,14 +217,15 @@ class CanonicalWorkspaceSession(
     override suspend fun recordComposerWorkflowUse(ids: List<String>) =
         api.recordComposerWorkflowUse(ids)
 
-    private val api =
-        ApiClient(
+    private val transport =
+        ApiTransport(
             identity.apiOrigin.toHttpUrl(),
             tokens,
             version = appVersion,
             onUpdateRequired = onUpdateRequired,
             allowLoopbackCleartext = BuildConfig.DEBUG,
         )
+    private val api = ApiClient(transport)
     override val proactivePreferences = ProactivePreferencesService(api)
     private val builtInToolsService =
         CanonicalBuiltInToolsService(api, identity.apiOrigin.toHttpUrl())
@@ -702,7 +705,7 @@ class CanonicalWorkspaceSession(
         artifacts.pdfs.close()
         artifacts.zips.close()
         try {
-            api.close()
+            transport.close()
         } finally {
             try {
                 transfers.close()

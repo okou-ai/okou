@@ -12,11 +12,10 @@ import ai.okou.android.SettingsSection
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.api.generated.UserPreferencesLocale
 import ai.okou.android.api.generated.UserPreferencesTheme
-import ai.okou.android.auth.initialLocale
+import ai.okou.android.api.initialLocale
 import ai.okou.android.auth.initialTimezone
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
-import ai.okou.android.resolveDark
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -65,7 +64,7 @@ fun MemberPreferencesSettings(
     val colorTheme =
         state?.colorTheme ?: cachedPreferences?.colorTheme ?: UserPreferencesColorTheme.DEFAULT
     val systemDark = isSystemInDarkTheme()
-    val dark = theme.resolveDark(systemDark)
+    val dark = theme.toUiThemeMode().resolveDark(systemDark)
     SettingsSection(stringResource(R.string.settings_appearance_group)) {
         SettingsGroup {
             val appearanceTitle = stringResource(R.string.appearance)
@@ -273,7 +272,7 @@ fun PaletteSelectionSheet(
 
 @Composable
 private fun PaletteSwatch(palette: UserPreferencesColorTheme, dark: Boolean) {
-    val preview = remember(dark, palette) { resolvePalette(palette, dark) }
+    val preview = remember(dark, palette) { resolvePalette(palette.toUiColorPalette(), dark) }
     Box(Modifier.size(24.dp).background(preview.primary, CircleShape))
 }
 

@@ -6,6 +6,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
@@ -17,7 +18,6 @@ import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.SettledRunUsage
 import ai.okou.android.api.generated.ThreadDetail
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
@@ -693,8 +693,7 @@ class ConversationRouteTest {
         text("Could not stop the task").assertIsDisplayed()
         assertEquals(bounds, anchor.bounds())
         receiveFirstReply(model, received)
-        val surface =
-            resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerLow
+        val surface = resolvePalette(OkouColorPalette.DEFAULT, dark = false).surfaceContainerLow
         fun assertJumpSurface() {
             val pixels = jump.assertIsDisplayed().captureToImage().toPixelMap()
             assertEquals(surface, pixels[pixels.width / 2, pixels.height / 6])

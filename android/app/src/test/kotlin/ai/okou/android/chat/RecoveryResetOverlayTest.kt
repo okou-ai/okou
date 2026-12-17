@@ -4,11 +4,11 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_RUN
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
@@ -338,7 +338,7 @@ class RecoveryResetOverlayTest {
             confirmResetDialog()
 
             compose.waitUntilAtLeastOneExists(hasText(newerMessageCopy), 10_000)
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose
                 .onNodeWithText(newerMessageCopy, useUnmergedTree = true)
                 .assertIsDisplayed()

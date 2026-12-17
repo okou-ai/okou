@@ -50,7 +50,7 @@ dependencies {
     debugImplementation(libs.compose.ui.test.manifest)
     testFixturesApi(libs.androidx.pdf.compose)
     testFixturesImplementation(libs.core.ktx)
-    testImplementation(testFixtures(project(":core:api")))
+    testImplementation(testFixtures(project(":core:network")))
     testImplementation(libs.activity.compose)
     testImplementation(libs.browser)
     testImplementation(libs.coil.network.okhttp)

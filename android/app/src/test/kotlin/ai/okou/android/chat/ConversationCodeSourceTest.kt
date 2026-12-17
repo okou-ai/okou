@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.resolvePalette
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
@@ -70,7 +70,7 @@ class ConversationCodeSourceTest {
                 "makefile" to ".PHONY: build\nbuild: main.c",
             )
         val palettes =
-            UserPreferencesColorTheme.entries.flatMap {
+            OkouColorPalette.entries.flatMap {
                 listOf(resolvePalette(it, false), resolvePalette(it, true))
             }
         for (palette in palettes) {
