@@ -317,7 +317,7 @@ internal fun ConversationCodeCard(
                                 end = 12.dp,
                                 bottom = 12.dp,
                             )
-                            .markdownHorizontalScroll(horizontal),
+                            .pagerAwareHorizontalScroll(horizontal),
                         enabled = interactive,
                         onFocus = retainSource,
                     )

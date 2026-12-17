@@ -16,13 +16,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.down
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.moveBy
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -31,6 +36,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.up
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -247,7 +253,7 @@ class ArtifactStructuredTextPreviewTest {
     }
 
     @Test
-    fun overflowingCsvAndJsonOwnHorizontalDragsInsidePager() {
+    fun overflowingCsvAndJsonHandOffEdgeDragsAndContainMidDragsInsidePager() {
         val wideCsv =
             "Col1,Col2,Col3,Col4,Col5,Col6\n" +
                 "AlphaValue,BetaValue,GammaValue,DeltaValue,EpsilonValue,ZetaValue"
@@ -333,46 +339,249 @@ class ArtifactStructuredTextPreviewTest {
             }
         }
 
-        // Page 1: wide CSV owns edge drags in both directions.
+        // Page 1 (wide CSV): inward drags and mid-drag/fling hits at the edge stay on Page 1.
         val csvGrid = compose.onNodeWithTag("artifact_csv_table_grid")
         fun csvRange() =
             csvGrid.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
         assertTrue(csvRange().maxValue() > 0f)
-        csvGrid.performTouchInput { swipeRight() }
+        csvGrid.performTouchInput { swipeLeft() }
         compose.waitForIdle()
         assertEquals(1, currentPage)
+        assertTrue(csvRange().value() > 0f)
+
+        // Dragging/flinging across the right edge in one gesture does not turn the page.
+        val csvNearEndDelta = (csvRange().maxValue() - 20f) - csvRange().value()
+        csvGrid.performSemanticsAction(SemanticsActions.ScrollBy) {
+            assertTrue(it(csvNearEndDelta, 0f))
+        }
+        compose.waitForIdle()
+        csvGrid.performTouchInput { swipeLeft(durationMillis = 120) }
+        compose.waitForIdle()
+        assertEquals(1, currentPage)
+        assertEquals(csvRange().maxValue(), csvRange().value(), 1f)
+
+        // Starting inward from the right edge and reversing past the edge stays on Page 1.
+        csvGrid.performTouchInput {
+            down(center)
+            moveBy(Offset(80f, 0f))
+            moveBy(Offset(-220f, 0f))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(1, currentPage)
+        assertEquals(csvRange().maxValue(), csvRange().value(), 1f)
+
+        // A fresh swipe started at the right edge hands off cleanly to Page 2 (wide JSON).
         csvGrid.performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { currentPage == 2 }
+
+        // Page 2 (wide JSON): inward drag and fling across the left edge stay on Page 2.
+        val jsonSource = compose.onNodeWithTag("artifact_json_source")
+        fun jsonRange() =
+            jsonSource.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue(jsonRange().maxValue() > 0f)
+        jsonSource.performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(2, currentPage)
+        assertTrue(jsonRange().value() > 0f)
+
+        val jsonNearStartDelta = 20f - jsonRange().value()
+        jsonSource.performSemanticsAction(SemanticsActions.ScrollBy) {
+            assertTrue(it(jsonNearStartDelta, 0f))
+        }
+        compose.waitForIdle()
+        jsonSource.performTouchInput { swipeRight(durationMillis = 120) }
+        compose.waitForIdle()
+        assertEquals(2, currentPage)
+        assertEquals(0f, jsonRange().value(), 1f)
+
+        // A fresh swipe started at the left edge hands off back to Page 1 (wide CSV).
+        jsonSource.performTouchInput { swipeRight() }
+        compose.waitUntil(5_000) { currentPage == 1 }
+
+        // Scroll CSV back to the left edge, then a fresh swipe right hands off to Page 0.
+        csvGrid.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(-20_000f, 0f)) }
+        compose.waitForIdle()
+        assertEquals(0f, csvRange().value(), 1f)
+        csvGrid.performTouchInput { swipeRight() }
+        compose.waitUntil(5_000) { currentPage == 0 }
+    }
+
+    @Test
+    fun nonOverflowingAndRtlStructuredPreviewsHandOffToPager() {
+        val narrowCsv = "A,B\n1,2"
+        val wideCsv =
+            "Col1,Col2,Col3,Col4,Col5,Col6\n" +
+                "AlphaValue,BetaValue,GammaValue,DeltaValue,EpsilonValue,ZetaValue"
+        val wideJson = """{"longKey":"${"very_long_segment_".repeat(12)}"}"""
+        val narrowCsvStructured =
+            checkNotNull(parseArtifactStructuredText(ArtifactDocumentFormat.Csv, narrowCsv))
+        val wideCsvStructured =
+            checkNotNull(parseArtifactStructuredText(ArtifactDocumentFormat.Csv, wideCsv))
+        val wideJsonStructured =
+            checkNotNull(parseArtifactStructuredText(ArtifactDocumentFormat.Json, wideJson))
+
+        var currentPage = 1
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OkouTheme(dark = false) {
+                    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 4 })
+                    currentPage = pagerState.currentPage
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize().testTag("rtl_test_pager"),
+                    ) { page ->
+                        when (page) {
+                            0 ->
+                                ArtifactPreview(
+                                    source =
+                                        ViewerMediaSource.Artifact(
+                                            ArtifactPreviewState(
+                                                "csv-narrow",
+                                                ArtifactItem(
+                                                    "csv-narrow",
+                                                    "narrow.csv",
+                                                    ArtifactKind.File,
+                                                    null,
+                                                ),
+                                                content =
+                                                    ArtifactContent.Text(
+                                                        narrowCsv,
+                                                        structured = narrowCsvStructured,
+                                                    ),
+                                            ),
+                                            model = null,
+                                        ),
+                                    position = rememberScrollState(),
+                                    wide = false,
+                                    sourceChat = null,
+                                    restoreSourceFocus = false,
+                                    onSourceFocusRestored = {},
+                                    onSource = {},
+                                    chrome = ViewerPageChrome(),
+                                    onBrowserLaunchFailure = null,
+                                    active = pagerState.currentPage == 0,
+                                    modifier = Modifier.testTag("rtl_page_0"),
+                                )
+                            1 ->
+                                ArtifactPreview(
+                                    source =
+                                        ViewerMediaSource.Artifact(
+                                            ArtifactPreviewState(
+                                                "csv-rtl-wide",
+                                                ArtifactItem(
+                                                    "csv-rtl-wide",
+                                                    "wide-rtl.csv",
+                                                    ArtifactKind.File,
+                                                    null,
+                                                ),
+                                                content =
+                                                    ArtifactContent.Text(
+                                                        wideCsv,
+                                                        structured = wideCsvStructured,
+                                                    ),
+                                            ),
+                                            model = null,
+                                        ),
+                                    position = rememberScrollState(),
+                                    wide = false,
+                                    sourceChat = null,
+                                    restoreSourceFocus = false,
+                                    onSourceFocusRestored = {},
+                                    onSource = {},
+                                    chrome = ViewerPageChrome(),
+                                    onBrowserLaunchFailure = null,
+                                    active = pagerState.currentPage == 1,
+                                    modifier = Modifier.testTag("rtl_page_1"),
+                                )
+                            2 ->
+                                ArtifactPreview(
+                                    source =
+                                        ViewerMediaSource.Artifact(
+                                            ArtifactPreviewState(
+                                                "json-rtl-wide",
+                                                ArtifactItem(
+                                                    "json-rtl-wide",
+                                                    "wide-rtl.json",
+                                                    ArtifactKind.File,
+                                                    null,
+                                                ),
+                                                content =
+                                                    ArtifactContent.Text(
+                                                        wideJson,
+                                                        structured = wideJsonStructured,
+                                                    ),
+                                            ),
+                                            model = null,
+                                        ),
+                                    position = rememberScrollState(),
+                                    wide = false,
+                                    sourceChat = null,
+                                    restoreSourceFocus = false,
+                                    onSourceFocusRestored = {},
+                                    onSource = {},
+                                    chrome = ViewerPageChrome(),
+                                    onBrowserLaunchFailure = null,
+                                    active = pagerState.currentPage == 2,
+                                    modifier = Modifier.testTag("rtl_page_2"),
+                                )
+                            else -> Text("Last RTL page")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Page 1 (native RTL wide CSV): swipeRight scrolls inward; fresh swipeLeft at 0 goes to 0.
+        val narrowCsvGrid =
+            compose.onNode(
+                hasTestTag("artifact_csv_table_grid") and hasAnyAncestor(hasTestTag("rtl_page_0")),
+            )
+        val csvGrid =
+            compose.onNode(
+                hasTestTag("artifact_csv_table_grid") and hasAnyAncestor(hasTestTag("rtl_page_1")),
+            )
+        fun csvRange() =
+            csvGrid.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue(csvRange().maxValue() > 0f)
+        csvGrid.performTouchInput { swipeLeft() }
+        compose.waitUntil(5_000) { currentPage == 0 }
+
+        // Page 0 (non-overflowing CSV): swipeRight turns back to Page 1.
+        narrowCsvGrid.performTouchInput { swipeRight() }
+        compose.waitUntil(5_000) { currentPage == 1 }
+
+        // Scroll RTL CSV to its far end, then fresh swipeRight hands off to Page 2 (LTR JSON).
+        csvGrid.performTouchInput { swipeRight() }
         compose.waitForIdle()
         assertEquals(1, currentPage)
         assertTrue(csvRange().value() > 0f)
         csvGrid.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(20_000f, 0f)) }
         compose.waitForIdle()
         assertEquals(csvRange().maxValue(), csvRange().value(), 1f)
-        csvGrid.performTouchInput { swipeLeft() }
-        compose.waitForIdle()
-        assertEquals(1, currentPage)
-
-        // Swiping the header area outside the table still flips to Page 2 (wide JSON).
-        compose.onNodeWithText("wide.csv").performTouchInput { swipeLeft() }
+        csvGrid.performTouchInput { swipeRight() }
         compose.waitUntil(5_000) { currentPage == 2 }
 
-        val jsonSource = compose.onNodeWithTag("artifact_json_source")
+        // Page 2 (LTR-forced JSON inside RTL pager): swipeLeft scrolls inward, fresh swipeRight at
+        // value == 0 hands off to Page 3 (next page in RTL).
+        val jsonSource =
+            compose.onNode(
+                hasTestTag("artifact_json_source") and hasAnyAncestor(hasTestTag("rtl_page_2")),
+            )
         fun jsonRange() =
             jsonSource.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
         assertTrue(jsonRange().maxValue() > 0f)
-        jsonSource.performTouchInput { swipeRight() }
-        compose.waitForIdle()
-        assertEquals(2, currentPage)
         jsonSource.performTouchInput { swipeLeft() }
         compose.waitForIdle()
         assertEquals(2, currentPage)
         assertTrue(jsonRange().value() > 0f)
-        jsonSource.performSemanticsAction(SemanticsActions.ScrollBy) { assertTrue(it(20_000f, 0f)) }
+        jsonSource.performSemanticsAction(SemanticsActions.ScrollBy) {
+            assertTrue(it(-20_000f, 0f))
+        }
         compose.waitForIdle()
-        assertEquals(jsonRange().maxValue(), jsonRange().value(), 1f)
-        jsonSource.performTouchInput { swipeLeft() }
-        compose.waitForIdle()
-        assertEquals(2, currentPage)
+        assertEquals(0f, jsonRange().value(), 1f)
+        jsonSource.performTouchInput { swipeRight() }
+        compose.waitUntil(5_000) { currentPage == 3 }
     }
 
     @Test
