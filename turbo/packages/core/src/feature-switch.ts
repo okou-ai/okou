@@ -341,7 +341,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
   [FeatureSwitchKey.NodeTunnelV3]: {
     maintainer: "ethan@okou.ai",
     description:
-      "Enable Okou Tunnel v3 (native iroh QUIC, local 127.0.0.1 bridge, and pure-browser iroh-wasm) for hosts advertising node.tunnel.v3.",
+      "Enable Okou Tunnel v3 (native iroh QUIC and pure-browser iroh-wasm) for hosts advertising node.tunnel.v3.",
     enabled: false,
   },
 };
