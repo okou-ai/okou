@@ -235,7 +235,10 @@ export const prepareExecutionRuntimeContext$ = command(
     signal.throwIfAborted();
     return {
       ...prepared,
-      networkPolicyInputs: networkPolicy.inputs,
+      networkPolicyInputs:
+        networkPolicy.inputs && facts.workspaceMcpOnly
+          ? { ...networkPolicy.inputs, workspaceMcpOnly: true }
+          : networkPolicy.inputs,
       networkPolicyTiming: networkPolicy.timing,
     };
   },

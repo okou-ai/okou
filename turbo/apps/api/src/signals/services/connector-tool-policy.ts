@@ -16,18 +16,26 @@ import type { PublicConnectorCatalogPermissionDetail } from "@okouai/api-contrac
 import { db$ } from "../external/db";
 import { toolPolicyCondition, type ToolOwner } from "./connector-tool-route";
 
+// Gmail update_draft replaces the entire attachment set even for a body-only
+// edit. The generic runner cannot prove that all original bytes are present.
+export function needsGmailAttachmentCheck(slug: string, name: string) {
+  return slug === "gmail" && name === "update_draft";
+}
+
 // Defaults are per server. Only explicit member grants are shared across routes.
 export function allowedMcpTools(
   slug: string,
   defaults: FirewallPolicy["policies"],
   overrides?: FirewallPolicy["policies"],
+  remediation = false,
 ): string[] {
   return Object.entries({ ...defaults, ...overrides })
     .filter(([name, action]) => {
       return (
         action === "allow" &&
         toolNameSchema.safeParse(name).success &&
-        productAllowsTool(slug, name)
+        productAllowsTool(slug, name) &&
+        !(remediation && needsGmailAttachmentCheck(slug, name))
       );
     })
     .map(([name]) => {

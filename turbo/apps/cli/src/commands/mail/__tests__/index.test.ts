@@ -92,7 +92,8 @@ describe("okou mail", () => {
     vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
     const link = commandHelp(mailCommand, "link");
     expect(link).toContain("create_draft");
-    expect(link).toContain("update_draft");
+    expect(link).not.toContain("update_draft");
+    expect(link).toContain("edit the same draft in Gmail");
     expect(link).not.toContain("GMAIL_TOKEN");
     expect(link).not.toContain("sendAs");
     expect(link).toContain('IdType="ImmutableId"');

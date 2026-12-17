@@ -1,3 +1,5 @@
+import { workspaceMcpOnly } from "./google-workspace-access";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import { command } from "ccstate";
 import {
   productAllowsTool,
@@ -11,6 +13,7 @@ import { nowDate } from "../../lib/time";
 import { notFound, conflict, resourceUnavailable } from "../../lib/error";
 import {
   allowedMcpTools,
+  needsGmailAttachmentCheck,
   permitsToolArguments,
   type StoredToolRule,
 } from "./connector-tool-policy";
@@ -133,7 +136,11 @@ export const runConnectorTool$ = command(
     const { toolName } = request;
     if (
       !toolNameSchema.safeParse(toolName).success ||
-      !productAllowsTool(slug, toolName)
+      !productAllowsTool(slug, toolName) ||
+      (needsGmailAttachmentCheck(slug, toolName) &&
+        workspaceMcpOnly(
+          await set(loadUserFeatureSwitchContext$, orgId, userId, signal),
+        ))
     ) {
       return unavailable;
     }
