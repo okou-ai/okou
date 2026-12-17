@@ -158,11 +158,11 @@ internal fun OkouApp(
             ?: rememberUpdatedState(
                 remember(startupPhase) { ChatListUiState(listPhase = startupPhase) },
             )
-    val threads by
+    val threadsState =
         remember(listState) {
             derivedStateOf(structuralEqualityPolicy()) { listState.value.threads }
         }
-    val projects by
+    val projectsState =
         remember(listState) {
             derivedStateOf(structuralEqualityPolicy()) { listState.value.projects }
         }
@@ -568,8 +568,7 @@ internal fun OkouApp(
         rememberWorkspaceConversationSession(
             chats = chats,
             listOwner = listOwner,
-            listState = listState,
-            threads = threads,
+            threadsState = threadsState,
             composer = composer,
             composerInput = composerInput,
             controls = controls,
@@ -708,7 +707,7 @@ internal fun OkouApp(
         forYouVisible = forYouVisible,
         forYouPositions = forYouPositions,
         forYouEditorState = forYouEditorState,
-        threads = threads,
+        threadsState = threadsState,
         target = target,
         activeChatId = activeChatId,
         selection = selection,
@@ -750,7 +749,7 @@ internal fun OkouApp(
         composer = composer,
         forkSource = session.forkSource,
         visibleConversationId = session.visibleConversationId,
-        projects = projects,
+        projectsState = projectsState,
         defaultModel = defaultModel,
         attachmentPicker = attachmentPicker,
         chatArtifacts = chatArtifacts,
@@ -794,13 +793,13 @@ internal fun OkouApp(
         rememberWorkspaceDetailBarMetrics(
             createdId = session.createdId,
             provisionalChat = session.provisionalChat,
-            selectedDestinationProjectId = session.selectedDestination?.projectId,
+            selectedDestination = session.selectedDestination,
             newChat = session.newChat,
             thread = thread,
             listState = listState,
             composerInput = composerInput,
-            projects = projects,
-            awaitingProjectChildren = session.awaitingProjectChildren,
+            projectsState = projectsState,
+            awaitingProjectChildrenState = session.awaitingProjectChildrenState,
             chats = chats,
             actionableThread = session.actionableThread,
             defaultModel = defaultModel,
@@ -880,7 +879,7 @@ internal fun OkouApp(
             showingFind = showingFind,
             target = target,
             activeChatId = activeChatId,
-            threads = threads,
+            threadsState = threadsState,
             linkedFrom = linkedFrom,
             showList = showList,
             showWorkspaceBack = showWorkspaceBack,
@@ -1031,7 +1030,7 @@ internal fun OkouApp(
             projectExpansion = projectExpansion,
             namePresentation = namePresentation,
             forYouState = forYouState,
-            awaitingProjectChildren = session.awaitingProjectChildren,
+            awaitingProjectChildrenState = session.awaitingProjectChildrenState,
             listPositions = listPositions,
             listUndoFocus = listUndoFocus,
             moveFocus = moveFocus,
@@ -1109,7 +1108,7 @@ internal fun OkouApp(
             openingHubMode = openingHubMode,
             artifacts = artifacts,
             artifactSaveLauncher = artifactSaveLauncher,
-            threads = threads,
+            threadsState = threadsState,
             hubChatReturn = hubChatReturn,
             hubArtifacts = hubArtifacts,
             searchResultArtifactId = navigation.artifacts?.searchResultId,
@@ -1130,7 +1129,7 @@ internal fun OkouApp(
             navigation = navigation,
             linkReturns = linkReturns,
             thread = thread,
-            threads = threads,
+            threadsState = threadsState,
             detailBackAction = backNavigation.detailBackAction,
             chatDocumentReturn = chatDocumentReturn,
             composer = composer,
@@ -1149,9 +1148,9 @@ internal fun OkouApp(
             target = target,
             thread = thread,
             actionableThread = session.actionableThread,
-            threads = threads,
-            projects = projects,
-            awaitingProjectChildren = session.awaitingProjectChildren,
+            threadsState = threadsState,
+            projectsState = projectsState,
+            awaitingProjectChildrenState = session.awaitingProjectChildrenState,
             listState = listState,
             listOwner = listOwner,
             chats = chats,

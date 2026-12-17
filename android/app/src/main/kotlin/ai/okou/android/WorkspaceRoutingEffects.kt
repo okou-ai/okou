@@ -8,7 +8,6 @@ import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ChatListModel
-import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
@@ -114,15 +113,14 @@ internal data class WorkspaceConversationSession(
     val conversationReadVisit: State<ConversationReadSession?>?,
     val copyFeedbackThreadId: String?,
     val selectedDestination: DraftSendDestination?,
-    val awaitingProjectChildren: Map<String, NewProjectChild>,
+    val awaitingProjectChildrenState: State<Map<String, NewProjectChild>>,
 )
 
 @Composable
 internal fun rememberWorkspaceConversationSession(
     chats: ChatListModel?,
     listOwner: ChatListModel?,
-    listState: State<ChatListUiState>,
-    threads: List<ConfirmedChat>,
+    threadsState: State<List<ConfirmedChat>>,
     composer: ChatComposerModel?,
     composerInput: State<ComposerState>?,
     controls: RunControlsModel?,
@@ -174,9 +172,9 @@ internal fun rememberWorkspaceConversationSession(
     val provisionalId = pendingId ?: createdId
     val detailConversationId = activeChatId ?: provisionalId
     val provisionalChat =
-        remember(listState, provisionalId) {
+        remember(threadsState, provisionalId) {
                 derivedStateOf(structuralEqualityPolicy()) {
-                    provisionalId?.let { threads.visibleChat(it) }
+                    provisionalId?.let { threadsState.value.visibleChat(it) }
                 }
             }
             .value
@@ -330,7 +328,7 @@ internal fun rememberWorkspaceConversationSession(
                 newTarget?.let { composerInput?.value?.entry(it)?.sendDestination }
             }
         }
-    val awaitingProjectChildren by
+    val awaitingProjectChildrenState =
         remember(composerInput) {
             derivedStateOf(structuralEqualityPolicy()) {
                 composerInput?.value?.journal?.awaitingProjectChildren.orEmpty()
@@ -372,7 +370,7 @@ internal fun rememberWorkspaceConversationSession(
         conversationReadVisit = conversationReadVisit,
         copyFeedbackThreadId = copyFeedbackThreadId,
         selectedDestination = selectedDestination,
-        awaitingProjectChildren = awaitingProjectChildren,
+        awaitingProjectChildrenState = awaitingProjectChildrenState,
     )
 }
 
@@ -495,7 +493,7 @@ internal fun WorkspaceNavigationEffects(
     forYouVisible: Boolean,
     forYouPositions: RecentPageState,
     forYouEditorState: RecentPageState,
-    threads: List<ConfirmedChat>,
+    threadsState: State<List<ConfirmedChat>>,
     target: WorkspaceTarget,
     activeChatId: String?,
     selection: WorkspaceChatNavigation,
@@ -656,7 +654,7 @@ internal fun WorkspaceNavigationEffects(
         val requestedChat = forYouChat
         if (forYou != null && requestedChat != null && forYouVisible) {
             forYou.takeOpenChat(requestedChat)
-            val destination = threads.visibleChat(requestedChat)
+            val destination = threadsState.value.visibleChat(requestedChat)
             if (destination != null) {
                 actions.openChat(destination)
                 navigation = navigation.copy(forYouReturnThread = destination.id)
@@ -1012,7 +1010,7 @@ internal fun rememberWorkspaceBackNavigation(
     showingFind: Boolean,
     target: WorkspaceTarget,
     activeChatId: String?,
-    threads: List<ConfirmedChat>,
+    threadsState: State<List<ConfirmedChat>>,
     linkedFrom: ConversationLinkReturn?,
     showList: Boolean,
     showWorkspaceBack: Boolean,
@@ -1192,7 +1190,7 @@ internal fun rememberWorkspaceBackNavigation(
             resolvePage = { entry ->
                 resolveLinkReturnPage(
                     entry = entry,
-                    hasVisibleChat = { threads.visibleChat(it) != null },
+                    hasVisibleChat = { threadsState.value.visibleChat(it) != null },
                     unavailableHistoryThreads = unavailableHistoryThreads,
                     hasChatArtifacts = chatArtifacts != null,
                     hasChats = chats != null,

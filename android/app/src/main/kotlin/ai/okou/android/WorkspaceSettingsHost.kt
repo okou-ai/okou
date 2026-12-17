@@ -398,7 +398,7 @@ internal fun WorkspaceOverlayHost(
     composer: ChatComposerModel?,
     forkSource: ConfirmedChat?,
     visibleConversationId: String?,
-    projects: List<ConfirmedProject>,
+    projectsState: State<List<ConfirmedProject>>,
     defaultModel: DefaultModelSettings?,
     attachmentPicker: ChatAttachmentPicker?,
     chatArtifacts: ArtifactCatalogModel?,
@@ -447,7 +447,7 @@ internal fun WorkspaceOverlayHost(
         ConversationForkHost(
             composer,
             forkSource?.takeIf { it.id == visibleConversationId },
-            projects,
+            projectsState.value,
             defaultModel,
             attachmentPicker,
             chatArtifacts?.inlineImages,

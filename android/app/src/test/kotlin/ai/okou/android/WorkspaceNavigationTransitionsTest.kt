@@ -5,7 +5,6 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationLink
-import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.WorkspaceSearchType
@@ -354,7 +353,8 @@ internal class WorkspaceNavigationTransitionsTest {
         assertEquals(SearchRoute.ReturnOnBack, popped.nextNavigation.search)
         assertEquals(SettingsDestination.Account, popped.nextNavigation.settings)
         assertTrue(popped.nextNavigation.settingsReturnDirectly)
-        assertEquals(ConversationLinkPosition(source = second.source), popped.restorePosition)
+        assertNull(popped.restorePosition?.destination)
+        assertEquals(second.source, popped.restorePosition?.source)
         assertEquals(second.source.key, popped.restoreFocusKey)
         assertNull(popped.fallbackArtifactId)
 
@@ -697,7 +697,8 @@ internal class WorkspaceNavigationTransitionsTest {
         assertEquals(prevRoute, restored.nextRoute)
         assertEquals(emptyList<WorkflowChatReturn>(), restored.nextReturns)
         assertEquals(0, restored.nextReturnDepth)
-        assertEquals(ConversationLinkPosition(source = trigger), restored.restoreLinkPosition)
+        assertNull(restored.restoreLinkPosition?.destination)
+        assertEquals(trigger, restored.restoreLinkPosition?.source)
         assertEquals("res-row-1", restored.restoreLinkFocusKey)
         assertEquals("wf-cur", restored.evictClosedId)
         assertFalse(restored.finishArtifactSource)

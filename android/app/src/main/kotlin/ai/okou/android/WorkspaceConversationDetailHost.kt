@@ -46,6 +46,7 @@ import ai.okou.android.chat.ConversationShareVisit
 import ai.okou.android.chat.ConversationToolbarActions
 import ai.okou.android.chat.ConversationToolbarActionsButton
 import ai.okou.android.chat.ConversationUiState as HistoryConversationUiState
+import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.NewConversationWelcome
 import ai.okou.android.chat.NewProjectChild
@@ -135,13 +136,13 @@ internal data class WorkspaceDetailBarMetrics(
 internal fun rememberWorkspaceDetailBarMetrics(
     createdId: String?,
     provisionalChat: ConfirmedChat?,
-    selectedDestinationProjectId: String?,
+    selectedDestination: DraftSendDestination?,
     newChat: WorkspaceTarget.NewChat?,
     thread: ConfirmedChat?,
     listState: State<ChatListUiState>,
     composerInput: State<ComposerState>?,
-    projects: List<ConfirmedProject>,
-    awaitingProjectChildren: Map<String, NewProjectChild>,
+    projectsState: State<List<ConfirmedProject>>,
+    awaitingProjectChildrenState: State<Map<String, NewProjectChild>>,
     chats: ChatListModel?,
     actionableThread: ConfirmedChat?,
     defaultModel: DefaultModelSettings?,
@@ -160,15 +161,15 @@ internal fun rememberWorkspaceDetailBarMetrics(
     val projectId =
         when {
             createdId != null && provisionalChat != null -> provisionalChat.projectId
-            selectedDestinationProjectId != null -> selectedDestinationProjectId
+            selectedDestination != null -> selectedDestination.projectId
             else -> newChat?.projectId ?: thread?.projectId
         }
     val projectSubtitle =
-        remember(listState, composerInput, projectId) {
+        remember(projectsState, awaitingProjectChildrenState, projectId) {
                 derivedStateOf(structuralEqualityPolicy()) {
                     projectId?.let { id ->
-                        projects.firstOrNull { it.id == id }?.name
-                            ?: awaitingProjectChildren[id]?.name
+                        projectsState.value.firstOrNull { it.id == id }?.name
+                            ?: awaitingProjectChildrenState.value[id]?.name
                     }
                 }
             }
@@ -533,7 +534,7 @@ internal fun WorkspaceConversationSubpageHost(
     navigation: WorkspaceNavigation,
     linkReturns: List<ConversationLinkReturn>,
     thread: ConfirmedChat?,
-    threads: List<ConfirmedChat>,
+    threadsState: State<List<ConfirmedChat>>,
     detailBackAction: (() -> Unit)?,
     chatDocumentReturn: ArtifactChatReturnState,
     composer: ChatComposerModel?,
@@ -578,7 +579,7 @@ internal fun WorkspaceConversationSubpageHost(
                         page.visit,
                         listWidth != null,
                         close,
-                        threads = threads,
+                        threads = threadsState.value,
                         onSource = inlineSource,
                         handleSystemBack = detailBackAction == null,
                         chatReturn = chatDocumentReturn,
@@ -590,7 +591,7 @@ internal fun WorkspaceConversationSubpageHost(
                         listWidth != null,
                         onClose = close,
                         threadId = page.threadId,
-                        threads = threads,
+                        threads = threadsState.value,
                         onSource = inlineSource,
                         handleSystemBack = detailBackAction == null,
                         chatReturn = chatDocumentReturn,
@@ -620,6 +621,7 @@ internal fun WorkspaceConversationSubpageHost(
                     onPauseOrDispose {}
                 }
             }
+            val threads = threadsState.value
             val availableChats =
                 remember(threads) {
                     threads.filter { it.hidden != true }.associate { it.id to it.title }
@@ -683,9 +685,9 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     target: WorkspaceTarget,
     thread: ConfirmedChat?,
     actionableThread: ConfirmedChat?,
-    threads: List<ConfirmedChat>,
-    projects: List<ConfirmedProject>,
-    awaitingProjectChildren: Map<String, NewProjectChild>,
+    threadsState: State<List<ConfirmedChat>>,
+    projectsState: State<List<ConfirmedProject>>,
+    awaitingProjectChildrenState: State<Map<String, NewProjectChild>>,
     listState: State<ChatListUiState>,
     listOwner: ChatListModel?,
     chats: ChatListModel?,
@@ -781,7 +783,8 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
     val currentMain = page.target == target
     val chatTarget = page.target as? WorkspaceTarget.Chat
     val pageThread =
-        if (currentMain) actionableThread else chatTarget?.let { threads.visibleChat(it.id) }
+        if (currentMain) actionableThread
+        else chatTarget?.let { threadsState.value.visibleChat(it.id) }
     val pageDraft = resolveDraftTarget(page.target, listWidth != null, composer != null)
     val pageShareVisit = shareVisit.takeIf { currentMain }
     val pageReplyShare = replyShare.takeIf { currentMain }
@@ -838,8 +841,8 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 pageThread = pageThread,
                 pageDraft = pageDraft,
                 wideWelcome = wideWelcome,
-                projects = projects,
-                awaitingProjectChildren = awaitingProjectChildren,
+                projectsState = projectsState,
+                awaitingProjectChildrenState = awaitingProjectChildrenState,
                 chats = chats,
                 listState = listState,
                 defaultModel = defaultModel,
@@ -885,7 +888,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             )
         }
     }
-    val contentWidth = Modifier.widthIn(max = ConversationContentMaxWidth)
     Column(
         Modifier.fillMaxWidth().weight(1f).imePadding(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -925,7 +927,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
         var followup by remember(chatTarget, confirmedTarget) { mutableStateOf<String?>(null) }
         WorkspaceConversationTranscriptHost(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            contentWidth = contentWidth,
             currentMain = currentMain,
             chatTarget = chatTarget,
             pageThread = pageThread,
@@ -944,7 +945,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             workflows = workflows,
             listOwner = listOwner,
             listState = listState,
-            threads = threads,
+            threadsState = threadsState,
             composer = composer,
             runPresentation = runPresentation,
             workflowOverlay = workflowOverlay,
@@ -991,7 +992,6 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
         }
         WorkspaceConversationBottomBar(
             pageKey = page.key,
-            contentWidth = contentWidth,
             currentMain = currentMain,
             chatTarget = chatTarget,
             pageDraft = pageDraft,
@@ -1025,7 +1025,7 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
             chatArtifacts = chatArtifacts,
             workflowOverlay = workflowOverlay,
             appBarHeight = appBarHeight,
-            projects = projects,
+            projectsState = projectsState,
             composerOverlayDismiss = composerOverlayDismiss,
             dismissedComposerOptions = dismissedComposerOptions,
             onChatOptionsDismissed = onChatOptionsDismissed,
@@ -1040,8 +1040,8 @@ private fun rememberUnderlayChromeSnapshot(
     pageThread: ConfirmedChat?,
     pageDraft: ComposerTarget?,
     wideWelcome: Boolean,
-    projects: List<ConfirmedProject>,
-    awaitingProjectChildren: Map<String, NewProjectChild>,
+    projectsState: State<List<ConfirmedProject>>,
+    awaitingProjectChildrenState: State<Map<String, NewProjectChild>>,
     chats: ChatListModel?,
     listState: State<ChatListUiState>,
     defaultModel: DefaultModelSettings?,
@@ -1057,7 +1057,8 @@ private fun rememberUnderlayChromeSnapshot(
     val underlayProjectId =
         (pageTarget as? WorkspaceTarget.NewChat)?.projectId ?: pageThread?.projectId
     val underlayProjectSubtitle = underlayProjectId?.let { id ->
-        projects.firstOrNull { it.id == id }?.name ?: awaitingProjectChildren[id]?.name
+        projectsState.value.firstOrNull { it.id == id }?.name
+            ?: awaitingProjectChildrenState.value[id]?.name
     }
     val underlayConversationModel =
         if (chats != null && pageThread != null) {
@@ -1103,7 +1104,6 @@ private fun rememberUnderlayChromeSnapshot(
 @Composable
 private fun WorkspaceConversationTranscriptHost(
     modifier: Modifier,
-    contentWidth: Modifier,
     currentMain: Boolean,
     chatTarget: WorkspaceTarget.Chat?,
     pageThread: ConfirmedChat?,
@@ -1122,7 +1122,7 @@ private fun WorkspaceConversationTranscriptHost(
     workflows: WorkflowModel?,
     listOwner: ChatListModel?,
     listState: State<ChatListUiState>,
-    threads: List<ConfirmedChat>,
+    threadsState: State<List<ConfirmedChat>>,
     composer: ChatComposerModel?,
     runPresentation: @Composable () -> ConversationRunControls?,
     workflowOverlay: ComposerWorkflowOverlay,
@@ -1273,7 +1273,7 @@ private fun WorkspaceConversationTranscriptHost(
                         link !in unavailableTriggerLinks &&
                             when (link) {
                                 is ConversationLink.Chat ->
-                                    threads.visibleChat(link.threadId) != null
+                                    threadsState.value.visibleChat(link.threadId) != null
                                 is ConversationLink.Workflow -> canOpenWorkflow
                                 is ConversationLink.Mail,
                                 is ConversationLink.Web -> true
@@ -1353,7 +1353,7 @@ private fun WorkspaceConversationTranscriptHost(
             }
         } else if (pageDraft != null) {
             val welcome =
-                contentWidth
+                Modifier.widthIn(max = ConversationContentMaxWidth)
                     .align(Alignment.TopCenter)
                     .then(if (wideWelcome) Modifier.testTag("workspace_new_chat") else Modifier)
             NewConversationWelcome(welcome.padding(bottom = destinationClearance))
@@ -1374,7 +1374,6 @@ private fun WorkspaceConversationTranscriptHost(
 @Composable
 private fun WorkspaceConversationBottomBar(
     pageKey: Any,
-    contentWidth: Modifier,
     currentMain: Boolean,
     chatTarget: WorkspaceTarget.Chat?,
     pageDraft: ComposerTarget?,
@@ -1408,7 +1407,7 @@ private fun WorkspaceConversationBottomBar(
     chatArtifacts: ArtifactCatalogModel?,
     workflowOverlay: ComposerWorkflowOverlay,
     appBarHeight: Dp,
-    projects: List<ConfirmedProject>,
+    projectsState: State<List<ConfirmedProject>>,
     composerOverlayDismiss: Int,
     dismissedComposerOptions: List<String>,
     onChatOptionsDismissed: (String) -> Unit,
@@ -1431,7 +1430,7 @@ private fun WorkspaceConversationBottomBar(
                 ChatComposerField(
                     composer,
                     composerTarget,
-                    modifier = contentWidth,
+                    modifier = Modifier.widthIn(max = ConversationContentMaxWidth),
                     followup = followup,
                     onFollowupInserted = onFollowupInserted,
                     beforeSend = {
@@ -1472,7 +1471,7 @@ private fun WorkspaceConversationBottomBar(
                     attachmentImages = chatArtifacts?.inlineImages,
                     workflowOverlay = workflowOverlay,
                     appBarHeight = appBarHeight,
-                    sendProjects = if (pageDraft != null) projects else null,
+                    sendProjects = if (pageDraft != null) projectsState.value else null,
                     dismissOverlaysToken = composerOverlayDismiss,
                     dismissChatOptions =
                         currentMain && composerTarget.key in dismissedComposerOptions,
