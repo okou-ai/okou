@@ -61,31 +61,44 @@ import Testing
 
 @Test func cancelledVerificationPreventsDeviceApprovalButNotRevocation() async throws {
   let device = UUID()
-  let accessPath = "/api/remote-devices/\(device.uuidString.lowercased())/access"
+  let accessPath = "/api/remote-devices/\(device.uuidString.lowercased())/service-access"
   let writes = Mutex<[(request: String, body: Data)]>([])
   let fixture = ChatHTTPFixture.api { request in
+    if request.httpMethod == "GET", request.url?.path == "/api/remote-devices/directory" {
+      return ChatHTTPResponse(
+        body: """
+          {"devices":[{"id":"\(device)","displayName":"Build Mac","accessAllowed":false,
+          "accessExpiresAt":null,"connections":[{"id":"\(device)","kind":"desktop",
+          "displayName":"Build Mac","lastSeenAt":null,"sshDependencyIds":[]}],
+          "services":[{"service":"exec","action":"ask","expiresAt":null}]}]}
+          """)
+    }
     if request.url?.path == "/api/org/reverification" {
       return ChatHTTPResponse(body: #"{"enabled":true,"required":true}"#)
     }
     let write = "\(request.httpMethod ?? "") \(request.url?.path ?? "")"
     writes.withLock { $0.append((request: write, body: chatRequestBody(request))) }
     guard write == "PUT \(accessPath)" else { throw URLError(.unsupportedURL) }
-    return ChatHTTPResponse(
-      body: """
-        {"id":"\(device)","displayName":"Build Mac","accessAllowed":false,"accessExpiresAt":null}
-        """)
+    return ChatHTTPResponse(status: 204, body: "")
   }
   let client = APIClient(
     baseURL: fixture.baseURL, clientVersion: fixture.clientVersion, session: fixture.session,
     reverify: { throw CancellationError() }, bearerToken: { "local-test-session" })
   let service = ChatRemoteDevices(client: client)
+  let devices = try await service.list()
+  let computer = try #require(devices.first)
+  let thread = UUID().uuidString
+  let link =
+    "/chats/\(thread)?remoteConnectionApproval=\(device)&remoteService=control&reason=Build&actionId=\(UUID())"
+  let action = try #require(
+    ChatRemoteDeviceApprovalAction.parse(link, webURL: fixture.baseURL, threadID: thread))
   await #expect(throws: CancellationError.self) {
-    try await service.approve(deviceID: device, threadID: UUID())
+    try await service.approve(action, on: computer)
   }
-  try await service.setPolicy(.denied, deviceID: device)
+  try await service.setControl(.denied, deviceID: device)
   let recorded = writes.withLock { $0 }
   #expect(recorded.map(\.request) == ["PUT \(accessPath)"])
   let policy = try JSONDecoder().decode(
     [String: String].self, from: try #require(recorded.first?.body))
-  #expect(policy == ["mode": "denied"])
+  #expect(policy == ["service": "control", "action": "deny"])
 }

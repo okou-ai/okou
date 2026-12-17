@@ -135,7 +135,7 @@ async function resolveConnection(
 
 async function updateComputer(id: string) {
   const device = await resolveConnection(id, true);
-  if (device.kind !== "desktop" || device.sharedWithMe) {
+  if (device.sharedWithMe) {
     throw new Error("Only the owner can update a Desktop or Node connection.");
   }
   const { software, id: deviceId } = device;
@@ -217,11 +217,6 @@ function approvalService(
   device: ResolvedConnection,
   requested: ApprovalService | undefined,
 ) {
-  if (device.kind !== "desktop") {
-    if (requested)
-      throw new Error("This connection does not support service approvals.");
-    return undefined;
-  }
   if (!device.services || device.unifiedAccess) {
     throw new Error(
       "This computer requires device-wide approval. Update before requesting separate Control or Network access.",
@@ -404,12 +399,8 @@ function assertDeviceAccess(
     resolved.accessExpiresAt !== null &&
     Date.parse(resolved.accessExpiresAt) <= Date.now();
   if (!resolved.accessAllowed || expired) {
-    if (resolved.kind === "desktop")
-      throw new Error(
-        "Update this computer before requesting separate Control or Network access.",
-      );
     throw new Error(
-      `Device "${resolved.displayName}" (${resolved.id}) requires approval. Request access with \`okou remote request-access ${resolved.id} --reason "<purpose>" --callback-prompt "<next step>"\`.`,
+      "Update this computer before requesting separate Control or Network access.",
     );
   }
 }
@@ -746,7 +737,7 @@ export function createRemoteCommand(): Command {
             await getPlatformOrigin(),
           );
           url.searchParams.set(deviceApprovalKey, device.id);
-          if (service) url.searchParams.set("remoteService", service);
+          url.searchParams.set("remoteService", service);
           url.searchParams.set("reason", action.reason);
           url.searchParams.set("actionId", action.actionId);
           const authorizationUrl = finalizeActionUrl(
@@ -767,7 +758,7 @@ export function createRemoteCommand(): Command {
             return;
           }
           console.log(
-            `Review one hour of ${service === "network" ? "Network" : service ? "Control" : "device"} access to ${device.displayName}:`,
+            `Review one hour of ${service === "network" ? "Network" : "Control"} access to ${device.displayName}:`,
           );
           console.log(authorizationUrl);
           console.log(
@@ -867,25 +858,19 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           }
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "exec");
-          if (resolved.kind === "desktop") {
-            assertCapability("computer-use:shell:write", "Desktop remote exec");
-            const outcome = await runDesktopRemoteExec({
-              connectionId: resolved.id,
-              ...daemonService(resolved),
-              command: resolvedCommand,
-              cwd: options.cwd,
-              reason: options.reason,
-              waitSeconds: options.wait,
-              maxOutputBytes: options.maxOutput,
-              maxTransferBytes: options.maxTransfer,
-              outFile: options.out,
-            });
-            process.exitCode = outcome.exitCode;
-            return;
-          }
-          throw new Error(
-            `\`okou remote exec\` is supported for Desktop connections, not "${resolved.kind}".`,
-          );
+          assertCapability("computer-use:shell:write", "Desktop remote exec");
+          const outcome = await runDesktopRemoteExec({
+            connectionId: resolved.id,
+            ...daemonService(resolved),
+            command: resolvedCommand,
+            cwd: options.cwd,
+            reason: options.reason,
+            waitSeconds: options.wait,
+            maxOutputBytes: options.maxOutput,
+            maxTransferBytes: options.maxTransfer,
+            outFile: options.out,
+          });
+          process.exitCode = outcome.exitCode;
         },
       ),
     );
@@ -918,25 +903,16 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
         ) => {
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "transfer");
-          if (resolved.kind === "desktop") {
-            assertCapability(
-              "computer-use:shell:write",
-              "Desktop remote upload",
-            );
-            await runDesktopRemoteRsync({
-              connectionId: resolved.id,
-              ...daemonService(resolved),
-              direction: "upload",
-              sourcePath: localPath,
-              destinationPath: remotePath,
-              reason: options.reason,
-            });
-            console.log(`Uploaded ${localPath} -> ${remotePath}`);
-            return;
-          }
-          throw new Error(
-            `\`okou remote upload\` is supported for Desktop connections, not "${resolved.kind}".`,
-          );
+          assertCapability("computer-use:shell:write", "Desktop remote upload");
+          await runDesktopRemoteRsync({
+            connectionId: resolved.id,
+            ...daemonService(resolved),
+            direction: "upload",
+            sourcePath: localPath,
+            destinationPath: remotePath,
+            reason: options.reason,
+          });
+          console.log(`Uploaded ${localPath} -> ${remotePath}`);
         },
       ),
     );
@@ -969,25 +945,19 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
         ) => {
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "transfer");
-          if (resolved.kind === "desktop") {
-            assertCapability(
-              "computer-use:shell:write",
-              "Desktop remote download",
-            );
-            await runDesktopRemoteRsync({
-              connectionId: resolved.id,
-              ...daemonService(resolved),
-              direction: "download",
-              sourcePath: remotePath,
-              destinationPath: localPath,
-              reason: options.reason,
-            });
-            console.log(`Downloaded ${remotePath} -> ${localPath}`);
-            return;
-          }
-          throw new Error(
-            `\`okou remote download\` is supported for Desktop connections, not "${resolved.kind}".`,
+          assertCapability(
+            "computer-use:shell:write",
+            "Desktop remote download",
           );
+          await runDesktopRemoteRsync({
+            connectionId: resolved.id,
+            ...daemonService(resolved),
+            direction: "download",
+            sourcePath: remotePath,
+            destinationPath: localPath,
+            reason: options.reason,
+          });
+          console.log(`Downloaded ${remotePath} -> ${localPath}`);
         },
       ),
     );
@@ -1106,11 +1076,6 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
             throw new Error("Specify --run-id or --connection-id.");
           const resolved = await resolveConnection(options.connectionId);
           assertDeviceAccess(resolved, "forward");
-          if (resolved.kind !== "desktop") {
-            throw new Error(
-              `\`okou remote pipe\` is only supported for Desktop/Node connections, not "${resolved.kind}".`,
-            );
-          }
           assertCapability("computer-use:shell:write", "Desktop remote pipe");
           if (resolved.serviceSessions) {
             await requestDaemon(

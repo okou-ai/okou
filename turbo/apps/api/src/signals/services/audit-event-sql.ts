@@ -54,7 +54,7 @@ export function auditEventPayloadSql(args: {
   readonly accountId?: string | SQLWrapper;
   readonly deviceId?: string | null | SQLWrapper;
   readonly connectionId?: string | SQLWrapper;
-  readonly connectionKind?: "ssh" | "vnc" | "desktop" | "ios";
+  readonly connectionKind?: "ssh" | "vnc" | "desktop";
   readonly threadId?: string | null | SQLWrapper;
   readonly runId?: string | null | SQLWrapper;
   readonly sessionId?: string | null | SQLWrapper;
@@ -196,7 +196,7 @@ export function remoteConnectionAuditSql(
     readonly createdAt?: SQLWrapper;
     readonly credentialId?: SQLWrapper;
   },
-  kind: "ssh" | "vnc" | "desktop" | "ios",
+  kind: "ssh" | "vnc" | "desktop",
   action: AuditAction | SQLWrapper,
   when?: SQLWrapper,
 ) {

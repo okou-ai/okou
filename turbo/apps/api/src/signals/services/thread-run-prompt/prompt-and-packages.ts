@@ -1,7 +1,6 @@
 import { proactiveInstructions } from "../proactive-run-context.service";
 import { MORNING_BRIEF_WITHOUT_SUGGESTIONS_INSTRUCTION } from "../proactive-task-instructions";
 import { mergeRunPrompt, renderRunPrompts } from "../run-prompt-and-skills";
-import { createPhoneUsePrompt } from "./phone-use";
 import { createEmailThreadPrompt } from "./email";
 import { createSuggestionsPrompt } from "./suggestions";
 import { createWechatThreadPrompt } from "./wechat";
@@ -322,10 +321,7 @@ export function createPromptAndPackageSignals(
     threadContext,
   );
   const userPrompt$ = createUserPrompt(memberMetadata$);
-  const deviceUsePrompt$ = createDeviceUsePrompt(
-    pickedEvent$,
-    featureSwitches$,
-  );
+  const deviceUsePrompt$ = createDeviceUsePrompt(pickedEvent$);
   const rotatedPrompt$ = createRotatedPrompt(threadContext.incompleteContext$);
   const runtimePrompt$ = createRuntimePrompt(
     memberMetadata$,
@@ -409,16 +405,13 @@ export function createPromptAndPackageSignals(
 
 function createDeviceUsePrompt(
   event$: Parameters<typeof createComputerUsePrompt>[0],
-  features$: Parameters<typeof createPhoneUsePrompt>[0],
 ) {
   const computerUsePrompt$ = createComputerUsePrompt(event$);
   const threadWorkspacePrompt$ = createThreadWorkspacePrompt(event$);
-  const phoneUsePrompt$ = createPhoneUsePrompt(features$);
   return computed(async (get) => {
     const parts = await Promise.all([
       get(computerUsePrompt$),
       get(threadWorkspacePrompt$),
-      get(phoneUsePrompt$),
     ]);
     return mergeRunPrompt(parts);
   });

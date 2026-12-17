@@ -229,7 +229,7 @@ export const changeRemoteService$ = command(
       .from(hosts)
       .where(
         or(
-          ownedConnection(hosts, owner, deviceId),
+          ownedConnection(owner, deviceId),
           and(eq(hosts.id, deviceId), sharedConnection(owner)),
         ),
       )
@@ -303,7 +303,7 @@ export const changeRemoteService$ = command(
       await set(writeDb$).execute(sql`
     WITH owned AS MATERIALIZED (
       SELECT id, display_name, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
-      FROM ${hosts} WHERE ${ownedConnection(hosts, owner, deviceId)}
+      FROM ${hosts} WHERE ${ownedConnection(owner, deviceId)}
         AND (NOT ${approval} OR ((${batch} OR NOT access_allowed OR access_expires_at <= ${timestamp}) AND ${policy.mayApprove}))
         AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_CAPABILITY}::text)
         AND ${eq(hosts.connectionGeneration, host.generation)}

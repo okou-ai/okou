@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.1](https://github.com/okou-ai/okou/compare/desktop-v1.33.0...desktop-v1.33.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire phone use from okou ([#57388](https://github.com/okou-ai/okou/issues/57388)) ([c32c7ee](https://github.com/okou-ai/okou/commit/c32c7ee55f7e599fcf4765c8b37372a28e2eb1ff))
+
 ## [1.33.0](https://github.com/okou-ai/okou/compare/desktop-v1.32.0...desktop-v1.33.0) (2026-12-17)
 
 

@@ -39,6 +39,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -739,10 +740,92 @@ class BrowserUserActionCardTest {
                         browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
                     releaseCheck.countDown()
                     waitEnabledText("Continue")
+                    compose.onNodeWithText("Continue").assertIsFocused()
                 }
             }
         } finally {
             releaseCheck.countDown()
+        }
+    }
+
+    @Test
+    fun inlineCancelTransfersKeyboardFocusAcrossFollowupHandoff() {
+        val cancelEntered = CountDownLatch(1)
+        val releaseCancel = CountDownLatch(1)
+        val firstSendEntered = CountDownLatch(1)
+        val releaseFirstSend = CountDownLatch(1)
+        val secondSendEntered = CountDownLatch(1)
+        val releaseSecondSend = CountDownLatch(1)
+        var sendAttempts = 0
+        try {
+            withKeyboardMode {
+                withApi { api ->
+                    api.cancel = {
+                        cancelEntered.countDown()
+                        assertTrue(releaseCancel.await(5, TimeUnit.SECONDS))
+                        api.response =
+                            api.response.copy(state = BrowserUserActionResponseState.CANCELLED)
+                        jsonResponse(Json.encodeToString(api.response))
+                    }
+                    api.composer.disconnectSend = true
+                    api.composer.beforeSendReturn = {
+                        if (++sendAttempts == 1) {
+                            firstSendEntered.countDown()
+                            assertTrue(releaseFirstSend.await(5, TimeUnit.SECONDS))
+                        } else {
+                            secondSendEntered.countDown()
+                            assertTrue(releaseSecondSend.await(5, TimeUnit.SECONDS))
+                        }
+                    }
+                    renderCard(api)
+                    waitEnabledText("Cancel")
+                    val cancelButton = compose.onNodeWithText("Cancel")
+                    cancelButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                        assertTrue(it())
+                    }
+                    cancelButton.assertIsFocused().performClick()
+
+                    compose.waitUntil(5_000) {
+                        compose.waitForIdle()
+                        cancelEntered.count == 0L
+                    }
+                    waitText("Canceling request…")
+                    compose
+                        .onNodeWithText("Canceling request…")
+                        .assertIsNotEnabled()
+                        .assertIsFocused()
+                    assertEquals(
+                        1,
+                        compose.onAllNodesWithText("Canceling request…").fetchSemanticsNodes().size,
+                    )
+
+                    releaseCancel.countDown()
+                    compose.waitUntil(5_000) {
+                        compose.waitForIdle()
+                        firstSendEntered.count == 0L
+                    }
+                    waitText("Sending…")
+                    compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+
+                    releaseFirstSend.countDown()
+                    waitEnabledText("Continue")
+                    compose.onNodeWithText("Continue").assertIsFocused().performClick()
+
+                    compose.waitUntil(5_000) {
+                        compose.waitForIdle()
+                        secondSendEntered.count == 0L
+                    }
+                    waitText("Sending…")
+                    compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+                    api.composer.disconnectSend = false
+                    releaseSecondSend.countDown()
+                    waitText("Follow-up sent")
+                }
+            }
+        } finally {
+            releaseCancel.countDown()
+            releaseFirstSend.countDown()
+            releaseSecondSend.countDown()
         }
     }
 

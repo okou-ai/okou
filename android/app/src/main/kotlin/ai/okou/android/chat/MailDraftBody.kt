@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -327,6 +328,8 @@ internal fun MailDraftBody(
     model: MailDraftModel,
     id: String,
     draft: MailDraft,
+    effectiveStatus: MailDraftStatus? = draft.status,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
     openLink: (String) -> Unit,
 ) =
     key(model, id, draft.gmailMessageId, draft.body, draft.bodyHtml, draft.inlineImages) {
@@ -365,7 +368,7 @@ internal fun MailDraftBody(
                         ?: remember { UUID.randomUUID().toString() }
             }
         CompositionLocalProvider(LocalUriHandler provides uriHandler) {
-            SelectionContainer {
+            val bodyContent: @Composable () -> Unit = {
                 Column {
                     val style = MaterialTheme.typography.bodyMedium
                     var start = 0
@@ -381,6 +384,40 @@ internal fun MailDraftBody(
                         Text(body.text.subSequence(start, body.text.length), style = style)
                 }
             }
+            val canQuote = onQuoteSelection != null && effectiveStatus != MailDraftStatus.DELETED
+            val selectionState = remember(id) { SelectionState() }
+            val quoteLabel =
+                if (canQuote) stringResource(R.string.conversation_selection_quote) else null
+            val mailSource =
+                if (canQuote) {
+                    remember(id, effectiveStatus, draft.gmailMessageId) {
+                        val status =
+                            if (effectiveStatus == MailDraftStatus.SENT)
+                                ComposerFeedbackMailStatus.SENT
+                            else ComposerFeedbackMailStatus.DRAFT
+                        ComposerFeedbackSource.Mail(
+                            id = id,
+                            status = status,
+                            sentId =
+                                draft.gmailMessageId?.takeIf {
+                                    status == ComposerFeedbackMailStatus.SENT && it.isNotEmpty()
+                                },
+                        )
+                    }
+                } else null
+            SelectionContainer(
+                state = selectionState,
+                modifier =
+                    if (canQuote && quoteLabel != null && mailSource != null) {
+                        Modifier.conversationSelectionContextMenu(
+                            selectionState = selectionState,
+                            quoteLabel = quoteLabel,
+                            source = mailSource,
+                            onQuote = onQuoteSelection,
+                        )
+                    } else Modifier,
+                content = bodyContent,
+            )
         }
     }
 

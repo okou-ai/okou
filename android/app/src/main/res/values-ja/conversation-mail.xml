@@ -84,6 +84,7 @@
         <item quantity="other">%d 件選択中</item>
     </plurals>
     <string name="mail_review_discard">破棄</string>
+    <string name="mail_review_discarding">破棄中…</string>
     <plurals name="mail_review_send_count">
         <item quantity="other">%d 件を送信</item>
     </plurals>

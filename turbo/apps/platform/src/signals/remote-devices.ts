@@ -13,7 +13,6 @@ import type {
   RemoteServiceChange,
   RemoteDeviceDirectoryItem,
 } from "@okouai/api-contracts/contracts/remote-devices";
-import { phoneUseDevicesChangedEvent } from "@okouai/api-contracts/validators/phone-use";
 import { command, computed, state, type Computed } from "ccstate";
 import { uuid } from "zod";
 import { accept } from "../lib/accept.ts";
@@ -217,15 +216,6 @@ export const mountRemoteDeviceDirectory$ = onRef(
     set(
       setAblyInvalidationLoop$,
       {
-        scope: "credential",
-        topic: phoneUseDevicesChangedEvent,
-        invalidations: [invalidateRemoteDeviceDirectory$],
-      },
-      signal,
-    );
-    set(
-      setAblyInvalidationLoop$,
-      {
         scope: "user",
         topic: "computerUseHostsChanged",
         invalidations: [
@@ -238,8 +228,8 @@ export const mountRemoteDeviceDirectory$ = onRef(
   }),
 );
 
-// Use the unfiltered directory. Search results, phone connections and
-// computers shared with this member do not determine their allowance.
+// Use the unfiltered directory. Search results and computers shared with
+// this member do not determine their allowance.
 export const computerAllowance$ = computed(async (get) => {
   const [org, devices] = await Promise.all([
     get(org$),

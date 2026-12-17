@@ -5205,7 +5205,6 @@
     "empty": "目前沒有遠端裝置。",
     "extendAccess": "延長授權",
     "find": "搜尋裝置",
-    "ios": "iOS",
     "lastSeen": "上次上線 {{time}}",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",

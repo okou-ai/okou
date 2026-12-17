@@ -4236,7 +4236,9 @@ async fn background_fill_start_batches_mixed_classification_fill_and_retire_repo
     ])
     .await;
     let (telemetry_url, telemetry_server) = telemetry_capture_server(1).await;
-    let coordinator = StorageCacheBackgroundFillCoordinator::new().unwrap();
+    // Limit active workers to 1 so the concurrent classification task and active
+    // worker stay within DecodedCache's 2-worker non-blocking permit budget.
+    let coordinator = StorageCacheBackgroundFillCoordinator::new_with_limits(1, 8).unwrap();
 
     let mut groups = Vec::new();
     for index in 0..2 {

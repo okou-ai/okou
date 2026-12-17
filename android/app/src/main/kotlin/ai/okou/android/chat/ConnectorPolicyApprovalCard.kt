@@ -131,7 +131,7 @@ internal fun ConnectorPolicyApprovalCard(
         val button =
             when (action) {
                 is MemberApproval ->
-                    if (entry?.needsPolicyChange == true) R.string.conversation_action_allow_hour
+                    if (entry?.needsPolicyChange == true) R.string.chat_connector_allow
                     else R.string.conversation_action_continue
                 is Permissions -> R.string.chat_connector_review
             }
@@ -159,6 +159,7 @@ internal fun ConnectorPolicyApprovalCard(
             applied = R.string.chat_connector_saved,
             button = button,
             focusRequester = permissionsFocus?.requester,
+            appliesInline = action is MemberApproval,
         ) {
             if (phase == Phase.Applied && followup == FollowupState.Failed) {
                 model.retryFollowup(id)
@@ -267,7 +268,11 @@ internal fun PermissionReviewSheet(
                 Text(group.connectorLabel, style = MaterialTheme.typography.titleMedium)
             }
             for (row in rows) {
-                Text(permissionName(row.permission.name))
+                Text(
+                    permissionName(row.permission.name),
+                    Modifier.padding(top = 4.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                )
                 row.description?.let { ConversationActionText(it) }
                 row.allowed?.let {
                     ConversationActionText(

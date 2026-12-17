@@ -200,8 +200,9 @@ class ConversationHandoffCardTest {
                 } else null
             }
             fun assertSending() {
-                assertStatusColor("Sending follow-up…", colors.onSurfaceVariant)
-                compose.onNodeWithText("Continue").assertIsNotEnabled()
+                assertStatusColor("Authorized", colors.onSurfaceVariant)
+                compose.onNodeWithText("Sending…").assertIsNotEnabled()
+                compose.onNodeWithText("Checking request…").assertDoesNotExist()
                 compose.onNodeWithTag("conversation_handoff_skeleton").assertDoesNotExist()
             }
             try {

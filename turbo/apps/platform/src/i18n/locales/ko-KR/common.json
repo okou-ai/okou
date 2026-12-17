@@ -5205,7 +5205,6 @@
     "empty": "아직 원격 기기가 없습니다.",
     "extendAccess": "액세스 연장",
     "find": "기기 검색",
-    "ios": "iOS",
     "lastSeen": "마지막 접속 {{time}}",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",

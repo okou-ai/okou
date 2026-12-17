@@ -5,13 +5,12 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouConfirmationDialog
-import ai.okou.android.OkouFormFieldSupport
+import ai.okou.android.OkouOutlinedSecureTextField
 import ai.okou.android.R
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.parseMailtoUri
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.okouFormInputStyle
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberContentReadSkeleton
@@ -33,7 +32,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -45,10 +43,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -73,7 +69,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -704,29 +699,11 @@ private fun PdfPasswordDialog(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.artifact_pdf_password_message))
-            OutlinedSecureTextField(
+            OkouOutlinedSecureTextField(
                 state = state,
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .semantics { errorText?.let { error(it) } }
-                        .testTag("artifact_pdf_password_input"),
+                label = stringResource(R.string.artifact_pdf_password_label),
+                modifier = Modifier.testTag("artifact_pdf_password_input"),
                 enabled = enabled,
-                textStyle = okouFormInputStyle(),
-                labelPosition = TextFieldLabelPosition.Above(),
-                label = { Text(stringResource(R.string.artifact_pdf_password_label)) },
-                isError = errorText != null,
-                supportingText = {
-                    OkouFormFieldSupport(errorText, MaterialTheme.colorScheme.error)
-                },
-                textObfuscationMode =
-                    if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
-                keyboardOptions =
-                    KeyboardOptions(
-                        keyboardType = KeyboardType.Password,
-                        autoCorrectEnabled = false,
-                        imeAction = ImeAction.Done,
-                    ),
-                onKeyboardAction = { submit() },
                 trailingIcon = {
                     IconButton(onClick = { shown = !shown }, enabled = enabled) {
                         Icon(
@@ -741,6 +718,17 @@ private fun PdfPasswordDialog(
                         )
                     }
                 },
+                supportingText = errorText,
+                isError = errorText != null,
+                textObfuscationMode =
+                    if (visible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
+                keyboardOptions =
+                    KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        autoCorrectEnabled = false,
+                        imeAction = ImeAction.Done,
+                    ),
+                onKeyboardAction = { submit() },
             )
         }
     }

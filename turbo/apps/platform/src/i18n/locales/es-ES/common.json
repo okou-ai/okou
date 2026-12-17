@@ -5296,7 +5296,6 @@
     "empty": "Aún no hay dispositivos remotos.",
     "extendAccess": "Ampliar acceso",
     "find": "Buscar dispositivos",
-    "ios": "iOS",
     "lastSeen": "Última conexión {{time}}",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",

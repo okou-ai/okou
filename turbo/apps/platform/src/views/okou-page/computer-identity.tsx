@@ -1,17 +1,12 @@
 import { cn } from "@okouai/ui";
 import { useLastResolved, useSet } from "ccstate-react";
-import { Laptop, Smartphone } from "lucide-react";
+import { Laptop } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type {
   ComputerSharing,
   ComputerSignals,
 } from "../../signals/computer-signals.ts";
 import { mountRemoteHostStatus$ } from "../../signals/remote-devices.ts";
-
-export const connectionIcons = {
-  desktop: Laptop,
-  ios: Smartphone,
-} as const;
 
 function usePresenceLabel(online: boolean) {
   const { t } = useTranslation();
@@ -84,11 +79,9 @@ export function ComputerIdentity({
 }) {
   const monitor = useSet(mountRemoteHostStatus$);
   const name = useLastResolved(computer.name$) ?? "";
-  const kind = useLastResolved(computer.kind$);
   const sharing = useLastResolved(computer.sharing$);
   const online = useLastResolved(computer.online$) ?? null;
   const title = useComputerTitle(name, online);
-  const Icon = connectionIcons[kind ?? "desktop"];
   return (
     <div
       ref={monitor}
@@ -99,7 +92,7 @@ export function ComputerIdentity({
       )}
     >
       <span className="col-start-1 row-start-1 flex size-8 items-center justify-center rounded-lg bg-nested-fill text-muted-foreground">
-        <Icon size={16} aria-hidden />
+        <Laptop size={16} aria-hidden />
       </span>
       <div className="flex min-w-0 flex-col items-start gap-0.5 @xs:flex-row @xs:items-center @xs:gap-2">
         <span

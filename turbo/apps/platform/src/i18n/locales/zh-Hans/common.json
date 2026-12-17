@@ -5205,7 +5205,6 @@
     "empty": "暂无远程设备。",
     "extendAccess": "延长授权",
     "find": "搜索设备",
-    "ios": "iOS",
     "lastSeen": "上次在线 {{time}}",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",

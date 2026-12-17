@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.38.1](https://github.com/okou-ai/okou/compare/cli-v11.38.0...cli-v11.38.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire phone use from okou ([#57388](https://github.com/okou-ai/okou/issues/57388)) ([c32c7ee](https://github.com/okou-ai/okou/commit/c32c7ee55f7e599fcf4765c8b37372a28e2eb1ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.66.1
+    * @okouai/core bumped to 8.991.1
+    * @okouai/pi-agent-runtime bumped to 1.58.3
+
 ## [11.38.0](https://github.com/okou-ai/okou/compare/cli-v11.37.1...cli-v11.38.0) (2026-12-17)
 
 

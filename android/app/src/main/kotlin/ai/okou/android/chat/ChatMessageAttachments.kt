@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
@@ -13,6 +14,7 @@ import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -143,13 +147,14 @@ internal fun ChatMessageAttachments(
                 actions?.images,
                 actions?.threadId.orEmpty(),
                 localFiles[visual.id],
-                Modifier.attachmentAction(messageId, index, visual, actions) {
-                        openAttachment(index, it)
-                    }
-                    .align(Alignment.CenterHorizontally)
+                Modifier.align(Alignment.CenterHorizontally)
                     .widthIn(max = 180.dp * AttachmentImageAspectRatio)
                     .fillMaxWidth()
                     .aspectRatio(AttachmentImageAspectRatio),
+                interaction =
+                    Modifier.attachmentAction(messageId, index, visual, actions, shape) {
+                        openAttachment(index, it)
+                    },
             )
         } else {
             visuals.chunked(2).forEach { row ->
@@ -163,12 +168,19 @@ internal fun ChatMessageAttachments(
                             actions?.images,
                             actions?.threadId.orEmpty(),
                             localFiles[visual.id],
-                            Modifier.attachmentAction(messageId, index, visual, actions) {
-                                    openAttachment(index, it)
-                                }
-                                .weight(1f)
+                            Modifier.weight(1f)
                                 .heightIn(max = 160.dp)
                                 .aspectRatio(AttachmentImageAspectRatio),
+                            interaction =
+                                Modifier.attachmentAction(
+                                    messageId,
+                                    index,
+                                    visual,
+                                    actions,
+                                    shape,
+                                ) {
+                                    openAttachment(index, it)
+                                },
                         )
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -182,7 +194,9 @@ internal fun ChatMessageAttachments(
                     .clip(shape)
                     .background(colors.surface)
                     .border(1.dp, colors.outlineVariant, shape)
-                    .attachmentAction(messageId, index, file, actions) { openAttachment(index, it) }
+                    .attachmentAction(messageId, index, file, actions, shape) {
+                        openAttachment(index, it)
+                    }
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -220,22 +234,32 @@ private fun Modifier.attachmentAction(
     index: Int,
     attachment: ChatAttachmentReference,
     actions: ChatArtifactActions?,
+    shape: Shape,
     open: ((String) -> Unit)? = null,
 ): Modifier {
     if (actions == null) return this
     val key = attachment.attachmentFocusKey(messageId, index)
     val focus = remember { FocusRequester() }
-    val inputFocus = if (open != null) Modifier.focusProperties { canFocus = true } else Modifier
+    val interactive = LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
     val resumed = rememberDestinationResumed()
     val restoration =
-        if (resumed && attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index))
+        if (
+            interactive &&
+                resumed &&
+                attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index)
+        )
             Modifier.focusRequester(focus).onGloballyPositioned {
-                if (focus.requestFocus()) actions.restored()
+                if (latestInteractive && focus.requestFocus()) actions.restored()
             }
         else Modifier
-    return then(inputFocus).then(restoration).clickable(role = Role.Button) {
-        if (open == null) actions.open(attachment.attachmentPreviewId(), key) else open(key)
-    }
+    return focusProperties { canFocus = interactive }
+        .workspaceSearchFocusOutline(shape)
+        .then(restoration)
+        .clickable(role = Role.Button) {
+            if (!latestInteractive) return@clickable
+            if (open == null) actions.open(attachment.attachmentPreviewId(), key) else open(key)
+        }
 }
 
 @Composable
@@ -246,19 +270,21 @@ internal fun ChatAttachmentImage(
     localFile: File?,
     modifier: Modifier,
     describe: Boolean = true,
+    interaction: Modifier = Modifier,
 ) {
     val isVideo = file.artifactKind() == ArtifactKind.Video
     val shape = RoundedCornerShape(8.dp)
     val colors = MaterialTheme.colorScheme
     var localFailed by remember(localFile) { mutableStateOf(false) }
     BoxWithConstraints(
-        Modifier.clip(shape)
+        modifier
+            .clip(shape)
             .then(
                 if (isVideo)
                     Modifier.background(colors.surface).border(1.dp, colors.outlineVariant, shape)
                 else Modifier,
             )
-            .then(modifier)
+            .then(interaction)
             .then(
                 if (describe) Modifier.semantics { contentDescription = file.filename }
                 else Modifier,

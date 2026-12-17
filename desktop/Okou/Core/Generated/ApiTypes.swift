@@ -378,12 +378,10 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
         }
 
         public static let desktop = Self(rawValue: "desktop")
-        public static let ios = Self(rawValue: "ios")
 
         /// Every value the contract declared when this file was generated.
         public static let knownValues: [Kind] = [
           .desktop,
-          .ios,
         ]
       }
 

@@ -41,6 +41,14 @@ internal fun BankingAccessSheet(
     val healthyIds = state.healthyAccountIds
     val ids = draft.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
     val enabled = !state.busy && !state.disabled
+    val showsSheetConnectButton = showEditor && healthy.isEmpty()
+    val matchesActiveCard =
+        state.activeWriteCardId == null || state.activeWriteCardId == key.clientEventId
+    val connectingGeneral =
+        state.activeWrite == BankingWrite.Connect &&
+            state.activeConnectInstitutionId == null &&
+            matchesActiveCard
+    val revoking = state.activeWrite == BankingWrite.Revoke && matchesActiveCard
     SettingsSheet(
         title = stringResource(R.string.banking_title),
         onDismiss = dismiss,
@@ -53,7 +61,14 @@ internal fun BankingAccessSheet(
             ConversationFormFooter(
                 statusLabels = bankingFormStatusLabels,
                 status = {
-                    BankingStatusNote(state, followup, request, includeGrantSummary = false)
+                    BankingStatusNote(
+                        state,
+                        followup,
+                        request,
+                        includeGrantSummary = false,
+                        showConnectProgress = !(showsSheetConnectButton && connectingGeneral),
+                        showRevokeProgress = activeGrant == null || !revoking,
+                    )
                 },
             ) {
                 val confirmLabel =
@@ -109,12 +124,16 @@ internal fun BankingAccessSheet(
                     ),
                 supportingContent = { Text(stringResource(R.string.banking_repair_needed)) },
                 trailingContent = {
+                    val repairing =
+                        state.activeWrite == BankingWrite.Connect &&
+                            state.activeConnectInstitutionId == institution.institutionLoginId &&
+                            matchesActiveCard
                     OkouActionButton(
                         label = stringResource(R.string.banking_repair),
                         onClick = { model.startConnect(key, institution.institutionLoginId) },
                         enabled = enabled,
                         treatment = OkouActionTreatment.Text,
-                        retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                        retainDisabledFocus = repairing,
                     )
                 },
             ) {
@@ -126,13 +145,16 @@ internal fun BankingAccessSheet(
         }
         if (showEditor) {
             if (healthy.isEmpty()) {
+                val connectLabel = stringResource(R.string.banking_connect)
+                val connectingLabel = stringResource(R.string.banking_connecting)
                 ConversationActionText(stringResource(R.string.banking_no_accounts))
                 OkouActionButton(
-                    label = stringResource(R.string.banking_connect),
+                    label = if (connectingGeneral) connectingLabel else connectLabel,
                     onClick = { model.startConnect(key) },
                     enabled = enabled,
                     treatment = OkouActionTreatment.Text,
-                    retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                    layoutLabels = listOf(connectLabel, connectingLabel),
+                    retainDisabledFocus = connectingGeneral,
                 )
             }
             for (account in healthy) key(account.id) {
@@ -179,6 +201,8 @@ internal fun BankingAccessSheet(
             }
         }
         if (activeGrant != null) {
+            val revokeLabel = stringResource(R.string.banking_revoke)
+            val revokingLabel = stringResource(R.string.banking_revoking)
             ConversationActionButtons {
                 if (!showEditor)
                     TextButton(
@@ -188,11 +212,12 @@ internal fun BankingAccessSheet(
                         Text(stringResource(R.string.banking_change))
                     }
                 OkouActionButton(
-                    label = stringResource(R.string.banking_revoke),
+                    label = if (revoking) revokingLabel else revokeLabel,
                     onClick = { model.beginRevoke(key, activeGrant) },
                     enabled = enabled,
                     treatment = OkouActionTreatment.Text,
-                    retainDisabledFocus = state.activeWrite == BankingWrite.Revoke,
+                    layoutLabels = listOf(revokeLabel, revokingLabel),
+                    retainDisabledFocus = revoking,
                 )
             }
         }

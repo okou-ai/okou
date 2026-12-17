@@ -2,7 +2,6 @@ package ai.okou.android.connectors
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouFormActions
-import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.CustomConnectorAuthMode
@@ -256,7 +255,6 @@ fun CustomConnectorAuthorizationSheet(
                 val missingRequiredSet =
                     remember(state.missingRequiredFields) { state.missingRequiredFields.toSet() }
                 val configuredLabel = stringResource(R.string.connector_field_configured)
-                val colors = MaterialTheme.colorScheme
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     for (field in connector.fields) {
                         key(field.key) {
@@ -280,10 +278,7 @@ fun CustomConnectorAuthorizationSheet(
                                 state = fieldStates.getValue(field.key),
                                 readOnly = !canContinue,
                                 secret = field.kind == CustomConnectorFieldKind.SECRET,
-                                supportingText =
-                                    support?.let { text ->
-                                        { OkouFormFieldSupport(text, colors.onSurfaceVariant) }
-                                    },
+                                supportingText = support,
                             )
                         }
                     }

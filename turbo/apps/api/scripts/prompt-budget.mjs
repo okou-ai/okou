@@ -12,7 +12,6 @@ import { userIdentity } from "../src/signals/services/thread-run-prompt/user.ts"
 import { renderThreadWorkspaceContext } from "../src/signals/services/thread-run-prompt/thread-workspace.ts";
 import { MCP_INSTRUCTION } from "../src/signals/services/connectors-context.service.ts";
 import { COMPUTER_USE_INSTRUCTION } from "../src/signals/services/thread-run-prompt/computer-use.ts";
-import { PHONE_USE_INSTRUCTION } from "../src/signals/services/thread-run-prompt/phone-use.ts";
 
 const workspace = renderThreadWorkspaceContext({
   computerName: "MacBook Pro",
@@ -39,7 +38,7 @@ const surfaces = [
   "proactive",
 ];
 const frameworks = ["claude-code", "codex", "pi", "antigravity"];
-function measure(surface, framework, limited, phone, folder) {
+function measure(surface, framework, limited, folder) {
   const channel = ["imessage", "whatsapp", "sms", "mms"].includes(surface)
     ? "agentphone"
     : surface === "lark"
@@ -68,7 +67,6 @@ function measure(surface, framework, limited, phone, folder) {
       "Asia/Shanghai",
     ),
     computerUseContext: interactive ? COMPUTER_USE_INSTRUCTION : "",
-    phoneUseContext: phone ? PHONE_USE_INSTRUCTION : "",
     threadWorkspaceContext: interactive && folder ? workspace : "",
     connectors: MCP_INSTRUCTION,
     codexImageUpload:
@@ -116,7 +114,6 @@ function measure(surface, framework, limited, phone, folder) {
     surface,
     framework,
     limited,
-    phone,
     folder,
     variables: {
       ...variables,
@@ -126,10 +123,8 @@ function measure(surface, framework, limited, phone, folder) {
 }
 function deviceCases(surface, framework, limited) {
   const cases = [];
-  for (const phone of [false, true]) {
-    for (const folder of [false, true]) {
-      cases.push(measure(surface, framework, limited, phone, folder));
-    }
+  for (const folder of [false, true]) {
+    cases.push(measure(surface, framework, limited, folder));
   }
   return cases;
 }

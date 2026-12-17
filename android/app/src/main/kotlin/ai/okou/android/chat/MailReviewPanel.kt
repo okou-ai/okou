@@ -470,6 +470,7 @@ internal fun MailReviewPanel(
     model: MailDraftModel,
     review: MailReviewLink,
     onUnavailable: (() -> Unit)? = null,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
     dismiss: () -> Unit,
 ) {
     val activated = rememberDestinationActivated(model)
@@ -692,9 +693,6 @@ internal fun MailReviewPanel(
                         statusLabels = mailBatchFooterStatusLabels,
                         status = {
                             when {
-                                bulkAction?.active == MailDraftModel.Write.Send -> {
-                                    MailReviewNotice(R.string.mail_review_sending)
-                                }
                                 bulkAction?.active == MailDraftModel.Write.Delete -> {
                                     val total = bulkAction.total.coerceAtLeast(1)
                                     val step = (bulkAction.completed + 1).coerceAtMost(total)
@@ -729,6 +727,21 @@ internal fun MailReviewPanel(
                                             bulkAction.total
                                         else selectedCount
                                     val canAct = selectedCount > 0 && !bulkBusy
+                                    val discarding =
+                                        bulkAction?.active == MailDraftModel.Write.Delete
+                                    val sending = bulkAction?.active == MailDraftModel.Write.Send
+                                    val discardLabel = stringResource(R.string.mail_review_discard)
+                                    val discardingLabel =
+                                        stringResource(R.string.mail_review_discarding)
+                                    val sendLabel =
+                                        if (sendCount > 0)
+                                            pluralStringResource(
+                                                R.plurals.mail_review_send_count,
+                                                sendCount,
+                                                sendCount,
+                                            )
+                                        else stringResource(R.string.composer_send)
+                                    val sendingLabel = stringResource(R.string.mail_review_sending)
                                     FlowRow(
                                         Modifier.fillMaxWidth(),
                                         horizontalArrangement =
@@ -736,7 +749,8 @@ internal fun MailReviewPanel(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         OkouActionButton(
-                                            label = stringResource(R.string.mail_review_discard),
+                                            label =
+                                                if (discarding) discardingLabel else discardLabel,
                                             onClick = {
                                                 val snapshot =
                                                     effectiveSelectedIds.mapNotNull { mailId ->
@@ -752,18 +766,11 @@ internal fun MailReviewPanel(
                                             },
                                             enabled = canAct,
                                             treatment = OkouActionTreatment.Text,
-                                            retainDisabledFocus =
-                                                bulkAction?.active == MailDraftModel.Write.Delete,
+                                            layoutLabels = listOf(discardLabel, discardingLabel),
+                                            retainDisabledFocus = discarding,
                                         )
                                         OkouActionButton(
-                                            label =
-                                                if (sendCount > 0)
-                                                    pluralStringResource(
-                                                        R.plurals.mail_review_send_count,
-                                                        sendCount,
-                                                        sendCount,
-                                                    )
-                                                else stringResource(R.string.composer_send),
+                                            label = if (sending) sendingLabel else sendLabel,
                                             onClick = {
                                                 val snapshot =
                                                     effectiveSelectedIds.mapNotNull { mailId ->
@@ -778,8 +785,8 @@ internal fun MailReviewPanel(
                                                 )
                                             },
                                             enabled = canAct,
-                                            retainDisabledFocus =
-                                                bulkAction?.active == MailDraftModel.Write.Send,
+                                            layoutLabels = listOf(sendLabel, sendingLabel),
+                                            retainDisabledFocus = sending,
                                         )
                                     }
                                 }
@@ -840,6 +847,7 @@ internal fun MailReviewPanel(
                         reconnect?.let { it.draftId == detailId && !it.presented } != false,
                 openAttachment = { model.openAttachmentPreview(detailId, it) },
                 openLink = openLink,
+                onQuoteSelection = onQuoteSelection,
             )
         } else {
             val pendingReturn = returnRow
@@ -1257,6 +1265,7 @@ private fun MailDraftDetails(
     reconnectEnabled: Boolean,
     openAttachment: (MailDraftAttachment) -> Unit,
     openLink: (String) -> Unit,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
 ) {
     val draft = entry?.draft
     val unavailable = entry?.unavailable == true
@@ -1344,7 +1353,14 @@ private fun MailDraftDetails(
         return
     }
     HorizontalDivider()
-    MailDraftBody(model, id, draft, openLink)
+    MailDraftBody(
+        model = model,
+        id = id,
+        draft = draft,
+        openLink = openLink,
+        effectiveStatus = effectiveStatus,
+        onQuoteSelection = onQuoteSelection,
+    )
     for (part in draft.attachments) {
         val clickable = part.partId != null
         val type = part.resolvedContentType()
@@ -1577,7 +1593,6 @@ private fun MailDraft.subjectLabel(): String = subject.ifBlank {
 
 private val mailBatchFooterStatusLabels =
     listOf(
-        R.string.mail_review_sending,
         R.string.mail_review_batch_switch_check_failed,
         R.string.mail_review_rate_limited,
     )

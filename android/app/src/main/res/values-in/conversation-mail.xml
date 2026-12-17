@@ -84,6 +84,7 @@
         <item quantity="other">%d dipilih</item>
     </plurals>
     <string name="mail_review_discard">Buang</string>
+    <string name="mail_review_discarding">Membuang…</string>
     <plurals name="mail_review_send_count">
         <item quantity="other">Kirim %d</item>
     </plurals>

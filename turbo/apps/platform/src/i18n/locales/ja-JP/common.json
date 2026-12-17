@@ -5205,7 +5205,6 @@
     "empty": "リモートデバイスはまだありません。",
     "extendAccess": "アクセスを延長",
     "find": "デバイスを検索",
-    "ios": "iOS",
     "lastSeen": "最終オンライン {{time}}",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",

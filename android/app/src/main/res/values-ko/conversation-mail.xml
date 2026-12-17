@@ -84,6 +84,7 @@
         <item quantity="other">%d개 선택됨</item>
     </plurals>
     <string name="mail_review_discard">삭제</string>
+    <string name="mail_review_discarding">삭제 중…</string>
     <plurals name="mail_review_send_count">
         <item quantity="other">%d개 보내기</item>
     </plurals>

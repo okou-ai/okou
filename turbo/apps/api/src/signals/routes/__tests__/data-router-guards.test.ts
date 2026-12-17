@@ -21,6 +21,8 @@ import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { chatEventsRoutes } from "../chat-events";
+import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { remoteDevicesRoutes } from "../remote-devices";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { cronProactiveRoutes } from "../cron-proactive";
@@ -29,6 +31,7 @@ import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { webhooksAgentDataRequestRoutes } from "../webhooks-agent-data-request";
 import { createBddApi } from "./helpers/api-bdd";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -141,7 +144,7 @@ async function launchLimitedFreeRun(prompt: string) {
 }
 
 test(
-  "proactive runs omit Data Router environment, token capability, prompt guidance, and firewall auth",
+  "proactive runs omit Data Router access and keep computers private across delegation",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const endpoint = "https://router-proactive-guard.example.test/mcp";
@@ -184,19 +187,42 @@ test(
     );
     // Establish recent member activity so the proactive schedule dispatches.
     mockNow(Date.parse("2020-01-01T06:59:30Z"));
-    const group = await runs.configureRunnerGroup();
-    await accept(
-      chats.requestSendEvent(
-        actor,
-        {
-          prompt: "Ordinary chat run before morning brief",
-          clientEventId: randomUUID(),
-          model: null,
-        },
+    const computers = createComputerUseBddApi(context);
+    const [group, { hostId, connection }] = await Promise.all([
+      runs.configureRunnerGroup(),
+      computers.startComputerUseHost(actor),
+    ]);
+    // A known host ID must not reveal a computer to the brief or its child.
+    const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+      remoteDevicesContract,
+    );
+    async function directory(runToken: string) {
+      const response = await accept(
+        devices.listForRun({
+          headers: bearer(runToken),
+          query: { inspect: hostId },
+        }),
+        [200],
+      );
+      return response.body;
+    }
+
+    const [listed] = await Promise.all([
+      accept(devices.list({ headers: clerkHeaders }), [200]),
+      accept(
+        chats.requestSendEvent(
+          actor,
+          {
+            prompt: "Ordinary chat run before morning brief",
+            clientEventId: randomUUID(),
+            model: null,
+          },
+          [201],
+        ),
         [201],
       ),
-      [201],
-    );
+    ]);
+    expect(listed.body.devices).toMatchObject([{ id: hostId }]);
     const ordinaryExecution = await runs.nextReceivedExecution(group);
     expect(ordinaryExecution.platformEnvironment.OKOU_DATA_ROUTER_URL).toBe(
       endpoint,
@@ -205,7 +231,14 @@ test(
     if (!ordinaryToken) {
       throw new Error("Expected OKOU_TOKEN on ordinary execution");
     }
-    await accept(history.list({ headers: bearer(ordinaryToken) }), [200]);
+    const [ordinary] = await Promise.all([
+      directory(ordinaryToken),
+      accept(history.list({ headers: bearer(ordinaryToken) }), [200]),
+    ]);
+    expect(ordinary).toMatchObject({
+      chatThreadId: ordinaryExecution.platformEnvironment.OKOU_CHAT_THREAD_ID,
+      devices: [{ id: hostId }],
+    });
 
     mockNow(Date.parse("2020-01-01T07:00:00Z"));
     const dispatched = await accept(
@@ -260,27 +293,34 @@ test(
     const nodes = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
-    await accept(
-      nodes.offerSandbox({
-        headers: bearer(okouToken),
-        body: { nodeId: randomUUID(), targets: ["svc:agent:context"] },
-      }),
-      [403],
-    );
-    await accept(
-      nodes.openSandboxPort({
-        headers: bearer(okouToken),
-        body: { runId: ordinaryExecution.runId, port: 38_657 },
-      }),
-      [403],
-    );
-    await accept(
-      nodes.openAgentContext({
-        headers: clerkHeaders,
-        body: { runId: proactiveExecution.runId },
-      }),
-      [404],
-    );
+    const [brief] = await Promise.all([
+      directory(okouToken),
+      accept(
+        nodes.offerSandbox({
+          headers: bearer(okouToken),
+          body: { nodeId: randomUUID(), targets: ["svc:agent:context"] },
+        }),
+        [403],
+      ),
+      accept(
+        nodes.openSandboxPort({
+          headers: bearer(okouToken),
+          body: { runId: ordinaryExecution.runId, port: 38_657 },
+        }),
+        [403],
+      ),
+      accept(
+        nodes.openAgentContext({
+          headers: clerkHeaders,
+          body: { runId: proactiveExecution.runId },
+        }),
+        [404],
+      ),
+    ]);
+    expect(brief).toStrictEqual({
+      chatThreadId: proactiveExecution.platformEnvironment.OKOU_CHAT_THREAD_ID,
+      devices: [],
+    });
     const send = setupApp({ context, routes: chatEventsRoutes })(
       chatEventsContract,
     );
@@ -304,14 +344,22 @@ test(
     if (!childToken) {
       throw new Error("Expected child Run token");
     }
-    await accept(
-      nodes.offerSandbox({
-        headers: bearer(childToken),
-        body: { nodeId: randomUUID(), targets: ["tcp://127.0.0.1:8080"] },
-      }),
-      [403],
-    );
-    await accept(history.list({ headers: bearer(okouToken) }), [403]);
+    const [delegated] = await Promise.all([
+      directory(childToken),
+      accept(
+        nodes.offerSandbox({
+          headers: bearer(childToken),
+          body: { nodeId: randomUUID(), targets: ["tcp://127.0.0.1:8080"] },
+        }),
+        [403],
+      ),
+      accept(history.list({ headers: bearer(okouToken) }), [403]),
+    ]);
+    expect(delegated).toStrictEqual({
+      chatThreadId: child.platformEnvironment.OKOU_CHAT_THREAD_ID,
+      devices: [],
+    });
+    await computers.stopComputerUseHost(connection);
 
     const firewallHeaders = bearer(proactiveExecution.firewallToken);
     const deniedBillable = await firewall.requestFirewallAuth(

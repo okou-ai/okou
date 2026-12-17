@@ -56,11 +56,9 @@ internal fun BrowserAuthorizationCard(
             ApprovalState.Authorized ->
                 followupStatusCopy(
                     entry.followup,
-                    sendingRes = R.string.conversation_action_access_sending_followup,
                     failedRes = R.string.conversation_action_access_followup_failed,
                 ) ?: ActionStatusNote(R.string.conversation_browser_allowed)
             ApprovalState.ReadFailed -> ActionStatusNote(R.string.conversation_browser_read_failed)
-            ApprovalState.Applying -> ActionStatusNote(R.string.conversation_browser_approving)
             ApprovalState.ApplyFailed ->
                 ActionStatusNote(R.string.conversation_browser_allow_failed, error = true)
             ApprovalState.Canceled -> ActionStatusNote(R.string.conversation_action_cancelled)
@@ -77,17 +75,28 @@ internal fun BrowserAuthorizationCard(
         }
         status?.let { ConversationActionNote(it) }
         if (showAllowActions || showContinueAction) {
+            val allowLabel = stringResource(R.string.conversation_browser_allow)
+            val approvingLabel = stringResource(R.string.conversation_browser_approving)
+            val continueLabel = stringResource(R.string.conversation_action_continue)
+            val sendingLabel = stringResource(R.string.composer_sending)
+            val applying = entry.approval == ApprovalState.Applying
+            val sending = entry.followup == FollowupState.Sending
+            val primaryLabel =
+                when {
+                    showContinueAction -> if (sending) sendingLabel else continueLabel
+                    applying -> approvingLabel
+                    else -> allowLabel
+                }
+            val layoutLabels =
+                if (showContinueAction) listOf(continueLabel, sendingLabel)
+                else listOf(allowLabel, approvingLabel)
             ConversationActionButtons {
-                val label =
-                    if (showContinueAction) R.string.conversation_action_continue
-                    else R.string.conversation_browser_allow
                 OkouActionButton(
-                    label = stringResource(label),
+                    label = primaryLabel,
                     onClick = { model.allow(request) },
                     enabled = readyToAllow || readyToContinue,
-                    retainDisabledFocus =
-                        entry.approval == ApprovalState.Applying ||
-                            entry.followup == FollowupState.Sending,
+                    layoutLabels = layoutLabels,
+                    retainDisabledFocus = applying || sending,
                 )
                 if (showAllowActions) {
                     OutlinedButton(

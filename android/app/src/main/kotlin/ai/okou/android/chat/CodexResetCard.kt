@@ -57,9 +57,7 @@ internal fun CodexResetCard(
                     ?: if (account == null) R.string.conversation_reset_unsupported else null
             Phase.Reading -> accountStatus
             Phase.ReadFailed -> R.string.conversation_action_check_failed
-            Phase.Applying ->
-                if (entry.retryingApply) R.string.recovery_checking_reset
-                else R.string.conversation_reset_applying
+            Phase.Applying -> null
             Phase.RetryApply -> R.string.recovery_reset_unknown
             Phase.ResetDone ->
                 when (entry.outcome) {
@@ -104,9 +102,16 @@ internal fun CodexResetCard(
                 else -> null
             }
         if (action != null) {
+            val applying = entry.phase == Phase.Applying
+            val idleLabel = stringResource(action)
+            val pendingLabel =
+                stringResource(
+                    if (action == R.string.recovery_reset_retry) R.string.recovery_checking_reset
+                    else R.string.conversation_reset_applying,
+                )
             ConversationActionButtons {
                 OkouActionButton(
-                    label = stringResource(action),
+                    label = if (applying) pendingLabel else idleLabel,
                     onClick = {
                         if (entry.phase == Phase.RetryApply) model.retryReset(request)
                         else if (canReset)
@@ -114,7 +119,8 @@ internal fun CodexResetCard(
                     },
                     modifier = Modifier.focusRequester(focus.requester),
                     enabled = canReset || entry.phase == Phase.RetryApply,
-                    retainDisabledFocus = entry.phase == Phase.Applying,
+                    layoutLabels = listOf(idleLabel, pendingLabel),
+                    retainDisabledFocus = applying,
                 )
             }
         }

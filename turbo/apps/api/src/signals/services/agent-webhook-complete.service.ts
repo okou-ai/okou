@@ -1,4 +1,3 @@
-import { notifyPhoneUseOwner$ } from "./phone-use-notifications.service";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { env } from "../../lib/env";
 import {
@@ -559,11 +558,6 @@ export const dispatchCompleteSideEffectsCore$ = command(
           ? input.userId
           : undefined;
     if (approvalOwnerId !== undefined) {
-      await set(
-        notifyPhoneUseOwner$,
-        { orgId: input.orgId, userId: approvalOwnerId },
-        signal,
-      );
       await publishDesktopShellAuthorizationChangedSafely(approvalOwnerId);
       signal.throwIfAborted();
     }

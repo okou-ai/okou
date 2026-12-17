@@ -306,8 +306,9 @@ class ConnectorConversationCardTest {
                 sent += request
                 AcceptedInput(checkNotNull(request.threadId))
             }
-            val allow = hasText("Allow for 1 hour") and hasClickAction()
+            val allow = hasText("Allow") and hasClickAction()
             waitNode(allow)
+            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
             compose.onNode(allow).performClick()
             waitText("Follow-up sent")
 
@@ -388,7 +389,7 @@ class ConnectorConversationCardTest {
                 send = { error("Refresh must not send another continuation") },
             )
 
-            val allow = hasText("Allow for 1 hour") and hasClickAction()
+            val allow = hasText("Allow") and hasClickAction()
             val scope = "This approval applies to the account across your chats in this workspace."
             waitNode(hasText("Continue") and hasClickAction(), 5_000)
             listOf(

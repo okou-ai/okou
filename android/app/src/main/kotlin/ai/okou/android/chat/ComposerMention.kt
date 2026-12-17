@@ -93,7 +93,7 @@ internal fun JsonObject.mentionTarget(): ComposerMentionTarget? {
     return target.takeIf(ComposerMentionTarget::isValidMention)
 }
 
-private fun ComposerMentionTarget.messagePart() = buildJsonObject {
+internal fun ComposerMentionTarget.messagePart() = buildJsonObject {
     when (val target = this@messagePart) {
         is ComposerMentionTarget.Chat -> {
             put("type", "chat_thread")
@@ -156,6 +156,46 @@ internal fun composerMessageParts(
         }
     }
     return bound.withDraftFiles(attachments)
+}
+
+internal fun inlineTextAndMentionParts(
+    text: String,
+    mentions: List<ComposerInlineMention>,
+    trimEdges: Boolean,
+): List<JsonObject> {
+    if (text.isEmpty() && mentions.isEmpty()) return emptyList()
+    val spans = normalizeMentions(text, mentions)
+    val parts =
+        if (spans.isEmpty()) {
+            val resolved = if (trimEdges) text.trimWebWhitespace() else text
+            if (resolved.isEmpty()) emptyList() else listOf(textDraftPart(resolved))
+        } else {
+            buildList {
+                var cursor = 0
+                for (mention in spans) {
+                    if (cursor < mention.start) {
+                        add(textDraftPart(text.substring(cursor, mention.start)))
+                    }
+                    add(mention.target.messagePart())
+                    cursor = mention.end
+                }
+                if (cursor < text.length) {
+                    add(textDraftPart(text.substring(cursor, text.length)))
+                }
+            }
+        }
+    if (!trimEdges || parts.isEmpty() || spans.isEmpty()) return parts
+    val mutable = parts.toMutableList()
+    if (mutable.first().stringField("type") == "text") {
+        val trimmed = checkNotNull(mutable.first().stringField("text")).trimStartWebWhitespace()
+        if (trimmed.isEmpty()) mutable.removeAt(0) else mutable[0] = textDraftPart(trimmed)
+    }
+    if (mutable.isNotEmpty() && mutable.last().stringField("type") == "text") {
+        val trimmed = checkNotNull(mutable.last().stringField("text")).trimEndWebWhitespace()
+        if (trimmed.isEmpty()) mutable.removeAt(mutable.lastIndex)
+        else mutable[mutable.lastIndex] = textDraftPart(trimmed)
+    }
+    return mutable
 }
 
 internal fun composerPromptText(text: String, mentions: List<ComposerInlineMention>): String {

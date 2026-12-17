@@ -414,7 +414,12 @@ class ChatConnectorOptions(
             // A newly observed account may be absent from the older policy response.
             cancelPolicyRead(slug)
         }
-        if (accounts.isEmpty() || details.policies.confirmedAt.isFreshMemorySnapshot()) return
+        if (
+            accounts.isEmpty() ||
+                details.policies.confirmedAt.isFreshMemorySnapshot() ||
+                details.policies.failure == ConnectorReadFailure.Unavailable
+        )
+            return
         val ids = accounts.mapTo(HashSet()) { it.id }
         val request =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -907,6 +912,10 @@ class ChatConnectorOptions(
                 detail.policies.copy(
                     data = detail.policies.data?.minus(connectionId),
                     confirmedAt = null,
+                    failure =
+                        detail.policies.failure.takeUnless {
+                            mayHaveSaved && it == ConnectorReadFailure.Unavailable
+                        },
                 )
             state.copy(
                 details = state.details + (slug to detail.copy(policies = policies)),
@@ -955,6 +964,10 @@ class ChatConnectorOptions(
                     val policies =
                         detail.policies.copy(
                             data = detail.policies.data.orEmpty() + (connectionId to value),
+                            failure =
+                                detail.policies.failure.takeUnless {
+                                    it == ConnectorReadFailure.Unavailable
+                                },
                         )
                     snapshot.details + (slug to detail.copy(policies = policies))
                 } else snapshot.details

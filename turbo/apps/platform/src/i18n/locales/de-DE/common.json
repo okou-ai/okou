@@ -5236,7 +5236,6 @@
     "empty": "Noch keine Remote-Geräte.",
     "extendAccess": "Zugriff verlängern",
     "find": "Geräte suchen",
-    "ios": "iOS",
     "lastSeen": "Zuletzt gesehen {{time}}",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",

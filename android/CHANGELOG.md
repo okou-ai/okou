@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.164.0](https://github.com/okou-ai/okou/compare/android-v0.163.0...android-v0.164.0) (2026-12-17)
+
+
+### Features
+
+* **android:** enable voice input in forks, for you and pending chat drafts ([#57267](https://github.com/okou-ai/okou/issues/57267)) ([695236e](https://github.com/okou-ai/okou/commit/695236e5fa7bd782cd5fc5313f76bb12aad6d32b))
+* **android:** support quote, multi-quote drafts, and selection quote/fork ([#57361](https://github.com/okou-ai/okou/issues/57361)) ([428627f](https://github.com/okou-ai/okou/commit/428627f268d26d423205fae28643988bde8a2cfc))
+
+
+### Bug Fixes
+
+* **android:** align chat card actions, focus, and copy with design rules ([#57353](https://github.com/okou-ai/okou/issues/57353)) ([ba5fbc9](https://github.com/okou-ai/okou/commit/ba5fbc99015d0760a98792ff4da80fbeae7519dc))
+* **android:** align snackbar, progress, focus, voice, and swipe conformance with static guardrails ([#57366](https://github.com/okou-ai/okou/issues/57366)) ([d5c3004](https://github.com/okou-ai/okou/commit/d5c30042ba8fe968cb39054a3bd2b9886c35cd82))
+* **android:** avoid duplicate read after denied connector policies ([#57369](https://github.com/okou-ai/okou/issues/57369)) ([8a3376f](https://github.com/okou-ai/okou/commit/8a3376fc9a1064627b1a5df17bab429a1db74478))
+
+
+### Refactoring
+
+* **android:** unify outlined text fields and guardrails ([#57386](https://github.com/okou-ai/okou/issues/57386)) ([18c88c9](https://github.com/okou-ai/okou/commit/18c88c9f55958eac9a1922853f7ce9f492076c5e))
+* retire phone use from okou ([#57388](https://github.com/okou-ai/okou/issues/57388)) ([c32c7ee](https://github.com/okou-ai/okou/commit/c32c7ee55f7e599fcf4765c8b37372a28e2eb1ff))
+
 ## [0.163.0](https://github.com/okou-ai/okou/compare/android-v0.162.3...android-v0.163.0) (2026-12-17)
 
 

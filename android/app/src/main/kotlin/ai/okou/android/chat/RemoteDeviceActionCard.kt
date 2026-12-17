@@ -45,13 +45,11 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
     val note =
         followupStatusCopy(
             cardState.followup,
-            sendingRes = R.string.conversation_action_access_sending_followup,
             failedRes = R.string.conversation_action_access_followup_failed,
         )
             ?: when (status) {
                 Status.ApprovalFailed ->
                     ActionStatusNote(R.string.chat_remote_approval_failed, error = true)
-                Status.Approving -> ActionStatusNote(R.string.chat_remote_approving)
                 Status.Allowed -> ActionStatusNote(R.string.chat_remote_allowed)
                 Status.Cancelled -> ActionStatusNote(R.string.conversation_action_cancelled)
                 else -> null
@@ -91,35 +89,47 @@ internal fun RemoteDeviceApprovalCard(request: RemoteDeviceRequest, modifier: Mo
         note?.let { ConversationActionNote(it) }
         directoryFailureNote?.let { ConversationActionNote(it) }
 
-        if (
+        val showAllowActions =
             (status.canRequestGrant && cardState.hasLoadedDirectory) || status == Status.Approving
-        ) {
-            ConversationActionButtons {
-                OkouActionButton(
-                    label = stringResource(R.string.conversation_action_allow_hour),
-                    onClick = { model.allow(request) },
-                    enabled = cardState.canAllow,
-                    retainDisabledFocus = status == Status.Approving,
-                )
-                OutlinedButton(
-                    onClick = { model.cancel(request) },
-                    enabled = cardState.canCancel,
-                ) {
-                    Text(stringResource(UiR.string.settings_cancel))
-                }
-            }
-        } else if (
+        val showContinueAction =
             status == Status.Allowed &&
                 !cardState.followup.isReceipt &&
                 request.callbackPrompt != null
-        ) {
+        if (showAllowActions || showContinueAction) {
+            val allowLabel = stringResource(R.string.conversation_action_allow_hour)
+            val approvingLabel = stringResource(R.string.chat_remote_approving)
+            val continueLabel = stringResource(R.string.conversation_action_continue)
+            val sendingLabel = stringResource(R.string.composer_sending)
+            val approving = status == Status.Approving
+            val sending = cardState.followup == FollowupState.Sending
+            val primaryLabel =
+                when {
+                    showContinueAction -> if (sending) sendingLabel else continueLabel
+                    approving -> approvingLabel
+                    else -> allowLabel
+                }
+            val layoutLabels =
+                if (showContinueAction) listOf(continueLabel, sendingLabel)
+                else listOf(allowLabel, approvingLabel)
             ConversationActionButtons {
                 OkouActionButton(
-                    label = stringResource(R.string.conversation_action_continue),
-                    onClick = { model.continueAccess(request) },
-                    enabled = cardState.canContinue,
-                    retainDisabledFocus = cardState.followup == FollowupState.Sending,
+                    label = primaryLabel,
+                    onClick = {
+                        if (showContinueAction) model.continueAccess(request)
+                        else model.allow(request)
+                    },
+                    enabled = if (showContinueAction) cardState.canContinue else cardState.canAllow,
+                    layoutLabels = layoutLabels,
+                    retainDisabledFocus = approving || sending,
                 )
+                if (showAllowActions) {
+                    OutlinedButton(
+                        onClick = { model.cancel(request) },
+                        enabled = cardState.canCancel,
+                    ) {
+                        Text(stringResource(UiR.string.settings_cancel))
+                    }
+                }
             }
         }
     }

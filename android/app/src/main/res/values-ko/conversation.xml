@@ -93,4 +93,11 @@
     </plurals>
     <string name="conversation_task_completed">완료됨</string>
     <string name="conversation_task_incomplete">미완료</string>
+    <string name="conversation_selection_quote">인용</string>
+    <string name="conversation_selection_fork">분기</string>
+    <string name="composer_quote_note_hint">이 인용에 대해 질문하거나 댓글을 남기세요</string>
+    <string name="composer_quote_remove">인용 삭제</string>
+    <plurals name="composer_quote_count">
+        <item quantity="other">인용 %1$d개</item>
+    </plurals>
 </resources>

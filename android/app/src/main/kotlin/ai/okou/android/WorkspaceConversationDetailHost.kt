@@ -1045,6 +1045,13 @@ private fun WorkspaceConversationTranscriptHost(
                     }
                 val composer = models.composer
                 val pageChrome = pageContext.pageChrome
+                val canQuoteDraft by
+                    remember(models.composerInput, confirmedTarget) {
+                        derivedStateOf(structuralEqualityPolicy()) {
+                            confirmedTarget != null &&
+                                models.composerInput?.value?.canAddFeedback(confirmedTarget) == true
+                        }
+                    }
                 ConversationRoute(
                     activeListOwner.history,
                     threadId,
@@ -1105,6 +1112,36 @@ private fun WorkspaceConversationTranscriptHost(
                         ) {
                             { output ->
                                 composer.startFork(pageChrome.forkSource, output).also {
+                                    if (it) state.platform.cancelNotificationRouting()
+                                }
+                            }
+                        } else null,
+                    onQuoteSelection =
+                        if (
+                            hasComposer &&
+                                composer != null &&
+                                confirmedTarget != null &&
+                                pageContext.pageShareVisit == null &&
+                                pageContext.pageReplyShare == null &&
+                                canQuoteDraft
+                        ) {
+                            { selection ->
+                                composer.addFeedback(confirmedTarget, selection).also {
+                                    if (it) state.platform.cancelNotificationRouting()
+                                }
+                            }
+                        } else null,
+                    onForkSelection =
+                        if (
+                            hasComposer &&
+                                composer != null &&
+                                pageChrome.forkSource != null &&
+                                pageChrome.forkSource.id == threadId &&
+                                pageContext.pageShareVisit == null &&
+                                pageContext.pageReplyShare == null
+                        ) {
+                            { output, selection ->
+                                composer.startFork(pageChrome.forkSource, output, selection).also {
                                     if (it) state.platform.cancelNotificationRouting()
                                 }
                             }
