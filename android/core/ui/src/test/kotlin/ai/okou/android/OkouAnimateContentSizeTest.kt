@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.testTag
@@ -58,24 +59,28 @@ class OkouAnimateContentSizeTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle { expanded.value = true }
-            compose.mainClock.advanceTimeBy(80)
-            compose.waitForIdle()
-            val midHeight = box.getUnclippedBoundsInRoot().height
-            assertTrue("Expected intermediate animated height, got $midHeight", midHeight > 40.dp)
-            assertTrue("Expected animation still in progress, got $midHeight", midHeight < 120.dp)
+            trigger { expanded.value = true }
+            val heights = buildList {
+                repeat(6) {
+                    drawFrame()
+                    add(box.getUnclippedBoundsInRoot().height)
+                }
+            }
 
             compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
             compose.waitForIdle()
             assertEquals(120.dp, box.getUnclippedBoundsInRoot().height)
+            assertTrue(
+                "Expected intermediate animated height between 40.dp and 120.dp, saw $heights",
+                heights.any { it > 40.dp && it < 120.dp },
+            )
 
             // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() snaps.
-            compose.runOnIdle {
+            trigger {
                 platformScale.floatValue = 0f
                 expanded.value = false
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            drawFrame()
             assertEquals(40.dp, box.getUnclippedBoundsInRoot().height)
         } finally {
             compose.mainClock.autoAdvance = true
@@ -102,9 +107,8 @@ class OkouAnimateContentSizeTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle { expanded.value = true }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            trigger { expanded.value = true }
+            drawFrame()
             assertEquals(120.dp, box.getUnclippedBoundsInRoot().height)
         } finally {
             compose.mainClock.autoAdvance = true
@@ -139,12 +143,11 @@ class OkouAnimateContentSizeTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle {
+            trigger {
                 message.value =
                     "This name is much too long and wraps across several supporting lines."
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            drawFrame()
             val snappedHeight = host.getUnclippedBoundsInRoot().height
             compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
             compose.waitForIdle()
@@ -192,7 +195,7 @@ class OkouAnimateContentSizeTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle {
+            trigger {
                 content.value =
                     content.value.copy(
                         message =
@@ -200,8 +203,7 @@ class OkouAnimateContentSizeTest {
                                 "requires re-verification before retrying.",
                     )
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            drawFrame()
             val snappedHeight = surface.getUnclippedBoundsInRoot().height
             compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
             compose.waitForIdle()
@@ -214,5 +216,18 @@ class OkouAnimateContentSizeTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    private fun trigger(update: () -> Unit) {
+        compose.runOnIdle {
+            update()
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun drawFrame() {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
     }
 }

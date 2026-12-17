@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
@@ -83,10 +84,13 @@ class WorkflowSupportingMotionTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle { errorMessage.value = wrappedError }
-            compose.mainClock.advanceTimeBy(80)
-            compose.waitForIdle()
-            val midHeight = slot.getUnclippedBoundsInRoot().height
+            trigger { errorMessage.value = wrappedError }
+            val heights = buildList {
+                repeat(6) {
+                    drawFrame()
+                    add(slot.getUnclippedBoundsInRoot().height)
+                }
+            }
 
             compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
             compose.waitForIdle()
@@ -96,24 +100,32 @@ class WorkflowSupportingMotionTest {
                 settledHeight > initialHeight,
             )
             assertTrue(
-                "Expected animated intermediate height, got $midHeight",
-                midHeight > initialHeight,
-            )
-            assertTrue(
-                "Expected animation still running, got $midHeight",
-                midHeight < settledHeight,
+                "Expected animated height between $initialHeight and $settledHeight, saw $heights",
+                heights.any { it > initialHeight && it < settledHeight },
             )
 
             // Keep Compose's MotionDurationScale at 1f so only rememberReducedMotion() snaps.
-            compose.runOnIdle {
+            trigger {
                 platformScale.floatValue = 0f
                 errorMessage.value = null
             }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            drawFrame()
             assertEquals(initialHeight, slot.getUnclippedBoundsInRoot().height)
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    private fun trigger(update: () -> Unit) {
+        compose.runOnIdle {
+            update()
+            Snapshot.sendApplyNotifications()
+        }
+        compose.waitForIdle()
+    }
+
+    private fun drawFrame() {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
     }
 }
