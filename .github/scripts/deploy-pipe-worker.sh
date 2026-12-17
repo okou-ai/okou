@@ -41,6 +41,7 @@ umask 077
 pipe_secrets="$(mktemp)"
 pipe_config=""
 health_body=""
+tmp_api_env=""
 cleanup() {
   rm -f "$pipe_secrets"
   if [[ -n "$pipe_config" ]]; then
@@ -48,6 +49,9 @@ cleanup() {
   fi
   if [[ -n "$health_body" ]]; then
     rm -f "$health_body"
+  fi
+  if [[ -n "$tmp_api_env" ]]; then
+    rm -f "$tmp_api_env"
   fi
 }
 trap cleanup EXIT
@@ -78,7 +82,12 @@ deploy_args=(
 )
 
 if [[ -n "$preview_name" ]]; then
-  deploy_args+=(--name "$preview_name")
+  host="$preview_name.$CF_WORKERS_SUBDOMAIN.workers.dev"
+  deploy_args+=(
+    --name "$preview_name"
+    --var "IROH_RELAY_ENABLED:true"
+    --var "IROH_RELAY_CANONICAL_URLS:https://$host/"
+  )
 fi
 
 logs_destination="${CF_PIPE_LOGS_DESTINATION:-}"
@@ -162,5 +171,14 @@ if [[ -n "$preview_name" ]]; then
   host="$preview_name.$CF_WORKERS_SUBDOMAIN.workers.dev"
   wait_for_preview_pipe "https://$host/healthz"
   echo "OKOU_PIPE_RELAY_URL=wss://$host" >> "$API_ENV_FILE"
-  echo "Preview pipe Worker ready at wss://$host"
+  if grep -q '^OKOU_IROH_RELAY_URLS=' "$API_ENV_FILE"; then
+    tmp_api_env="$(mktemp)"
+    grep -v '^OKOU_IROH_RELAY_URLS=' "$API_ENV_FILE" > "$tmp_api_env" || true
+    printf 'OKOU_IROH_RELAY_URLS=https://%s\n' "$host" >> "$tmp_api_env"
+    mv "$tmp_api_env" "$API_ENV_FILE"
+    tmp_api_env=""
+  else
+    echo "OKOU_IROH_RELAY_URLS=https://$host" >> "$API_ENV_FILE"
+  fi
+  echo "Preview pipe Worker ready at wss://$host (iroh-relay: https://$host)"
 fi

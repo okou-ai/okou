@@ -23,8 +23,17 @@
     "test": {
       "name": "okou-pipe-test",
       "workers_dev": true,
+      "vars": {
+        "IROH_RELAY_ENABLED": "true",
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["PipeRendezvous"] },
+        { "tag": "v2", "new_sqlite_classes": ["NodeRendezvous"] },
+        { "tag": "v3", "new_sqlite_classes": ["IrohRelay"] },
+      ],
       "durable_objects": {
         "bindings": [
+          { "name": "IROH_RELAY", "class_name": "IrohRelay" },
           { "name": "NODE_RENDEZVOUS", "class_name": "NodeRendezvous" },
           { "name": "PIPE_RENDEZVOUS", "class_name": "PipeRendezvous" },
         ],

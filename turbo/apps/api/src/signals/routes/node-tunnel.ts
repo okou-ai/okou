@@ -26,6 +26,7 @@ import {
 } from "../external/realtime";
 import { relayCity } from "../../lib/relay-cities";
 import { notFound } from "../../lib/error";
+import { now } from "../../lib/time";
 import {
   listLocalBridgeHosts$,
   resolveBrowserNodeAccess$,
@@ -45,6 +46,7 @@ import {
   signNodeTicket,
 } from "../services/node-ticket";
 import {
+  admitIrohRelayEndpoints,
   createPipeGrant,
   pipeRelayUrl,
   nodeRequest,
@@ -563,6 +565,18 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     relayUrls,
     directAddrs,
   });
+
+  await admitIrohRelayEndpoints(
+    [
+      targetEndpointId,
+      ...bridgeHosts.map((candidate) => {
+        return candidate.endpointId;
+      }),
+    ],
+    Math.max(3600, ticketExp - Math.floor(now() / 1000) + 60),
+    signal,
+  );
+  signal.throwIfAborted();
 
   return {
     status: 200 as const,

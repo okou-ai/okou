@@ -1,7 +1,14 @@
 import { createCipheriv, createHmac, hkdfSync, randomBytes } from "node:crypto";
 
 import { env, envSingleton } from "../../lib/env";
+import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
+import { safeUrlParse, settle } from "../utils";
+import { configuredIrohRelayUrls } from "./iroh-transport";
+
+const L = logger("PipeGrant");
+const IROH_ENDPOINT_ID_PATTERN = /^[0-9a-f]{64}$/u;
+const IROH_ADMIT_MAX_TTL_SECONDS = 24 * 60 * 60;
 
 const PIPE_SIGNING_KEY_INFO = "okou-pipe-signing-v1";
 // Matches MAX_PIPE_LIFETIME_MS (1 hour) in @okouai/pipe-worker and the
@@ -195,4 +202,123 @@ export async function nodeRequest(
     throw new Error("Node rendezvous unavailable");
   }
   return true;
+}
+
+/**
+ * Returns the HTTP origin of `OKOU_PIPE_RELAY_URL` ONLY when `OKOU_IROH_RELAY_URLS`
+ * / `OKOU_IROH_RELAY_URL` explicitly points at that same Worker origin (preview/test).
+ * Always returns `null` in production (`pipe.okou.site` does not serve `/relay`).
+ */
+export function irohPipeRelayControlOrigin(): string | null {
+  const pipeOrigin = safeUrlParse(pipeRelayUrl());
+  if (!pipeOrigin) {
+    return null;
+  }
+  if (pipeOrigin.protocol === "wss:") {
+    pipeOrigin.protocol = "https:";
+  } else if (pipeOrigin.protocol === "ws:") {
+    pipeOrigin.protocol = "http:";
+  }
+  const normalized = pipeOrigin.origin;
+  return configuredIrohRelayUrls().includes(normalized) ? normalized : null;
+}
+
+async function postIrohRelayControl(
+  pathname: "/v1/iroh/admit" | "/v1/iroh/revoke",
+  payload: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const origin = irohPipeRelayControlOrigin();
+  if (!origin) {
+    return false;
+  }
+  const exp = Math.floor(now() / 1000) + 60;
+  const body = JSON.stringify(payload);
+  const sig = createHmac("sha256", getPipeSigningKey())
+    .update(`iroh-admit-v1:${pathname}:${exp}:${body}`)
+    .digest("base64url");
+  const url = new URL(pathname, origin);
+  url.search = new URLSearchParams({ exp: String(exp), sig }).toString();
+  const timeout = AbortSignal.timeout(3000);
+  const settled = await settle(
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+      cache: "no-store",
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    }),
+    signal,
+  );
+  if (!settled.ok) {
+    L.warn("Preview iroh-relay control request failed", {
+      pathname,
+      error:
+        settled.error instanceof Error
+          ? settled.error.message
+          : String(settled.error),
+    });
+    return false;
+  }
+  if (settled.value.status !== 204) {
+    L.warn("Preview iroh-relay control request rejected", {
+      pathname,
+      status: settled.value.status,
+    });
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Admits verified `iroh` EndpointIds on the preview `pipe-worker` relay so
+ * hosts, sandboxes, and local bridges can authenticate and relay datagrams.
+ * No-op in production or when using an external standalone `iroh-relay`.
+ */
+export async function admitIrohRelayEndpoints(
+  endpointIds: readonly (string | null | undefined)[],
+  ttlSeconds: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (!irohPipeRelayControlOrigin()) {
+    return false;
+  }
+  const valid = [
+    ...new Set(
+      endpointIds.filter((eid): eid is string => {
+        return typeof eid === "string" && IROH_ENDPOINT_ID_PATTERN.test(eid);
+      }),
+    ),
+  ];
+  if (valid.length === 0) {
+    return false;
+  }
+  const clampedTtl = Math.max(
+    60,
+    Math.min(IROH_ADMIT_MAX_TTL_SECONDS, Math.floor(ttlSeconds)),
+  );
+  const exp = Math.floor(now() / 1000) + clampedTtl;
+  return await postIrohRelayControl(
+    "/v1/iroh/admit",
+    { endpointIds: valid, exp },
+    signal,
+  );
+}
+
+/**
+ * Immediately revokes an `iroh` EndpointId on the preview `pipe-worker` relay
+ * and disconnects any active WebSocket for that endpoint.
+ */
+export async function revokeIrohRelayEndpoint(
+  endpointId: string,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (
+    !irohPipeRelayControlOrigin() ||
+    !IROH_ENDPOINT_ID_PATTERN.test(endpointId)
+  ) {
+    return false;
+  }
+  return await postIrohRelayControl("/v1/iroh/revoke", { endpointId }, signal);
 }

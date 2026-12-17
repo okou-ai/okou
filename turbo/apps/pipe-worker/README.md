@@ -72,3 +72,27 @@ run `bash .github/scripts/deploy-pipe-worker.sh production` from the repository
 root. The Cloudflare token needs Workers Scripts Write and Workers Routes
 Write for the account that owns `okou.site`. Deploys restart the Durable
 Objects and drop every open socket. Clients need a new session after deployment.
+
+## Preview-only Tunnel v3 `iroh-relay`
+
+In `test` and PR `preview` environments only (`IROH_RELAY_ENABLED=true` and
+`IROH_RELAY` Durable Object bound), this Worker also serves a standards-compliant
+`iroh-relay 1.7.0` server at the root paths required by `iroh`:
+
+- `GET /relay` — WebSocket upgrade negotiating `iroh-relay-v3` (when
+  `IROH_RELAY_CANONICAL_URLS` is configured), `iroh-relay-v2`, and `iroh-relay-v1`
+  with BLAKE3 + Ed25519 challenge-response authentication.
+- `GET /ping` — Latency probe (`200 OK`, empty body, CORS `*`).
+- `GET /generate_204` — Captive-portal / reachability check (`204 No Content`,
+  echoing valid `X-Iroh-Challenge` as `X-Iroh-Response: response <challenge>`).
+- `POST /v1/iroh/admit` and `POST /v1/iroh/revoke` — HMAC-SHA256 authenticated
+  (`PIPE_SIGNING_SECRET`) control endpoints used by Preview API to admit verified
+  host/sandbox/bridge `EndpointId`s. The relay fails closed when no endpoint is
+  admitted and only forwards datagrams when either the sender or recipient is
+  admitted (never an open relay).
+
+Production (`env.production`, `pipe.okou.site`) omits both `IROH_RELAY_ENABLED`
+and the `IROH_RELAY` binding, so all v3 relay routes return `404`. Because
+Cloudflare Workers do not support UDP, connections routed through this preview
+relay do not perform QUIC address discovery (QAD) or UDP hole-punching direct
+connections — traffic through this Worker is 100% relayed.

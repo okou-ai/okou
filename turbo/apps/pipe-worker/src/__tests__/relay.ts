@@ -106,7 +106,7 @@ function workerSource(advanceTo?: number) {
         path: join(dist, "clock.mjs"),
         contents: `
           import { PipeRendezvous as Relay } from "./index.js";
-          export { default, NodeRendezvous } from "./index.js";
+          export { default, IrohRelay, NodeRendezvous } from "./index.js";
           const realNow = Date.now.bind(Date);
           export class PipeRendezvous extends Relay {
             constructor(state, env) {
@@ -139,6 +139,14 @@ export function useRelay(
   options: {
     advanceTo?: number;
     secret?: string | null;
+    irohRelay?: {
+      enabled?: boolean;
+      canonicalUrls?: string;
+      staticEids?: string;
+      rateLimitBps?: number;
+      rateLimitBurst?: number;
+      maxConnPerIp?: number;
+    };
   } = {},
 ) {
   const defaultSecret = Buffer.from(randomBytes(32)).toString("hex");
@@ -154,6 +162,44 @@ export function useRelay(
   let origin: URL | undefined;
 
   beforeAll(async () => {
+    const bindings: Record<string, string> = {};
+    if (workerSecret !== null) {
+      bindings.PIPE_SIGNING_SECRET = workerSecret;
+    }
+    if (options.irohRelay?.enabled) {
+      bindings.IROH_RELAY_ENABLED = "true";
+    }
+    if (options.irohRelay?.canonicalUrls) {
+      bindings.IROH_RELAY_CANONICAL_URLS = options.irohRelay.canonicalUrls;
+    }
+    if (options.irohRelay?.staticEids) {
+      bindings.IROH_RELAY_STATIC_EIDS = options.irohRelay.staticEids;
+    }
+    if (options.irohRelay?.rateLimitBps !== undefined) {
+      bindings.IROH_RELAY_RATE_LIMIT_BPS = String(
+        options.irohRelay.rateLimitBps,
+      );
+    }
+    if (options.irohRelay?.rateLimitBurst !== undefined) {
+      bindings.IROH_RELAY_RATE_LIMIT_BURST = String(
+        options.irohRelay.rateLimitBurst,
+      );
+    }
+    if (options.irohRelay?.maxConnPerIp !== undefined) {
+      bindings.IROH_RELAY_MAX_CONN_PER_IP = String(
+        options.irohRelay.maxConnPerIp,
+      );
+    }
+    const durableObjects: Record<
+      string,
+      { className: string; useSQLite: boolean }
+    > = {
+      NODE_RENDEZVOUS: { className: "NodeRendezvous", useSQLite: true },
+      PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
+    };
+    if (options.irohRelay?.enabled) {
+      durableObjects.IROH_RELAY = { className: "IrohRelay", useSQLite: true };
+    }
     const instance = new Miniflare(
       convertV4MiniflareOptions({
         name: "pipe-relay-test",
@@ -162,12 +208,8 @@ export function useRelay(
         compatibilityDate: "2026-09-03",
         telemetry: { enabled: false },
         cf: false,
-        bindings:
-          workerSecret === null ? {} : { PIPE_SIGNING_SECRET: workerSecret },
-        durableObjects: {
-          NODE_RENDEZVOUS: { className: "NodeRendezvous", useSQLite: true },
-          PIPE_RENDEZVOUS: { className: "PipeRendezvous", useSQLite: true },
-        },
+        bindings,
+        durableObjects,
         handleStructuredLogs(log) {
           for (const listener of logListeners) {
             listener(log.message);
@@ -295,6 +337,8 @@ export function useRelay(
     }
     return {
       ticket,
+      origin: activeOrigin,
+      signingSecret,
       request,
       connect,
       pair,

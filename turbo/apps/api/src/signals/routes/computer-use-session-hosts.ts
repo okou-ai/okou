@@ -1,4 +1,7 @@
-import { nodeCredentials } from "../services/pipe-grant";
+import {
+  admitIrohRelayEndpoints,
+  nodeCredentials,
+} from "../services/pipe-grant";
 import { NODE_RENDEZVOUS_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
 import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
@@ -398,6 +401,14 @@ const register$ = command(
       return invalidIrohTransport;
     }
     const irohRelays = configuredIrohRelayUrls();
+    if (body.data.irohTransport?.endpointId) {
+      await admitIrohRelayEndpoints(
+        [body.data.irohTransport.endpointId],
+        24 * 60 * 60,
+        signal,
+      );
+      signal.throwIfAborted();
+    }
     return {
       status: 200 as const,
       body: {
@@ -444,6 +455,14 @@ function createHeartbeatHandler(
       }
       if (result.status === "invalid_iroh_transport") {
         return invalidIrohTransport;
+      }
+      if (body.irohTransport?.endpointId) {
+        await admitIrohRelayEndpoints(
+          [body.irohTransport.endpointId],
+          24 * 60 * 60,
+          signal,
+        );
+        signal.throwIfAborted();
       }
       if (publishHostsChanged) {
         await publishUserSignal(

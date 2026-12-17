@@ -3,8 +3,10 @@ import { server } from "../../../mocks/server";
 import { http, HttpResponse } from "msw";
 import {
   createDecipheriv,
+  createHmac,
   createPublicKey,
   generateKeyPairSync,
+  hkdfSync,
   randomBytes,
   randomUUID,
   sign,
@@ -1374,6 +1376,152 @@ describe("node tunnel routes", () => {
         "https://relay.enterprise.example",
         "https://relay.okou.ai",
       ]);
+    });
+  });
+
+  it("signs preview pipe-worker /v1/iroh/admit and /v1/iroh/revoke only when OKOU_IROH_RELAY_URLS targets the pipe worker", async () => {
+    const masterKey =
+      "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const pipeSigningKey = Buffer.from(
+      hkdfSync(
+        "sha256",
+        Buffer.from(masterKey, "hex"),
+        "",
+        "okou-pipe-signing-v1",
+        32,
+      ),
+    );
+    const previewOrigin = "https://okou-pipe-preview-pr-57192.vm0.workers.dev";
+    const captured: {
+      readonly pathname: string;
+      readonly exp: string | null;
+      readonly sig: string | null;
+      readonly body: string;
+    }[] = [];
+    const prodRequests: string[] = [];
+
+    server.use(
+      http.post(`${previewOrigin}/v1/iroh/*`, async ({ request }) => {
+        const url = new URL(request.url);
+        captured.push({
+          pathname: url.pathname,
+          exp: url.searchParams.get("exp"),
+          sig: url.searchParams.get("sig"),
+          body: await request.text(),
+        });
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("https://pipe.okou.site/v1/iroh/*", ({ request }) => {
+        prodRequests.push(request.url);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const computerUse = createComputerUseBddApi(context);
+
+    // 1. Production / standalone relay: pipe.okou.site MUST NOT receive /v1/iroh/* calls.
+    const prodOwner = member();
+    const prodInstallId = randomUUID();
+    mockEnv("SECRETS_ENCRYPTION_KEY", masterKey);
+    mockEnv("OKOU_PIPE_RELAY_URL", "wss://pipe.okou.site");
+    mockEnv("OKOU_IROH_RELAY_URLS", "https://relay.okou.site");
+    mockEnv("OKOU_IROH_RELAY_URL", undefined);
+
+    const prodIdentity = makeIrohTransport(prodInstallId, {
+      withBridge: false,
+    });
+    const prodHost = await computerUse.startComputerUseHost(prodOwner, {
+      installationId: prodInstallId,
+      hostName: "Prod Standalone Relay Mac",
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...prodIdentity.transport,
+        relayUrls: ["https://relay.okou.site"],
+      },
+    });
+    await computerUse.stopComputerUseHost(prodHost.connection);
+    expect(prodRequests).toStrictEqual([]);
+
+    // 2. Preview pipe worker configured as OKOU_IROH_RELAY_URLS: register, connectV3, and stop
+    // push HMAC-authenticated /v1/iroh/admit and /v1/iroh/revoke requests to the preview worker.
+    const previewOwner = member();
+    const previewInstallId = randomUUID();
+    mockEnv(
+      "OKOU_PIPE_RELAY_URL",
+      "wss://okou-pipe-preview-pr-57192.vm0.workers.dev",
+    );
+    mockEnv("OKOU_IROH_RELAY_URLS", previewOrigin);
+    mockEnv("OKOU_IROH_RELAY_URL", undefined);
+
+    const previewIdentity = makeIrohTransport(previewInstallId, {
+      withBridge: false,
+    });
+    const previewHost = await computerUse.startComputerUseHost(previewOwner, {
+      installationId: previewInstallId,
+      hostName: "Preview Relay Mac",
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...previewIdentity.transport,
+        relayUrls: [previewOrigin],
+      },
+    });
+    expect(previewHost.irohRelays).toStrictEqual([previewOrigin]);
+
+    createRouteMocks(context).clerk.session(
+      previewOwner.userId,
+      previewOwner.orgId,
+    );
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+    const connected = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: previewHost.hostId,
+          services: ["svc:meta", "svc:fs"],
+        },
+      }),
+      [200],
+    );
+    expect(connected.body.target.relayUrls).toStrictEqual([previewOrigin]);
+
+    await computerUse.stopComputerUseHost(previewHost.connection);
+
+    const verifySignedControl = (entry: (typeof captured)[number]) => {
+      expect(entry.exp).toMatch(/^\d+$/u);
+      const expectedSig = createHmac("sha256", pipeSigningKey)
+        .update(`iroh-admit-v1:${entry.pathname}:${entry.exp}:${entry.body}`)
+        .digest("base64url");
+      expect(entry.sig).toBe(expectedSig);
+    };
+
+    const admits = captured.filter((entry) => {
+      return entry.pathname === "/v1/iroh/admit";
+    });
+    const revokes = captured.filter((entry) => {
+      return entry.pathname === "/v1/iroh/revoke";
+    });
+    expect(admits.length).toBeGreaterThanOrEqual(2);
+    expect(revokes).toHaveLength(1);
+
+    for (const entry of [...admits, ...revokes]) {
+      verifySignedControl(entry);
+    }
+    expect(
+      admits.every((entry) => {
+        const parsed = JSON.parse(entry.body) as {
+          readonly endpointIds?: readonly string[];
+        };
+        return parsed.endpointIds?.includes(previewIdentity.endpointId);
+      }),
+    ).toBeTruthy();
+    expect(JSON.parse(revokes[0]!.body)).toStrictEqual({
+      endpointId: previewIdentity.endpointId,
     });
   });
 });

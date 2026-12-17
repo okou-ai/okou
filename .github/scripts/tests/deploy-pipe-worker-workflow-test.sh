@@ -148,6 +148,7 @@ Path(os.environ["CAPTURE_FILE"]).write_text(
     assert captured["args"][6] == "production"
     assert captured["args"][7] == "--secrets-file"
     assert "--config" not in captured["args"]
+    assert "--var" not in captured["args"]
     assert captured["master_in_env"] is False
     assert captured["secrets_mode"] == "0o600", captured["secrets_mode"]
     assert captured["secrets"] == {"PIPE_SIGNING_SECRET": expected_secret}
@@ -201,9 +202,18 @@ echo "$(( $(<"$ELAPSED") + $1 ))" > "$ELAPSED"
     temp.mkdir()
     api_file = root / "preview.env"
 
-    def preview_deploy(ref, *, ready_after=0, status=200, body="ok", curl_exit=0, success=True):
+    def preview_deploy(
+        ref,
+        *,
+        ready_after=0,
+        status=200,
+        body="ok",
+        curl_exit=0,
+        success=True,
+        initial_env="ENV=preview\n",
+    ):
         elapsed.write_text("0")
-        api_file.write_text("ENV=preview\n")
+        api_file.write_text(initial_env)
         env = {
             **base_env,
             "TMPDIR": str(temp),
@@ -226,17 +236,44 @@ echo "$(( $(<"$ELAPSED") + $1 ))" > "$ELAPSED"
             ["bash", script_path, "preview"], env=env, timeout=15, capture_output=True
         )
         result = json.loads(capture_file.read_text())
-        assert result["args"][6:9] == ["test", "--name", f"okou-pipe-preview-{ref}"]
+        expected_host = f"okou-pipe-preview-{ref}.test.workers.dev"
+        assert result["args"][6:13] == [
+            "test",
+            "--name",
+            f"okou-pipe-preview-{ref}",
+            "--var",
+            "IROH_RELAY_ENABLED:true",
+            "--var",
+            f"IROH_RELAY_CANONICAL_URLS:https://{expected_host}/",
+        ], result["args"]
         assert result["secrets"] == {"PIPE_SIGNING_SECRET": expected_secret}
         assert not list(temp.iterdir())
         assert (deploy.returncode == 0) == success, deploy.stderr
-        expected = "ENV=preview\n"
         if success:
-            expected += f"OKOU_PIPE_RELAY_URL=wss://okou-pipe-preview-{ref}.test.workers.dev\n"
+            base_lines = [
+                line
+                for line in initial_env.splitlines()
+                if not line.startswith("OKOU_IROH_RELAY_URLS=")
+            ]
+            expected = (
+                "\n".join(base_lines)
+                + "\n"
+                + f"OKOU_PIPE_RELAY_URL=wss://{expected_host}\n"
+                + f"OKOU_IROH_RELAY_URLS=https://{expected_host}\n"
+            )
+        else:
+            expected = initial_env
         assert api_file.read_text() == expected
         return int(elapsed.read_text())
 
     assert preview_deploy("staging") == 0
+    assert (
+        preview_deploy(
+            "staging",
+            initial_env="ENV=preview\nOKOU_IROH_RELAY_URLS=https://old-relay.example\n",
+        )
+        == 0
+    )
     # The incident saw six quick 404s and a healthy response by about 97s.
     assert 97 <= preview_deploy("pr-42", ready_after=97) <= 120
     assert 97 <= preview_deploy("pr-42", status=404, success=False) <= 120

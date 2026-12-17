@@ -1296,3 +1296,191 @@ async fn iroh_v3_forwards_tcp_over_native_quic_stream() {
     server_ep.close().await;
     let _ = echo_task.await;
 }
+
+/// Real `iroh 1.7.0` interop test against an externally hosted `iroh-relay`
+/// (used by `turbo/apps/pipe-worker/scripts/interop-iroh-test.mjs` to prove
+/// real `iroh::Endpoint` <-> Cloudflare `pipe-worker` v3 relay compatibility).
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+#[ignore = "requires OKOU_TEST_EXTERNAL_IROH_RELAY_URL and OKOU_TEST_ADMITTED_SERVER_SEED_HEX"]
+async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
+    use aws_lc_rs::digest::{SHA256, digest};
+
+    ensure_crypto_provider();
+    let relay_url = std::env::var("OKOU_TEST_EXTERNAL_IROH_RELAY_URL")
+        .expect("OKOU_TEST_EXTERNAL_IROH_RELAY_URL must be set");
+    let seed_hex = std::env::var("OKOU_TEST_ADMITTED_SERVER_SEED_HEX")
+        .expect("OKOU_TEST_ADMITTED_SERVER_SEED_HEX must be set");
+    assert_eq!(seed_hex.len(), 64, "seed must be 64 hex chars");
+    let mut seed = [0u8; 32];
+    for (i, slot) in seed.iter_mut().enumerate() {
+        *slot = u8::from_str_radix(&seed_hex[i * 2..i * 2 + 2], 16).unwrap();
+    }
+
+    let signer = TestSigner::new([77u8; 32], "k-cf-relay");
+    let temp = tempfile::tempdir().unwrap();
+    let payload: Vec<u8> = (0..(512 * 1024))
+        .map(|i| ((i * 31 + 7) % 251) as u8)
+        .collect();
+    let expected_sha = digest(&SHA256, &payload);
+    let test_file = temp.path().join("interop.bin");
+    std::fs::write(&test_file, &payload).unwrap();
+
+    let server_id = IrohIdentity::from_bytes(seed);
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-cf-interop".into()),
+    });
+    ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
+
+    let server_ep = build_endpoint(
+        &server_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![relay_url.clone()],
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), server_ep.online())
+        .await
+        .expect("admitted server endpoint should connect to pipe-worker /relay");
+    let shutdown = CancellationToken::new();
+    let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
+
+    let client_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![relay_url.clone()],
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    tokio::time::timeout(Duration::from_secs(10), client_ep.online())
+        .await
+        .expect("ephemeral client endpoint should connect to pipe-worker /relay");
+
+    let ticket = signer.sign_node_ticket(
+        "node-cf-interop",
+        Some(&server_id.endpoint_id_hex()),
+        &[SCOPE_META, SCOPE_FS, SCOPE_EXEC],
+    );
+    let addr = build_endpoint_addr(
+        server_id.endpoint_id(),
+        std::slice::from_ref(&relay_url),
+        &[],
+    )
+    .unwrap();
+
+    let session = IrohSession::connect(&client_ep, addr, &ticket, "cli")
+        .await
+        .expect("real iroh 1.7.0 session should establish through pipe-worker /relay");
+    let path_info = session.path_info();
+    assert_eq!(path_info.transport_path, "relay", "{path_info:?}");
+    assert!(!path_info.is_direct, "{path_info:?}");
+
+    // 1. svc:meta
+    let (meta_status, meta_body) = session
+        .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
+        .await
+        .unwrap();
+    assert_eq!(meta_status, 200);
+    let meta_json: Value = serde_json::from_slice(&meta_body).unwrap();
+    assert_eq!(meta_json["nodeId"], "node-cf-interop");
+
+    // 2. svc:exec
+    let exec_out = session
+        .exec_script(&ticket, "printf 'okou-cf-iroh-relay-ok'")
+        .await
+        .unwrap();
+    assert_eq!(exec_out.exit_code, Some(0), "{exec_out:?}");
+    assert_eq!(exec_out.stdout, "okou-cf-iroh-relay-ok");
+
+    // 3. svc:fs 512 KiB SHA-256 verification
+    let encoded_path: String =
+        url::form_urlencoded::byte_serialize(test_file.to_string_lossy().as_bytes()).collect();
+    let (fs_status, fs_body) = session
+        .http_request(
+            SCOPE_FS,
+            "GET",
+            &format!("/v1/fs/read?path={encoded_path}"),
+            &ticket,
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(fs_status, 200);
+    assert_eq!(fs_body.len(), payload.len());
+    assert_eq!(digest(&SHA256, &fs_body).as_ref(), expected_sha.as_ref());
+
+    // 4. Negative check: two non-admitted endpoints MUST NOT be able to connect through the relay.
+    let rogue_server_id = IrohIdentity::ephemeral();
+    let rogue_ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-rogue".into()),
+    });
+    rogue_ctx.update_state(|s| s.endpoint_id = Some(rogue_server_id.endpoint_id_hex()));
+    let rogue_server_ep = build_endpoint(
+        &rogue_server_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![relay_url.clone()],
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    let rogue_shutdown = CancellationToken::new();
+    let rogue_server = spawn_server(rogue_server_ep.clone(), rogue_ctx, rogue_shutdown.clone());
+
+    let rogue_client_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![relay_url.clone()],
+            relay_only: true,
+            bind_addr: None,
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    let rogue_ticket = signer.sign_node_ticket(
+        "node-rogue",
+        Some(&rogue_server_id.endpoint_id_hex()),
+        &[SCOPE_META],
+    );
+    let rogue_addr = build_endpoint_addr(rogue_server_id.endpoint_id(), &[relay_url], &[]).unwrap();
+    let rogue_attempt = tokio::time::timeout(
+        Duration::from_secs(3),
+        IrohSession::connect(&rogue_client_ep, rogue_addr, &rogue_ticket, "cli"),
+    )
+    .await;
+    assert!(
+        rogue_attempt.is_err() || rogue_attempt.unwrap().is_err(),
+        "two non-admitted endpoints must NOT relay traffic through pipe-worker"
+    );
+
+    rogue_shutdown.cancel();
+    rogue_server.shutdown().await;
+    rogue_client_ep.close().await;
+    rogue_server_ep.close().await;
+
+    session.close();
+    shutdown.cancel();
+    server.shutdown().await;
+    client_ep.close().await;
+    server_ep.close().await;
+}

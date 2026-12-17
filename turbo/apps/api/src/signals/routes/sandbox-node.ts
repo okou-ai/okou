@@ -48,6 +48,7 @@ import {
   verifySandboxIrohTransport,
 } from "../services/iroh-transport";
 import {
+  admitIrohRelayEndpoints,
   sandboxClientGrant,
   createHostPipeGrant,
   pipeRelayUrl,
@@ -178,6 +179,17 @@ const buildSandboxV3Connect$ = command(
         bridgeToken,
       };
     });
+    await admitIrohRelayEndpoints(
+      [
+        transport.endpointId,
+        ...bridgeHosts.map((candidate) => {
+          return candidate.endpointId;
+        }),
+      ],
+      3600,
+      signal,
+    );
+    signal.throwIfAborted();
     return {
       target: {
         nodeId,
@@ -288,6 +300,12 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
     return occupied;
   }
   const irohRelays = configuredIrohRelayUrls();
+  await admitIrohRelayEndpoints(
+    [irohCheck.transport?.endpointId],
+    RELAY_SECONDS + 120,
+    signal,
+  );
+  signal.throwIfAborted();
   return {
     status: 200 as const,
     body: {
