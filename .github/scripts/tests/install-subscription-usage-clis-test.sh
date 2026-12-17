@@ -87,20 +87,28 @@ with tempfile.TemporaryDirectory() as tmp:
     agy_build = extract_var('AGY_BUILD')
     arch = subprocess.check_output(['dpkg', '--print-architecture'], text=True).strip()
 
-    # Extract arch-specific Antigravity SHA-512 digest identically to the script.
+    # Extract arch-specific Antigravity SHA-512 digest scoped to the AGY block.
     agy_digest = None
-    in_block = False
+    in_agy = False
+    in_arch = False
     for line in template_text.splitlines():
         s = line.strip()
-        if s == f'{arch})':
-            in_block = True
+        if 'env AGY_VERSION=' in line:
+            in_agy = True
+            in_arch = False
             continue
-        if in_block and s.startswith('digest='):
+        if in_agy and (s == 'esac' or s.startswith('esac ')):
+            in_agy = False
+            in_arch = False
+            continue
+        if in_agy and s.startswith(f'{arch})'):
+            in_arch = True
+        if in_agy and in_arch and s.startswith('digest='):
             agy_digest = s.removeprefix('digest=')
             break
-        if in_block and ';;' in s:
-            in_block = False
-    assert agy_digest, f'missing digest for {arch}'
+        if in_agy and in_arch and ';;' in s:
+            in_arch = False
+    assert agy_digest and len(agy_digest) == 128, f'missing SHA-512 digest for {arch}'
     expected_stamp = (
         f'arch={arch};claude={claude_ver};codex={codex_ver};'
         f'agy={agy_ver}-{agy_build};agy_sha512={agy_digest}'
@@ -259,6 +267,40 @@ else:
     res, out = run_cmd('restore', base / 'install-bumped', SUBSCRIPTION_USAGE_CLI_BUILD_TEMPLATE=bumped_template)
     assert res.returncode == 0, res.stderr
     assert out['cache-key'] != cache_key and out['cache-hit'] == 'false' and out['cache-status'] == 'miss', out
+
+    # Other tool blocks with identical arch/digest syntax before AGY must not shadow AGY's digest.
+    decoy_block = (
+        '  sudo chroot "$ROOTFS_DIR" env DECOY_VERSION="1.0.0" bash -c \'\n'
+        '    case "$(dpkg --print-architecture)" in\n'
+        '      amd64)\n'
+        '        asset=decoy_linux_amd64\n'
+        f'        digest={"a" * 128}\n'
+        '        ;;\n'
+        '      arm64)\n'
+        '        asset=decoy_linux_arm64\n'
+        f'        digest={"b" * 128}\n'
+        '        ;;\n'
+        '    esac\n'
+        '  \'\n'
+    )
+    agy_marker = '  sudo chroot "$ROOTFS_DIR" env AGY_VERSION='
+    assert agy_marker in template_text
+    decoy_template = base / 'build-template-decoy.sh'
+    decoy_template.write_text(template_text.replace(agy_marker, decoy_block + agy_marker, 1))
+    res, out = run_cmd('restore', base / 'install-decoy', SUBSCRIPTION_USAGE_CLI_BUILD_TEMPLATE=decoy_template)
+    assert res.returncode == 0, res.stderr
+    assert out['cache-key'] == cache_key and out['cache-hit'] == 'true', out
+
+    bad_agy_digest_template = base / 'build-template-bad-agy-digest.sh'
+    bad_agy_digest_template.write_text(
+        decoy_template.read_text().replace(f'digest={agy_digest}', f'digest={"c" * 64}', 1)
+    )
+    res, _ = run_cmd(
+        'restore',
+        base / 'install-bad-agy-digest',
+        SUBSCRIPTION_USAGE_CLI_BUILD_TEMPLATE=bad_agy_digest_template,
+    )
+    assert res.returncode == 1, (res.returncode, res.stderr)
 
     # 7. Size limit rejects oversized cached archive cleanly without leaving partial install dir.
     res, out = run_cmd('restore', base / 'install-oversized', SUBSCRIPTION_USAGE_CLI_MAX_ARCHIVE_BYTES='16')

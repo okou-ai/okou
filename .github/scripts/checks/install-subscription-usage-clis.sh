@@ -120,15 +120,17 @@ extract_agy_digest() {
   local arch="$1"
   local value
   value=$(awk -v arch="$arch" '
-    $0 ~ "^[[:space:]]*" arch "\\)" { in_block = 1; next }
-    in_block && /^[[:space:]]*digest=/ {
+    /env AGY_VERSION=/ { in_agy = 1; in_arch = 0; next }
+    in_agy && /^[[:space:]]*esac([[:space:]]|$)/ { in_agy = 0; in_arch = 0; next }
+    in_agy && $0 ~ "^[[:space:]]*" arch "\\)" { in_arch = 1 }
+    in_agy && in_arch && /^[[:space:]]*digest=/ {
       sub(/^[[:space:]]*digest=/, "")
       print
       exit
     }
-    in_block && /;;/ { in_block = 0 }
+    in_agy && in_arch && /;;/ { in_arch = 0 }
   ' "$BUILD_TEMPLATE")
-  if [ -z "$value" ]; then
+  if [[ ! "$value" =~ ^[0-9a-fA-F]{128}$ ]]; then
     echo "Failed to parse Antigravity SHA-512 digest for ${arch} from ${BUILD_TEMPLATE}" >&2
     exit 1
   fi
