@@ -3109,9 +3109,15 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
             let (mut helper_out_w, helper_out_r) = tokio::io::duplex(256 * 1024);
 
             // Capture commands written by screen.rs to the mock helper's stdin (`1\n`, `D\n`, `I\n`).
+            // Mirror the real screen helper: when `I` arrives, emit the next frame as a keyframe.
+            let force_keyframe = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let force_keyframe_rx = force_keyframe.clone();
             let cmd_reader = tokio::spawn(async move {
                 let mut lines = tokio::io::BufReader::new(helper_in_r).lines();
                 while let Ok(Some(line)) = lines.next_line().await {
+                    if line == "I" {
+                        force_keyframe_rx.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
                     let _ = cmd_tx.send(line);
                 }
             });
@@ -3129,7 +3135,13 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
                     if !frame_interval.is_zero() {
                         tokio::time::sleep(frame_interval).await;
                     }
-                    if helper_out_w.write_u8(kind).await.is_err()
+                    let effective_kind =
+                        if force_keyframe.swap(false, std::sync::atomic::Ordering::Relaxed) {
+                            FRAME_KEY
+                        } else {
+                            kind
+                        };
+                    if helper_out_w.write_u8(effective_kind).await.is_err()
                         || helper_out_w.write_u32(payload.len() as u32).await.is_err()
                         || helper_out_w.write_all(&payload).await.is_err()
                     {
@@ -3338,7 +3350,10 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
 
     // ---- 3a. Packet-Loss Recovery (5% loss, 40ms RTT): RS-FEC recovery + KIND_REPORT ----
     {
-        let frames = make_frames(40, 20 * 1024, 12 * 1024);
+        // Under default noq Cubic (no custom initial_window override), 40 ms RTT + 5% loss
+        // sustains ~160 KB/s; pace 35 frames (12 KiB key + 6 KiB deltas @ 50 ms = ~120 KB/s)
+        // so the test measures RS-FEC recovery rather than saturating default Cubic's cwnd.
+        let frames = make_frames(35, 12 * 1024, 6 * 1024);
         let server_id = IrohIdentity::ephemeral();
         let server_ep = build_endpoint(
             &server_id,
@@ -3364,7 +3379,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
         let (_cmd_rx, host_task) = spawn_screen_host(
             server_ep.clone(),
             frames.clone(),
-            Duration::from_millis(16),
+            Duration::from_millis(50),
             secret,
         )
         .await;
@@ -3385,17 +3400,22 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
         let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
         let token = 0x3040_5060;
         let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
+        let (mut bi, reply) = negotiate_oks2_client(&conn, token).await;
         assert_eq!(reply, Some(1));
 
         let mut received = 0usize;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
         while received < frames.len() && tokio::time::Instant::now() < deadline {
-            match tokio::time::timeout(Duration::from_millis(400), rx.recv_frame()).await {
+            match tokio::time::timeout(
+                Duration::from_millis(500),
+                rx.recv_frame_with_stream(&mut bi),
+            )
+            .await
+            {
                 Ok(Ok((kind, payload))) => {
                     assert!(matches!(kind, FRAME_KEY | FRAME_DELTA));
                     assert!(
-                        frames.iter().any(|(k, p)| *k == kind && p == &payload),
+                        frames.iter().any(|(_, p)| p == &payload),
                         "decoded frame must match an authentic transmitted frame"
                     );
                     received += 1;

@@ -9,21 +9,16 @@ use iroh::tls::CaTlsConfig;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr,
 };
-use noq_proto::congestion::CubicConfig;
 use serde::Serialize;
 
 use super::TUNNEL_V3_ALPN;
 use super::identity::IrohIdentity;
 
-const STREAM_RECEIVE_WINDOW_BYTES: u32 = 16 * 1024 * 1024;
-const CONNECTION_RECEIVE_WINDOW_BYTES: u32 = 32 * 1024 * 1024;
-const SEND_WINDOW_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_CONCURRENT_BIDI_STREAMS: u32 = 256;
 const MAX_CONCURRENT_UNI_STREAMS: u32 = 64;
 const DATAGRAM_BUFFER_BYTES: usize = 2 * 1024 * 1024;
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_IDLE_TIMEOUT_MS: u32 = 30_000;
-const INITIAL_CONGESTION_WINDOW_BYTES: u64 = 512 * 1024;
 
 /// Builds the CA TLS verifier configuration for outbound relay HTTPS/WSS connections.
 ///
@@ -74,30 +69,19 @@ pub struct ConnectionPathInfo {
     pub is_direct: bool,
 }
 
-/// Builds the tuned QUIC transport configuration shared by server and client endpoints.
+/// Builds the QUIC transport configuration shared by server and client endpoints.
 ///
-/// Uses upstream `CubicConfig` rather than unpatched `noq` 1.7 `Bbr3Config`: upstream BBRv3
-/// still has open issues `n0-computer/noq#852` (idle-with-keepalive bandwidth collapse) and
-/// `#802` (startup pacing), regressing 4.4–4.9x behind Cubic on 240 ms idle-then-burst and
-/// ~25% behind Cubic on TCP-relayed 64 MiB downloads. Keeps `noq`'s default ACK cadence
-/// (which beat `ACK_ELICITING_THRESHOLD = 64` across 0%/5%/15% WAN loss) and 512 KiB initial
-/// window + 16 MiB stream / 32 MiB connection windows for high-BDP cross-border links.
-pub fn tuned_quic_config() -> QuicTransportConfig {
-    let mut cubic = CubicConfig::default();
-    cubic.initial_window(INITIAL_CONGESTION_WINDOW_BYTES);
-
+/// Uses upstream `iroh`/`noq` defaults for congestion control (`CubicConfig`) and
+/// flow-control windows, keeping only stream concurrency, datagram buffer sizing,
+/// and the 5 s keepalive / 30 s idle timeout required for relayed sessions.
+pub fn quic_transport_config() -> QuicTransportConfig {
     QuicTransportConfig::builder()
-        .stream_receive_window(VarInt::from_u32(STREAM_RECEIVE_WINDOW_BYTES))
-        .receive_window(VarInt::from_u32(CONNECTION_RECEIVE_WINDOW_BYTES))
-        .send_window(SEND_WINDOW_BYTES)
         .max_concurrent_bidi_streams(VarInt::from_u32(MAX_CONCURRENT_BIDI_STREAMS))
         .max_concurrent_uni_streams(VarInt::from_u32(MAX_CONCURRENT_UNI_STREAMS))
         .datagram_receive_buffer_size(Some(DATAGRAM_BUFFER_BYTES))
         .datagram_send_buffer_size(DATAGRAM_BUFFER_BYTES)
         .keep_alive_interval(KEEP_ALIVE_INTERVAL)
         .max_idle_timeout(Some(VarInt::from_u32(MAX_IDLE_TIMEOUT_MS).into()))
-        .congestion_controller_factory(Arc::new(cubic))
-        .enable_segmentation_offload(true)
         .build()
 }
 
@@ -262,7 +246,7 @@ pub async fn build_endpoint(
         .clear_address_lookup()
         .relay_mode(relay_mode)
         .ca_tls_config(relay_ca_tls_config())
-        .transport_config(tuned_quic_config());
+        .transport_config(quic_transport_config());
 
     if config.accept_inbound {
         builder = builder.alpns(vec![TUNNEL_V3_ALPN.to_vec()]);

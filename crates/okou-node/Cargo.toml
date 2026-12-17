@@ -24,7 +24,6 @@ hyper-util = { workspace = true, features = ["tokio"] }
 iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath", "platform-verifier"] }
 iroh-relay = { workspace = true, optional = true, features = ["server"] }
 libc = { workspace = true, features = ["std"] }
-noq-proto = { workspace = true }
 rcgen = { workspace = true, features = ["aws_lc_rs", "crypto"] }
 reqwest = { workspace = true, features = ["json", "rustls"] }
 rustls = { workspace = true, features = ["aws_lc_rs"] }
@@ -56,6 +55,7 @@ dev-relay = ["dep:iroh-relay"]
 
 [dev-dependencies]
 httpmock = { workspace = true }
+noq-proto = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
