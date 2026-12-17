@@ -193,6 +193,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
   },
+  [FeatureSwitchKey.PresentationTemplatePage]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Open Presentation templates as a full page above the composer. Clicking a template previews it; its hover Use button adds it to the message.",
+    enabled: false,
+    enabledUserHashes: ["4b458f22"],
+  },
   [FeatureSwitchKey.EnterprisePlanCard]: {
     maintainer: "ming@okou.ai",
     description: "Show the Enterprise plan and sales link in the plan chooser.",

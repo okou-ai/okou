@@ -1,25 +1,82 @@
 import type { ReactNode } from "react";
 import { Eye } from "lucide-react";
-import { cn, IconButton } from "@okouai/ui";
+import { Button, cn, IconButton } from "@okouai/ui";
 import { useTranslation } from "react-i18next";
 
-/** Keep preview and selection as sibling buttons, with separate hit targets. */
+/**
+ * The corner control appears with the pointer over the cover, or a keyboard
+ * focus inside it, on a surface tinted for the cover under it. A device with
+ * no hover keeps it shown.
+ */
+const CORNER_CONTROL =
+  "absolute top-2 right-2 z-20 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/suggestion:opacity-100 [@media(hover:hover)]:group-has-[:focus-visible]/suggestion:opacity-100";
+
+function cornerTone(previewTone: "light" | "dark" | undefined) {
+  return cn(
+    !previewTone &&
+      "bg-[rgb(0_0_0/0.45)] text-[#ffffff] hover:bg-[rgb(0_0_0/0.6)]",
+    previewTone && "border backdrop-blur-sm",
+    previewTone === "light" &&
+      "border-[rgb(40_48_82/0.25)] bg-[rgb(255_255_255/0.63)] text-[#21252f] hover:bg-[rgb(255_255_255/0.85)]",
+    previewTone === "dark" &&
+      "border-[rgb(255_255_255/0.36)] bg-[rgb(255_255_255/0.19)] text-[#ffffff] hover:bg-[rgb(255_255_255/0.3)]",
+  );
+}
+
+/**
+ * `Button`'s quiet variant darkens its label on hover; the label keeps the
+ * cover's ink instead.
+ */
+const USE_LABEL_HOVER = {
+  light: "hover:text-[#21252f]",
+  dark: "hover:text-[#ffffff]",
+  none: "hover:text-[#ffffff]",
+} as const;
+
+/**
+ * Keep the corner control and the card as sibling buttons, with separate hit
+ * targets. On a shelf the card selects and the corner previews; where the card
+ * itself opens the preview, the corner is the Use action instead.
+ */
 export function ComposerTemplateSuggestion({
   title,
   onPreview,
+  onUse,
   previewTone,
   children,
 }: {
   readonly title: string;
   readonly previewTone?: "light" | "dark" | undefined;
   readonly onPreview?: () => void;
+  readonly onUse?: () => void;
   readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
   return (
     <div className="group/tile group/suggestion relative min-w-0">
       {children}
-      {onPreview ? (
+      {onUse ? (
+        <Button
+          variant="quiet"
+          size="sm"
+          aria-label={t(
+            ($) => {
+              return $.chat.templates.useTemplate;
+            },
+            { title },
+          )}
+          className={cn(
+            CORNER_CONTROL,
+            cornerTone(previewTone),
+            USE_LABEL_HOVER[previewTone ?? "none"],
+          )}
+          onClick={onUse}
+        >
+          {t(($) => {
+            return $.chat.templates.use;
+          })}
+        </Button>
+      ) : onPreview ? (
         <IconButton
           aria-label={t(
             ($) => {
@@ -29,16 +86,7 @@ export function ComposerTemplateSuggestion({
           )}
           aria-haspopup="dialog"
           showTooltip
-          className={cn(
-            "absolute top-2 right-2 z-20 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/suggestion:opacity-100 [@media(hover:hover)]:group-has-[:focus-visible]/suggestion:opacity-100",
-            !previewTone &&
-              "bg-[rgb(0_0_0/0.45)] text-[#ffffff] hover:bg-[rgb(0_0_0/0.6)]",
-            previewTone && "border backdrop-blur-sm",
-            previewTone === "light" &&
-              "border-[rgb(40_48_82/0.25)] bg-[rgb(255_255_255/0.63)] text-[#21252f] hover:bg-[rgb(255_255_255/0.85)]",
-            previewTone === "dark" &&
-              "border-[rgb(255_255_255/0.36)] bg-[rgb(255_255_255/0.19)] text-[#ffffff] hover:bg-[rgb(255_255_255/0.3)]",
-          )}
+          className={cn(CORNER_CONTROL, cornerTone(previewTone))}
           onClick={onPreview}
         >
           <Eye size={18} aria-hidden />

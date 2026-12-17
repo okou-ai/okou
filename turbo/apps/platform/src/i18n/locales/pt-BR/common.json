@@ -2721,7 +2721,9 @@
       "previewTemplate": "Visualizar template {{title}}",
       "removeTemplate": "Remover template {{title}}",
       "removeWebsite": "Remover template de site {{title}}",
-      "removeWorkflow": "Remover template de fluxo de trabalho {{title}}"
+      "removeWorkflow": "Remover template de fluxo de trabalho {{title}}",
+      "use": "Usar",
+      "useTemplate": "Usar o template {{title}}"
     },
     "thread": {
       "ariaLabel": "Conversa",

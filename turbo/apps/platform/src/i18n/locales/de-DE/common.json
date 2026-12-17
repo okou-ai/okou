@@ -2677,7 +2677,9 @@
       "previewTemplate": "Vorschauvorlage {{title}}",
       "removeTemplate": "Vorlage {{title}} entfernen",
       "removeWebsite": "Website-Vorlage {{title}} entfernen",
-      "removeWorkflow": "Workflow-Vorlage {{title}} entfernen"
+      "removeWorkflow": "Workflow-Vorlage {{title}} entfernen",
+      "use": "Verwenden",
+      "useTemplate": "Vorlage {{title}} verwenden"
     },
     "thread": {
       "ariaLabel": "Chat-Thread",

@@ -2677,7 +2677,9 @@
       "previewTemplate": "पूर्वावलोकन टेम्पलेट {{title}}",
       "removeTemplate": "टेम्प्लेट {{title}} हटाएँ",
       "removeWebsite": "वेबसाइट टेम्पलेट {{title}} हटाएँ",
-      "removeWorkflow": "वर्कफ़्लो टेम्पलेट {{title}} हटाएँ"
+      "removeWorkflow": "वर्कफ़्लो टेम्पलेट {{title}} हटाएँ",
+      "use": "उपयोग करें",
+      "useTemplate": "टेम्पलेट {{title}} का उपयोग करें"
     },
     "thread": {
       "ariaLabel": "चैट थ्रेड",

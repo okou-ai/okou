@@ -41,6 +41,7 @@ export enum FeatureSwitchKey {
   SlashActions = "slashActions",
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
+  PresentationTemplatePage = "presentationTemplatePage",
   EnterprisePlanCard = "enterprisePlanCard",
   AuditPermissions = "auditPermissions",
   ToolsSettingsCards = "toolsSettingsCards",
