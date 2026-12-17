@@ -99,7 +99,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
             relayToken: "okr1.cli-payload.sig",
             directAddrs: ["192.168.1.50:51820"],
           },
-          localBridges: [],
         });
       }),
       http.post(TICKETS_URL, () => {
@@ -198,7 +197,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
             relayUrls: ["https://relay.okou.ai"],
             directAddrs: [],
           },
-          localBridges: [],
         });
       }),
       http.post(TICKETS_URL, () => {
@@ -256,7 +254,6 @@ describe("CLI Tunnel v3 native QUIC and zero V3->V2 fallback", () => {
               relayToken: "okr1.sandbox-payload.sig",
               directAddrs: ["127.0.0.1:41234"],
             },
-            localBridges: [],
           },
         });
       }),

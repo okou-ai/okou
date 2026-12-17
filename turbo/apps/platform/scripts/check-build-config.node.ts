@@ -403,10 +403,10 @@ await test("workers, Pandoc, and locale bundles stay on the app origin", async (
     runtime: 'location.origin + "/okou-app/assets/pandoc-AbCd1234.wasm"',
   });
   assert.deepEqual(
-    renderBuiltUrl("assets/okou_tunnel_wasm_bg-AbCd1234.wasm.gz", context),
+    renderBuiltUrl("assets/okou_tunnel_wasm_bg.wasm-AbCd1234.gz", context),
     {
       runtime:
-        'location.origin + "/okou-app/assets/okou_tunnel_wasm_bg-AbCd1234.wasm.gz"',
+        'location.origin + "/okou-app/assets/okou_tunnel_wasm_bg.wasm-AbCd1234.gz"',
     },
   );
   for (const filename of [

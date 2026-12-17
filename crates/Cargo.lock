@@ -2579,12 +2579,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "httlib-huffman"
-version = "0.3.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a9fcbcc408c5526c3ab80d534e5c86e7967c1fb7aa0a8c76abd1edc27deb877"
-
-[[package]]
 name = "http"
 version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4024,12 +4018,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "octets"
-version = "0.3.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4d59d30d3ad7f7e1c9a66e51c9cb71ae1c794b28ffe7053fd785defb0d180069"
-
-[[package]]
 name = "oid-registry"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4075,7 +4063,6 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "sigstore-verify",
- "subtle",
  "sysinfo",
  "tempfile",
  "thiserror 2.0.21",
@@ -4088,7 +4075,6 @@ dependencies = [
  "uuid",
  "vt100",
  "webrtc",
- "wtransport",
  "yamux",
  "zeroize",
 ]
@@ -8094,42 +8080,6 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
-]
-
-[[package]]
-name = "wtransport"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b4273ce3157a3262a68665f8d3f20a0ac0c5b8a69ffd67f05ae986832ebec036"
-dependencies = [
- "bytes",
- "pem 3.0.6",
- "quinn",
- "rcgen 0.14.12",
- "rustls",
- "rustls-native-certs",
- "rustls-pki-types",
- "sha2 0.11.3",
- "socket2 0.6.7",
- "thiserror 2.0.21",
- "time",
- "tokio",
- "tracing",
- "url",
- "wtransport-proto",
- "x509-parser 0.18.1",
-]
-
-[[package]]
-name = "wtransport-proto"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aad9059572c7dbd6901ccef37f3b7321678cd708dcf58a64b1921dbeab7bfede"
-dependencies = [
- "httlib-huffman",
- "octets",
- "thiserror 2.0.21",
- "url",
 ]
 
 [[package]]

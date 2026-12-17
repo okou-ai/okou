@@ -12,7 +12,6 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
 use crate::directories::DirectoryBrowser;
-use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
 use crate::node::iroh::endpoint::{
     IrohEndpointConfig, apply_relay_urls, build_endpoint, is_home_relay_connected,
@@ -36,7 +35,7 @@ pub struct NodeCommandOptions {
     pub home: PathBuf,
     /// Optional Okou Desktop installation ID used to sign Tunnel v3 endpoint proofs.
     pub installation_id: Option<String>,
-    /// Tunnel v3 (`iroh` QUIC + local `127.0.0.1` bridge) configuration; default OFF.
+    /// Tunnel v3 (`iroh` QUIC) configuration; default OFF.
     pub iroh: NodeIrohOptions,
     /// Development/interop only: fixed node ID instead of the Desktop-configured host ID.
     pub dev_node_id: Option<String>,
@@ -87,7 +86,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Desktop,
         desktop_version: Some(options.app_version.clone()),
-        keys: keys.clone(),
+        keys,
         directories: Arc::new(DirectoryBrowser::new(options.home.clone())),
         node_id: options.dev_node_id.clone(),
     });
@@ -99,7 +98,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         relay_token: Option<String>,
         relay_only: bool,
         server: IrohServerHandle,
-        bridge: Option<LocalBridge>,
         shutdown: CancellationToken,
         relay_watch_task: tokio::task::JoinHandle<()>,
         relay_failure_rx: tokio::sync::mpsc::Receiver<String>,
@@ -148,9 +146,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             .await?;
             let new_server = spawn_server(new_ep.clone(), ctx.clone(), self.shutdown.clone());
             let old_server = std::mem::replace(&mut self.server, new_server);
-            if let Some(bridge) = &self.bridge {
-                bridge.update_endpoint(new_ep.clone());
-            }
             self.relay_watch_task.abort();
             let old_ep = std::mem::replace(&mut self.endpoint, new_ep.clone());
             old_server.shutdown().await;
@@ -167,9 +162,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         async fn shutdown(self) {
             self.shutdown.cancel();
             self.relay_watch_task.abort();
-            if let Some(bridge) = self.bridge {
-                bridge.shutdown().await;
-            }
             self.server.shutdown().await;
             let _ = tokio::time::timeout(Duration::from_secs(2), self.endpoint.close()).await;
         }
@@ -197,34 +189,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
         let shutdown = CancellationToken::new();
         let server = spawn_server(endpoint.clone(), ctx.clone(), shutdown.clone());
-        let bridge = if options.iroh.enable_bridge {
-            let bridge_cfg = BridgeConfig {
-                extra_allowed_origins: options.iroh.bridge_origins.clone(),
-                ..Default::default()
-            };
-            match LocalBridge::start(
-                identity.clone(),
-                endpoint.clone(),
-                keys,
-                bridge_cfg,
-                shutdown.clone(),
-            )
-            .await
-            {
-                Ok(bridge) => Some(bridge),
-                Err(err) => {
-                    shutdown.cancel();
-                    server.shutdown().await;
-                    endpoint.close().await;
-                    ctx.shutdown();
-                    return Err(format!(
-                        "Failed to start desktop local 127.0.0.1 Tunnel v3 bridge: {err}"
-                    ));
-                }
-            }
-        } else {
-            None
-        };
 
         let (relay_watch_task, relay_failure_rx) =
             spawn_relay_watcher(endpoint.clone(), shutdown.clone());
@@ -235,7 +199,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             relay_token: None,
             relay_only: options.iroh.relay_only,
             server,
-            bridge,
             shutdown,
             relay_watch_task,
             relay_failure_rx,
@@ -274,23 +237,9 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     stdout.flush().await.map_err(|err| err.to_string())?;
 
     let mut installation_id = options.installation_id.clone();
-    let mut bridge_rx = iroh_runtime
-        .as_ref()
-        .and_then(|rt| rt.bridge.as_ref().map(LocalBridge::subscribe_descriptor));
 
-    let emit_iroh_transport = |rt: &DesktopIrohRuntime,
-                               install_id: &str,
-                               rx: Option<
-        &tokio::sync::watch::Receiver<crate::node::iroh::identity::SignedBridgeDescriptor>,
-    >| {
-        let bridge_desc = rx.map(|watch| watch.borrow().clone());
-        let reg = build_iroh_registration(
-            &rt.identity,
-            install_id,
-            &rt.endpoint,
-            &rt.relay_urls,
-            bridge_desc,
-        );
+    let emit_iroh_transport = |rt: &DesktopIrohRuntime, install_id: &str| {
+        let reg = build_iroh_registration(&rt.identity, install_id, &rt.endpoint, &rt.relay_urls);
         serde_json::json!({
             "type": "irohTransport",
             "irohTransport": reg,
@@ -298,7 +247,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     };
 
     if let (Some(rt), Some(install_id)) = (&iroh_runtime, installation_id.as_deref()) {
-        let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+        let msg = emit_iroh_transport(rt, install_id);
         stdout
             .write_all(format!("{msg}\n").as_bytes())
             .await
@@ -320,7 +269,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
         let line = tokio::select! {
             _ = proof_refresh.tick(), if iroh_runtime.is_some() && installation_id.is_some() => {
                 if let (Some(rt), Some(install_id)) = (&iroh_runtime, installation_id.as_deref()) {
-                    let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+                    let msg = emit_iroh_transport(rt, install_id);
                     stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
                     stdout.flush().await.map_err(|e| e.to_string())?;
                 }
@@ -352,21 +301,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                         spawn_relay_watcher(rt.endpoint.clone(), rt.shutdown.clone());
                     rt.relay_watch_task = watch_task;
                     rt.relay_failure_rx = failure_rx;
-                }
-                continue;
-            }
-            rotated = async {
-                match &mut bridge_rx {
-                    Some(rx) => rx.changed().await.is_ok(),
-                    None => std::future::pending().await,
-                }
-            } => {
-                if rotated
-                    && let (Some(rt), Some(install_id)) = (&iroh_runtime, installation_id.as_deref())
-                {
-                    let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
-                    stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
-                    stdout.flush().await.map_err(|e| e.to_string())?;
                 }
                 continue;
             }
@@ -519,7 +453,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     && let (Some(rt), Some(install_id)) =
                         (&iroh_runtime, installation_id.as_deref())
                 {
-                    let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+                    let msg = emit_iroh_transport(rt, install_id);
                     stdout
                         .write_all(format!("{msg}\n").as_bytes())
                         .await
@@ -529,7 +463,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             }
             ControlMessage::RefreshIrohTransport => {
                 if let (Some(rt), Some(install_id)) = (&iroh_runtime, installation_id.as_deref()) {
-                    let msg = emit_iroh_transport(rt, install_id, bridge_rx.as_ref());
+                    let msg = emit_iroh_transport(rt, install_id);
                     stdout
                         .write_all(format!("{msg}\n").as_bytes())
                         .await

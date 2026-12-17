@@ -1,174 +1,8 @@
 import { decodeJson } from "../frames";
 import type { NodeTunnelStream, StreamChannel } from "../session";
 
-/** 9-byte binary mux header: `[type: u8][streamId: u32 BE][length: u32 BE]`. */
-export const MUX_HEADER_LEN = 9;
-export const MAX_MUX_PAYLOAD = 256 * 1024;
-export const INITIAL_STREAM_WINDOW = 1024 * 1024;
-export const WINDOW_REFILL_THRESHOLD = 256 * 1024;
-
-export const MuxFrameType = {
-  OPEN: 1,
-  DATA: 2,
-  FIN: 3,
-  RESET: 4,
-  WINDOW: 5,
-  DGRAM: 6,
-} as const;
-
-export type MuxFrame =
-  | { readonly type: typeof MuxFrameType.OPEN; readonly streamId: number }
-  | {
-      readonly type: typeof MuxFrameType.DATA;
-      readonly streamId: number;
-      readonly payload: Uint8Array;
-    }
-  | { readonly type: typeof MuxFrameType.FIN; readonly streamId: number }
-  | {
-      readonly type: typeof MuxFrameType.RESET;
-      readonly streamId: number;
-      readonly reason: string;
-    }
-  | {
-      readonly type: typeof MuxFrameType.WINDOW;
-      readonly streamId: number;
-      readonly credit: number;
-    }
-  | {
-      readonly type: typeof MuxFrameType.DGRAM;
-      readonly payload: Uint8Array;
-    };
-
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
 const MAX_HEADER_BYTES = 64 * 1024;
-
-export function encodeMuxFrame(frame: MuxFrame): Uint8Array<ArrayBuffer> {
-  switch (frame.type) {
-    case MuxFrameType.OPEN:
-    case MuxFrameType.FIN: {
-      const buffer = new ArrayBuffer(MUX_HEADER_LEN);
-      const view = new DataView(buffer);
-      view.setUint8(0, frame.type);
-      view.setUint32(1, frame.streamId, false);
-      view.setUint32(5, 0, false);
-      return new Uint8Array(buffer);
-    }
-    case MuxFrameType.DATA: {
-      if (frame.payload.byteLength > MAX_MUX_PAYLOAD) {
-        throw new Error(`Mux DATA payload exceeds ${MAX_MUX_PAYLOAD} bytes`);
-      }
-      const buffer = new ArrayBuffer(MUX_HEADER_LEN + frame.payload.byteLength);
-      const view = new DataView(buffer);
-      view.setUint8(0, MuxFrameType.DATA);
-      view.setUint32(1, frame.streamId, false);
-      view.setUint32(5, frame.payload.byteLength, false);
-      const out = new Uint8Array(buffer);
-      out.set(frame.payload, MUX_HEADER_LEN);
-      return out;
-    }
-    case MuxFrameType.RESET: {
-      const reasonBytes = encoder.encode(frame.reason).subarray(0, 1024);
-      const buffer = new ArrayBuffer(MUX_HEADER_LEN + reasonBytes.byteLength);
-      const view = new DataView(buffer);
-      view.setUint8(0, MuxFrameType.RESET);
-      view.setUint32(1, frame.streamId, false);
-      view.setUint32(5, reasonBytes.byteLength, false);
-      const out = new Uint8Array(buffer);
-      out.set(reasonBytes, MUX_HEADER_LEN);
-      return out;
-    }
-    case MuxFrameType.WINDOW: {
-      const buffer = new ArrayBuffer(MUX_HEADER_LEN + 4);
-      const view = new DataView(buffer);
-      view.setUint8(0, MuxFrameType.WINDOW);
-      view.setUint32(1, frame.streamId, false);
-      view.setUint32(5, 4, false);
-      view.setUint32(MUX_HEADER_LEN, frame.credit >>> 0, false);
-      return new Uint8Array(buffer);
-    }
-    case MuxFrameType.DGRAM: {
-      if (frame.payload.byteLength > MAX_MUX_PAYLOAD) {
-        throw new Error(`Mux DGRAM payload exceeds ${MAX_MUX_PAYLOAD} bytes`);
-      }
-      const buffer = new ArrayBuffer(MUX_HEADER_LEN + frame.payload.byteLength);
-      const view = new DataView(buffer);
-      view.setUint8(0, MuxFrameType.DGRAM);
-      view.setUint32(1, 0, false);
-      view.setUint32(5, frame.payload.byteLength, false);
-      const out = new Uint8Array(buffer);
-      out.set(frame.payload, MUX_HEADER_LEN);
-      return out;
-    }
-  }
-}
-
-export function decodeMuxFrame(bytes: Uint8Array): MuxFrame {
-  if (bytes.byteLength < MUX_HEADER_LEN) {
-    throw new Error("Truncated mux frame header");
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const frameType = view.getUint8(0);
-  const streamId = view.getUint32(1, false);
-  const payloadLen = view.getUint32(5, false);
-  if (payloadLen > MAX_MUX_PAYLOAD) {
-    throw new Error(`Mux frame payload length ${payloadLen} exceeds limit`);
-  }
-  if (bytes.byteLength !== MUX_HEADER_LEN + payloadLen) {
-    throw new Error("Mux frame length mismatch");
-  }
-  const payload = bytes.subarray(MUX_HEADER_LEN);
-  switch (frameType) {
-    case MuxFrameType.OPEN: {
-      if (streamId === 0 || payloadLen !== 0) {
-        throw new Error("Invalid OPEN mux frame");
-      }
-      return { type: MuxFrameType.OPEN, streamId };
-    }
-    case MuxFrameType.DATA: {
-      if (streamId === 0) {
-        throw new Error("Invalid DATA mux frame streamId");
-      }
-      return { type: MuxFrameType.DATA, streamId, payload };
-    }
-    case MuxFrameType.FIN: {
-      if (streamId === 0 || payloadLen !== 0) {
-        throw new Error("Invalid FIN mux frame");
-      }
-      return { type: MuxFrameType.FIN, streamId };
-    }
-    case MuxFrameType.RESET: {
-      if (streamId === 0) {
-        throw new Error("Invalid RESET mux frame streamId");
-      }
-      return {
-        type: MuxFrameType.RESET,
-        streamId,
-        reason: decoder.decode(payload),
-      };
-    }
-    case MuxFrameType.WINDOW: {
-      if (streamId === 0 || payloadLen !== 4) {
-        throw new Error("Invalid WINDOW mux frame");
-      }
-      const credit = new DataView(
-        payload.buffer,
-        payload.byteOffset,
-        payload.byteLength,
-      ).getUint32(0, false);
-      return { type: MuxFrameType.WINDOW, streamId, credit };
-    }
-    case MuxFrameType.DGRAM: {
-      if (streamId !== 0) {
-        throw new Error("Invalid DGRAM mux frame streamId");
-      }
-      return { type: MuxFrameType.DGRAM, payload };
-    }
-    default: {
-      throw new Error(`Unknown mux frame type ${frameType}`);
-    }
-  }
-}
 
 export interface ByteDuplexStream {
   readonly readable: ReadableStream<Uint8Array>;
@@ -178,9 +12,9 @@ export interface ByteDuplexStream {
 }
 
 /**
- * Wraps any Web `ReadableStream`/`WritableStream` byte duplex (e.g. a native
- * WebTransport bidirectional stream or a 9-byte muxed WebSocket stream) as a
- * tunnel `StreamChannel` with 4-byte length-prefixed JSON header framing.
+ * Wraps any Web `ReadableStream`/`WritableStream` byte duplex (e.g. an
+ * `iroh-wasm` QUIC bidirectional stream) as a tunnel `StreamChannel` with
+ * 4-byte length-prefixed JSON header framing.
  */
 export class ByteStreamChannel implements StreamChannel {
   private readonly reader: ReadableStreamDefaultReader<Uint8Array>;

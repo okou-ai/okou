@@ -13,10 +13,8 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 const ENDPOINT_PROOF_DOMAIN: &str = "okou-iroh-endpoint-proof-v3";
-const BRIDGE_DESCRIPTOR_DOMAIN: &str = "okou-bridge-descriptor-v3";
-const WS_CHALLENGE_DOMAIN: &str = "okou-bridge-challenge-v3";
 
-/// Persistent Ed25519 identity backing an `iroh::Endpoint` and local bridge proofs.
+/// Persistent Ed25519 identity backing an `iroh::Endpoint`.
 #[derive(Clone)]
 pub struct IrohIdentity {
     secret: SecretKey,
@@ -129,56 +127,6 @@ impl IrohIdentity {
         let sig = self.secret.sign(message.as_bytes());
         URL_SAFE_NO_PAD.encode(sig.to_bytes())
     }
-
-    /// Signs a local bridge descriptor so both the API and browser can authenticate ports and cert hash.
-    pub fn sign_bridge_descriptor(
-        &self,
-        unsigned: &UnsignedBridgeDescriptor,
-    ) -> SignedBridgeDescriptor {
-        let endpoint_id = self.endpoint_id_hex();
-        let message = bridge_descriptor_message(
-            &endpoint_id,
-            unsigned.wt_port,
-            unsigned.ws_port,
-            &unsigned.wt_cert_sha256,
-            unsigned.wt_cert_exp,
-        );
-        let sig = self.secret.sign(message.as_bytes());
-        SignedBridgeDescriptor {
-            wt_port: unsigned.wt_port,
-            ws_port: unsigned.ws_port,
-            wt_cert_sha256: unsigned.wt_cert_sha256.clone(),
-            wt_cert_exp: unsigned.wt_cert_exp,
-            bridge_sig: URL_SAFE_NO_PAD.encode(sig.to_bytes()),
-        }
-    }
-
-    /// Signs a WebSocket local bridge challenge before the browser transmits `bridgeToken`.
-    pub fn sign_ws_challenge(&self, ws_port: u16, origin: &str, nonce: &str) -> String {
-        let message = ws_challenge_message(&self.endpoint_id_hex(), ws_port, origin, nonce);
-        let sig = self.secret.sign(message.as_bytes());
-        URL_SAFE_NO_PAD.encode(sig.to_bytes())
-    }
-}
-
-/// Unsigned local bridge ports and WebTransport certificate digest.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnsignedBridgeDescriptor {
-    pub wt_port: u16,
-    pub ws_port: u16,
-    pub wt_cert_sha256: String,
-    pub wt_cert_exp: u64,
-}
-
-/// Signed local bridge descriptor published in `irohTransport.localBridge`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SignedBridgeDescriptor {
-    pub wt_port: u16,
-    pub ws_port: u16,
-    pub wt_cert_sha256: String,
-    pub wt_cert_exp: u64,
-    pub bridge_sig: String,
 }
 
 /// Transport registration payload sent to Okou API on host register/heartbeat/state.
@@ -192,31 +140,11 @@ pub struct IrohTransportRegistration {
     pub relay_urls: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub direct_addrs: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub local_bridge: Option<SignedBridgeDescriptor>,
 }
 
 /// Canonical message for host endpoint proof-of-possession.
 pub fn endpoint_proof_message(installation_id: &str, endpoint_id: &str, timestamp: u64) -> String {
     format!("{ENDPOINT_PROOF_DOMAIN}\n{installation_id}\n{endpoint_id}\n{timestamp}")
-}
-
-/// Canonical message for local bridge descriptor authentication.
-pub fn bridge_descriptor_message(
-    endpoint_id: &str,
-    wt_port: u16,
-    ws_port: u16,
-    wt_cert_sha256: &str,
-    wt_cert_exp: u64,
-) -> String {
-    format!(
-        "{BRIDGE_DESCRIPTOR_DOMAIN}\n{endpoint_id}\n{wt_port}\n{ws_port}\n{wt_cert_sha256}\n{wt_cert_exp}"
-    )
-}
-
-/// Canonical message for WS local bridge Ed25519 challenge-response.
-pub fn ws_challenge_message(endpoint_id: &str, ws_port: u16, origin: &str, nonce: &str) -> String {
-    format!("{WS_CHALLENGE_DOMAIN}\n{endpoint_id}\n{ws_port}\n{origin}\n{nonce}")
 }
 
 /// Verifies a registration `endpointProof` signature against `endpoint_id`.
@@ -228,30 +156,6 @@ pub fn verify_endpoint_proof(
 ) -> bool {
     let message = endpoint_proof_message(installation_id, endpoint_id, timestamp);
     verify_ed25519(endpoint_id, message.as_bytes(), proof_b64)
-}
-
-/// Verifies a `SignedBridgeDescriptor` signature against `endpoint_id`.
-pub fn verify_bridge_descriptor(endpoint_id: &str, descriptor: &SignedBridgeDescriptor) -> bool {
-    let message = bridge_descriptor_message(
-        endpoint_id,
-        descriptor.wt_port,
-        descriptor.ws_port,
-        &descriptor.wt_cert_sha256,
-        descriptor.wt_cert_exp,
-    );
-    verify_ed25519(endpoint_id, message.as_bytes(), &descriptor.bridge_sig)
-}
-
-/// Verifies a WS bridge challenge proof signature against `endpoint_id`.
-pub fn verify_ws_challenge(
-    endpoint_id: &str,
-    ws_port: u16,
-    origin: &str,
-    nonce: &str,
-    sig_b64: &str,
-) -> bool {
-    let message = ws_challenge_message(endpoint_id, ws_port, origin, nonce);
-    verify_ed25519(endpoint_id, message.as_bytes(), sig_b64)
 }
 
 fn verify_ed25519(endpoint_id_hex: &str, message: &[u8], sig_b64: &str) -> bool {
@@ -347,33 +251,6 @@ mod tests {
             "inst-1",
             1_700_000_000,
             &proof
-        ));
-
-        let signed = id.sign_bridge_descriptor(&UnsignedBridgeDescriptor {
-            wt_port: 44321,
-            ws_port: 44322,
-            wt_cert_sha256: "abc123".into(),
-            wt_cert_exp: 1_700_864_000,
-        });
-        assert!(verify_bridge_descriptor(&eid, &signed));
-        let mut tampered = signed.clone();
-        tampered.ws_port = 44323;
-        assert!(!verify_bridge_descriptor(&eid, &tampered));
-
-        let ws_sig = id.sign_ws_challenge(44322, "https://app.okou.ai", "nonce-123");
-        assert!(verify_ws_challenge(
-            &eid,
-            44322,
-            "https://app.okou.ai",
-            "nonce-123",
-            &ws_sig
-        ));
-        assert!(!verify_ws_challenge(
-            &eid,
-            44322,
-            "https://evil.example",
-            "nonce-123",
-            &ws_sig
         ));
     }
 }

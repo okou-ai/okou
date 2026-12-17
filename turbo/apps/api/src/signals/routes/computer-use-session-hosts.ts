@@ -92,7 +92,7 @@ const invalidIrohTransport = Object.freeze({
   body: {
     error: {
       code: "INVALID_IROH_TRANSPORT",
-      message: "Invalid iroh endpoint proof or local bridge signature",
+      message: "Invalid iroh endpoint proof or relay URL",
     },
   },
 });

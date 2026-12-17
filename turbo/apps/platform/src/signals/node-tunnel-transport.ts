@@ -405,8 +405,8 @@ export const setPureBrowserIrohDialer$ = command(
  * Establishes or renews a Tunnel v3 Control session.
  *
  * Strictly fail-closed (Red Line 2): once a host advertises Tunnel v3, any
- * connectV3 API error, unreachable local bridge, or pure-browser iroh-wasm
- * failure throws rather than falling back to Tunnel v2.
+ * connectV3 API error or pure-browser iroh-wasm failure throws rather than
+ * falling back to Tunnel v2.
  */
 async function acquireControlV3(params: {
   readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
@@ -471,7 +471,7 @@ async function acquireControlV3(params: {
     connected.session.close("Control negotiation failed");
     throw new Error("Expected a Control session");
   }
-  const direct = connected.bridgeInfo?.path === "direct";
+  const direct = connected.session.welcome.transportPath === "direct";
   captureNodeSession(
     direct,
     direct ? "grant" : "relay",

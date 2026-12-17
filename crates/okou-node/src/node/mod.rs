@@ -1,7 +1,6 @@
 //! Resident node services over WebRTC and Pipe.
 //! Contract: `docs/node-tunnel-protocol.md`.
 
-pub mod bridge;
 pub(crate) mod carrier;
 pub mod context;
 pub mod control;

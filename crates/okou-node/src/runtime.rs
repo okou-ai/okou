@@ -12,16 +12,13 @@ use crate::config::{NODE_VERSION, os_version_string};
 use crate::directories::DirectoryBrowser;
 use crate::instance::{Identity, Instance, RunningNode};
 use crate::node::NODE_TUNNEL_CAPABILITY;
-use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::iroh::NODE_TUNNEL_V3_CAPABILITY;
 use crate::node::iroh::endpoint::{
     IrohEndpointConfig, apply_relay_urls, build_endpoint, endpoint_direct_addrs,
     ordered_host_relay_urls, wait_home_relay_disconnected, wait_relay_online,
 };
-use crate::node::iroh::identity::{
-    IrohIdentity, IrohTransportRegistration, SignedBridgeDescriptor,
-};
+use crate::node::iroh::identity::{IrohIdentity, IrohTransportRegistration};
 use crate::node::iroh::server::spawn_server;
 use crate::node::ticket::{TicketKeys, now_unix};
 use crate::node::wake::WakeDispatcher;
@@ -30,16 +27,14 @@ const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
 
-/// Runtime configuration for Okou Tunnel v3 (`iroh` QUIC + local `127.0.0.1` bridge).
+/// Runtime configuration for Okou Tunnel v3 (`iroh` QUIC).
 ///
 /// Disabled by default (`enabled = false`); opt in via `--enable-tunnel-v3` or `OKOU_TUNNEL_V3=1`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct NodeIrohOptions {
     pub enabled: bool,
     pub relay_urls: Vec<String>,
     pub relay_only: bool,
-    pub bridge_origins: Vec<String>,
-    pub enable_bridge: bool,
 }
 
 impl NodeIrohOptions {
@@ -48,18 +43,6 @@ impl NodeIrohOptions {
         std::env::var("OKOU_TUNNEL_V3")
             .ok()
             .is_some_and(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true"))
-    }
-}
-
-impl Default for NodeIrohOptions {
-    fn default() -> Self {
-        Self {
-            enabled: false,
-            relay_urls: Vec::new(),
-            relay_only: false,
-            bridge_origins: Vec::new(),
-            enable_bridge: true,
-        }
     }
 }
 
@@ -112,7 +95,7 @@ pub async fn run_node_service(
     let node = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Standalone,
         desktop_version: None,
-        keys: ticket_keys.clone(),
+        keys: ticket_keys,
         directories: directories.clone(),
         node_id: None,
     });
@@ -122,7 +105,6 @@ pub async fn run_node_service(
         endpoint_tx: tokio::sync::watch::Sender<iroh::Endpoint>,
         relay_urls: Arc<tokio::sync::Mutex<Vec<String>>>,
         server: Arc<tokio::sync::Mutex<Option<crate::node::iroh::server::IrohServerHandle>>>,
-        bridge: Option<LocalBridge>,
         relay_only: bool,
         shutdown: CancellationToken,
     }
@@ -135,9 +117,6 @@ pub async fn run_node_service(
         async fn shutdown(self) {
             self.shutdown.cancel();
             let endpoint = self.endpoint_tx.borrow().clone();
-            if let Some(bridge) = self.bridge {
-                bridge.shutdown().await;
-            }
             if let Some(server) = self.server.lock().await.take() {
                 server.shutdown().await;
             }
@@ -172,43 +151,12 @@ pub async fn run_node_service(
         let iroh_shutdown = shutdown.child_token();
         let iroh_server = spawn_server(iroh_endpoint.clone(), node.clone(), iroh_shutdown.clone());
 
-        let local_bridge = if options.iroh.enable_bridge {
-            let bridge_cfg = BridgeConfig {
-                extra_allowed_origins: options.iroh.bridge_origins.clone(),
-                ..Default::default()
-            };
-            match LocalBridge::start(
-                iroh_identity.clone(),
-                iroh_endpoint.clone(),
-                ticket_keys,
-                bridge_cfg,
-                iroh_shutdown.clone(),
-            )
-            .await
-            {
-                Ok(bridge) => Some(bridge),
-                Err(err) => {
-                    // Fail closed: never silently degrade a V3 host without its local bridge.
-                    iroh_shutdown.cancel();
-                    iroh_server.shutdown().await;
-                    iroh_endpoint.close().await;
-                    node.shutdown();
-                    return Err(format!(
-                        "Failed to start local 127.0.0.1 Tunnel v3 bridge: {err}"
-                    ));
-                }
-            }
-        } else {
-            None
-        };
-
         let (endpoint_tx, _) = tokio::sync::watch::channel(iroh_endpoint);
         Some(ActiveIrohRuntime {
             identity: iroh_identity,
             endpoint_tx,
             relay_urls: Arc::new(tokio::sync::Mutex::new(iroh_relay_urls)),
             server: Arc::new(tokio::sync::Mutex::new(Some(iroh_server))),
-            bridge: local_bridge,
             relay_only: options.iroh.relay_only,
             shutdown: iroh_shutdown,
         })
@@ -261,20 +209,13 @@ pub async fn run_node_service(
         &api,
         || {
             let iroh_transport = iroh_runtime.as_ref().map(|rt| {
-                let bridge_desc = rt.bridge.as_ref().map(LocalBridge::signed_descriptor);
                 let ep = rt.current_endpoint();
                 let relays = rt
                     .relay_urls
                     .try_lock()
                     .map(|guard| guard.clone())
                     .unwrap_or_default();
-                build_iroh_registration(
-                    &rt.identity,
-                    &options.installation_id,
-                    &ep,
-                    &relays,
-                    bridge_desc,
-                )
+                build_iroh_registration(&rt.identity, &options.installation_id, &ep, &relays)
             });
             HostRegisterBody {
                 installation_id: options.installation_id.clone(),
@@ -354,13 +295,11 @@ pub async fn run_node_service(
                 };
                 if let Some(relays) = updated_relays {
                     let _ = wait_relay_online(&endpoint, Duration::from_secs(3)).await;
-                    let bridge_desc = rt.bridge.as_ref().map(LocalBridge::signed_descriptor);
                     let updated_transport = build_iroh_registration(
                         &rt.identity,
                         &options.installation_id,
                         &endpoint,
                         &relays,
-                        bridge_desc,
                     );
                     let mut state_caps = capabilities.clone();
                     state_caps.push("node.rendezvous.v1".into());
@@ -416,9 +355,6 @@ pub async fn run_node_service(
         })
     });
 
-    let mut bridge_rx = iroh_runtime
-        .as_ref()
-        .and_then(|rt| rt.bridge.as_ref().map(LocalBridge::subscribe_descriptor));
     let relay_recovery_task = iroh_runtime.as_ref().map(|rt| {
         let api = api.clone();
         let node = node.clone();
@@ -435,8 +371,6 @@ pub async fn run_node_service(
         let mut endpoint_rx = rt.endpoint_tx.subscribe();
         let relay_urls = rt.relay_urls.clone();
         let server_slot = rt.server.clone();
-        let bridge_ep_tx = rt.bridge.as_ref().map(LocalBridge::endpoint_updater);
-        let bridge_desc_rx = rt.bridge.as_ref().map(LocalBridge::subscribe_descriptor);
         let relay_only = rt.relay_only;
         let iroh_shutdown = rt.shutdown.clone();
 
@@ -464,7 +398,6 @@ pub async fn run_node_service(
                 let mut state_caps = capabilities.clone();
                 state_caps.push("node.rendezvous.v1".into());
                 let current_relays = relay_urls.lock().await.clone();
-                let bridge_desc = bridge_desc_rx.as_ref().map(|rx| rx.borrow().clone());
                 let refresh_body = HostRuntimeBody {
                     installation_id: installation_id.clone(),
                     connection_generation: generation,
@@ -478,7 +411,6 @@ pub async fn run_node_service(
                         &installation_id,
                         &current_ep,
                         &current_relays,
-                        bridge_desc.clone(),
                     )),
                 };
                 let refreshed = match api.publish_state(&host_id, &refresh_body).await {
@@ -549,9 +481,6 @@ pub async fn run_node_service(
                 let new_server = spawn_server(new_ep.clone(), node.clone(), iroh_shutdown.clone());
                 let old_server = server_slot.lock().await.replace(new_server);
                 endpoint_tx.send_replace(new_ep.clone());
-                if let Some(bridge_tx) = &bridge_ep_tx {
-                    bridge_tx.send_replace(new_ep.clone());
-                }
                 *relay_urls.lock().await = next_relays.clone();
                 if let Some(old_server) = old_server {
                     old_server.shutdown().await;
@@ -574,7 +503,6 @@ pub async fn run_node_service(
                             &installation_id,
                             &new_ep,
                             &next_relays,
-                            bridge_desc,
                         )),
                     };
                     if let Err(err) = api.publish_state(&host_id, &updated_body).await {
@@ -597,7 +525,8 @@ pub async fn run_node_service(
             }
         })
     });
-    let state_task = if cfg!(target_os = "macos") || bridge_rx.is_some() {
+    #[cfg(target_os = "macos")]
+    let state_task = {
         let api = api.clone();
         let node = node.clone();
         let host_id = host_id.clone();
@@ -621,36 +550,16 @@ pub async fn run_node_service(
             initial.push("node.rendezvous.v1".into());
             let mut published = (initial, permissions);
             loop {
-                let bridge_rotated = tokio::select! {
+                tokio::select! {
                     _ = cancel.cancelled() => break,
-                    res = async {
-                        match &mut bridge_rx {
-                            Some(rx) => rx.changed().await.is_ok(),
-                            None => std::future::pending().await,
-                        }
-                    } => res,
-                    _ = interval.tick() => false,
-                };
-                #[cfg(target_os = "macos")]
-                let (caps, perms) = {
-                    let mut caps = capabilities.clone();
-                    let perms = refresh_screen(&node, &mut caps).await;
-                    caps.push("node.rendezvous.v1".into());
-                    if !bridge_rotated && published.0 == caps && published.1 == perms {
-                        continue;
-                    }
-                    (caps, perms)
-                };
-                #[cfg(not(target_os = "macos"))]
-                let (caps, perms) = {
-                    if !bridge_rotated {
-                        continue;
-                    }
-                    let mut caps = capabilities.clone();
-                    caps.push("node.rendezvous.v1".into());
-                    (caps, published.1.clone())
-                };
-                let bridge_desc = bridge_rx.as_ref().map(|rx| rx.borrow().clone());
+                    _ = interval.tick() => {}
+                }
+                let mut caps = capabilities.clone();
+                let perms = refresh_screen(&node, &mut caps).await;
+                caps.push("node.rendezvous.v1".into());
+                if published.0 == caps && published.1 == perms {
+                    continue;
+                }
                 let iroh_transport = match &iroh_state {
                     Some((id, ep_rx, relays)) => {
                         let ep = ep_rx.borrow().clone();
@@ -660,7 +569,6 @@ pub async fn run_node_service(
                             &installation_id,
                             &ep,
                             &relay_list,
-                            bridge_desc,
                         ))
                     }
                     None => None,
@@ -686,9 +594,9 @@ pub async fn run_node_service(
                 }
             }
         }))
-    } else {
-        None
     };
+    #[cfg(not(target_os = "macos"))]
+    let state_task: Option<tokio::task::JoinHandle<()>> = None;
 
     // A generation uses one control transport for both wakes and revocation.
     let mut wakes = WakeDispatcher::new(node.clone(), options.shareable);
@@ -843,7 +751,6 @@ pub(crate) fn build_iroh_registration(
     installation_id: &str,
     endpoint: &iroh::Endpoint,
     relay_urls: &[String],
-    local_bridge: Option<SignedBridgeDescriptor>,
 ) -> IrohTransportRegistration {
     let proof_timestamp = now_unix();
     let endpoint_proof = identity.sign_endpoint_proof(installation_id, proof_timestamp);
@@ -853,7 +760,6 @@ pub(crate) fn build_iroh_registration(
         proof_timestamp,
         relay_urls: ordered_host_relay_urls(endpoint, relay_urls),
         direct_addrs: endpoint_direct_addrs(endpoint),
-        local_bridge,
     }
 }
 

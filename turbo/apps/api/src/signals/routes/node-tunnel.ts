@@ -27,7 +27,6 @@ import {
 import { relayCity } from "../../lib/relay-cities";
 import { notFound } from "../../lib/error";
 import {
-  listLocalBridgeHosts$,
   resolveBrowserNodeAccess$,
   resolveGrantedNodeAccess$,
   resolveRunThreadContext$,
@@ -42,7 +41,6 @@ import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.serv
 import {
   NODE_TICKET_TTL_SECONDS,
   nodeTicketPublicKeys,
-  signBridgeToken,
   signNodeTicket,
 } from "../services/node-ticket";
 import {
@@ -450,67 +448,6 @@ function v3IrohRelayUnavailable() {
   };
 }
 
-async function resolveV3RelayTarget(
-  hostRelayUrls: readonly string[],
-  identity: { readonly userId: string; readonly orgId: string },
-  signal: AbortSignal,
-): Promise<{
-  readonly relayUrls: string[];
-  readonly relayToken: string;
-} | null> {
-  const relaySession = await resolveIrohRelaySession(identity, signal);
-  signal.throwIfAborted();
-  if (!relaySession) {
-    return null;
-  }
-  const relayUrls = resolveTargetRelayUrls(
-    hostRelayUrls,
-    relaySession.relayUrls,
-  );
-  if (relayUrls.length === 0) {
-    return null;
-  }
-  return { relayUrls, relayToken: relaySession.relayToken };
-}
-
-function signLocalBridges(params: {
-  bridgeHosts: readonly {
-    hostId: string;
-    hostName: string;
-    endpointId: string;
-    localBridge: NonNullable<ComputerUseIrohTransport["localBridge"]>;
-  }[];
-  targetEndpointId: string;
-  orgId: string;
-  userId: string;
-  relayUrls: string[];
-  relayToken: string;
-  directAddrs: string[];
-}) {
-  return params.bridgeHosts.map((candidate) => {
-    const { bridgeToken } = signBridgeToken({
-      localEndpointId: candidate.endpointId,
-      targetEndpointId: params.targetEndpointId,
-      orgId: params.orgId,
-      userId: params.userId,
-      relayUrls: params.relayUrls,
-      relayToken: params.relayToken,
-      directAddrs: params.directAddrs,
-    });
-    return {
-      hostId: candidate.hostId,
-      hostName: candidate.hostName,
-      localEndpointId: candidate.endpointId,
-      wtPort: candidate.localBridge.wtPort,
-      wsPort: candidate.localBridge.wsPort,
-      wtCertSha256: candidate.localBridge.wtCertSha256,
-      wtCertExp: candidate.localBridge.wtCertExp,
-      bridgeSig: candidate.localBridge.bridgeSig,
-      bridgeToken,
-    };
-  });
-}
-
 const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const body = await get(connectV3Body$);
@@ -557,15 +494,22 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const targetEndpointId = access.irohTransport.endpointId;
-  const relayTarget = await resolveV3RelayTarget(
-    access.irohTransport.relayUrls,
+  const relaySession = await resolveIrohRelaySession(
     { userId: auth.userId, orgId: auth.orgId },
     signal,
   );
-  if (!relayTarget) {
+  signal.throwIfAborted();
+  if (!relaySession) {
     return v3IrohRelayUnavailable();
   }
-  const { relayUrls, relayToken } = relayTarget;
+  const relayUrls = resolveTargetRelayUrls(
+    access.irohTransport.relayUrls,
+    relaySession.relayUrls,
+  );
+  if (relayUrls.length === 0) {
+    return v3IrohRelayUnavailable();
+  }
+  const { relayToken } = relaySession;
   const directAddrs = [...access.irohTransport.directAddrs];
   const managed = access.managed === true;
   const thread =
@@ -592,26 +536,6 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     endpointId: targetEndpointId,
   });
 
-  const bridgeHosts =
-    auth.tokenType === "session"
-      ? await set(
-          listLocalBridgeHosts$,
-          { orgId: auth.orgId, userId: auth.userId },
-          signal,
-        )
-      : [];
-  signal.throwIfAborted();
-
-  const localBridges = signLocalBridges({
-    bridgeHosts,
-    targetEndpointId,
-    orgId: auth.orgId,
-    userId: auth.userId,
-    relayUrls,
-    relayToken,
-    directAddrs,
-  });
-
   return {
     status: 200 as const,
     body: {
@@ -621,11 +545,10 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
       target: {
         nodeId: access.hostId,
         endpointId: targetEndpointId,
-        relayUrls,
+        relayUrls: [...relayUrls],
         relayToken,
         directAddrs,
       },
-      localBridges,
       ...(managed ? { managed: true as const } : {}),
       ...(thread ? { threadId: thread.threadId } : {}),
       ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),

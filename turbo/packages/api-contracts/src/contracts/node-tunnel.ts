@@ -40,21 +40,12 @@ export const irohRelayUrlSchema = url();
 
 export const irohEndpointIdSchema = string().regex(/^[0-9a-f]{64}$/);
 
-export const irohLocalBridgeSchema = object({
-  wtPort: number().int().min(0).max(65_535),
-  wsPort: number().int().min(0).max(65_535),
-  wtCertSha256: string().regex(/^[A-Za-z0-9_-]{43}$/),
-  wtCertExp: number().int().positive(),
-  bridgeSig: string().regex(/^[A-Za-z0-9_-]{86}$/),
-});
-
 export const irohHostTransportSchema = object({
   endpointId: irohEndpointIdSchema,
   endpointProof: string().regex(/^[A-Za-z0-9_-]{86}$/),
   proofTimestamp: number().int().positive(),
   relayUrls: array(irohRelayUrlSchema).max(8).default([]),
   directAddrs: array(string().min(1).max(128)).max(16).default([]),
-  localBridge: irohLocalBridgeSchema.nullable().optional(),
 });
 
 export const irohSandboxTransportSchema = object({
@@ -63,18 +54,6 @@ export const irohSandboxTransportSchema = object({
   proofTimestamp: number().int().positive(),
   relayUrls: array(irohRelayUrlSchema).max(8).default([]),
   directAddrs: array(string().min(1).max(128)).max(16).default([]),
-});
-
-export const nodeTunnelV3LocalBridgeCandidateSchema = object({
-  hostId: uuid(),
-  hostName: string().min(1),
-  localEndpointId: irohEndpointIdSchema,
-  wtPort: number().int().min(0).max(65_535),
-  wsPort: number().int().min(0).max(65_535),
-  wtCertSha256: string().regex(/^[A-Za-z0-9_-]{43}$/),
-  wtCertExp: number().int().positive(),
-  bridgeSig: string().regex(/^[A-Za-z0-9_-]{86}$/),
-  bridgeToken: string().min(1),
 });
 
 export const nodeTunnelV3TargetSchema = object({
@@ -88,7 +67,6 @@ export const nodeTunnelV3TargetSchema = object({
 
 export const sandboxV3ConnectSchema = object({
   target: nodeTunnelV3TargetSchema,
-  localBridges: array(nodeTunnelV3LocalBridgeCandidateSchema),
 });
 
 export const nodeTunnelV3ConnectResponseSchema = object({
@@ -96,7 +74,6 @@ export const nodeTunnelV3ConnectResponseSchema = object({
   ticket: string().min(1),
   ticketExp: number().int().positive(),
   target: nodeTunnelV3TargetSchema,
-  localBridges: array(nodeTunnelV3LocalBridgeCandidateSchema),
   managed: literal(true).optional(),
   /** Chat thread of the calling run; the CLI labels activity log records with it. */
   threadId: string().optional(),
@@ -450,17 +427,13 @@ export const nodeTunnelContract = initContract().router({
       503: apiErrorSchema,
     },
     summary:
-      "Issue an endpoint-bound Tunnel v3 ticket, target iroh hints, and single-use local bridge tokens",
+      "Issue an endpoint-bound Tunnel v3 ticket, target iroh relay hints, and a 24-hour relay auth token",
   },
 });
 
-export type IrohLocalBridge = zInfer<typeof irohLocalBridgeSchema>;
 export type IrohHostTransport = zInfer<typeof irohHostTransportSchema>;
 export type IrohSandboxTransport = zInfer<typeof irohSandboxTransportSchema>;
 export type SandboxV3Connect = zInfer<typeof sandboxV3ConnectSchema>;
-export type NodeTunnelV3LocalBridgeCandidate = zInfer<
-  typeof nodeTunnelV3LocalBridgeCandidateSchema
->;
 export type NodeTunnelV3ConnectResponse = zInfer<
   typeof nodeTunnelV3ConnectResponseSchema
 >;

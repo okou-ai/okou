@@ -170,7 +170,6 @@ wasm-bindgen-futures = { version = "0.4.80", default-features = false }
 webpki-roots = { version = "1", default-features = false }
 which = { version = "8", default-features = false }
 webrtc = { version = "0.17.3", default-features = false }
-wtransport = { version = "0.7", default-features = false }
 yamux = { version = "=0.14.1", default-features = false }
 zeroize = { version = "1", default-features = false }
 zstd = { version = "0.14", default-features = false }

@@ -19,10 +19,7 @@ import {
   NODE_SCREEN_CAPABILITY,
   type IrohHostTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import type {
-  ComputerUseIrohLocalBridge,
-  ComputerUseIrohTransport,
-} from "@okouai/db/jsonb-contracts/computer-use-host";
+import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 import type {
   ComputerService,
   RemoteService,
@@ -36,7 +33,7 @@ import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { command } from "ccstate";
 import { uuid } from "zod";
-import { and, or, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, or, desc, eq, isNull, sql } from "drizzle-orm";
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -77,10 +74,7 @@ import {
   type ComputerUseSessionIdentity,
 } from "./computer-use-host-auth.service";
 import { remoteDeviceRunActive } from "./remote-device-access";
-import {
-  verifyIrohBridgeDescriptor,
-  verifyIrohTransportRegistration,
-} from "./iroh-transport";
+import { verifyIrohTransportRegistration } from "./iroh-transport";
 
 const COMPUTER_USE_HOST_CLOSED_AFTER_MS = 90 * 1000;
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
@@ -1068,82 +1062,6 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
   };
 }
 
-export interface LocalBridgeHostCandidate {
-  readonly hostId: string;
-  readonly hostName: string;
-  readonly endpointId: string;
-  readonly localBridge: ComputerUseIrohLocalBridge;
-}
-
-/**
- * Returns the caller's online hosts in this org that advertise a valid,
- * non-expired, Ed25519-signed local `127.0.0.1` bridge descriptor.
- */
-export const listLocalBridgeHosts$ = command(
-  async (
-    { get, set },
-    params: {
-      readonly orgId: string;
-      readonly userId: string;
-    },
-    signal: AbortSignal,
-  ): Promise<readonly LocalBridgeHostCandidate[]> => {
-    const now = nowDate();
-    const nowSec = Math.floor(now.getTime() / 1000);
-    const hosts = await get(db$)
-      .select()
-      .from(computerUseHosts)
-      .where(
-        and(
-          eq(computerUseHosts.orgId, params.orgId),
-          eq(computerUseHosts.userId, params.userId),
-          isNull(computerUseHosts.revokedAt),
-          eq(computerUseHosts.status, "online"),
-          isNotNull(computerUseHosts.irohTransport),
-        ),
-      )
-      .orderBy(desc(computerUseHosts.lastSeenAt));
-    signal.throwIfAborted();
-    if (hosts.length === 0) {
-      return [];
-    }
-    const availability = await joinAll(
-      hosts.map((host) => {
-        return set(computerUseHostAvailability$, host, now, signal);
-      }),
-    );
-    signal.throwIfAborted();
-    const candidates: LocalBridgeHostCandidate[] = [];
-    for (let index = 0; index < hosts.length; index += 1) {
-      const host = hosts[index];
-      if (!host || !availability[index]?.online) {
-        continue;
-      }
-      if (!host.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY)) {
-        continue;
-      }
-      const transport = host.irohTransport;
-      const localBridge = transport?.localBridge;
-      if (!transport?.endpointId || !localBridge) {
-        continue;
-      }
-      if (
-        localBridge.wtCertExp <= nowSec ||
-        !verifyIrohBridgeDescriptor(transport.endpointId, localBridge)
-      ) {
-        continue;
-      }
-      candidates.push({
-        hostId: host.id,
-        hostName: host.displayName,
-        endpointId: transport.endpointId,
-        localBridge,
-      });
-    }
-    return candidates;
-  },
-);
-
 const availableCommandHosts$ = command(
   async (
     { get, set },
@@ -1512,15 +1430,11 @@ export const stopComputerUseHost$ = command(
       return { status: "invalid_connection" };
     }
     const now = nowDate();
-    const clearedIrohTransport = host.irohTransport
-      ? { ...host.irohTransport, localBridge: null }
-      : null;
     const [stopped] = await db
       .update(computerUseHosts)
       .set({
         status: "offline",
         localToken: null,
-        irohTransport: clearedIrohTransport,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         updatedAt: now,
       })

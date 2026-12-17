@@ -55,7 +55,6 @@ async function readContext(
             ticket: issued.authorization.ticket,
             ticketExp: issued.authorization.ticketExp,
             target: issued.v3.target,
-            localBridges: issued.v3.localBridges,
           },
           client: { kind: "web", version: __OKOU_APP_VERSION__ },
           signal,

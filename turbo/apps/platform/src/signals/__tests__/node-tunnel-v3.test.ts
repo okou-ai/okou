@@ -182,7 +182,7 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
     },
   );
 
-  it("dials pure-browser iroh-wasm when localBridges is empty and pairs desktop/terminal over V3 with zero V2 calls", async () => {
+  it("dials pure-browser iroh-wasm and pairs desktop/terminal over V3 with zero V2 calls", async () => {
     const v2Calls: string[] = [];
     const openedStreams: Record<string, unknown>[] = [];
     const ticketExp = Math.floor(now() / 1000) + 300;
@@ -202,7 +202,6 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
           relayToken: "okr1.browser-payload.sig",
           directAddrs: [],
         },
-        localBridges: [],
       });
     });
     context.mocks.api(nodeTunnelContract.pairStream, ({ respond }) => {
@@ -304,7 +303,6 @@ describe("browser Tunnel v3 fail-closed and iroh-wasm path", () => {
           relayToken: "okr1.browser-payload.sig",
           directAddrs: [],
         },
-        localBridges: [],
       });
     });
     context.mocks.api(nodeTunnelContract.createTicket, ({ respond }) => {

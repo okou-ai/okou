@@ -1,8 +1,7 @@
 //! End-to-end integration tests for Okou Tunnel v3:
 //! - Native `iroh` QUIC direct multi-stream (`meta`, `fs`, `exec`, revocation, `eid` enforcement)
 //! - Forced loopback standard `iroh-relay` + TCP tap proving `relayedBytes > 0` and `markerHits == 0`
-//! - Local `127.0.0.1` WebTransport bridge (cert pinning, Origin enforcement, replay cache, 1:1 streams)
-//! - Local `127.0.0.1` WebSocket bridge (Host/Origin enforcement, Ed25519 challenge-response, 9-byte mux, replay cache)
+//! - 1-RTT pipelined stream open, QUIC datagram RS-FEC video, and token-expiry recovery
 
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -12,18 +11,13 @@ use std::time::Duration;
 use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
 
 use okou_node::directories::DirectoryBrowser;
-use okou_node::node::bridge::mux::MuxFrame;
-use okou_node::node::bridge::{BridgeConfig, LocalBridge};
 use okou_node::node::context::{NodeContext, NodeContextOptions, NodeKind};
-use okou_node::node::frame::{ClientInfo, Control, OpenPayload, read_json, write_json};
+use okou_node::node::frame::OpenPayload;
 use okou_node::node::iroh::client::IrohSession;
 use okou_node::node::iroh::endpoint::{
     IrohEndpointConfig, build_endpoint, build_endpoint_addr, endpoint_direct_addrs,
@@ -33,15 +27,12 @@ use okou_node::node::iroh::endpoint::{
 use okou_node::node::iroh::endpoint::{
     apply_relay_urls, is_home_relay_connected, wait_home_relay_disconnected,
 };
-use okou_node::node::iroh::identity::{
-    IrohIdentity, verify_bridge_descriptor, verify_ws_challenge,
-};
+use okou_node::node::iroh::identity::IrohIdentity;
 #[cfg(feature = "dev-relay")]
 use okou_node::node::iroh::relay_server::LocalIrohRelay;
 use okou_node::node::iroh::server::spawn_server;
-use okou_node::node::session::PROTOCOL_VERSION;
 use okou_node::node::ticket::{
-    BRIDGE_TOKEN_TYPE, SCOPE_EXEC, SCOPE_FS, SCOPE_META, TICKET_TYPE, TicketKeys, now_unix,
+    SCOPE_EXEC, SCOPE_FS, SCOPE_META, TICKET_TYPE, TicketKeys, now_unix,
 };
 
 struct TestSigner {
@@ -89,31 +80,6 @@ impl TestSigner {
         {
             map.insert("eid".to_string(), json!(eid));
         }
-        self.sign_jws(&header, &payload)
-    }
-
-    fn sign_bridge_token(
-        &self,
-        local_endpoint_id: &str,
-        target_endpoint_id: &str,
-        relay_urls: &[String],
-        direct_addrs: &[String],
-    ) -> String {
-        let header = json!({
-            "alg": "EdDSA",
-            "typ": BRIDGE_TOKEN_TYPE,
-            "kid": self.kid,
-        });
-        let payload = json!({
-            "iss": "okou-api",
-            "aud": local_endpoint_id,
-            "target": target_endpoint_id,
-            "sub": "org_test:user_test",
-            "exp": now_unix() + 30,
-            "jti": uuid::Uuid::new_v4().to_string(),
-            "relayUrls": relay_urls,
-            "directAddrs": direct_addrs,
-        });
         self.sign_jws(&header, &payload)
     }
 
@@ -445,492 +411,6 @@ async fn forced_local_iroh_relay_transfers_exec_and_file_with_zero_plaintext_hit
 }
 
 #[tokio::test]
-async fn webtransport_local_bridge_e2e_and_security_negatives() {
-    ensure_crypto_provider();
-    let signer = TestSigner::new([44u8; 32], "k-wt");
-    let temp = tempfile::tempdir().unwrap();
-
-    // Target node (remote host).
-    let target_id = IrohIdentity::ephemeral();
-    let target_ctx = NodeContext::new(NodeContextOptions {
-        kind: NodeKind::Standalone,
-        desktop_version: None,
-        keys: signer.keys.clone(),
-        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
-        node_id: Some("node-target-wt".into()),
-    });
-    target_ctx.update_state(|s| s.endpoint_id = Some(target_id.endpoint_id_hex()));
-    let target_ep = build_endpoint(
-        &target_id,
-        &IrohEndpointConfig {
-            relay_urls: vec![],
-            relay_auth_token: None,
-            relay_only: false,
-            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-            accept_inbound: true,
-        },
-    )
-    .await
-    .unwrap();
-    let shutdown = CancellationToken::new();
-    let target_srv = spawn_server(target_ep.clone(), target_ctx.clone(), shutdown.clone());
-    let target_addrs = endpoint_direct_addrs(&target_ep);
-
-    // Local node hosting 127.0.0.1 WebTransport + WebSocket bridge.
-    let local_id = IrohIdentity::ephemeral();
-    let local_ep = build_endpoint(
-        &local_id,
-        &IrohEndpointConfig {
-            relay_urls: vec![],
-            relay_auth_token: None,
-            relay_only: false,
-            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-            accept_inbound: false,
-        },
-    )
-    .await
-    .unwrap();
-    let bridge = LocalBridge::start(
-        local_id.clone(),
-        local_ep.clone(),
-        signer.keys.clone(),
-        BridgeConfig::default(),
-        shutdown.clone(),
-    )
-    .await
-    .unwrap();
-
-    let desc = bridge.signed_descriptor();
-    assert!(verify_bridge_descriptor(&local_id.endpoint_id_hex(), &desc));
-
-    let cert_hash_bytes: [u8; 32] = URL_SAFE_NO_PAD
-        .decode(&desc.wt_cert_sha256)
-        .unwrap()
-        .try_into()
-        .unwrap();
-    let wt_url = format!("https://127.0.0.1:{}/bridge", desc.wt_port);
-
-    // Negative 1: Wrong cert hash must fail TLS handshake.
-    let wrong_client = wtransport::Endpoint::client(
-        wtransport::ClientConfig::builder()
-            .with_bind_config(wtransport::config::IpBindConfig::LocalV4)
-            .with_server_certificate_hashes([wtransport::tls::Sha256Digest::new([0xAA; 32])])
-            .build(),
-    )
-    .unwrap();
-    let opts = wtransport::endpoint::ConnectOptions::builder(&wt_url)
-        .add_header("origin", "https://app.okou.ai")
-        .build();
-    assert!(
-        wrong_client.connect(opts).await.is_err(),
-        "wrong serverCertificateHashes must be rejected"
-    );
-
-    // Negative 2: Evil `*.okou.app` origin must be rejected with 403 before accept.
-    let wt_client = wtransport::Endpoint::client(
-        wtransport::ClientConfig::builder()
-            .with_bind_config(wtransport::config::IpBindConfig::LocalV4)
-            .with_server_certificate_hashes([wtransport::tls::Sha256Digest::new(cert_hash_bytes)])
-            .build(),
-    )
-    .unwrap();
-    let evil_opts = wtransport::endpoint::ConnectOptions::builder(&wt_url)
-        .add_header("origin", "https://artifact.okou.app")
-        .build();
-    assert!(
-        wt_client.connect(evil_opts).await.is_err(),
-        "*.okou.app origin must be rejected"
-    );
-
-    // Positive: Valid origin + pinned hash + single-use bridgeToken -> full tunnel meta + exec.
-    let bridge_token = signer.sign_bridge_token(
-        &local_id.endpoint_id_hex(),
-        &target_id.endpoint_id_hex(),
-        &[],
-        &target_addrs,
-    );
-    let node_ticket = signer.sign_node_ticket(
-        "node-target-wt",
-        Some(&target_id.endpoint_id_hex()),
-        &[SCOPE_META, SCOPE_EXEC],
-    );
-    let good_opts = wtransport::endpoint::ConnectOptions::builder(&wt_url)
-        .add_header("origin", "https://app.okou.ai")
-        .build();
-    let wt_conn = wt_client.connect(good_opts).await.unwrap();
-
-    // Auth stream.
-    let (mut auth_s, mut auth_r) = wt_conn.open_bi().await.unwrap().await.unwrap();
-    write_json(&mut auth_s, &json!({ "bridgeToken": bridge_token }))
-        .await
-        .unwrap();
-    let _ = auth_s.shutdown().await;
-    let auth_reply: Value = read_json(&mut auth_r).await.unwrap();
-    assert_eq!(auth_reply["ok"], true, "{auth_reply}");
-    assert_eq!(auth_reply["path"], "direct");
-
-    // Tunnel control stream.
-    let (mut ctrl_s, mut ctrl_r) = wt_conn.open_bi().await.unwrap().await.unwrap();
-    write_json(
-        &mut ctrl_s,
-        &Control::Hello {
-            versions: [PROTOCOL_VERSION, PROTOCOL_VERSION],
-            ticket: node_ticket.clone(),
-            client: ClientInfo {
-                kind: "cli".into(),
-                version: "1.0.0".into(),
-            },
-        },
-    )
-    .await
-    .unwrap();
-    let welcome: Control = read_json(&mut ctrl_r).await.unwrap();
-    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
-
-    // Tunnel svc:meta stream.
-    let (mut meta_s, mut meta_r) = wt_conn.open_bi().await.unwrap().await.unwrap();
-    write_json(
-        &mut meta_s,
-        &OpenPayload {
-            target: SCOPE_META.into(),
-            pair_id: None,
-            operation: None,
-            address: None,
-            reason: None,
-            thread_id: None,
-            thread_title: None,
-        },
-    )
-    .await
-    .unwrap();
-    let opened: Control = read_json(&mut meta_r).await.unwrap();
-    assert_eq!(opened, Control::Opened);
-    let req = format!(
-        "GET /v1/meta HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {node_ticket}\r\nConnection: close\r\n\r\n"
-    );
-    meta_s.write_all(req.as_bytes()).await.unwrap();
-    meta_s.shutdown().await.unwrap();
-    let mut meta_resp = Vec::new();
-    meta_r.read_to_end(&mut meta_resp).await.unwrap();
-    assert!(
-        String::from_utf8_lossy(&meta_resp).contains("node-target-wt"),
-        "{}",
-        String::from_utf8_lossy(&meta_resp)
-    );
-
-    // Negative 3: Replaying the exact same bridgeToken must be rejected.
-    let replay_opts = wtransport::endpoint::ConnectOptions::builder(&wt_url)
-        .add_header("origin", "https://app.okou.ai")
-        .build();
-    let replay_conn = wt_client.connect(replay_opts).await.unwrap();
-    let (mut rep_s, mut rep_r) = replay_conn.open_bi().await.unwrap().await.unwrap();
-    write_json(&mut rep_s, &json!({ "bridgeToken": bridge_token }))
-        .await
-        .unwrap();
-    let rep_reply: Value = read_json(&mut rep_r).await.unwrap();
-    assert_eq!(rep_reply["ok"], false);
-    assert_eq!(rep_reply["code"], "bridge_token_replayed");
-    replay_conn.close(0u32.into(), b"verified_replay_rejected");
-
-    wt_conn.close(0u32.into(), b"done");
-    shutdown.cancel();
-    bridge.shutdown().await;
-    target_srv.shutdown().await;
-    local_ep.close().await;
-    target_ep.close().await;
-}
-
-#[tokio::test]
-async fn websocket_local_bridge_ed25519_proof_9b_mux_and_security_negatives() {
-    ensure_crypto_provider();
-    let signer = TestSigner::new([55u8; 32], "k-ws");
-    let temp = tempfile::tempdir().unwrap();
-
-    // Target node.
-    let target_id = IrohIdentity::ephemeral();
-    let target_ctx = NodeContext::new(NodeContextOptions {
-        kind: NodeKind::Standalone,
-        desktop_version: None,
-        keys: signer.keys.clone(),
-        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
-        node_id: Some("node-target-ws".into()),
-    });
-    target_ctx.update_state(|s| s.endpoint_id = Some(target_id.endpoint_id_hex()));
-    let target_ep = build_endpoint(
-        &target_id,
-        &IrohEndpointConfig {
-            relay_urls: vec![],
-            relay_auth_token: None,
-            relay_only: false,
-            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-            accept_inbound: true,
-        },
-    )
-    .await
-    .unwrap();
-    let shutdown = CancellationToken::new();
-    let target_srv = spawn_server(target_ep.clone(), target_ctx.clone(), shutdown.clone());
-    let target_addrs = endpoint_direct_addrs(&target_ep);
-
-    // Local bridge.
-    let local_id = IrohIdentity::ephemeral();
-    let local_ep = build_endpoint(
-        &local_id,
-        &IrohEndpointConfig {
-            relay_urls: vec![],
-            relay_auth_token: None,
-            relay_only: false,
-            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
-            accept_inbound: false,
-        },
-    )
-    .await
-    .unwrap();
-    let bridge = LocalBridge::start(
-        local_id.clone(),
-        local_ep.clone(),
-        signer.keys.clone(),
-        BridgeConfig::default(),
-        shutdown.clone(),
-    )
-    .await
-    .unwrap();
-    let ws_port = bridge.ws_port();
-    let ws_url = format!("ws://127.0.0.1:{ws_port}/bridge");
-
-    // Negative 1: Evil origin -> HTTP 403 before upgrade.
-    let mut evil_origin_req = ws_url.as_str().into_client_request().unwrap();
-    evil_origin_req
-        .headers_mut()
-        .insert("Origin", "https://evil.okou.app".parse().unwrap());
-    assert!(
-        tokio_tungstenite::connect_async(evil_origin_req)
-            .await
-            .is_err(),
-        "evil origin must fail WS upgrade"
-    );
-
-    // Negative 2: Wrong Host header -> HTTP 403 before upgrade.
-    let mut bad_host_req = ws_url.as_str().into_client_request().unwrap();
-    bad_host_req
-        .headers_mut()
-        .insert("Host", format!("rebind.evil:{ws_port}").parse().unwrap());
-    bad_host_req
-        .headers_mut()
-        .insert("Origin", "https://app.okou.ai".parse().unwrap());
-    assert!(
-        tokio_tungstenite::connect_async(bad_host_req)
-            .await
-            .is_err(),
-        "DNS-rebound Host header must fail WS upgrade"
-    );
-
-    // Positive: Ed25519 challenge-response BEFORE bridgeToken, then 9-byte mux for Hello + meta.
-    let mut req = ws_url.as_str().into_client_request().unwrap();
-    req.headers_mut()
-        .insert("Origin", "https://app.okou.ai".parse().unwrap());
-    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
-
-    let nonce = URL_SAFE_NO_PAD.encode([0x42u8; 32]);
-    ws.send(Message::Text(
-        json!({ "type": "challenge", "nonce": nonce })
-            .to_string()
-            .into(),
-    ))
-    .await
-    .unwrap();
-    let proof_msg = ws.next().await.unwrap().unwrap();
-    let proof: Value = serde_json::from_str(proof_msg.to_text().unwrap()).unwrap();
-    assert_eq!(proof["type"], "proof");
-    assert_eq!(proof["endpointId"], local_id.endpoint_id_hex());
-    assert!(verify_ws_challenge(
-        &local_id.endpoint_id_hex(),
-        ws_port,
-        "https://app.okou.ai",
-        &nonce,
-        proof["signature"].as_str().unwrap(),
-    ));
-
-    let bridge_token = signer.sign_bridge_token(
-        &local_id.endpoint_id_hex(),
-        &target_id.endpoint_id_hex(),
-        &[],
-        &target_addrs,
-    );
-    ws.send(Message::Text(
-        json!({ "type": "connect", "bridgeToken": bridge_token })
-            .to_string()
-            .into(),
-    ))
-    .await
-    .unwrap();
-    let connected_msg = ws.next().await.unwrap().unwrap();
-    let connected: Value = serde_json::from_str(connected_msg.to_text().unwrap()).unwrap();
-    assert_eq!(connected["type"], "connected", "{connected}");
-    assert_eq!(connected["path"], "direct");
-
-    // Stream 1: Control Hello -> Welcome over 9-byte binary mux.
-    let node_ticket = signer.sign_node_ticket(
-        "node-target-ws",
-        Some(&target_id.endpoint_id_hex()),
-        &[SCOPE_META],
-    );
-    ws.send(Message::Binary(
-        MuxFrame::Open { stream_id: 1 }.encode().unwrap().into(),
-    ))
-    .await
-    .unwrap();
-    let hello_json = serde_json::to_vec(&Control::Hello {
-        versions: [PROTOCOL_VERSION, PROTOCOL_VERSION],
-        ticket: node_ticket.clone(),
-        client: ClientInfo {
-            kind: "cli".into(),
-            version: "1.0.0".into(),
-        },
-    })
-    .unwrap();
-    let mut hello_framed = (hello_json.len() as u32).to_be_bytes().to_vec();
-    hello_framed.extend_from_slice(&hello_json);
-    ws.send(Message::Binary(
-        MuxFrame::Data {
-            stream_id: 1,
-            payload: hello_framed,
-        }
-        .encode()
-        .unwrap()
-        .into(),
-    ))
-    .await
-    .unwrap();
-
-    // Read Welcome frame from stream 1.
-    let mut ctrl_buf = Vec::new();
-    let welcome: Control = loop {
-        let bin = ws.next().await.unwrap().unwrap().into_data();
-        match MuxFrame::decode(&bin).unwrap() {
-            MuxFrame::Data {
-                stream_id: 1,
-                payload,
-            } => {
-                ctrl_buf.extend_from_slice(&payload);
-                if ctrl_buf.len() >= 4 {
-                    let len = u32::from_be_bytes(ctrl_buf[..4].try_into().unwrap()) as usize;
-                    if ctrl_buf.len() >= 4 + len {
-                        break serde_json::from_slice(&ctrl_buf[4..4 + len]).unwrap();
-                    }
-                }
-            }
-            MuxFrame::Window { .. } => continue,
-            other => panic!("unexpected frame while waiting for Welcome: {other:?}"),
-        }
-    };
-    assert!(matches!(welcome, Control::Welcome { .. }), "{welcome:?}");
-
-    // Stream 2: Open svc:meta -> Opened -> HTTP GET /v1/meta -> 200 OK.
-    ws.send(Message::Binary(
-        MuxFrame::Open { stream_id: 2 }.encode().unwrap().into(),
-    ))
-    .await
-    .unwrap();
-    let open_json = serde_json::to_vec(&OpenPayload {
-        target: SCOPE_META.into(),
-        pair_id: None,
-        operation: None,
-        address: None,
-        reason: None,
-        thread_id: None,
-        thread_title: None,
-    })
-    .unwrap();
-    let mut open_framed = (open_json.len() as u32).to_be_bytes().to_vec();
-    open_framed.extend_from_slice(&open_json);
-    ws.send(Message::Binary(
-        MuxFrame::Data {
-            stream_id: 2,
-            payload: open_framed,
-        }
-        .encode()
-        .unwrap()
-        .into(),
-    ))
-    .await
-    .unwrap();
-
-    let http_req = format!(
-        "GET /v1/meta HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {node_ticket}\r\nConnection: close\r\n\r\n"
-    );
-    ws.send(Message::Binary(
-        MuxFrame::Data {
-            stream_id: 2,
-            payload: http_req.into_bytes(),
-        }
-        .encode()
-        .unwrap()
-        .into(),
-    ))
-    .await
-    .unwrap();
-    ws.send(Message::Binary(
-        MuxFrame::Fin { stream_id: 2 }.encode().unwrap().into(),
-    ))
-    .await
-    .unwrap();
-
-    let mut meta_buf = Vec::new();
-    loop {
-        let bin = ws.next().await.unwrap().unwrap().into_data();
-        match MuxFrame::decode(&bin).unwrap() {
-            MuxFrame::Data {
-                stream_id: 2,
-                payload,
-            } => meta_buf.extend_from_slice(&payload),
-            MuxFrame::Fin { stream_id: 2 } => break,
-            MuxFrame::Window { .. } => continue,
-            other => panic!("unexpected frame on stream 2: {other:?}"),
-        }
-    }
-    let opened_len = u32::from_be_bytes(meta_buf[..4].try_into().unwrap()) as usize;
-    let opened: Control = serde_json::from_slice(&meta_buf[4..4 + opened_len]).unwrap();
-    assert_eq!(opened, Control::Opened);
-    let http_resp = String::from_utf8_lossy(&meta_buf[4 + opened_len..]);
-    assert!(http_resp.contains("HTTP/1.1 200 OK"), "{http_resp}");
-    assert!(http_resp.contains("node-target-ws"), "{http_resp}");
-
-    // Negative 3: Replaying the same bridgeToken over WS must be rejected.
-    let mut replay_req = ws_url.as_str().into_client_request().unwrap();
-    replay_req
-        .headers_mut()
-        .insert("Origin", "https://app.okou.ai".parse().unwrap());
-    let (mut ws2, _) = tokio_tungstenite::connect_async(replay_req).await.unwrap();
-    ws2.send(Message::Text(
-        json!({ "type": "challenge", "nonce": "nonce-2" })
-            .to_string()
-            .into(),
-    ))
-    .await
-    .unwrap();
-    let _ = ws2.next().await.unwrap().unwrap();
-    ws2.send(Message::Text(
-        json!({ "type": "connect", "bridgeToken": bridge_token })
-            .to_string()
-            .into(),
-    ))
-    .await
-    .unwrap();
-    let err_msg = ws2.next().await.unwrap().unwrap();
-    let err_json: Value = serde_json::from_str(err_msg.to_text().unwrap()).unwrap();
-    assert_eq!(err_json["type"], "error");
-    assert_eq!(err_json["code"], "bridge_token_replayed");
-
-    let _ = ws.close(None).await;
-    shutdown.cancel();
-    bridge.shutdown().await;
-    target_srv.shutdown().await;
-    local_ep.close().await;
-    target_ep.close().await;
-}
-
-#[tokio::test]
 async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
     ensure_crypto_provider();
     let signer = TestSigner::new([66u8; 32], "k-desk");
@@ -977,7 +457,7 @@ async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
     drop(default_child.stdin.take());
     let _ = tokio::time::timeout(Duration::from_secs(5), default_child.wait()).await;
 
-    // 2. Opt-in `okou-node desktop --enable-tunnel-v3` binds iroh + LocalBridge and serves svc:meta.
+    // 2. Opt-in `okou-node desktop --enable-tunnel-v3` binds native iroh and serves svc:meta.
     let mut v3_child = tokio::process::Command::new(env!("CARGO_BIN_EXE_okou-node"))
         .args([
             "desktop",
@@ -1008,7 +488,7 @@ async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
     assert_eq!(v3_ready["tunnelV3"], true);
     let endpoint_id_hex = v3_ready["endpointId"].as_str().unwrap().to_string();
 
-    // Send Configure with installationId -> node emits signed irohTransport with localBridge.
+    // Send Configure with installationId -> node emits signed irohTransport.
     let configure = json!({
         "type": "configure",
         "hostId": "desktop-v3-on",
@@ -1032,8 +512,7 @@ async fn desktop_node_defaults_v3_off_and_emits_iroh_transport_when_enabled() {
     assert_eq!(transport_msg["type"], "irohTransport");
     let transport = &transport_msg["irohTransport"];
     assert_eq!(transport["endpointId"], endpoint_id_hex);
-    assert!(transport["localBridge"]["wsPort"].as_u64().unwrap() > 0);
-    assert!(transport["localBridge"]["wtPort"].as_u64().unwrap() > 0);
+    assert!(transport.get("localBridge").is_none());
 
     // Dial the desktop embedded node directly over native iroh QUIC and fetch /v1/meta.
     let direct_addrs: Vec<String> = transport["directAddrs"]
@@ -1649,7 +1128,6 @@ async fn builtin_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert(
                 "--relay",
                 &https_relay_url_str,
                 "--relay-only",
-                "--no-bridge",
             ])
             .env("SSL_CERT_FILE", &trusted_ca_pem)
             .stdin(std::process::Stdio::piped())

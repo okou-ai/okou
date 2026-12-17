@@ -8,7 +8,6 @@ import {
 
 import type {
   IrohHostTransport,
-  IrohLocalBridge,
   IrohSandboxTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
@@ -16,10 +15,7 @@ import {
   type FeatureSwitchContext,
 } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import type {
-  ComputerUseIrohLocalBridge,
-  ComputerUseIrohTransport,
-} from "@okouai/db/jsonb-contracts/computer-use-host";
+import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
 import { env, envSingleton } from "../../lib/env";
 import { logger } from "../../lib/log";
@@ -34,7 +30,6 @@ const ED25519_PKCS8_PREFIX = Buffer.from(
   "hex",
 );
 const ENDPOINT_PROOF_DOMAIN = "okou-iroh-endpoint-proof-v3";
-const BRIDGE_DESCRIPTOR_DOMAIN = "okou-bridge-descriptor-v3";
 const MAX_PROOF_CLOCK_SKEW_SECONDS = 300;
 const BLOCKED_RELAY_SUFFIXES = [
   "iroh.link",
@@ -51,7 +46,7 @@ const DEFAULT_ALLOWED_RELAY_SUFFIXES = [
 export const OKOU_RELAY_CONTROL_URL = "https://relay.okou.site";
 export const OKOU_RELAY_LIST_URL = `${OKOU_RELAY_CONTROL_URL}/v1/relays`;
 export const IROH_RELAY_TOKEN_PREFIX = "okr1";
-export const IROH_RELAY_TOKEN_TTL_SECONDS = 10 * 60;
+export const IROH_RELAY_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const RELAY_LIST_CACHE_TTL_MS = 5 * 60 * 1000;
 const RELAY_LIST_FETCH_TIMEOUT_MS = 3000;
 const RAW_ED25519_BASE64URL_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
@@ -173,7 +168,7 @@ const getRelayTokenSigningKey = envSingleton(
 );
 
 /**
- * Signs a v2.2 short-lived (10-minute) Ed25519 relay token for `okou-relay`:
+ * Signs a 24-hour Ed25519 relay token for `okou-relay`:
  * `okr1.<base64url(payload)>.<base64url(Ed25519 sig over "okr1." + base64url(payload))>`.
  * Returns `null` (fail closed) if `OKOU_RELAY_ENV` / `OKOU_RELAY_TOKEN_PRIVATE_KEY`
  * is missing or invalid, or if `userId`/`orgId` is empty.
@@ -300,7 +295,7 @@ export async function fetchOkouRelayUrls(
 }
 
 /**
- * Resolves the active `relay.okou.site` node list and mints a fresh 10-minute
+ * Resolves the active `relay.okou.site` node list and mints a fresh 24-hour
  * Ed25519 relay token for `{ userId, orgId }`. Returns `null` when either the
  * signing key is unavailable or the relay directory cannot be read (and no
  * cached list exists).
@@ -347,14 +342,6 @@ function verifyEd25519Hex(
   return "ok" in result && result.ok;
 }
 
-export function verifyIrohBridgeDescriptor(
-  endpointId: string,
-  bridge: IrohLocalBridge | ComputerUseIrohLocalBridge,
-): boolean {
-  const message = `${BRIDGE_DESCRIPTOR_DOMAIN}\n${endpointId}\n${bridge.wtPort}\n${bridge.wsPort}\n${bridge.wtCertSha256}\n${bridge.wtCertExp}`;
-  return verifyEd25519Hex(endpointId, message, bridge.bridgeSig);
-}
-
 function validateRelayList(relayUrls: readonly string[]): string[] | null {
   const normalized: string[] = [];
   for (const raw of relayUrls) {
@@ -368,8 +355,8 @@ function validateRelayList(relayUrls: readonly string[]): string[] | null {
 }
 
 /**
- * Verifies Ed25519 proof-of-possession, strict relay URL allowlist, and
- * optional signed local bridge descriptor reported by an `okou-node` host.
+ * Verifies Ed25519 proof-of-possession and strict relay URL allowlist
+ * reported by an `okou-node` host.
  */
 export function verifyIrohTransportRegistration(
   transport: IrohHostTransport,
@@ -392,28 +379,10 @@ export function verifyIrohTransportRegistration(
     return null;
   }
 
-  let localBridge: ComputerUseIrohLocalBridge | null = null;
-  if (transport.localBridge) {
-    if (
-      transport.localBridge.wtCertExp <= nowSec ||
-      !verifyIrohBridgeDescriptor(transport.endpointId, transport.localBridge)
-    ) {
-      return null;
-    }
-    localBridge = {
-      wtPort: transport.localBridge.wtPort,
-      wsPort: transport.localBridge.wsPort,
-      wtCertSha256: transport.localBridge.wtCertSha256,
-      wtCertExp: transport.localBridge.wtCertExp,
-      bridgeSig: transport.localBridge.bridgeSig,
-    };
-  }
-
   return {
     endpointId: transport.endpointId,
     relayUrls,
     directAddrs: [...new Set(transport.directAddrs)],
-    localBridge,
   };
 }
 

@@ -369,7 +369,7 @@ final class NodeProcessManagerTests: XCTestCase {
     // Once irohTransport NDJSON arrives, both irohTransport and node.tunnel.v3 are exposed and observers fire.
     let observerCountBefore = changes.value
     node.output(
-      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","proofTimestamp":1800000000,"relayUrls":["https://relay.okou.ai"],"directAddrs":["192.168.1.50:51820"],"localBridge":{"wtPort":44101,"wsPort":44102,"wtCertSha256":"ccccccccccccccccccccccccccccccccccccccccccc","wtCertExp":1800604800,"bridgeSig":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"}}}"#
+      #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","proofTimestamp":1800000000,"relayUrls":["https://wnam.relay.okou.site"],"directAddrs":["192.168.1.50:51820"]}}"#
     )
     await waitUntil { await manager.irohTransport != nil }
     let rawTransport = await manager.irohTransport
@@ -377,7 +377,6 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(
       transport["endpointId"].string,
       "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
-    XCTAssertEqual(transport["localBridge"]["wtPort"].number, 44101)
     let afterTransport = await executor.supportedCapabilities()
     XCTAssertTrue(afterTransport.contains(NodeProcessManager.nodeTunnelV3Capability))
     await waitUntil { changes.value > observerCountBefore }

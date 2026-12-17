@@ -24,7 +24,6 @@ use super::relay_server::LocalIrohRelay;
 use super::server::spawn_server;
 use super::stream::IrohBiStream;
 use crate::directories::DirectoryBrowser;
-use crate::node::bridge::{BridgeConfig, LocalBridge};
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind};
 use crate::node::session::MAX_STREAMS;
 use crate::node::ticket::TicketKeys;
@@ -42,7 +41,7 @@ pub enum IrohCommand {
         #[arg(long)]
         tap_marker: Option<String>,
     },
-    /// Run an isolated native `iroh` tunnel server (+ optional local WT/WS bridge).
+    /// Run an isolated native `iroh` tunnel server.
     Serve {
         /// Node ID verified against tunnel tickets.
         #[arg(long)]
@@ -68,12 +67,6 @@ pub enum IrohCommand {
         /// Optional explicit UDP bind address (e.g. `127.0.0.1:0`).
         #[arg(long)]
         bind_addr: Option<SocketAddr>,
-        /// Additional allowed browser Origins for the local bridge (repeatable).
-        #[arg(long = "bridge-origin")]
-        bridge_origins: Vec<String>,
-        /// Disable the local 127.0.0.1 WT/WS bridge.
-        #[arg(long)]
-        no_bridge: bool,
     },
     /// Dial a target node over native `iroh` QUIC and optionally run meta/exec/throughput checks.
     Dial {
@@ -148,8 +141,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             relay_token,
             relay_only,
             bind_addr,
-            bridge_origins,
-            no_bridge,
         } => {
             run_serve(
                 node_id,
@@ -160,8 +151,6 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
                 relay_token,
                 relay_only,
                 bind_addr,
-                bridge_origins,
-                no_bridge,
             )
             .await
         }
@@ -249,8 +238,6 @@ async fn run_serve(
     relay_token: Option<String>,
     relay_only: bool,
     bind_addr: Option<SocketAddr>,
-    bridge_origins: Vec<String>,
-    no_bridge: bool,
 ) -> Result<(), String> {
     let identity = match identity_path {
         Some(path) => IrohIdentity::load_or_create(&path)?,
@@ -264,7 +251,7 @@ async fn run_serve(
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Standalone,
         desktop_version: None,
-        keys: keys.clone(),
+        keys,
         directories: Arc::new(DirectoryBrowser::new(root)),
         node_id: Some(node_id.clone()),
     });
@@ -292,25 +279,6 @@ async fn run_serve(
     let shutdown = CancellationToken::new();
     let server = spawn_server(endpoint.clone(), ctx.clone(), shutdown.clone());
 
-    let bridge = if no_bridge {
-        None
-    } else {
-        let config = BridgeConfig {
-            extra_allowed_origins: bridge_origins,
-            ..Default::default()
-        };
-        Some(
-            LocalBridge::start(
-                identity.clone(),
-                endpoint.clone(),
-                keys,
-                config,
-                shutdown.clone(),
-            )
-            .await?,
-        )
-    };
-
     let direct_addrs = endpoint_direct_addrs(&endpoint);
     let ready = json!({
         "type": "ready",
@@ -318,15 +286,11 @@ async fn run_serve(
         "endpointId": identity.endpoint_id_hex(),
         "directAddrs": direct_addrs,
         "relayUrls": relay_urls,
-        "localBridge": bridge.as_ref().map(LocalBridge::signed_descriptor),
     });
     println!("{ready}");
 
     wait_signal_or_stdin_eof().await;
     shutdown.cancel();
-    if let Some(bridge) = bridge {
-        bridge.shutdown().await;
-    }
     server.shutdown().await;
     ctx.shutdown();
     let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;

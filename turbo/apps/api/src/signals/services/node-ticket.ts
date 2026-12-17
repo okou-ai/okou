@@ -18,10 +18,8 @@ import { now } from "../../lib/time";
 const NODE_TICKET_KID = "v1";
 const NODE_TICKET_KEY_INFO = `okou-node-ticket-ed25519-${NODE_TICKET_KID}`;
 const NODE_TICKET_TYPE = "okou-node-ticket";
-const BRIDGE_TOKEN_TYPE = "okou-bridge-token";
 const NODE_TICKET_ISSUER = "okou-api";
 export const NODE_TICKET_TTL_SECONDS = 5 * 60;
-export const BRIDGE_TOKEN_TTL_SECONDS = 30;
 // DER prefix of a PKCS#8 Ed25519 private key wrapping a 32-byte seed.
 const ED25519_PKCS8_PREFIX = Buffer.from(
   "302e020100300506032b657004220420",
@@ -157,47 +155,4 @@ export function signNodeTicket(
     key.privateKey,
   ).toString("base64url");
   return { ticket: `${signingInput}.${signature}`, ticketExp: exp };
-}
-
-/**
- * Signs a single-use, 30-second EdDSA JWS authorizing a specific local bridge
- * (`aud = localEndpointId`) to dial a single target node (`target = targetEndpointId`).
- */
-export function signBridgeToken(
-  params: {
-    readonly localEndpointId: string;
-    readonly targetEndpointId: string;
-    readonly orgId: string;
-    readonly userId: string;
-    readonly relayUrls: readonly string[];
-    readonly relayToken?: string;
-    readonly directAddrs: readonly string[];
-    readonly tokenId?: string;
-  },
-  iat = Math.floor(now() / 1000),
-): { readonly bridgeToken: string; readonly bridgeTokenExp: number } {
-  const key = getNodeTicketKey();
-  const exp = iat + BRIDGE_TOKEN_TTL_SECONDS;
-  const signingInput = `${base64UrlJson({
-    alg: "EdDSA",
-    typ: BRIDGE_TOKEN_TYPE,
-    kid: key.kid,
-  })}.${base64UrlJson({
-    iss: NODE_TICKET_ISSUER,
-    aud: params.localEndpointId,
-    target: params.targetEndpointId,
-    sub: `${params.orgId}:${params.userId}`,
-    iat,
-    exp,
-    jti: params.tokenId ?? randomUUID(),
-    relayUrls: [...params.relayUrls],
-    ...(params.relayToken ? { relayToken: params.relayToken } : {}),
-    directAddrs: [...params.directAddrs],
-  })}`;
-  const signature = sign(
-    null,
-    Buffer.from(signingInput, "utf8"),
-    key.privateKey,
-  ).toString("base64url");
-  return { bridgeToken: `${signingInput}.${signature}`, bridgeTokenExp: exp };
 }

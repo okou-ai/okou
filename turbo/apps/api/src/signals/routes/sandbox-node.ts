@@ -35,12 +35,7 @@ import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
-import {
-  nodeTicketPublicKeys,
-  signBridgeToken,
-  signNodeTicket,
-} from "../services/node-ticket";
-import { listLocalBridgeHosts$ } from "../services/computer-use.service";
+import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import {
   isTunnelV3Enabled,
   resolveIrohRelaySession,
@@ -143,12 +138,11 @@ const buildSandboxV3Connect$ = command(
         readonly tokenType: string;
       };
       readonly nodeId: string;
-      readonly includeLocalBridges: boolean;
       readonly transport: StoredSandboxIroh | null;
     },
     signal: AbortSignal,
   ): Promise<SandboxV3ConnectResult> => {
-    const { auth, nodeId, includeLocalBridges, transport } = params;
+    const { auth, nodeId, transport } = params;
     if (!transport) {
       return { status: "disabled" };
     }
@@ -177,38 +171,6 @@ const buildSandboxV3Connect$ = command(
     if (relayUrls.length === 0) {
       return { status: "relay_unavailable" };
     }
-    const directAddrs = [...transport.directAddrs];
-    const bridgeHosts =
-      includeLocalBridges && auth.tokenType === "session"
-        ? await set(
-            listLocalBridgeHosts$,
-            { orgId: auth.orgId, userId: auth.userId },
-            signal,
-          )
-        : [];
-    signal.throwIfAborted();
-    const localBridges = bridgeHosts.map((candidate) => {
-      const { bridgeToken } = signBridgeToken({
-        localEndpointId: candidate.endpointId,
-        targetEndpointId: transport.endpointId,
-        orgId: auth.orgId,
-        userId: auth.userId,
-        relayUrls,
-        relayToken: relaySession.relayToken,
-        directAddrs,
-      });
-      return {
-        hostId: candidate.hostId,
-        hostName: candidate.hostName,
-        localEndpointId: candidate.endpointId,
-        wtPort: candidate.localBridge.wtPort,
-        wsPort: candidate.localBridge.wsPort,
-        wtCertSha256: candidate.localBridge.wtCertSha256,
-        wtCertExp: candidate.localBridge.wtCertExp,
-        bridgeSig: candidate.localBridge.bridgeSig,
-        bridgeToken,
-      };
-    });
     return {
       status: "ready",
       connect: {
@@ -217,9 +179,8 @@ const buildSandboxV3Connect$ = command(
           endpointId: transport.endpointId,
           relayUrls,
           relayToken: relaySession.relayToken,
-          directAddrs,
+          directAddrs: [...transport.directAddrs],
         },
-        localBridges,
       },
     };
   },
@@ -450,7 +411,6 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       auth,
       nodeId,
-      includeLocalBridges: false,
       transport: offer.irohTransport,
     },
     signal,
@@ -582,7 +542,6 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
     {
       auth,
       nodeId,
-      includeLocalBridges: true,
       transport: offer.irohTransport,
     },
     signal,
