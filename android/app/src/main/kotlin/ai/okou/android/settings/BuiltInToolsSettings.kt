@@ -2,7 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedMemorySnapshot
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.boundedApiRetryDelayMillis
@@ -11,6 +10,8 @@ import ai.okou.android.api.generated.ImageToolOption
 import ai.okou.android.api.generated.defaultImageToolModel
 import ai.okou.android.api.generated.imageToolOptions
 import ai.okou.android.api.httpRejection
+import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.markContentReadStart
@@ -579,8 +580,7 @@ internal class BuiltInToolsSettings(
     }
 
     private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
-        if (error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401)
-            evictCatalog(callerJob = callerJob)
+        if (error.isUnauthenticatedFailure()) evictCatalog(callerJob = callerJob)
         onSessionFailure(error)
         synchronizeAfterSessionFailure()
     }
@@ -604,12 +604,7 @@ internal class BuiltInToolsSettings(
     }
 }
 
-private fun Exception?.isCatalogAccessDenied(): Boolean {
-    val status =
-        when (this) {
-            is ApiFailure.Http -> status
-            is IOException -> httpRejection()?.status
-            else -> null
-        }
-    return this is ApiFailure.Unauthenticated || status == 401 || status == 403
-}
+private fun Exception?.isCatalogAccessDenied(): Boolean =
+    this != null &&
+        (isAccessDeniedFailure() ||
+            this is IOException && httpRejection()?.status.let { it == 401 || it == 403 })

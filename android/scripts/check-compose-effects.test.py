@@ -126,11 +126,16 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
                 "fun LegacyPolicy() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
             )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt",
+                "suspend fun LegacyPerms(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(7, len(findings))
+            self.assertEqual(8, len(findings))
             self.assertTrue(all("Lifecycle.State.RESUMED" in item for item in findings))
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
@@ -153,13 +158,8 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.write_source(
                 root,
-                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
-                "suspend fun Policy(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
-            )
-            self.write_source(
-                root,
-                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt",
-                "suspend fun Perms(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt",
+                "suspend fun Clock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             )
             self.assertEqual([], MODULE.violations(root))
 

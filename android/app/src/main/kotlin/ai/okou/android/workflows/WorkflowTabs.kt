@@ -1,7 +1,7 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.updateFocusOutline
 import androidx.compose.foundation.ScrollState
@@ -138,7 +138,7 @@ internal fun WorkflowTabsSkeleton() {
         ) {
             repeat(tabLabels.size) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.64f).height(12.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.64f).height(12.dp))
                 }
             }
         }

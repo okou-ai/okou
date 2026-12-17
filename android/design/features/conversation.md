@@ -1399,7 +1399,7 @@ and vertical gaps even when the controls wrap onto separate rows.
 For a first read without usable data, reserve the content slot and apply the
 [shared skeleton geometry](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
 and [250ms delay](../shared/state-and-feedback.md#content-reads). Use a static
-`ChatSkeletonBlock` with a localized accessibility label for the pending read.
+`OkouSkeletonBlock` with a localized accessibility label for the pending read.
 The slot stays blank until the delay elapses. The block stays static at every
 animation scale. Keep usable details visible while refreshing.
 

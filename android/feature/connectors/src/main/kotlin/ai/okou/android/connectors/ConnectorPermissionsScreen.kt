@@ -9,6 +9,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsMenuTrigger
@@ -23,7 +24,6 @@ import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.searchClearAction
-import ai.okou.android.workspaceSegmentedListItemColors
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,7 +44,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,7 +52,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -73,13 +71,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlin.time.Clock
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun ConnectorPermissionsScreen(
@@ -589,10 +581,9 @@ private fun PermissionRow(
         }
     }
     if (readOnly) {
-        SegmentedListItem(
-            shapes = ListItemDefaults.segmentedShapes(position.index, position.count),
-            modifier = Modifier.fillMaxWidth(),
-            colors = workspaceSegmentedListItemColors(),
+        OkouSegmentedItem(
+            position = position,
+            applyRowPadding = false,
             supportingContent = supporting,
             content = { PermissionTitle(title) },
         )
@@ -705,18 +696,6 @@ private fun policySummary(
 fun rememberConnectorPermissionTime(
     grants: Map<String, ConnectorPermissionGrant>?,
 ): Instant {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val now by
-        produceState(Clock.System.now(), grants, lifecycle) {
-            val expiries = grants.orEmpty().values.mapNotNull { it.expiresAt }
-            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                value = Clock.System.now()
-                while (true) {
-                    val expiry = expiries.filter { it > value }.minOrNull() ?: break
-                    delay(minOf(1.minutes, expiry - value))
-                    value = Clock.System.now()
-                }
-            }
-        }
-    return now
+    val expiries = remember(grants) { grants.orEmpty().values.mapNotNull { it.expiresAt } }
+    return rememberConnectorExpiryClock(expiries)
 }

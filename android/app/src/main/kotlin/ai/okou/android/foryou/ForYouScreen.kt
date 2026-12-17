@@ -7,6 +7,7 @@ import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneFeedbackFailure
@@ -23,7 +24,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerField
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ChatComposerTopInset
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ComposerDestination
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ComposerWorkflowOverlay
@@ -379,10 +379,10 @@ private fun ForYouReadState(state: ForYouState, modifier: Modifier) {
                         .semantics { contentDescription = label },
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.7f).height(24.dp))
-                    ChatSkeletonBlock(Modifier.fillMaxWidth().height(14.dp))
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
-                    ChatSkeletonBlock(Modifier.fillMaxWidth(.5f).height(48.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.7f).height(24.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth().height(14.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
+                    OkouSkeletonBlock(Modifier.fillMaxWidth(.5f).height(48.dp))
                 }
             }
         }

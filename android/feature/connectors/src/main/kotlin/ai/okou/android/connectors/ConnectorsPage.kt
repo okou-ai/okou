@@ -7,6 +7,8 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouNavDisplay
+import ai.okou.android.OkouSegmentedItem
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
@@ -20,7 +22,6 @@ import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -33,7 +34,6 @@ import ai.okou.android.state.rememberConnectorPermissionsOpen
 import ai.okou.android.updateFocusOutline
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
-import ai.okou.android.workspaceSegmentedListItemColors
 import ai.okou.android.workspaceToolListItemShapes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -64,7 +64,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -941,26 +940,16 @@ fun ConnectorNavigationRow(
     content: @Composable () -> Unit,
 ) {
     if (segmented != null) {
-        val shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count)
-        val colors = workspaceSegmentedListItemColors()
-        SegmentedListItem(
-            selected = false,
+        OkouSegmentedItem(
+            position = segmented,
             onClick = onClick,
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .semantics { role = Role.Button }
-                    .updateFocusOutline(
-                        shapes.focusedShape,
-                        colors.contentColor,
-                        keyboardOnly = true,
-                    ),
+            modifier = modifier,
+            selected = false,
             enabled = enabled,
+            applyRowPadding = false,
             leadingContent = leadingContent,
             supportingContent = supportingContent,
             trailingContent = trailingContent,
-            shapes = shapes,
-            colors = colors,
             content = content,
         )
         return
@@ -1035,10 +1024,10 @@ fun ConnectorSkeleton(label: String, rows: Int, visible: Boolean) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
+                OkouSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ChatSkeletonBlock(Modifier.widthIn(max = 144.dp).fillMaxWidth().height(14.dp))
-                    ChatSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(14.dp))
+                    OkouSkeletonBlock(Modifier.widthIn(max = 144.dp).fillMaxWidth().height(14.dp))
+                    OkouSkeletonBlock(Modifier.widthIn(max = 220.dp).fillMaxWidth().height(14.dp))
                 }
             }
         }
