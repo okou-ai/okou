@@ -26,6 +26,10 @@ import type {
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
+  ANTIGRAVITY_CLOUD_CODE_BASE_URL,
+  antigravityCloudCodeHeaders,
+} from "./subscription-usage-cli-requests";
+import {
   FIVE_HOUR_SECONDS,
   fixedWindowReset,
   selectLiveWindow,
@@ -34,11 +38,6 @@ import {
 
 const L = logger("antigravity-usage.service");
 
-// The official agy CLI reads the member's plan and grouped quota windows from
-// the Cloud Code service that serves its model requests.
-const ANTIGRAVITY_API_BASE_URL = "https://daily-cloudcode-pa.googleapis.com";
-const ANTIGRAVITY_USER_AGENT =
-  "antigravity/hub/2.24.0 (aidev_client; os_type=darwin; arch=arm64)";
 const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
 const FORBIDDEN_BODY_TIMEOUT_MS = 250;
 
@@ -206,13 +205,9 @@ async function postCloudCode(
   signal: AbortSignal,
 ): Promise<unknown> {
   const request = accept(
-    fetch(`${ANTIGRAVITY_API_BASE_URL}/v1internal:${args.method}`, {
+    fetch(`${ANTIGRAVITY_CLOUD_CODE_BASE_URL}/v1internal:${args.method}`, {
       method: "POST",
-      headers: {
-        authorization: `Bearer ${args.accessToken}`,
-        "content-type": "application/json",
-        "user-agent": ANTIGRAVITY_USER_AGENT,
-      },
+      headers: antigravityCloudCodeHeaders(args.accessToken),
       body: JSON.stringify(args.body),
       signal,
     }),

@@ -16,8 +16,11 @@ import {
   subscriptionCacheUpdate,
   subscriptionResponse,
   subscriptionUsageDue,
-  usageAuthRetryAfterMs,
 } from "./subscription-usage-cache";
+import {
+  usageAuthRetryAfterMs,
+  usageRateLimitRetryAfterMs,
+} from "./subscription-usage-backoff";
 import {
   invalidateCodexResetCreditExpiry,
   prepareCodexResetCreditExpiryRead,
@@ -42,7 +45,10 @@ import {
   AntigravityCloudCodeForbiddenError,
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
-import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
+import {
+  claudeCodeUsageRetryAfterMs,
+  fetchClaudeCodeSubscriptionMetadata,
+} from "./claude-code-usage.service";
 import {
   consumeCodexRateLimitResetCredit,
   fetchCodexUsageMetadata,
@@ -81,6 +87,7 @@ interface SubscriptionMetadata {
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: Date | null;
+  readonly usageError?: unknown;
 }
 
 function snapshotFields(
@@ -257,9 +264,16 @@ const readProviderUsage$ = command(
         { accessToken },
         signal,
       );
-      return metadata && (metadata.usageResolved || metadata.planType)
-        ? metadata
-        : null;
+      if (!metadata) {
+        return null;
+      }
+      if (metadata.usageResolved || metadata.planType) {
+        return metadata;
+      }
+      if (metadata.usageError !== undefined) {
+        throw metadata.usageError;
+      }
+      return null;
     }
     return null;
   },
@@ -413,24 +427,23 @@ const refreshSubscription$ = command(
     const { account } = credentials;
     const result = await settle(set(readProviderUsage$, args, signal), signal);
     signal.throwIfAborted();
-    if (
-      !result.ok &&
-      !(result.error instanceof AntigravityAccountUnavailable)
-    ) {
-      logRefreshProviderError(account, result.error);
-    }
     const metadata = result.ok ? result.value : null;
+    const providerError = !result.ok ? result.error : metadata?.usageError;
+    if (
+      providerError !== undefined &&
+      !(providerError instanceof AntigravityAccountUnavailable)
+    ) {
+      logRefreshProviderError(account, providerError);
+    }
     const nowMs = now();
     const codexAuthRejected =
       !result.ok &&
       account.type === "codex-oauth-token" &&
       isCodexUsageRequestError(result.error) &&
       result.error.status === 401;
-    const antigravityForbidden =
-      !result.ok && result.error instanceof AntigravityCloudCodeForbiddenError;
     const usageRetryAfterMs =
-      codexAuthRejected || antigravityForbidden
-        ? usageAuthRetryAfterMs(nowMs)
+      providerError !== undefined
+        ? resolveUsageRetryAfterMs(account.type, providerError, nowMs)
         : undefined;
     const update = {
       ...subscriptionCacheUpdate({
@@ -442,6 +455,9 @@ const refreshSubscription$ = command(
               snapshot: snapshotFields(metadata),
               usage: metadata.subscriptionUsage,
               startedAtMs: pendingRead.startedAtMs,
+              ...(metadata.usageError !== undefined
+                ? { preserveUsageRetryAfter: true }
+                : {}),
             }
           : undefined,
         usageRetryAfterMs,
@@ -477,6 +493,38 @@ const refreshSubscription$ = command(
     return undefined;
   },
 );
+
+function resolveUsageRetryAfterMs(
+  providerType: AccountRow["type"],
+  error: unknown,
+  nowMs: number,
+): number | undefined {
+  if (providerType === "codex-oauth-token" && isCodexUsageRequestError(error)) {
+    if (error.status === 401) {
+      return usageAuthRetryAfterMs(nowMs);
+    }
+    if (error.status === 429) {
+      return usageRateLimitRetryAfterMs(error.retryAfter, nowMs);
+    }
+    return undefined;
+  }
+  if (providerType === "antigravity") {
+    if (error instanceof AntigravityCloudCodeForbiddenError) {
+      return usageAuthRetryAfterMs(nowMs);
+    }
+    if (error instanceof HttpStatusError && error.status === 429) {
+      return usageRateLimitRetryAfterMs(
+        error.response.headers.get("retry-after"),
+        nowMs,
+      );
+    }
+    return undefined;
+  }
+  if (providerType === "claude-code-oauth-token") {
+    return claudeCodeUsageRetryAfterMs(error, nowMs);
+  }
+  return undefined;
+}
 
 function logRefreshProviderError(account: AccountRow, error: unknown): void {
   const providerFields = {

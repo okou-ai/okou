@@ -30,7 +30,7 @@ ts_checks = [
     'lint-format', 'lint-knip', 'test-cli', 'test-app', 'test-api', 'test-other',
     'test-browser-extension-package', 'test-browser-extension',
 ]
-validation = ts_checks + ['file-size-check', 'test-migrate', 'lint-runtime-api-compat']
+validation = ts_checks + ['file-size-check', 'test-migrate', 'lint-runtime-api-compat', 'test-subscription-usage-cli-parity']
 deployed = [
     'deploy-api', 'deploy-app', 'prepare-cli', 'select-runner-placement', 'deploy-runner-prepare', 'deploy-runner-start',
     'cli-e2e-01-serial', 'cli-e2e-02-browser', 'cli-e2e-02-playwright',
@@ -283,7 +283,7 @@ gate_checks = [
 ]
 # Exercise representative failure/cancellation and skip classes dynamically
 # (deployed, ts_checks lint/test, file-size-check, test-migrate, runtime compat).
-for name in ['deploy-app', 'deploy-runner-start', 'cli-e2e-01-serial', 'lint-eslint', 'test-api', 'file-size-check', 'test-migrate', 'lint-runtime-api-compat']:
+for name in ['deploy-app', 'deploy-runner-start', 'cli-e2e-01-serial', 'lint-eslint', 'test-api', 'test-subscription-usage-cli-parity', 'file-size-check', 'test-migrate', 'lint-runtime-api-compat']:
     assert name in gate_needs, f'ci-gate-turbo must depend on {name}'
     for failure in ['failure', 'cancelled']:
         gate_checks.append((push | {f'needs.{name}.result': failure}, False))
@@ -304,7 +304,7 @@ def ancestors(name):
 assert not set(finalizers) & ancestors('ci-gate-turbo')
 for event in ['pull_request', 'merge_group']:
     gate_checks.append((context(event), True))
-for name in ['lint-eslint', 'test-api', 'file-size-check']:
+for name in ['lint-eslint', 'test-api', 'test-subscription-usage-cli-parity', 'file-size-check']:
     gate_checks.append((context('pull_request') | {f'needs.{name}.result': 'skipped'}, False))
 run_gates_parallel(gate_checks)
 
