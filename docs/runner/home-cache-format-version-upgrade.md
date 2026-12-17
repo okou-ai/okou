@@ -179,10 +179,14 @@ relocation is an explicit goal.
   concurrent checkout or GC modifies the untouched `vN` entry on disk.
 - At terminal promotion, `promote_locked`
   ([`crates/runner-lifecycle/src/home_image_cache/lifecycle/publication.rs`](../../crates/runner-lifecycle/src/home_image_cache/lifecycle/publication.rs))
-  captures the unrevoked `vN` metadata in `progress.previous`, stages and syncs
-  the upgraded `vN+1` generation image, atomically renames `metadata.json` with
-  `formatVersion = N + 1`, and calls `retire_publication_sources` to delete the
-  superseded `vN` generation image.
+  must apply the `current.last_completed_at >= input.completed_at`
+  `HomeImagePromotionOutcome::PreservedExisting` guard only when
+  `current.format_version == CACHE_FORMAT_VERSION` (an unrevoked `vN` commit
+  must be superseded even under backward wall-clock skew or equal timestamps).
+  It then captures the unrevoked `vN` metadata in `progress.previous`, stages
+  and syncs the upgraded `vN+1` generation image, atomically renames
+  `metadata.json` with `formatVersion = N + 1`, and calls
+  `retire_publication_sources` to delete the superseded `vN` generation image.
 - If the sandbox or Runner crashes before durable publication commits, the
   original `vN` commit and generation image remain intact on disk.
 
@@ -261,17 +265,32 @@ relocation is an explicit goal.
   [`crates/runner-executor/src/executor/sandbox_run.rs`](../../crates/runner-executor/src/executor/sandbox_run.rs),
   whereas `ReboundHomeError::Replacement` in
   [`crates/runner-executor/src/executor/reused_sandbox.rs`](../../crates/runner-executor/src/executor/reused_sandbox.rs)
-  currently returns `ExecuteOutcome::reused_sandbox_failure`. Release 1 must
-  drop `run.home_image` (releasing `entry_lock` while preserving untouched
-  `vN`), destroy the dirty blank VM under the same uncertain-cleanup,
-  cancellation, and `sandbox_recovery` retirement checks as
-  `replace_unusable_blank`, and retry via
-  `execute_new_sandbox_with_prepared_notifier` using a dedicated
-  `FreshPreparation` variant (rather than `WithoutCodexPrefetchReplacement`)
-  that skips `prepare_home_image` (`home_image = None`,
-  `previous_storage = None`) and sets `used_home_fallback = true` so the
-  fallback neither re-selects the preserved `vN` entry nor misclassifies the
-  fallback as a plain cache miss.
+  currently returns `ExecuteOutcome::reused_sandbox_failure`. Release 1 must:
+  - return `unregister_completed` from `retire_abandoned_reused_registration`
+    on `ReboundHomeError::Replacement` (treating an unregistered proxy error as
+    already clean), cancel/drain `storage.delivery`, and destroy the dirty blank
+    VM via `destroy_sandbox_panic_safe`;
+  - clear stale `telemetry.set_home_startup_source(None)` (set earlier in
+    [`crates/runner-executor/src/executor/mod.rs`](../../crates/runner-executor/src/executor/mod.rs)
+    for `combined_home`), record `HomeObservationOutcome::Failed`, and call
+    `invalidate_home_cache_hit` before dropping `run.home_image` (cleaning up
+    revoked `vN+1` entries where `consumed_cache_hit == true` while preserving
+    untouched `vN` where `consumed_cache_hit == false`);
+  - if `!(unregister_completed && destroy_completed)`, notify
+    `sandbox_recovery.uncertain` unconditionally (unlike
+    `replace_unusable_blank`, which gates `uncertain` on
+    `inputs.controls.disk_recovery`) and suppress retry by returning
+    `ExecuteOutcome::preparation_failure`, and likewise suppress retry on
+    cancellation;
+  - otherwise record `telemetry.set_home_non_reuse_reason` and
+    `HomeObservationOutcome::Fallback`, and retry via
+    `execute_new_sandbox_with_prepared_notifier` using a dedicated
+    `FreshPreparation` variant (rather than `WithoutCodexPrefetchReplacement`)
+    that skips `prepare_home_image` (`home_image = None`,
+    `previous_storage = None`) and sets `used_home_fallback = true` (reporting
+    `HomeReuseResult::SandboxPrepareFallback` and `SandboxStartupPath::Cold`)
+    so the fallback neither re-selects the preserved `vN` entry nor
+    misclassifies the fallback as a plain cache miss.
 - **Storage fingerprint alignment:** if the `N -> N + 1` layout migration moves
   or reshapes managed Storage or Artifact mount paths:
   - Clear affected mount keys (or reset `previous_storage` on upgraded `vN`
@@ -367,11 +386,13 @@ All three gates must pass before merging Release 2:
   - Transient non-`NotFound` `LifecycleError::Io` errors return a miss without
     deleting the entry directory; corrupt metadata and versions outside
     `N..=N+1` fail closed and purge the incompatible entry.
-  - Successful promotion replaces `vN` `metadata.json` with `vN+1`, clears
-    `unused_selection`, and retires the superseded `vN` generation image; while
-    the upgraded sandbox runs or sits parked in the Exact idle pool, the locked
-    `vN` entry is withdrawn from `HomeCacheStateSnapshot` / `held_home_states`;
-    crashed, abandoned, invalidated, or failed runs before publication leave the
+  - Successful promotion replaces `vN` `metadata.json` with `vN+1` (even when
+    `vN.last_completed_at >= input.completed_at`, while still returning
+    `PreservedExisting` for a newer `vN+1` commit), clears `unused_selection`,
+    and retires the superseded `vN` generation image; while the upgraded
+    sandbox runs or sits parked in the Exact idle pool, the locked `vN` entry
+    is withdrawn from `HomeCacheStateSnapshot` / `held_home_states`; crashed,
+    abandoned, invalidated, or failed runs before publication leave the
     unrevoked `vN` commit intact and re-advertise via
     `record_selection_release`.
   - `GcMetadata` and `home-image-cache` inspection handle mixed `vN`/`vN+1`
@@ -388,9 +409,12 @@ All three gates must pass before merging Release 2:
     copy-on-upgrade staging triggers `HomeDrivePressurePolicy::reclaim` under
     disk pressure.
   - Migration failure on fresh boot, snapshot restore, and blank VM rebind
-    destroys the dirty VM (suppressing retry on uncertain cleanup or
-    cancellation), releases `entry_lock` while preserving the untouched `vN`
-    cache entry, and retries cleanly on a fresh pristine Home
+    destroys the dirty VM (suppressing retry and calling
+    `sandbox_recovery.uncertain` on uncertain proxy unregistration or destroy,
+    and suppressing retry on cancellation), clears `home_startup_source`, runs
+    `invalidate_home_cache_hit` (preserving untouched `vN` while cleaning up
+    revoked `vN+1`), records `HomeObservationOutcome::Fallback` /
+    `SandboxPrepareFallback`, and retries cleanly on a fresh pristine Home
     (`home_image = None`, `used_home_fallback = true`, without re-selecting `vN`
     or overwriting it on completion).
   - Managed mount paths relocated by the migration reconcile cleanly through
