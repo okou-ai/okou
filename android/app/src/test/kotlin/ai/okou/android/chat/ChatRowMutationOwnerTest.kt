@@ -255,7 +255,7 @@ internal class ChatRowMutationOwnerTest : ChatListModelTestFixture() {
         var attempts = 0
         var lookups = 0
         val source =
-            object : TestChatService() {
+            object : Service() {
                 override suspend fun createProject(
                     projectId: String,
                     name: String,

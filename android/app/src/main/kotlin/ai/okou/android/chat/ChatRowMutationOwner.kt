@@ -126,8 +126,7 @@ internal class ChatRowMutationOwner(
             requireCurrent()
             // Rename keeps the confirmed title and ends even when delivery was ambiguous.
             if (
-                submittedCount > 0 &&
-                    (action == ChatRowAction.Rename || error.rejectsEdit(action))
+                submittedCount > 0 && (action == ChatRowAction.Rename || error.rejectsEdit(action))
             ) {
                 submittedCount--
             } else if (submittedCount > 0) {
