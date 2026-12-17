@@ -68,7 +68,8 @@ private func hostTestRuntime(
 /// Keeps the host lifecycle and `NodeProcessManager` real; only the node child
 /// process (`NodeLaunchRecorder`) and HTTP are replaced.
 private func nodeTestRuntime(
-  session: URLSession, recorder: NodeLaunchRecorder
+  session: URLSession, recorder: NodeLaunchRecorder,
+  onChange: @escaping @MainActor @Sendable (RuntimeState) -> Void = { _ in }
 ) -> HostRuntime {
   let node = NodeProcessManager(
     launcher: { onOutputLine, onExit in
@@ -81,7 +82,7 @@ private func nodeTestRuntime(
       baseURL: URL(string: "https://api.example.test")!, version: "0.56.0", session: session),
     executor: CommandExecutor(node: node),
     installationId: UUID().uuidString, hostName: "Test Mac", version: "0.56.0",
-    tokenProvider: { _ in "clerk-session" }, onChange: { _ in })
+    tokenProvider: { _ in "clerk-session" }, onChange: onChange)
 }
 
 /// Node stdin writes have no completion signal, so poll the fake node's input.
@@ -1173,4 +1174,214 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
 
     await runtime.stop()
   }
+  private func makeV3ProofRecorder() -> (NodeLaunchRecorder, RequestCount) {
+    let proofSeq = RequestCount()
+    let recorder = NodeLaunchRecorder(
+      automaticallyReady: true,
+      tunnelV3Ready: true,
+      onWrite: { message, process in
+        if message["type"].string == "refreshIrohTransport" {
+          let seq = proofSeq.next()
+          let nowSec = Int(Date().timeIntervalSince1970)
+          process.output(
+            #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"proof-\#(seq)","proofTimestamp":\#(nowSec),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
+          )
+        } else if message["type"].string == "rendezvous" {
+          process.output(#"{"type":"rendezvous","event":"ready"}"#)
+        }
+      })
+    return (recorder, proofSeq)
+  }
+
+  func testInvalidIrohTransportRetriesWithFreshProofAndStaysOnline() async throws {
+    let online = expectation(description: "Host recovers on fresh proof retry and goes online")
+    let transitions = StateTransitions()
+    let (recorder, proofSeq) = makeV3ProofRecorder()
+    let registerAttempts = RequestCount()
+    let recordedProofs = LockedBodies()
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        let attempt = registerAttempts.next()
+        recordedProofs.append(connection.body)
+        if attempt == 1 {
+          connection.reply(
+            .object([
+              "error": .object([
+                "code": .string("INVALID_IROH_TRANSPORT"),
+                "message": .string("Proof expired"),
+              ])
+            ]), status: 403)
+        } else {
+          connection.reply(registeredHostResponse())
+        }
+      } else if path.hasSuffix("/state") {
+        connection.reply(stateResponse())
+      } else if path.hasSuffix("/stop") {
+        connection.reply(.object([:]))
+      } else {
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = nodeTestRuntime(
+      session: session, recorder: recorder,
+      onChange: { state in
+        XCTAssertNil(state.authorityFailure)
+        if state.status == "online" {
+          transitions.notify("online", expectation: online)
+        }
+      })
+    addTeardownBlock { await runtime.stop() }
+
+    await runtime.start()
+    await fulfillment(of: [online], timeout: 3)
+
+    let bodies = recordedProofs.values
+    XCTAssertEqual(bodies.count, 2)
+    XCTAssertEqual(bodies[0]["irohTransport"]["endpointProof"].string, "proof-1")
+    XCTAssertEqual(bodies[1]["irohTransport"]["endpointProof"].string, "proof-2")
+    XCTAssertGreaterThanOrEqual(proofSeq.value, 2)
+    await runtime.stop()
+  }
+
+  func testPersistentInvalidIrohTransportDegradesWithoutStoppingHost() async throws {
+    let online = expectation(
+      description: "Host degrades without irohTransport and remains online on register")
+    let stateDegraded = expectation(
+      description: "Host degrades without irohTransport on /state sync too")
+    let transitions = StateTransitions()
+    let (recorder, _) = makeV3ProofRecorder()
+    let registerBodies = LockedBodies()
+    let stateBodies = LockedBodies()
+    let latestState = LockedRuntimeState()
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        let body = connection.body
+        registerBodies.append(body)
+        if body["irohTransport"] != .null {
+          connection.reply(
+            .object([
+              "error": .object([
+                "code": .string("INVALID_IROH_TRANSPORT"),
+                "message": .string("Clock skew exceeds 300s"),
+              ])
+            ]), status: 403)
+        } else {
+          connection.reply(registeredHostResponse())
+        }
+      } else if path.hasSuffix("/state") {
+        let body = connection.body
+        stateBodies.append(body)
+        if body["irohTransport"] != .null {
+          connection.reply(
+            .object([
+              "error": .object([
+                "code": .string("INVALID_IROH_TRANSPORT"),
+                "message": .string("Clock skew exceeds 300s"),
+              ])
+            ]), status: 403)
+        } else {
+          transitions.notify("stateDegraded", expectation: stateDegraded)
+          connection.reply(stateResponse())
+        }
+      } else if path.hasSuffix("/stop") {
+        connection.reply(.object([:]))
+      } else {
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = nodeTestRuntime(
+      session: session, recorder: recorder,
+      onChange: { state in
+        latestState.set(state)
+        if state.status == "online" {
+          transitions.notify("online", expectation: online)
+        }
+      })
+    addTeardownBlock { await runtime.stop() }
+
+    await runtime.start()
+    await fulfillment(of: [online, stateDegraded], timeout: 3)
+
+    let reg = registerBodies.values
+    XCTAssertEqual(reg.count, 3)
+    XCTAssertEqual(reg[0]["irohTransport"]["endpointProof"].string, "proof-1")
+    XCTAssertEqual(reg[1]["irohTransport"]["endpointProof"].string, "proof-2")
+    XCTAssertEqual(reg[2]["irohTransport"], .null)
+    XCTAssertTrue(
+      reg[2]["supportedCapabilities"].array?.contains(
+        .string(NodeProcessManager.nodeTunnelV3Capability)) == true)
+
+    let states = stateBodies.values
+    XCTAssertEqual(states.count, 3)
+    XCTAssertNotEqual(states[0]["irohTransport"], .null)
+    XCTAssertNotEqual(states[1]["irohTransport"], .null)
+    XCTAssertEqual(states[2]["irohTransport"], .null)
+
+    let finalState = try XCTUnwrap(latestState.value)
+    XCTAssertEqual(finalState.status, "online")
+    XCTAssertNil(finalState.authorityFailure)
+    XCTAssertTrue(finalState.errors.contains { $0.contains("Tunnel v3 proof rejected") })
+    await runtime.stop()
+  }
+
+  func testOther403StillStopsHostDuringStateSync() async throws {
+    let online = expectation(description: "Host comes online before state sync 403")
+    let rejected = expectation(description: "Non-iroh 403 stops the host via rejectAuthority")
+    let transitions = StateTransitions()
+    let (recorder, _) = makeV3ProofRecorder()
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse())
+      } else if path.hasSuffix("/state") {
+        connection.reply(
+          .object([
+            "error": .object([
+              "code": .string("FORBIDDEN"),
+              "message": .string("Node credential is not authorized for this host"),
+            ])
+          ]), status: 403)
+      } else if path.hasSuffix("/stop") {
+        connection.reply(.object([:]))
+      } else {
+        connection.reply(.object([:]))
+      }
+    }
+    let runtime = nodeTestRuntime(
+      session: session, recorder: recorder,
+      onChange: { state in
+        if state.status == "online" {
+          transitions.notify("online", expectation: online)
+        } else if state.status == "error" && state.authorityFailure == .permissionDenied {
+          transitions.notify("permissionDenied", expectation: rejected)
+        }
+      })
+    addTeardownBlock { await runtime.stop() }
+
+    await runtime.start()
+    await fulfillment(of: [online, rejected], timeout: 3)
+    await runtime.stop()
+  }
+}
+
+private final class LockedBodies: @unchecked Sendable {
+  private let lock = NSLock()
+  private var items: [JSONValue] = []
+  func append(_ value: JSONValue) { lock.withLock { items.append(value) } }
+  var values: [JSONValue] { lock.withLock { items } }
+}
+
+private final class LockedRuntimeState: @unchecked Sendable {
+  private let lock = NSLock()
+  private var current: RuntimeState?
+  func set(_ value: RuntimeState) { lock.withLock { current = value } }
+  var value: RuntimeState? { lock.withLock { current } }
 }

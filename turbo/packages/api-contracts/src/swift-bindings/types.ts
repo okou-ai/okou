@@ -29,7 +29,12 @@ export const swiftTypeBindings = [
     // Project only the fields the rendezvous client consumes. Installed
     // clients still need the complete registration and state responses.
     schema: computerUseSessionHostsContract.register.responses[200]
-      .pick({ connectionGeneration: true, hostId: true })
+      .pick({
+        connectionGeneration: true,
+        hostId: true,
+        irohRelays: true,
+        irohRelayToken: true,
+      })
       .extend({
         rendezvous:
           computerUseSessionHostsContract.register.responses[200].shape.rendezvous.unwrap(),
@@ -41,6 +46,8 @@ export const swiftTypeBindings = [
     schema: computerUseSessionHostsContract.state.responses[200].pick({
       ok: true,
       hostId: true,
+      irohRelays: true,
+      irohRelayToken: true,
     }),
     swiftTypeName: "ComputerUseHostState",
     doc: ["`POST /api/computer-use/hosts/:hostId/state` success body."],

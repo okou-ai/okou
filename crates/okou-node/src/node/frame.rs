@@ -90,6 +90,10 @@ pub enum Control {
         limits: Limits,
         session_id: String,
         ticket_exp: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        endpoint_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        transport_path: Option<String>,
     },
     Error {
         code: String,

@@ -7,7 +7,9 @@ import Foundation
 /// written to logs, crash breadcrumbs, or command arguments.
 public enum NodeControlMessage: Sendable, Equatable {
   case configure(
-    hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false)
+    hostId: String?, workspaces: [String: String], permissions: JSONValue, nativeScreen: Bool = false,
+    installationId: String? = nil, irohRelays: [String] = [], irohRelayToken: String? = nil)
+  case refreshIrohTransport
   case rendezvous(JSONValue)
   case prepareUpdate
   case accessRevoked
@@ -16,8 +18,10 @@ public enum NodeControlMessage: Sendable, Equatable {
   public var line: Data {
     let value: JSONValue
     switch self {
-    case .configure(let hostId, let workspaces, let permissions, let nativeScreen):
-      value = .object([
+    case .configure(
+      let hostId, let workspaces, let permissions, let nativeScreen, let installationId,
+      let irohRelays, let irohRelayToken):
+      var fields: [String: JSONValue] = [
         "type": .string("configure"),
         "hostId": hostId.map(JSONValue.string) ?? .null,
         "workspaces": .array(
@@ -29,7 +33,19 @@ public enum NodeControlMessage: Sendable, Equatable {
           "accessibility": .bool(permissions["accessibility"].bool ?? false),
           "screenRecording": .bool(permissions["screenRecording"].bool ?? false),
         ]),
-      ])
+      ]
+      if let installationId, !installationId.isEmpty {
+        fields["installationId"] = .string(installationId)
+      }
+      if !irohRelays.isEmpty {
+        fields["irohRelays"] = .strings(irohRelays)
+      }
+      if let irohRelayToken, !irohRelayToken.isEmpty {
+        fields["irohRelayToken"] = .string(irohRelayToken)
+      }
+      value = .object(fields)
+    case .refreshIrohTransport:
+      value = .object(["type": .string("refreshIrohTransport")])
     case .rendezvous(let credentials):
       value = .object(["type": .string("rendezvous"), "credentials": credentials])
     case .prepareUpdate:
@@ -102,6 +118,7 @@ public typealias NodeLauncher =
 /// crashes, the node exits on stdin EOF.
 public actor NodeProcessManager {
   public static let nodeTunnelCapability = "node.tunnel.v2"
+  public static let nodeTunnelV3Capability = "node.tunnel.v3"
   private static let readyPollInterval: Duration = .milliseconds(100)
   private static let readyTimeout: Duration = .seconds(5)
   /// The node drains for about 3.5 s after stdin EOF so exec children can exit.
@@ -111,6 +128,7 @@ public actor NodeProcessManager {
   private let launcher: NodeLauncher?
   private let restartPolicy: NodeRestartPolicy
   private var updateWaiter: CheckedContinuation<Bool, Never>?
+  private var irohRefreshWaiters: [UUID: CheckedContinuation<JSONValue?, Never>] = [:]
   private var wanted = false
   private var process: (any NodeProcessHandle)?
   private var processGeneration = 0
@@ -121,12 +139,25 @@ public actor NodeProcessManager {
   private var nodeEvents: AsyncStream<String>.Continuation?
   public private(set) var supportsRendezvous = false
   public private(set) var supportsTrickle = false
+  public private(set) var supportsTunnelV3 = false
+  public private(set) var irohTransport: JSONValue?
   private var hostId: String?
+  private var installationId: String?
+  private var irohRelays: [String] = []
+  private var irohRelayToken: String?
   private var workspaces: [String: String] = [:]
   private var permissions: JSONValue = .object([
     "accessibility": .bool(false), "screenRecording": .bool(false),
   ])
   private var readinessObserver: (@Sendable () async -> Void)?
+  private var relayRefreshObserver: (@Sendable () async -> Void)?
+
+  private static func tunnelV3EnvEnabled() -> Bool {
+    guard let raw = ProcessInfo.processInfo.environment["OKOU_TUNNEL_V3"]?
+      .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    else { return false }
+    return raw == "1" || raw == "true"
+  }
 
   public init(
     helpersDirectory: URL? = nil,
@@ -146,11 +177,15 @@ public actor NodeProcessManager {
       let executableURL = helpersDirectory.appendingPathComponent("okou-node")
       if FileManager.default.isExecutableFile(atPath: executableURL.path) {
         self.isAvailable = true
+        var arguments = [
+          "desktop", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
+        ]
+        if Self.tunnelV3EnvEnabled() {
+          arguments.append("--enable-tunnel-v3")
+        }
         self.launcher = Self.makeProcessLauncher(
           executableURL: executableURL,
-          arguments: [
-            "desktop", "--api-url", apiURL.absoluteString, "--app-version", appVersion,
-          ],
+          arguments: arguments,
           helpersDirectory: helpersDirectory,
           home: home
         )
@@ -190,14 +225,64 @@ public actor NodeProcessManager {
     updateWaiter = nil
   }
 
+  /// Strips ephemeral proof signature fields (`proofTimestamp`, `endpointProof`) so
+  /// periodic proof refreshes do not trigger spurious `/state` re-advertisements.
+  public static func irohTransportStructuralDescriptor(_ value: JSONValue?) -> JSONValue? {
+    guard case .object(var fields) = value else { return value }
+    fields.removeValue(forKey: "proofTimestamp")
+    fields.removeValue(forKey: "endpointProof")
+    return .object(fields)
+  }
+
+  private func resumeIrohRefreshWaiters(_ value: JSONValue?) {
+    guard !irohRefreshWaiters.isEmpty else { return }
+    let waiters = irohRefreshWaiters.values
+    irohRefreshWaiters.removeAll()
+    for waiter in waiters {
+      waiter.resume(returning: value)
+    }
+  }
+
+  private func timeoutIrohRefreshWaiter(_ id: UUID) {
+    guard let waiter = irohRefreshWaiters.removeValue(forKey: id) else { return }
+    waiter.resume(returning: nil)
+  }
+
+  /// Requests a freshly signed `irohTransport` descriptor from `okou-node` for
+  /// every registration, state sync, and heartbeat. Never reuses a cached proof
+  /// so cache age plus Mac/server clock skew cannot exceed the API's 300 s window.
+  public func freshIrohTransport(
+    timeout: Duration = .seconds(2)
+  ) async -> JSONValue? {
+    guard supportsTunnelV3, wanted, isReady, send(.refreshIrohTransport) else {
+      return nil
+    }
+    let id = UUID()
+    let timeoutTask = Task { [weak self] in
+      try? await Task.sleep(for: timeout)
+      guard !Task.isCancelled else { return }
+      await self?.timeoutIrohRefreshWaiter(id)
+    }
+    let refreshed: JSONValue? = await withCheckedContinuation { continuation in
+      irohRefreshWaiters[id] = continuation
+    }
+    timeoutTask.cancel()
+    return refreshed
+  }
+
   /// Sends GOAWAY, closes stdin, and waits for the node to drain and exit.
   public func stop() async {
     finishUpdateWait(ready: false)
+    resumeIrohRefreshWaiters(nil)
     wanted = false
     restartTask?.cancel()
     restartTask = nil
     isReady = false
     supportsRendezvous = false
+    supportsTunnelV3 = false
+    irohTransport = nil
+    irohRelays = []
+    irohRelayToken = nil
     nodeEvents?.finish()
     nodeEvents = nil
     hostId = nil
@@ -220,6 +305,10 @@ public actor NodeProcessManager {
     readinessObserver = observer
   }
 
+  public func setRelayRefreshObserver(_ observer: @escaping @Sendable () async -> Void) {
+    relayRefreshObserver = observer
+  }
+
   public var nativeScreenEnabled: Bool {
     hostId != nil && permissions["accessibility"].bool == true
       && permissions["screenRecording"].bool == true
@@ -228,6 +317,19 @@ public actor NodeProcessManager {
   public func setHostId(_ id: String?) {
     guard hostId != id else { return }
     hostId = id
+    sendConfiguration()
+  }
+
+  public func setInstallationId(_ id: String?) {
+    guard installationId != id else { return }
+    installationId = id
+    sendConfiguration()
+  }
+
+  public func setIrohRelays(_ relays: [String], token: String? = nil) {
+    guard irohRelays != relays || irohRelayToken != token else { return }
+    irohRelays = relays
+    irohRelayToken = token
     sendConfiguration()
   }
 
@@ -288,6 +390,23 @@ public actor NodeProcessManager {
       }
       return
     }
+    if value["type"].string == "irohRelayRefresh" {
+      notifyRelayRefreshObserver()
+      return
+    }
+    if value["type"].string == "irohTransport" {
+      let transport = value["irohTransport"]
+      if transport != .null {
+        let previousStructural = Self.irohTransportStructuralDescriptor(irohTransport)
+        let nextStructural = Self.irohTransportStructuralDescriptor(transport)
+        irohTransport = transport
+        resumeIrohRefreshWaiters(transport)
+        if previousStructural != nextStructural {
+          notifyReadinessObserver()
+        }
+      }
+      return
+    }
     if updateWaiter != nil, value["type"].string == "updateReady" {
       finishUpdateWait(ready: true)
       return
@@ -295,6 +414,7 @@ public actor NodeProcessManager {
     guard !isReady, NodeControlMessage.isReady(line) else { return }
     supportsRendezvous = value["rendezvous"].bool == true
     supportsTrickle = value["trickle"].bool == true
+    supportsTunnelV3 = value["tunnelV3"].bool == true
     isReady = true
     notifyReadinessObserver()
   }
@@ -302,12 +422,16 @@ public actor NodeProcessManager {
   private func handleExit(generation: Int) {
     guard generation == processGeneration, process != nil else { return }
     finishUpdateWait(ready: false)
+    resumeIrohRefreshWaiters(nil)
     process = nil
     nodeEvents?.finish()
     nodeEvents = nil
     let wasReady = isReady
     isReady = false
     supportsRendezvous = false
+    supportsTunnelV3 = false
+    irohTransport = nil
+    irohRelayToken = nil
     if wasReady { notifyReadinessObserver() }
     if wanted { scheduleRestart() }
   }
@@ -335,7 +459,8 @@ public actor NodeProcessManager {
     _ = send(
       .configure(
         hostId: hostId, workspaces: workspaces, permissions: permissions,
-        nativeScreen: nativeScreenEnabled))
+        nativeScreen: nativeScreenEnabled, installationId: installationId,
+        irohRelays: irohRelays, irohRelayToken: irohRelayToken))
   }
 
   private func send(_ message: NodeControlMessage) -> Bool {
@@ -350,6 +475,11 @@ public actor NodeProcessManager {
 
   private func notifyReadinessObserver() {
     guard let observer = readinessObserver else { return }
+    Task { await observer() }
+  }
+
+  private func notifyRelayRefreshObserver() {
+    guard let observer = relayRefreshObserver else { return }
     Task { await observer() }
   }
 

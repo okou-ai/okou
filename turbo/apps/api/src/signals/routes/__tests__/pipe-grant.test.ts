@@ -1,19 +1,23 @@
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   nodeTunnelContract,
+  type IrohSandboxTransport,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockOptionalEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -871,5 +875,261 @@ describe("Node tunnel grants", () => {
     );
     activeRuns.delete(authorizedLaunch.runId);
     await accept(openTerminal(), [403]);
+  });
+
+  it("verifies Sandbox irohTransport proofs and gates v3 metadata behind FeatureSwitchKey.NodeTunnelV3", async () => {
+    const member = bdd.user();
+    const identity = orgActor(member);
+    bdd.acceptStorageWrites();
+    runs.acceptStorageDownloads();
+    runs.acceptTelemetryIngest();
+    chatFixture.chatCallbacks.disableVapid();
+    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-sandbox-v3-key");
+    const group = await runs.configureRunnerGroup({ maxConcurrent: 2 });
+    await runs.grantProEntitlement(member);
+    mocks.clerk.session(identity.userId, identity.orgId);
+
+    const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    const switches = setupApp({ context, routes: featureSwitchesRoutes })(
+      featureSwitchesContract,
+    );
+
+    await chatFixture.sendChatRun(member, {
+      prompt: "Sandbox V3 offer",
+      model: null,
+      computerUseHostId: null,
+    });
+    const execution = await runs.nextReceivedExecution(group);
+    const { runId } = execution;
+    const runToken = execution.platformEnvironment.OKOU_TOKEN;
+    if (!runToken) {
+      throw new Error("Expected OKOU_TOKEN");
+    }
+    const runHeaders = { authorization: `Bearer ${runToken}` };
+    const sessionHeaders = { authorization: "Bearer clerk-session" };
+    onTestFinished(async () => {
+      await runs.requestCancelRun(member, runId, [200]);
+      await webhooks.requestAgentComplete(
+        { runId, exitCode: 1, error: "Run cancelled" },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+    });
+
+    const { privateKey: relaySigningPrivateKey } =
+      generateKeyPairSync("ed25519");
+    const relaySigningSeed = relaySigningPrivateKey
+      .export({ format: "der", type: "pkcs8" })
+      .subarray(-32)
+      .toString("base64url");
+    mockEnv("OKOU_RELAY_ENV", "preview");
+    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", relaySigningSeed);
+    server.use(
+      http.get("https://relay.okou.site/v1/relays", () => {
+        return HttpResponse.json({
+          relays: [
+            "https://wnam.relay.okou.site/",
+            "https://apac.relay.okou.site/",
+          ],
+        });
+      }),
+    );
+
+    const nodeId = randomUUID();
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const rawPub = publicKey
+      .export({ type: "spki", format: "der" })
+      .subarray(-32);
+    const endpointId = rawPub.toString("hex");
+    const proofTimestamp = Math.floor(now() / 1000);
+    const signSandboxTransport = (
+      subject: string,
+      relayUrls: string[] = ["https://wnam.relay.okou.site"],
+    ): IrohSandboxTransport => {
+      const endpointProof = sign(
+        null,
+        Buffer.from(
+          `okou-iroh-endpoint-proof-v3\n${subject}\n${endpointId}\n${proofTimestamp}`,
+          "utf8",
+        ),
+        privateKey,
+      ).toString("base64url");
+      return {
+        endpointId,
+        endpointProof,
+        proofTimestamp,
+        relayUrls,
+        directAddrs: ["127.0.0.1:41234"],
+      };
+    };
+
+    // Tampered proof is rejected with 400 INVALID_IROH_TRANSPORT.
+    const badProof = await accept(
+      tunnel.offerSandbox({
+        headers: runHeaders,
+        body: {
+          nodeId,
+          targets: ["svc:agent"],
+          irohTransport: signSandboxTransport(`sandbox:${runId}:wrong-node`),
+        },
+      }),
+      [400],
+    );
+    expect(badProof.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+
+    // Untrusted relay is rejected with 400.
+    await accept(
+      tunnel.offerSandbox({
+        headers: runHeaders,
+        body: {
+          nodeId,
+          targets: ["svc:agent"],
+          irohTransport: signSandboxTransport(`sandbox:${runId}:${nodeId}`, [
+            "https://evil.example.com",
+          ]),
+        },
+      }),
+      [400],
+    );
+
+    // Valid sandbox irohTransport registers cleanly.
+    const validTransport = signSandboxTransport(`sandbox:${runId}:${nodeId}`);
+    const contextOffer = await accept(
+      tunnel.offerSandbox({
+        headers: runHeaders,
+        body: {
+          nodeId,
+          targets: ["svc:agent:context"],
+          irohTransport: validTransport,
+        },
+      }),
+      [200],
+    );
+
+    // Default OFF: openAgentContext omits `v3` and `eid`.
+    const offContext = await accept(
+      tunnel.openAgentContext({ headers: sessionHeaders, body: { runId } }),
+      [200],
+    );
+    expect(offContext.body.v3).toBeUndefined();
+    const offClaims: unknown = JSON.parse(
+      Buffer.from(
+        offContext.body.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString("utf8"),
+    );
+    expect(offClaims).not.toHaveProperty("eid");
+
+    // Opt in via FeatureSwitchKey.NodeTunnelV3: returns `v3` + `eid`-bound ticket.
+    await accept(
+      switches.update({
+        headers: sessionHeaders,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+
+    const onContextOffer = await accept(
+      tunnel.offerSandbox({
+        headers: runHeaders,
+        body: {
+          nodeId,
+          targets: ["svc:agent:context"],
+          previousPipeId: contextOffer.body.grant.pipeId,
+          irohTransport: validTransport,
+        },
+      }),
+      [200],
+    );
+
+    expect(onContextOffer.body.irohRelays).toStrictEqual([
+      "https://wnam.relay.okou.site",
+      "https://apac.relay.okou.site",
+    ]);
+    expect(onContextOffer.body.irohRelayToken).toMatch(/^okr1\./u);
+
+    const onContext = await accept(
+      tunnel.openAgentContext({ headers: sessionHeaders, body: { runId } }),
+      [200],
+    );
+    expect(onContext.body.v3?.target).toMatchObject({
+      nodeId: `context:${runId}:${nodeId}:${onContextOffer.body.grant.pipeId}`,
+      endpointId,
+      relayUrls: [
+        "https://wnam.relay.okou.site",
+        "https://apac.relay.okou.site",
+      ],
+      directAddrs: ["127.0.0.1:41234"],
+    });
+    expect(onContext.body.v3?.target.relayToken).toMatch(/^okr1\./u);
+    const onClaims: unknown = JSON.parse(
+      Buffer.from(
+        onContext.body.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString("utf8"),
+    );
+    expect(onClaims).toMatchObject({ eid: endpointId, scope: ["svc:agent"] });
+
+    // Also publish a sandbox TCP port and claim it from a peer run over V3.
+    const portNodeId = randomUUID();
+    await accept(
+      tunnel.offerSandbox({
+        headers: runHeaders,
+        body: {
+          nodeId: portNodeId,
+          targets: ["tcp://127.0.0.1:8080"],
+          irohTransport: signSandboxTransport(`sandbox:${runId}:${portNodeId}`),
+        },
+      }),
+      [200],
+    );
+    await chatFixture.requestSendEventWithBearer(
+      runToken,
+      { clientEventId: randomUUID(), prompt: "Peer sandbox V3 caller" },
+      [201],
+    );
+    const peerExec = await runs.nextReceivedExecution(group);
+    const peerToken = peerExec.platformEnvironment.OKOU_TOKEN;
+    if (!peerToken) {
+      throw new Error("Expected peer OKOU_TOKEN");
+    }
+    onTestFinished(async () => {
+      await runs.requestCancelRun(member, peerExec.runId, [200]);
+      await webhooks.requestAgentComplete(
+        { runId: peerExec.runId, exitCode: 1, error: "Run cancelled" },
+        { authorization: `Bearer ${peerExec.sandboxToken}` },
+        [200],
+      );
+    });
+
+    const onPort = await accept(
+      tunnel.openSandboxPort({
+        headers: { authorization: `Bearer ${peerToken}` },
+        body: { runId, port: 8080 },
+      }),
+      [200],
+    );
+    expect(onPort.body.v3?.target).toMatchObject({
+      nodeId: `sandbox:${runId}:${portNodeId}`,
+      endpointId,
+      relayUrls: [
+        "https://wnam.relay.okou.site",
+        "https://apac.relay.okou.site",
+      ],
+      directAddrs: ["127.0.0.1:41234"],
+    });
+    expect(onPort.body.v3?.target.relayToken).toMatch(/^okr1\./u);
+    const portClaims: unknown = JSON.parse(
+      Buffer.from(
+        onPort.body.authorization.ticket.split(".")[1] ?? "",
+        "base64url",
+      ).toString("utf8"),
+    );
+    expect(portClaims).toMatchObject({
+      eid: endpointId,
+      scope: ["tcp://127.0.0.1:8080"],
+    });
   });
 });

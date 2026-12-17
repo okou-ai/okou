@@ -12,6 +12,8 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout};
 
+use crate::node::iroh::screen_dgram::{STREAM_CMD_KEYFRAME, ScreenDgramSender};
+
 const AVC: u8 = 1;
 const HEVC: u8 = 2;
 const KEY: u8 = 1;
@@ -133,12 +135,19 @@ fn decode_header(mut header: [u8; 5], flags: u8) -> io::Result<([u8; 5], Size, u
     Ok((header, size, codec, !embedded_only))
 }
 
+enum VideoTransport {
+    WebRtc(video::Video),
+    QuicDgram(Box<ScreenDgramSender>),
+}
+
 pub(super) async fn serve(
     mut stream: DuplexStream,
     streams: mpsc::Receiver<super::session::TunnelStream>,
     secret: [u8; 32],
+    iroh_conn: Option<iroh::endpoint::Connection>,
 ) -> io::Result<()> {
     stream.write_all(b"OKS2").await?;
+    stream.flush().await?;
     let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
     // Bits 3–4 select the capture ceiling.
     if flags > 0x1f || flags & (AVC | HEVC) == 0 {
@@ -149,8 +158,8 @@ pub(super) async fn serve(
         .stdout(Stdio::piped())
         .kill_on_drop(true)
         .spawn()?;
-    let mut input = child.stdin.take().ok_or_else(invalid)?;
-    let mut output = child.stdout.take().ok_or_else(invalid)?;
+    let input = child.stdin.take().ok_or_else(invalid)?;
+    let output = child.stdout.take().ok_or_else(invalid)?;
     // Cancellation drops both pipes. Allow the helper to release held input
     // and close its portal session on EOF, even on an idle or blocked display.
     let (_guard, closed) = tokio::sync::oneshot::channel::<()>();
@@ -163,35 +172,111 @@ pub(super) async fn serve(
             let _ = child.kill().await;
         }
     });
+    serve_after_flags(stream, flags, input, output, streams, secret, iroh_conn).await
+}
+
+/// Runs the `OKS2` display header, transport negotiation, input loop, and frame pump
+/// against an explicit helper `(input, output)` pair.
+///
+/// On Tunnel v3 (`iroh_conn.is_some()`), WebRTC (`video::negotiate` / `RTCPeerConnection`) is
+/// NEVER invoked:
+/// - `mode_token == 0`: encrypted `OKS2` stream (browser WebCodecs path, no reply byte).
+/// - `mode_token != 0`: QUIC datagrams + adaptive Cauchy RS-FEC (both direct and relayed paths),
+///   replying `1u8` when `max_datagram_size >= 1024` or `0u8` to fall back to the `OKS2` stream.
+pub async fn serve_v3_with_helper(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    input: impl AsyncWrite + Unpin,
+    output: impl AsyncRead + Unpin,
+    secret: [u8; 32],
+    iroh_conn: iroh::endpoint::Connection,
+) -> io::Result<()> {
+    stream.write_all(b"OKS2").await?;
+    stream.flush().await?;
+    let flags = timeout(Duration::from_secs(10), stream.read_u8()).await??;
+    if flags > 0x1f || flags & (AVC | HEVC) == 0 {
+        return Err(invalid());
+    }
+    let (_tx, streams) = mpsc::channel(1);
+    serve_after_flags(
+        stream,
+        flags,
+        input,
+        output,
+        streams,
+        secret,
+        Some(iroh_conn),
+    )
+    .await
+}
+
+async fn serve_after_flags(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    flags: u8,
+    mut input: impl AsyncWrite + Unpin,
+    mut output: impl AsyncRead + Unpin,
+    streams: mpsc::Receiver<super::session::TunnelStream>,
+    secret: [u8; 32],
+    iroh_conn: Option<iroh::endpoint::Connection>,
+) -> io::Result<()> {
     input.write_all(format!("{flags}\n").as_bytes()).await?;
     let mut header = [0; 5];
     timeout(Duration::from_secs(90), output.read_exact(&mut header)).await??;
     let (header, size, codec, local_cursor) = decode_header(header, flags)?;
     stream.write_all(&header).await?;
     stream.write_u8(u8::from(local_cursor)).await?;
-    let video = timeout(
-        Duration::from_secs(12),
-        video::negotiate(&mut stream, codec),
-    )
-    .await??;
-    let feedback = video.as_ref().map(video::Video::feedback);
-    let (refresh, requests) = mpsc::channel(1);
+    stream.flush().await?;
+
+    let (refresh, requests) = mpsc::channel(4);
+    let video = if let Some(conn) = iroh_conn {
+        // Tunnel v3 NEVER negotiates WebRTC / RTCPeerConnection.
+        let mode_token = timeout(Duration::from_secs(12), stream.read_u32()).await??;
+        if mode_token == 0 {
+            None
+        } else {
+            match ScreenDgramSender::new(conn, mode_token, secret, refresh.clone())? {
+                Some(sender) => {
+                    stream.write_u8(1).await?;
+                    stream.flush().await?;
+                    Some(VideoTransport::QuicDgram(Box::new(sender)))
+                }
+                None => {
+                    stream.write_u8(0).await?;
+                    stream.flush().await?;
+                    None
+                }
+            }
+        }
+    } else {
+        timeout(
+            Duration::from_secs(12),
+            video::negotiate(&mut stream, codec),
+        )
+        .await??
+        .map(VideoTransport::WebRtc)
+    };
+
+    let webrtc_feedback = match &video {
+        Some(VideoTransport::WebRtc(v)) => Some(v.feedback()),
+        _ => None,
+    };
     let (sent, pending) = mpsc::channel(6);
     if video.is_none() {
         // Measure unloaded RTT before the first large key frame.
         sent.try_send((Instant::now(), 0)).map_err(|_| invalid())?;
         stream.write_all(&[0; 5]).await?;
+        stream.flush().await?;
         input.write_all(b"R\n").await?;
     } else {
         input.write_all(b"D\n").await?;
     }
-    let direct_rate = video.as_ref().map(|_| DirectRate::new(size));
+    let direct_rate =
+        matches!(&video, Some(VideoTransport::WebRtc(_))).then(|| DirectRate::new(size));
     let (reader, writer) = tokio::io::split(stream);
     tokio::select! {
         _ = super::desktop::clipboard(streams, secret) => Ok(()),
         result = events(reader, input, size, pending, requests, direct_rate) => result,
         result = frames(output, writer, video, sent) => result,
-        result = video::feedback(feedback, refresh) => result,
+        result = video::feedback(webrtc_feedback, refresh) => result,
     }
 }
 
@@ -293,6 +378,7 @@ async fn events(
                 let dy = reader.read_i16().await?;
                 format!("W {x} {y} {dx} {dy}\n")
             }
+            STREAM_CMD_KEYFRAME => "I\n".to_string(),
             _ => return Err(invalid()),
         };
         input.write_all(line.as_bytes()).await?;
@@ -302,7 +388,7 @@ async fn events(
 async fn frames(
     mut output: impl AsyncRead + Unpin,
     mut writer: impl AsyncWrite + Unpin,
-    mut video: Option<video::Video>,
+    mut video: Option<VideoTransport>,
     sent: mpsc::Sender<(Instant, usize)>,
 ) -> io::Result<()> {
     loop {
@@ -323,11 +409,20 @@ async fn frames(
         };
         let mut data = vec![0; len as usize];
         output.read_exact(&mut data).await?;
-        if kind != CURSOR
-            && let Some(video) = &mut video
-        {
-            video.send(data).await?;
-            continue;
+        if kind != CURSOR {
+            match &mut video {
+                Some(VideoTransport::WebRtc(rtc)) => {
+                    rtc.send(data).await?;
+                    continue;
+                }
+                Some(VideoTransport::QuicDgram(dgram)) => {
+                    if dgram.send_frame(kind, &data).await? {
+                        continue;
+                    }
+                    // Datagram transport fell back mid-session; emit on encrypted stream.
+                }
+                None => {}
+            }
         }
         if let Some(slot) = slot {
             slot.send((Instant::now(), data.len()));
@@ -335,6 +430,7 @@ async fn frames(
         writer.write_u8(kind).await?;
         writer.write_u32(len).await?;
         writer.write_all(&data).await?;
+        writer.flush().await?;
     }
 }
 
@@ -409,6 +505,27 @@ mod tests {
         let mut text = String::new();
         helper.read_to_string(&mut text).await.unwrap();
         assert_eq!(text, "C 1\nK 1 65293\nP 1 7 3\nC 0\n");
+    }
+
+    #[tokio::test]
+    async fn stream_keyframe_opcode_writes_i_to_helper() {
+        let (host, mut client) = duplex(64);
+        let (input, mut helper) = duplex(64);
+        client.write_all(&[STREAM_CMD_KEYFRAME]).await.unwrap();
+        client.shutdown().await.unwrap();
+        let result = events(
+            host,
+            input,
+            (8, 8),
+            mpsc::channel(1).1,
+            mpsc::channel(1).1,
+            None,
+        )
+        .await;
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        let mut text = String::new();
+        helper.read_to_string(&mut text).await.unwrap();
+        assert_eq!(text, "I\n");
     }
 
     #[cfg(target_os = "macos")]

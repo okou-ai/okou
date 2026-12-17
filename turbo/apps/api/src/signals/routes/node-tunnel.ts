@@ -9,10 +9,12 @@ import { sandboxNodeRoutes } from "./sandbox-node";
 import { command } from "ccstate";
 import {
   NODE_TUNNEL_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
   NODE_DELEGATE_CAPABILITY,
   nodeTunnelContract,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
@@ -29,6 +31,12 @@ import {
   resolveGrantedNodeAccess$,
   resolveRunThreadContext$,
 } from "../services/computer-use.service";
+import {
+  isTunnelV3Enabled,
+  resolveIrohRelaySession,
+  resolveTargetRelayUrls,
+} from "../services/iroh-transport";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 
 import {
   NODE_TICKET_TTL_SECONDS,
@@ -106,6 +114,8 @@ type NodeAccess =
       readonly webRtc: boolean;
       readonly rendezvous: boolean;
       readonly trickle: boolean;
+      readonly v3: boolean;
+      readonly irohTransport: ComputerUseIrohTransport | null;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
       readonly serviceSessions: boolean;
@@ -212,6 +222,8 @@ const resolveNodeAccess$ = command(
       webRtc: access.webRtc,
       rendezvous: access.rendezvous,
       trickle: access.trickle,
+      v3: access.v3,
+      irohTransport: access.irohTransport,
       maxTtlSeconds:
         "maxTtlSeconds" in access ? access.maxTtlSeconds : undefined,
       accessDeadline:
@@ -396,6 +408,153 @@ const createTicketInner$ = command(
 );
 
 const createPipeBody$ = bodyResultOf(nodeTunnelContract.createPipe);
+
+const connectV3Body$ = bodyResultOf(nodeTunnelContract.connectV3);
+
+function v3HostUnsupported() {
+  return {
+    status: 409 as const,
+    body: {
+      error: {
+        code: "HOST_UNSUPPORTED",
+        message: `This computer does not advertise ${NODE_TUNNEL_V3_CAPABILITY}.`,
+      },
+    },
+  };
+}
+
+function v3IrohTransportUnavailable() {
+  return {
+    status: 503 as const,
+    body: {
+      error: {
+        code: "IROH_TRANSPORT_UNAVAILABLE",
+        message: `This computer advertises ${NODE_TUNNEL_V3_CAPABILITY}, but its verified iroh transport registration is unavailable.`,
+      },
+    },
+  };
+}
+
+function v3IrohRelayUnavailable() {
+  return {
+    status: 503 as const,
+    body: {
+      error: {
+        code: "IROH_RELAY_UNAVAILABLE",
+        message:
+          "Unable to resolve Okou iroh relays or issue a relay auth token.",
+      },
+    },
+  };
+}
+
+const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const body = await get(connectV3Body$);
+  signal.throwIfAborted();
+  if (!body.ok) {
+    return body.response;
+  }
+
+  const auth = get(organizationAuthContext$);
+  const { service } = get(queryOf(nodeTunnelContract.connectV3));
+  if (!matchesService(body.data.services, service)) {
+    return deviceAccessRequired;
+  }
+  if (hasDisallowedBrowserServices(auth.tokenType, body.data.services)) {
+    return servicesNotAllowed;
+  }
+
+  const access = await set(
+    resolveNodeAccess$,
+    body.data.connectionId,
+    signal,
+    mapNodeTunnelServices(body.data.services),
+    service,
+  );
+  signal.throwIfAborted();
+  if (access.status === "denied") {
+    return access.response;
+  }
+  if (service && !access.serviceSessions) {
+    return hostUnsupported;
+  }
+  const featureFlags = await set(
+    loadUserFeatureSwitchContext$,
+    auth.orgId,
+    auth.userId,
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!isTunnelV3Enabled(featureFlags) || !access.v3) {
+    return v3HostUnsupported();
+  }
+  if (!access.irohTransport?.endpointId) {
+    return v3IrohTransportUnavailable();
+  }
+
+  const targetEndpointId = access.irohTransport.endpointId;
+  const relaySession = await resolveIrohRelaySession(
+    { userId: auth.userId, orgId: auth.orgId },
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!relaySession) {
+    return v3IrohRelayUnavailable();
+  }
+  const relayUrls = resolveTargetRelayUrls(
+    access.irohTransport.relayUrls,
+    relaySession.relayUrls,
+  );
+  if (relayUrls.length === 0) {
+    return v3IrohRelayUnavailable();
+  }
+  const { relayToken } = relaySession;
+  const directAddrs = [...access.irohTransport.directAddrs];
+  const managed = access.managed === true;
+  const thread =
+    access.runId && !managed
+      ? await set(
+          resolveRunThreadContext$,
+          { orgId: auth.orgId, userId: auth.userId, runId: access.runId },
+          signal,
+        )
+      : null;
+  signal.throwIfAborted();
+
+  // Tunnel v3 binds tickets to the target iroh Ed25519 EndpointId (`eid`) rather
+  // than a legacy V2 relay port, so omit `managedPort` (`link: relay:...`).
+  const { ticket, ticketExp } = signNodeTicket({
+    nodeId: access.hostId,
+    orgId: auth.orgId,
+    userId: auth.userId,
+    scope: body.data.services,
+    service,
+    ownerSession: access.ownerSession === true,
+    maxTtlSeconds: access.maxTtlSeconds,
+    accessDeadline: access.accessDeadline,
+    endpointId: targetEndpointId,
+  });
+
+  return {
+    status: 200 as const,
+    body: {
+      ...(service ? { service } : {}),
+      ticket,
+      ticketExp,
+      target: {
+        nodeId: access.hostId,
+        endpointId: targetEndpointId,
+        relayUrls: [...relayUrls],
+        relayToken,
+        directAddrs,
+      },
+      ...(managed ? { managed: true as const } : {}),
+      ...(thread ? { threadId: thread.threadId } : {}),
+      ...(thread?.threadTitle ? { threadTitle: thread.threadTitle } : {}),
+    },
+  };
+});
 
 const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
@@ -921,5 +1080,9 @@ export const nodeTunnelRoutes: readonly RouteEntry[] = [
   {
     route: nodeTunnelContract.createPipe,
     handler: authRoute(nodeTunnelAuth, createPipeInner$),
+  },
+  {
+    route: nodeTunnelContract.connectV3,
+    handler: authRoute(nodeTunnelAuth, connectV3Inner$),
   },
 ];

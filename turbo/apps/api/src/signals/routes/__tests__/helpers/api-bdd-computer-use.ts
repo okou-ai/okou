@@ -1,5 +1,8 @@
 import { nodeTunnelRoutes } from "../../node-tunnel";
-import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  nodeTunnelContract,
+  type IrohHostTransport,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -44,6 +47,7 @@ interface ComputerUseHostStartOptions {
   readonly osVersion?: string;
   readonly supportedCapabilities?: readonly string[];
   readonly localPort?: number;
+  readonly irohTransport?: IrohHostTransport | null;
 }
 
 const DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES = ["node.tunnel.v2"] as const;
@@ -74,6 +78,9 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
     ...(options.localPort === undefined
       ? {}
       : { localPort: options.localPort }),
+    ...(options.irohTransport === undefined
+      ? {}
+      : { irohTransport: options.irohTransport }),
   };
 }
 
@@ -167,6 +174,20 @@ export function createComputerUseBddApi(
         return accept(
           sessionHostsClient().rendezvous(hostRequest(connection)),
           [200],
+        );
+      });
+    },
+    async registerComputerUseHostRejected(
+      actor: ApiTestUser,
+      options: ComputerUseHostStartOptions = {},
+    ) {
+      return await run(async () => {
+        return await accept(
+          sessionHostsClient().register({
+            headers: authenticateHost(actor),
+            body: hostRuntimeBody(options),
+          }),
+          [403],
         );
       });
     },
@@ -278,6 +299,8 @@ export function createComputerUseBddApi(
       readonly ok: true;
       readonly hostId: string;
       readonly hasPendingCommands: boolean;
+      readonly irohRelays?: readonly string[];
+      readonly irohRelayToken?: string;
     }> {
       return await run(async () => {
         const response = await accept(

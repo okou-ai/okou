@@ -16,7 +16,10 @@ use okou_node::config::{
 };
 use okou_node::instance::{self, Identity, Instance};
 use okou_node::manager;
-use okou_node::runtime::{NodeRuntimeOptions, run_node_service, supported_capabilities};
+use okou_node::node::iroh::cli::IrohCommand;
+use okou_node::runtime::{
+    NodeIrohOptions, NodeRuntimeOptions, run_node_service, supported_capabilities,
+};
 use okou_node::service::{InstallOptions, install_user_service, service_file};
 
 #[derive(Debug, Parser)]
@@ -92,6 +95,20 @@ enum Command {
         /// Override the displayed host name
         #[arg(long)]
         name: Option<String>,
+        /// Opt in to Okou Tunnel v3 (`iroh` QUIC; also `OKOU_TUNNEL_V3=1`)
+        #[arg(long)]
+        enable_tunnel_v3: bool,
+        /// Self-hosted `iroh-relay` URLs for Tunnel v3 (repeatable)
+        #[arg(long = "iroh-relay")]
+        iroh_relays: Vec<String>,
+        /// Force Tunnel v3 traffic over configured `iroh-relay` servers only
+        #[arg(long)]
+        iroh_relay_only: bool,
+    },
+    /// Native `iroh` QUIC tunnel tools (`serve`, `dial`, `mux`)
+    Iroh {
+        #[command(subcommand)]
+        command: IrohCommand,
     },
     /// Run the resident node as a child of Okou Desktop (NDJSON control on stdin)
     Desktop {
@@ -101,6 +118,18 @@ enum Command {
         /// Okou Desktop version reported by `/v1/meta`
         #[arg(long)]
         app_version: String,
+        /// Optional Desktop installation ID for Tunnel v3 registration proofs
+        #[arg(long)]
+        installation_id: Option<String>,
+        /// Opt in to Okou Tunnel v3 (`iroh` QUIC; also `OKOU_TUNNEL_V3=1`)
+        #[arg(long)]
+        enable_tunnel_v3: bool,
+        /// Self-hosted `iroh-relay` URLs for Tunnel v3 (repeatable)
+        #[arg(long = "iroh-relay")]
+        iroh_relays: Vec<String>,
+        /// Force Tunnel v3 traffic over configured `iroh-relay` servers only
+        #[arg(long)]
+        iroh_relay_only: bool,
         /// Development and interop tests only: fixed node ID
         #[arg(long, hide = true)]
         dev_node_id: Option<String>,
@@ -233,13 +262,26 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
             name,
             no_shareable,
             activity_log,
+            enable_tunnel_v3,
+            iroh_relays,
+            iroh_relay_only,
         } => {
             okou_node::configure_activity_log(activity_log, !no_shareable);
-            run_foreground(api_url, name, !no_shareable, service).await
+            let iroh = NodeIrohOptions {
+                enabled: enable_tunnel_v3 || NodeIrohOptions::env_enabled(),
+                relay_urls: iroh_relays,
+                relay_only: iroh_relay_only,
+            };
+            run_foreground(api_url, name, !no_shareable, service, iroh).await
         }
+        Command::Iroh { command } => okou_node::node::iroh::cli::run(command).await,
         Command::Desktop {
             api_url,
             app_version,
+            installation_id,
+            enable_tunnel_v3,
+            iroh_relays,
+            iroh_relay_only,
             dev_node_id,
             dev_ticket_keys,
         } => {
@@ -248,6 +290,12 @@ async fn dispatch(command: Command) -> Result<ExitCode, String> {
                     api_url,
                     app_version,
                     home: home_dir().unwrap_or_else(|_| PathBuf::from("/")),
+                    installation_id,
+                    iroh: NodeIrohOptions {
+                        enabled: enable_tunnel_v3 || NodeIrohOptions::env_enabled(),
+                        relay_urls: iroh_relays,
+                        relay_only: iroh_relay_only,
+                    },
                     dev_node_id,
                     dev_ticket_keys,
                 },
@@ -354,6 +402,7 @@ async fn run_login(
                         accessibility: false,
                         screen_recording: false,
                     },
+                    iroh_transport: None,
                 };
                 let enrolled = api
                     .enroll_host(&issued.access_token, &enroll_body)
@@ -386,6 +435,7 @@ async fn run_foreground(
     name_override: Option<String>,
     shareable: bool,
     service: bool,
+    iroh: NodeIrohOptions,
 ) -> Result<(), String> {
     let path = config_path().map_err(|err| err.to_string())?;
     let mut cfg = NodeConfig::load_or_default(&path).map_err(|err| err.to_string())?;
@@ -396,7 +446,7 @@ async fn run_foreground(
         cfg.api_url = api_url;
     }
     let host_name = cfg.resolved_host_name(name_override.as_deref());
-    start_node(path, cfg, credential, host_name, shareable, service).await
+    start_node(path, cfg, credential, host_name, shareable, service, iroh).await
 }
 
 async fn start_node(
@@ -406,6 +456,7 @@ async fn start_node(
     host_name: String,
     shareable: bool,
     service: bool,
+    iroh: NodeIrohOptions,
 ) -> Result<(), String> {
     let token_manager =
         Arc::new(TokenManager::static_token(credential).map_err(|err| err.to_string())?);
@@ -432,6 +483,7 @@ async fn start_node(
             installation_id: cfg.installation_id,
             host_name,
             home_dir: home,
+            iroh,
         },
         shutdown,
         service.then_some(exe),
@@ -515,7 +567,16 @@ async fn run_install(name: Option<String>, no_start: bool) -> Result<(), String>
             // Use the enrollment checked above, even if the shell overrides the run token.
             let credential = credential.to_owned();
             drop(_change);
-            return start_node(path, config, credential, identity.name, true, false).await;
+            return start_node(
+                path,
+                config,
+                credential,
+                identity.name,
+                true,
+                false,
+                NodeIrohOptions::default(),
+            )
+            .await;
         }
         Some((identity, previous))
     };

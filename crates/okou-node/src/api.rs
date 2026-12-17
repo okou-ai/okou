@@ -116,6 +116,8 @@ pub struct HostRegisterBody {
     pub os_version: String,
     pub supported_capabilities: Vec<String>,
     pub permissions: HostPermissions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iroh_transport: Option<crate::node::iroh::identity::IrohTransportRegistration>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -128,6 +130,8 @@ pub struct HostRuntimeBody {
     pub os_version: String,
     pub supported_capabilities: Vec<String>,
     pub permissions: HostPermissions,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iroh_transport: Option<crate::node::iroh::identity::IrohTransportRegistration>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -143,6 +147,10 @@ pub struct HostRegisterResponse {
     pub rendezvous: bool,
     pub host_id: String,
     pub connection_generation: i64,
+    #[serde(default)]
+    pub iroh_relays: Vec<String>,
+    #[serde(default)]
+    pub iroh_relay_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -150,6 +158,10 @@ pub struct HostRegisterResponse {
 pub struct HostStateResponse {
     pub ok: bool,
     pub host_id: String,
+    #[serde(default)]
+    pub iroh_relays: Vec<String>,
+    #[serde(default)]
+    pub iroh_relay_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -438,7 +450,6 @@ impl ApiClient {
         .await
     }
 
-    #[cfg(target_os = "macos")]
     pub(crate) async fn publish_state(
         &self,
         host_id: &str,

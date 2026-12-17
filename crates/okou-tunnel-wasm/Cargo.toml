@@ -1,0 +1,25 @@
+[package]
+name = "okou-tunnel-wasm"
+version = "0.1.0"
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = []
+# Local E2E / development loopback http://127.0.0.1 relay support (never enabled in production builds).
+dev-relay = []
+
+[dependencies]
+url = { workspace = true, features = ["std"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+futures-util = { workspace = true, features = ["async-await", "std"] }
+iroh = { workspace = true, features = ["tls-ring"] }
+js-sys = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+
+[lints]
+workspace = true

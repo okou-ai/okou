@@ -90,6 +90,8 @@ export function signNodeTicket(
     readonly accessDeadline?: number | undefined;
     readonly managedPort?: number;
     readonly delegation?: NodeTunnelPipeGrant;
+    /** Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim). */
+    readonly endpointId?: string;
   },
   iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
@@ -133,6 +135,7 @@ export function signNodeTicket(
         }
       : {}),
     ...(params.ownerSession ? { owner: true } : {}),
+    ...(params.endpointId ? { eid: params.endpointId } : {}),
     iat,
     exp,
     access_exp: params.accessDeadline,

@@ -4,21 +4,30 @@ import { http, HttpResponse } from "msw";
 import {
   createDecipheriv,
   createPublicKey,
+  generateKeyPairSync,
   randomUUID,
+  sign,
   verify,
 } from "node:crypto";
 import {
+  NODE_TUNNEL_V3_CAPABILITY,
   nodeTunnelContract,
+  type IrohHostTransport,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 import { literal, number, object, string } from "zod";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { setupApp } from "../../../__tests__/test-helpers";
+import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
+import { mockEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
+import { computerUseRoutes } from "../computer-use";
+import { featureSwitchesRoutes } from "../feature-switches";
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -30,10 +39,15 @@ const context = testContext();
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 const app = setupApp({
   context,
-  routes: [...nodeTunnelRoutes, ...remoteDevicesRoutes],
+  routes: [
+    ...nodeTunnelRoutes,
+    ...remoteDevicesRoutes,
+    ...featureSwitchesRoutes,
+  ],
 });
 const nodeTunnelApi = app(nodeTunnelContract);
 const remoteDevicesApi = app(remoteDevicesContract);
+const featureSwitchesApi = app(featureSwitchesContract);
 
 function member(): ApiTestUser & { readonly orgId: string } {
   const userId = `user_${randomUUID()}`;
@@ -947,5 +961,572 @@ describe("node tunnel routes", () => {
         { service: "desktop", action: "deny", expiresAt: null },
       ]),
     );
+  });
+
+  const makeIrohTransport = (
+    installationId: string,
+    opts: { tamperProof?: boolean; relayUrls?: readonly string[] } = {},
+  ): { endpointId: string; transport: IrohHostTransport } => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const spki = publicKey.export({ format: "der", type: "spki" });
+    const endpointId = spki.subarray(-32).toString("hex");
+    const nowSec = Math.floor(now() / 1000);
+    const proofMsg = opts.tamperProof
+      ? `okou-iroh-endpoint-proof-v3\nwrong-install\n${endpointId}\n${nowSec}`
+      : `okou-iroh-endpoint-proof-v3\n${installationId}\n${endpointId}\n${nowSec}`;
+    const endpointProof = sign(
+      null,
+      Buffer.from(proofMsg, "utf8"),
+      privateKey,
+    ).toString("base64url");
+
+    return {
+      endpointId,
+      transport: {
+        endpointId,
+        proofTimestamp: nowSec,
+        endpointProof,
+        relayUrls: [...(opts.relayUrls ?? ["https://relay.okou.ai"])],
+        directAddrs: ["192.168.1.50:51820"],
+      },
+    };
+  };
+
+  const OKOU_RELAY_LIST_URL = "https://relay.okou.site/v1/relays";
+  const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+
+  const verifyRelayToken = (
+    token: string,
+    publicKeyBase64Url: string,
+    nowSec = Math.floor(now() / 1000),
+  ) => {
+    const parts = token.split(".");
+    expect(parts).toHaveLength(3);
+    const [prefix, encodedPayload, encodedSig] = parts;
+    expect(prefix).toBe("okr1");
+    const publicKey = createPublicKey({
+      key: Buffer.concat([
+        ED25519_SPKI_PREFIX,
+        Buffer.from(publicKeyBase64Url, "base64url"),
+      ]),
+      format: "der",
+      type: "spki",
+    });
+    expect(
+      verify(
+        null,
+        Buffer.from(`${prefix}.${encodedPayload}`, "utf8"),
+        publicKey,
+        Buffer.from(encodedSig ?? "", "base64url"),
+      ),
+    ).toBeTruthy();
+    const payload = decodeSegment(encodedPayload) as {
+      readonly env: string;
+      readonly userId: string;
+      readonly orgId: string;
+      readonly exp: number;
+    };
+    expect(payload.exp).toBeGreaterThanOrEqual(nowSec + 86_395);
+    expect(payload.exp).toBeLessThanOrEqual(nowSec + 86_460);
+    return payload;
+  };
+
+  const setupOkouRelayEnv = (
+    relays: readonly string[] = [
+      "https://wnam.relay.okou.site/",
+      "https://apac.relay.okou.site/",
+    ],
+    relayEnv: "preview" | "staging" | "production" = "preview",
+  ) => {
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const pkcs8 = privateKey.export({ format: "der", type: "pkcs8" });
+    const seedBase64Url = pkcs8.subarray(-32).toString("base64url");
+    const spki = publicKey.export({ format: "der", type: "spki" });
+    const publicKeyBase64Url = spki.subarray(-32).toString("base64url");
+    mockEnv("OKOU_RELAY_ENV", relayEnv);
+    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", seedBase64Url);
+    server.use(
+      http.get(OKOU_RELAY_LIST_URL, () => {
+        return HttpResponse.json({ relays });
+      }),
+    );
+    return { publicKeyBase64Url, seedBase64Url };
+  };
+
+  it("registers verified iroh v3 hosts and mints eid-bound tickets + relay.okou.site relays + 24-hour relay tokens", async () => {
+    const { publicKeyBase64Url } = setupOkouRelayEnv();
+    const v2Owner = member();
+    const owner = member();
+    const computerUse = createComputerUseBddApi(context);
+
+    // 1. Register a V2-only host: connectV3 must return 409 HOST_UNSUPPORTED.
+    const v2Host = await computerUse.startComputerUseHost(v2Owner, {
+      supportedCapabilities: ["node.tunnel.v2"],
+      hostName: "Legacy V2 Mac",
+    });
+    createRouteMocks(context).clerk.session(v2Owner.userId, v2Owner.orgId);
+    const v2Rejected = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: { connectionId: v2Host.hostId, services: ["svc:meta", "svc:fs"] },
+      }),
+      [409],
+    );
+    expect(v2Rejected.body.error.code).toBe("HOST_UNSUPPORTED");
+    const v2Directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const dirV2 = v2Directory.body.devices.find((d) => {
+      return d.id === v2Host.hostId;
+    });
+    expect(dirV2?.supportsTunnelV3).toBeUndefined();
+
+    // 2. Register a V3 host.
+    const v3Install = randomUUID();
+    const v3Identity = makeIrohTransport(v3Install);
+    const v3Host = await computerUse.startComputerUseHost(owner, {
+      installationId: v3Install,
+      hostName: "Okou V3 Mac",
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        NODE_TUNNEL_V3_CAPABILITY,
+        "node.resources.v1",
+      ],
+      irohTransport: v3Identity.transport,
+    });
+
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+
+    // 2a. Capability switch defaults OFF: even a V3 host is hidden from
+    // `supportsTunnelV3` and refused by `connectV3` until opted in.
+    const defaultOffDir = await accept(
+      remoteDevicesApi.list({ headers }),
+      [200],
+    );
+    expect(
+      defaultOffDir.body.devices.find((d) => {
+        return d.id === v3Host.hostId;
+      })?.supportsTunnelV3,
+    ).toBeUndefined();
+    const defaultOffConnect = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: v3Host.hostId,
+          services: ["svc:meta", "svc:fs"],
+        },
+      }),
+      [409],
+    );
+    expect(defaultOffConnect.body.error.code).toBe("HOST_UNSUPPORTED");
+
+    // 2b. Opt into Tunnel v3 via FeatureSwitchKey.NodeTunnelV3.
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+
+    await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: { connectionId: v3Host.hostId, services: ["svc:exec"] },
+      }),
+      [403],
+    );
+
+    const connected = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: v3Host.hostId,
+          services: ["svc:meta", "svc:fs"],
+        },
+      }),
+      [200],
+    );
+    expect(connected.body.target).toMatchObject({
+      nodeId: v3Host.hostId,
+      endpointId: v3Identity.endpointId,
+      relayUrls: [
+        "https://relay.okou.ai",
+        "https://wnam.relay.okou.site",
+        "https://apac.relay.okou.site",
+      ],
+      directAddrs: ["192.168.1.50:51820"],
+    });
+    expect(connected.body.target.relayToken).toBeDefined();
+    expect(
+      verifyRelayToken(
+        connected.body.target.relayToken ?? "",
+        publicKeyBase64Url,
+      ),
+    ).toMatchObject({
+      env: "preview",
+      userId: owner.userId,
+      orgId: owner.orgId,
+    });
+    const ticketPayload = decodeSegment(connected.body.ticket.split(".")[1]);
+    expect(ticketPayload).toMatchObject({
+      aud: v3Host.hostId,
+      eid: v3Identity.endpointId,
+      scope: ["svc:meta", "svc:fs"],
+    });
+
+    const directory = await accept(remoteDevicesApi.list({ headers }), [200]);
+    const dirV3 = directory.body.devices.find((d) => {
+      return d.id === v3Host.hostId;
+    });
+    expect(dirV3?.supportsTunnelV3).toBeTruthy();
+  });
+
+  it("rejects untrusted, plaintext HTTP, and public n0 relay URLs on host registration", async () => {
+    const owner = member();
+    const computerUse = createComputerUseBddApi(context);
+    const installId = randomUUID();
+    const base = makeIrohTransport(installId);
+
+    // Default Okou allowlist rejects non-Okou HTTPS relays (403 INVALID_IROH_TRANSPORT)
+    // and primes the authenticated Clerk host session for the raw schema checks below.
+    const evilRelay = await computerUse.registerComputerUseHostRejected(owner, {
+      installationId: installId,
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...base.transport,
+        relayUrls: ["https://evil.example.com"],
+      },
+    });
+    expect(evilRelay.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+
+    // Unlisted non-relay okou.ai subdomains are rejected under default policy.
+    const disallowedOkou = await computerUse.registerComputerUseHostRejected(
+      owner,
+      {
+        installationId: installId,
+        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        irohTransport: {
+          ...base.transport,
+          relayUrls: ["https://unlisted.okou.ai"],
+        },
+      },
+    );
+    expect(disallowedOkou.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+
+    // Public n0 relays, plaintext HTTP, and userinfo URLs are rejected by the
+    // single API allowlist in iroh-transport.ts.
+    const rawRegister = setupRawAppRequest({
+      context,
+      routes: computerUseRoutes,
+    });
+    for (const badRelay of [
+      "http://127.0.0.1:3340",
+      "https://use1-1.relay.n0.iroh-canary.iroh.link",
+      "https://relay.iroh.network",
+      "https://relay.n0.computer",
+      "https://relay.n0.network",
+      "https://user:pass@relay.okou.ai",
+    ]) {
+      const rejected = await rawRegister("/api/computer-use/hosts/register", {
+        method: "POST",
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          installationId: installId,
+          hostName: "Bad Relay Host",
+          appVersion: "1.27.0",
+          osVersion: "macOS 15",
+          supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+          permissions: { accessibility: true, screenRecording: true },
+          irohTransport: {
+            ...base.transport,
+            relayUrls: [badRelay],
+          },
+        }),
+      });
+      expect(rejected.status).toBe(403);
+      const payload = rejected.body as {
+        readonly error?: { readonly code?: string };
+      } | null;
+      expect(payload?.error?.code).toBe("INVALID_IROH_TRANSPORT");
+    }
+  });
+
+  it("rejects tampered endpointProof and stale proofTimestamp on host registration", async () => {
+    const owner = member();
+    const computerUse = createComputerUseBddApi(context);
+    const installId = randomUUID();
+
+    // Tampered endpointProof (signed for wrong installationId)
+    const badProof = makeIrohTransport(installId, { tamperProof: true });
+    const badProofRes = await computerUse.registerComputerUseHostRejected(
+      owner,
+      {
+        installationId: installId,
+        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        irohTransport: badProof.transport,
+      },
+    );
+    expect(badProofRes.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+
+    // Stale proofTimestamp (> 300s skew)
+    const good = makeIrohTransport(installId);
+    const staleRes = await computerUse.registerComputerUseHostRejected(owner, {
+      installationId: installId,
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...good.transport,
+        proofTimestamp: good.transport.proofTimestamp - 600,
+      },
+    });
+    expect(staleRes.body.error.code).toBe("INVALID_IROH_TRANSPORT");
+  });
+
+  it("returns 503 IROH_TRANSPORT_UNAVAILABLE when a V3 host lacks verified irohTransport, delivers relay.okou.site relays + 24-hour tokens, and refreshes tokens on heartbeat past 5 minutes", async () => {
+    const brokenOwner = member();
+    const healthyOwner = member();
+    const computerUse = createComputerUseBddApi(context);
+    const { publicKeyBase64Url } = setupOkouRelayEnv(
+      ["https://wnam.relay.okou.site/", "https://weur.relay.okou.site/"],
+      "staging",
+    );
+
+    // 1. Host advertises node.tunnel.v3 without irohTransport -> connectV3 MUST
+    // return 503 IROH_TRANSPORT_UNAVAILABLE (never 409 HOST_UNSUPPORTED, which
+    // would let CLI silently fall back to V2).
+    const brokenV3Host = await computerUse.startComputerUseHost(brokenOwner, {
+      hostName: "Broken V3 Host",
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+    });
+    expect(brokenV3Host.irohRelays).toStrictEqual([
+      "https://wnam.relay.okou.site",
+      "https://weur.relay.okou.site",
+    ]);
+    expect(
+      verifyRelayToken(brokenV3Host.irohRelayToken ?? "", publicKeyBase64Url),
+    ).toMatchObject({
+      env: "staging",
+      userId: brokenOwner.userId,
+      orgId: brokenOwner.orgId,
+    });
+
+    createRouteMocks(context).clerk.session(
+      brokenOwner.userId,
+      brokenOwner.orgId,
+    );
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+
+    const unavailable = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: brokenV3Host.hostId,
+          services: ["svc:meta", "svc:fs"],
+        },
+      }),
+      [503],
+    );
+    expect(unavailable.body.error.code).toBe("IROH_TRANSPORT_UNAVAILABLE");
+
+    // 2. Healthy V3 host receives relay.okou.site relays + signed 24-hour token
+    // on register, heartbeat, and /v3/connect.
+    const installId = randomUUID();
+    const healthyIdentity = makeIrohTransport(installId);
+    const healthyV3Host = await computerUse.startComputerUseHost(healthyOwner, {
+      installationId: installId,
+      hostName: "Okou Relay V3 Mac",
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...healthyIdentity.transport,
+        relayUrls: ["https://wnam.relay.okou.site"],
+      },
+    });
+    expect(healthyV3Host.irohRelays).toStrictEqual([
+      "https://wnam.relay.okou.site",
+      "https://weur.relay.okou.site",
+    ]);
+    expect(healthyV3Host.irohRelayToken).toBeDefined();
+
+    createRouteMocks(context).clerk.session(
+      healthyOwner.userId,
+      healthyOwner.orgId,
+    );
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+
+    // 3. More than 5 minutes later (> 300s proof skew window), heartbeats
+    // omitting irohTransport succeed, keep verified irohTransport live, and
+    // return the full relay list with a freshly signed 24-hour token.
+    await withMockNowForTest(now() + 600_000, async () => {
+      const hb = await computerUse.heartbeatComputerUseHost(
+        healthyV3Host.connection,
+        {
+          installationId: installId,
+          hostName: "Okou Relay V3 Mac",
+          supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+        },
+      );
+      expect(hb.ok).toBeTruthy();
+      expect(hb.irohRelays).toStrictEqual([
+        "https://wnam.relay.okou.site",
+        "https://weur.relay.okou.site",
+      ]);
+      expect(
+        verifyRelayToken(hb.irohRelayToken ?? "", publicKeyBase64Url),
+      ).toMatchObject({
+        env: "staging",
+        userId: healthyOwner.userId,
+        orgId: healthyOwner.orgId,
+      });
+
+      createRouteMocks(context).clerk.session(
+        healthyOwner.userId,
+        healthyOwner.orgId,
+      );
+      const connected = await accept(
+        nodeTunnelApi.connectV3({
+          headers,
+          body: {
+            connectionId: healthyV3Host.hostId,
+            services: ["svc:meta", "svc:fs"],
+          },
+        }),
+        [200],
+      );
+      expect(connected.body.target.endpointId).toBe(healthyIdentity.endpointId);
+      expect(connected.body.target.relayUrls).toStrictEqual([
+        "https://wnam.relay.okou.site",
+        "https://weur.relay.okou.site",
+      ]);
+      expect(
+        verifyRelayToken(
+          connected.body.target.relayToken ?? "",
+          publicKeyBase64Url,
+        ),
+      ).toMatchObject({
+        env: "staging",
+        userId: healthyOwner.userId,
+        orgId: healthyOwner.orgId,
+      });
+    });
+  });
+
+  it("caches relay.okou.site/v1/relays, reuses stale cache on failure, and fails closed with 503 IROH_RELAY_UNAVAILABLE when uncached or key is missing", async () => {
+    const owner = member();
+    const computerUse = createComputerUseBddApi(context);
+    const installId = randomUUID();
+    const identity = makeIrohTransport(installId);
+
+    const { publicKeyBase64Url, seedBase64Url } = setupOkouRelayEnv();
+    const host = await computerUse.startComputerUseHost(owner, {
+      installationId: installId,
+      hostName: "Fail-Closed V3 Mac",
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...identity.transport,
+        relayUrls: ["https://wnam.relay.okou.site"],
+      },
+    });
+
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+
+    // 1. After 5-min TTL expires, a transient 502 reuses the stale cached relay list.
+    await withMockNowForTest(now() + 6 * 60 * 1000, async () => {
+      server.use(
+        http.get(OKOU_RELAY_LIST_URL, () => {
+          return new HttpResponse("bad gateway", { status: 502 });
+        }),
+      );
+      await computerUse.heartbeatComputerUseHost(host.connection, {
+        installationId: installId,
+        hostName: "Fail-Closed V3 Mac",
+        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      });
+      createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+      const staleOk = await accept(
+        nodeTunnelApi.connectV3({
+          headers,
+          body: {
+            connectionId: host.hostId,
+            services: ["svc:meta"],
+          },
+        }),
+        [200],
+      );
+      expect(staleOk.body.target.relayUrls).toStrictEqual([
+        "https://wnam.relay.okou.site",
+        "https://apac.relay.okou.site",
+      ]);
+      expect(
+        verifyRelayToken(
+          staleOk.body.target.relayToken ?? "",
+          publicKeyBase64Url,
+        ),
+      ).toMatchObject({
+        env: "preview",
+        userId: owner.userId,
+        orgId: owner.orgId,
+      });
+    });
+
+    // 2. Fresh env scope (empty cache) + relay.okou.site HTTP 503 -> 503 IROH_RELAY_UNAVAILABLE.
+    mockEnv("OKOU_RELAY_ENV", "preview");
+    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", seedBase64Url);
+    server.use(
+      http.get(OKOU_RELAY_LIST_URL, () => {
+        return new HttpResponse("down", { status: 503 });
+      }),
+    );
+    const downConnect = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: host.hostId,
+          services: ["svc:meta"],
+        },
+      }),
+      [503],
+    );
+    expect(downConnect.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
+
+    // 3. Missing OKOU_RELAY_TOKEN_PRIVATE_KEY -> 503 IROH_RELAY_UNAVAILABLE even if relay directory succeeds.
+    server.use(
+      http.get(OKOU_RELAY_LIST_URL, () => {
+        return HttpResponse.json({
+          relays: ["https://wnam.relay.okou.site/"],
+        });
+      }),
+    );
+    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", undefined);
+    const missingKeyConnect = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: host.hostId,
+          services: ["svc:meta"],
+        },
+      }),
+      [503],
+    );
+    expect(missingKeyConnect.body.error.code).toBe("IROH_RELAY_UNAVAILABLE");
   });
 });

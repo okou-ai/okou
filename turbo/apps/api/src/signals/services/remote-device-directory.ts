@@ -28,10 +28,13 @@ import {
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_TUNNEL_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
+import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
+import { isTunnelV3Enabled } from "./iroh-transport";
 import type { RemoteDeviceOwner } from "./remote-device-access";
 
 export function connectionFields() {
@@ -76,6 +79,7 @@ const sharedDevices$ = command(
     { get, set },
     owner: RemoteDeviceOwner,
     runActive: SQL | undefined,
+    tunnelV3Enabled: boolean,
     signal: AbortSignal,
   ) => {
     const db = get(db$);
@@ -127,7 +131,9 @@ const sharedDevices$ = command(
             ? { serviceSessions: true }
             : {}),
           ...(!runActive ? softwareFields(host.appVersion, true, false) : {}),
-          ...(!runActive ? browserFeatures(host.capabilities) : {}),
+          ...(!runActive
+            ? browserFeatures(host.capabilities, tunnelV3Enabled)
+            : {}),
           managed: true,
           services,
           accessAllowed: services.some((policy) => {
@@ -168,9 +174,13 @@ function terminalFeatures(
 
 function browserFeatures(
   capabilities: readonly string[],
+  tunnelV3Enabled: boolean,
 ): Pick<
   RemoteDeviceDirectoryItem,
-  "ownerAccess" | "desktopUpdateRequired" | "supportsResources"
+  | "ownerAccess"
+  | "desktopUpdateRequired"
+  | "supportsResources"
+  | "supportsTunnelV3"
 > {
   if (!capabilities.includes(NODE_TUNNEL_CAPABILITY)) {
     return {};
@@ -182,6 +192,9 @@ function browserFeatures(
     ownerAccess: true,
     ...(outdatedScreen ? { desktopUpdateRequired: true } : {}),
     supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
+    ...(tunnelV3Enabled && capabilities.includes(NODE_TUNNEL_V3_CAPABILITY)
+      ? { supportsTunnelV3: true }
+      : {}),
   };
 }
 
@@ -243,12 +256,14 @@ function directoryDevice(
     runActive,
     includeDetails,
     includeSoftware,
+    tunnelV3Enabled,
     saved,
     share,
   }: {
     runActive: SQL | undefined;
     includeDetails: boolean;
     includeSoftware: boolean;
+    tunnelV3Enabled: boolean;
     saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
     share: typeof remoteShares.$inferSelect | undefined;
   },
@@ -258,7 +273,7 @@ function directoryDevice(
     supported && row.capabilities.includes(NODE_SCREEN_CAPABILITY);
   const node = row.sessionId && isNodeHostSessionId(row.sessionId);
   const managed = node && row.capabilities.includes(REMOTE_SHARE_CAPABILITY);
-  const features = browserFeatures(row.capabilities);
+  const features = browserFeatures(row.capabilities, tunnelV3Enabled);
   const batch = node === false;
   const services = supported
     ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate(), {
@@ -322,6 +337,14 @@ export const readRemoteDeviceDirectory$ = command(
     const db = get(db$);
     const devices: RemoteDeviceDirectoryItem[] = [];
     signal.throwIfAborted();
+    const featureFlags = await set(
+      loadUserFeatureSwitchContext$,
+      owner.orgId,
+      owner.userId,
+      signal,
+    );
+    signal.throwIfAborted();
+    const tunnelV3Enabled = isTunnelV3Enabled(featureFlags);
     const ownedShares = await db
       .select({ share: remoteShares })
       .from(remoteShares)
@@ -366,6 +389,7 @@ export const readRemoteDeviceDirectory$ = command(
         runActive,
         includeDetails: !run || requested,
         includeSoftware: run ? run.includeSoftware : true,
+        tunnelV3Enabled,
         saved: byHost.get(row.id),
         share: audiences.get(row.id),
       });
@@ -395,7 +419,9 @@ export const readRemoteDeviceDirectory$ = command(
         devices.push(device);
       }
     }
-    devices.push(...(await set(sharedDevices$, owner, runActive, signal)));
+    devices.push(
+      ...(await set(sharedDevices$, owner, runActive, tunnelV3Enabled, signal)),
+    );
     signal.throwIfAborted();
     return devices.sort((a, b) => {
       return (

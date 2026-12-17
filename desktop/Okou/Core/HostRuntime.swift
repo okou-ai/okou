@@ -1,5 +1,6 @@
 import CoreServices
 import Foundation
+import os
 
 private final class SkillDirectoryWatcher: @unchecked Sendable {
   private let lock = NSLock()
@@ -76,6 +77,7 @@ public struct RuntimeState: Sendable {
 }
 
 public actor HostRuntime {
+  private static let logger = Logger(subsystem: "ai.okou.desktop", category: "host-runtime")
   private let api: APIClient
   private let executor: CommandExecutor
   private let enableWorkspaceIndexing: Bool
@@ -166,22 +168,122 @@ public actor HostRuntime {
   public func refreshAdvertisement() async {
     guard let connection, running, acceptingCommands else { return }
     let current = generation
-    if await body() != lastAdvertisedState {
+    if advertisedFingerprint(await body(refreshIrohProof: false)) != lastAdvertisedState {
       requestStateRefresh(generation: current, connection: connection)
     }
   }
-  private func body() async -> JSONValue {
+  public func refreshIrohRelay() async {
+    guard let connection, running, acceptingCommands else { return }
+    requestStateRefresh(generation: generation, connection: connection)
+  }
+  private func advertisedFingerprint(_ payload: JSONValue) -> JSONValue {
+    guard case .object(var fields) = payload else { return payload }
+    if let transport = fields["irohTransport"],
+      let structural = NodeProcessManager.irohTransportStructuralDescriptor(transport)
+    {
+      fields["irohTransport"] = structural
+    }
+    return .object(fields)
+  }
+  private func body(refreshIrohProof: Bool = true) async -> JSONValue {
+    let irohTransport: JSONValue? =
+      refreshIrohProof
+      ? await executor.node.freshIrohTransport()
+      : await executor.node.irohTransport
     var capabilities = await executor.supportedCapabilities()
     if requestUpdate != nil { capabilities.append("node.update.v1") }
     capabilities.append("node.rendezvous.v1")
-    let fields: [String: JSONValue] = [
+    var fields: [String: JSONValue] = [
       "installationId": .string(installationId), "hostName": .string(hostName),
       "appVersion": .string(version),
       "osVersion": .string(ProcessInfo.processInfo.operatingSystemVersionString),
       "supportedCapabilities": .strings(capabilities),
       "permissions": permissions,
     ]
+    if let irohTransport {
+      fields["irohTransport"] = irohTransport
+    }
     return .object(fields)
+  }
+  private static func isInvalidIrohTransport(_ response: APIResponse) -> Bool {
+    guard response.status == 403,
+      let rejection = try? response.decode(ApiError.self)
+    else { return false }
+    return rejection.error.code == "INVALID_IROH_TRANSPORT"
+  }
+  private static func replacingIrohTransport(
+    _ payload: JSONValue, with transport: JSONValue?
+  ) -> JSONValue {
+    guard case .object(var fields) = payload else { return payload }
+    if let transport {
+      fields["irohTransport"] = transport
+    } else {
+      fields.removeValue(forKey: "irohTransport")
+    }
+    return .object(fields)
+  }
+  private static func withoutIrohTransport(_ payload: JSONValue) -> JSONValue {
+    replacingIrohTransport(payload, with: nil)
+  }
+  private func recordIrohTransportDegradation(_ context: String, response: APIResponse) {
+    let detail =
+      (try? response.decode(ApiError.self))?.error.message ?? "Invalid iroh transport proof"
+    Self.logger.warning(
+      "Tunnel v3 proof rejected during \(context, privacy: .public); continuing online without irohTransport: \(detail, privacy: .public)"
+    )
+    state.errors.insert(
+      "\(ISO8601DateFormatter().string(from: Date())) Tunnel v3 proof rejected (\(context)); continuing without irohTransport: \(detail)",
+      at: 0)
+    state.errors = Array(state.errors.prefix(50))
+  }
+  private enum IrohRecoveryTarget {
+    case registration
+    case state(Connection, APIRequestTrace)
+
+    var label: String {
+      switch self {
+      case .registration: "registration"
+      case .state: "state"
+      }
+    }
+  }
+  private func sendForIrohRecovery(
+    _ target: IrohRecoveryTarget, payload: JSONValue, generation current: Int
+  ) async throws -> APIResponse {
+    try checkGeneration(current)
+    switch target {
+    case .registration:
+      return try await api.authenticatedRequest(
+        ApiRoutes.computerUseHostRegister, body: payload, timeout: 10,
+        tokenProvider: tokenProvider)
+    case .state(let connection, let trace):
+      return try await request(
+        connection.state, connection: connection, body: payload, timeout: 10,
+        generation: current, trace: trace)
+    }
+  }
+  /// Handles `403 INVALID_IROH_TRANSPORT` without taking the host offline:
+  /// requests one freshly signed proof and retries once; if still rejected,
+  /// logs the degradation and retries without `irohTransport` so V2 stays
+  /// online while V3 clients fail closed with 503.
+  private func executeWithIrohProofRecovery(
+    _ target: IrohRecoveryTarget, payload: JSONValue, generation current: Int
+  ) async throws -> APIResponse {
+    let first = try await sendForIrohRecovery(target, payload: payload, generation: current)
+    guard Self.isInvalidIrohTransport(first), payload["irohTransport"] != .null else {
+      return first
+    }
+    var latest = first
+    if let refreshed = await executor.node.freshIrohTransport() {
+      let retryPayload = Self.replacingIrohTransport(payload, with: refreshed)
+      latest = try await sendForIrohRecovery(target, payload: retryPayload, generation: current)
+      guard Self.isInvalidIrohTransport(latest) else {
+        return latest
+      }
+    }
+    recordIrohTransportDegradation(target.label, response: latest)
+    return try await sendForIrohRecovery(
+      target, payload: Self.withoutIrohTransport(payload), generation: current)
   }
   private func parsedConnection(_ response: APIResponse) -> Connection? {
     (try? response.decode(ComputerUseHostRegistration.self)).flatMap(Connection.init(registration:))
@@ -218,6 +320,10 @@ public actor HostRuntime {
     await executor.node.setReadinessObserver { [weak self] in
       await self?.refreshAdvertisement()
     }
+    await executor.node.setRelayRefreshObserver { [weak self] in
+      await self?.refreshIrohRelay()
+    }
+    await executor.node.setInstallationId(installationId)
     await executor.node.updatePermissions(permissions)
     await executor.node.start()
     await publish()
@@ -248,9 +354,8 @@ public actor HostRuntime {
     registrationBody["livenessMode"] = .string("presence")
     registrationBody["presenceOnly"] = .bool(true)
     registrationBody["rendezvous"] = .bool(true)
-    let response = try await api.authenticatedRequest(
-      ApiRoutes.computerUseHostRegister, body: registrationBody, timeout: 10,
-      tokenProvider: tokenProvider)
+    let response = try await executeWithIrohProofRecovery(
+      .registration, payload: registrationBody, generation: current)
     guard running, current == generation else {
       if let lateConnection = parsedConnection(response) {
         _ = try? await api.authenticatedRequest(
@@ -260,6 +365,12 @@ public actor HostRuntime {
       return
     }
     guard (200..<300).contains(response.status) else {
+      if Self.isInvalidIrohTransport(response) {
+        recordIrohTransportDegradation("registration", response: response)
+        throw DesktopFailure(
+          "invalid_iroh_transport",
+          "Unable to verify Tunnel v3 proof during host registration (HTTP 403)")
+      }
       if response.status == 426 { recordUpgradeRequirement(response) }
       if [401, 403, 404, 409, 426].contains(response.status) {
         running = false
@@ -300,7 +411,10 @@ public actor HostRuntime {
     }
     self.connection = connection
     await executor.node.setHostId(connection.hostId)
-    lastAdvertisedState = advertised
+    if let relays = registration.irohRelays, !relays.isEmpty {
+      await executor.node.setIrohRelays(relays, token: registration.irohRelayToken)
+    }
+    lastAdvertisedState = advertisedFingerprint(advertised)
     state.hostId = connection.hostId
     notificationReady = false
     state.status = "connecting"
@@ -426,17 +540,20 @@ public actor HostRuntime {
       do {
         pendingStateRefresh = false
         let advertised = await body()
-        let response = try await request(
-          connection.state, connection: connection, body: advertised, timeout: 10, generation: current, trace: trace)
+        let response = try await executeWithIrohProofRecovery(
+          .state(connection, trace), payload: advertised, generation: current)
         let operation = await trace.snapshot()
         guard running, generation == current else { return }
         if await rejectAuthority(response) { return }
         guard (200..<300).contains(response.status) else {
           throw DesktopFailure("network_error", "Host state synchronization failed (HTTP \(response.status))")
         }
-        _ = try response.decode(ComputerUseHostState.self)
+        let hostState = try response.decode(ComputerUseHostState.self)
+        if let relays = hostState.irohRelays, !relays.isEmpty {
+          await executor.node.setIrohRelays(relays, token: hostState.irohRelayToken)
+        }
         stateDiagnostics.finish(outcome: .recovered, requests: operation.requests, operation: operation)
-        lastAdvertisedState = advertised
+        lastAdvertisedState = advertisedFingerprint(advertised)
         clearRecovery(.state)
         await publish()
         attempt = 0
@@ -470,6 +587,10 @@ public actor HostRuntime {
   }
   private func rejectAuthority(_ response: APIResponse) async -> Bool {
     guard [401, 403, 409, 426].contains(response.status) else { return false }
+    if Self.isInvalidIrohTransport(response) {
+      recordIrohTransportDegradation("authority", response: response)
+      return false
+    }
     stateDiagnostics.finish(outcome: .authorityRejected, terminalStatus: response.status)
     if response.status == 426 {
       acceptingCommands = false

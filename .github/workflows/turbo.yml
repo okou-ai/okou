@@ -52,6 +52,10 @@ on:
         required: false
       OKOU_MACHINE_SECRET_KEY:
         required: false
+      OKOU_RELAY_TOKEN_PRIVATE_KEY_PREVIEW:
+        required: false
+      OKOU_RELAY_TOKEN_PRIVATE_KEY_STAGING:
+        required: false
       OPENAI_API_KEY:
         required: false
       OPENROUTER_API_KEY:

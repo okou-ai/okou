@@ -17,9 +17,12 @@ bytes = { workspace = true, features = ["std"] }
 chrono = { workspace = true, features = ["clock", "std", "serde"] }
 clap = { workspace = true, features = ["derive", "std", "help", "usage", "error-context"] }
 futures-util = { workspace = true, features = ["async-await", "std"] }
+hex = { workspace = true, features = ["std"] }
 http-body = { workspace = true }
 hyper = { workspace = true, features = ["server", "http1"] }
 hyper-util = { workspace = true, features = ["tokio"] }
+iroh = { workspace = true, features = ["tls-aws-lc-rs", "fast-apple-datapath", "platform-verifier"] }
+iroh-relay = { workspace = true, optional = true, features = ["server"] }
 libc = { workspace = true, features = ["std"] }
 reqwest = { workspace = true, features = ["json", "rustls"] }
 rustls = { workspace = true, features = ["aws_lc_rs"] }
@@ -39,9 +42,18 @@ url = { workspace = true, features = ["std"] }
 uuid = { workspace = true, features = ["v4", "serde", "std"] }
 webrtc = { workspace = true }
 yamux = { workspace = true }
+zeroize = { workspace = true }
+
+[features]
+default = []
+# Local loopback-only `iroh-relay` server for isolated tests and E2E harnesses.
+# Never enabled in default production `okou-node` binaries.
+dev-relay = ["dep:iroh-relay"]
 
 [dev-dependencies]
 httpmock = { workspace = true }
+noq-proto = { workspace = true }
+rcgen = { workspace = true, features = ["aws_lc_rs", "crypto"] }
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

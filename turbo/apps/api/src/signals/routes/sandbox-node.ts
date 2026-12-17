@@ -17,7 +17,11 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { chatEvents } from "@okouai/db/schema/chat-event";
-import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  nodeTunnelContract,
+  type IrohSandboxTransport,
+  type SandboxV3Connect,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
 import {
   sandboxNodes as nodes,
@@ -32,6 +36,12 @@ import { bodyResultOf } from "../context/request";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
+import {
+  isTunnelV3Enabled,
+  resolveIrohRelaySession,
+  resolveTargetRelayUrls,
+  verifySandboxIrohTransport,
+} from "../services/iroh-transport";
 import {
   sandboxClientGrant,
   createHostPipeGrant,
@@ -69,6 +79,113 @@ function ownedRun(auth: { orgId: string; userId: string }, runId: string) {
   );
 }
 
+const invalidSandboxIroh = {
+  status: 400,
+  body: {
+    error: {
+      code: "INVALID_IROH_TRANSPORT",
+      message: "Invalid iroh sandbox endpoint proof or untrusted relay URL.",
+    },
+  },
+} as const;
+
+const irohRelayUnavailable = {
+  status: 503,
+  body: {
+    error: {
+      code: "IROH_RELAY_UNAVAILABLE",
+      message:
+        "Unable to resolve Okou iroh relays or issue a relay auth token.",
+    },
+  },
+} as const;
+
+type SandboxV3ConnectResult =
+  | { readonly status: "disabled" }
+  | { readonly status: "relay_unavailable" }
+  | { readonly status: "ready"; readonly connect: SandboxV3Connect };
+
+type StoredSandboxIroh = NonNullable<
+  ReturnType<typeof verifySandboxIrohTransport>
+>;
+
+function verifyOfferIrohTransport(
+  irohTransport: IrohSandboxTransport | null | undefined,
+  runId: string,
+  nodeId: string,
+  instantMs: number,
+):
+  | { readonly ok: true; readonly transport: StoredSandboxIroh | null }
+  | { readonly ok: false } {
+  if (!irohTransport) {
+    return { ok: true, transport: null };
+  }
+  const verified = verifySandboxIrohTransport(
+    irohTransport,
+    `sandbox:${runId.toLowerCase()}:${nodeId.toLowerCase()}`,
+    Math.floor(instantMs / 1000),
+  );
+  return verified ? { ok: true, transport: verified } : { ok: false };
+}
+
+const buildSandboxV3Connect$ = command(
+  async (
+    { set },
+    params: {
+      readonly auth: {
+        readonly orgId: string;
+        readonly userId: string;
+        readonly tokenType: string;
+      };
+      readonly nodeId: string;
+      readonly transport: StoredSandboxIroh | null;
+    },
+    signal: AbortSignal,
+  ): Promise<SandboxV3ConnectResult> => {
+    const { auth, nodeId, transport } = params;
+    if (!transport) {
+      return { status: "disabled" };
+    }
+    const featureFlags = await set(
+      loadUserFeatureSwitchContext$,
+      auth.orgId,
+      auth.userId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!isTunnelV3Enabled(featureFlags)) {
+      return { status: "disabled" };
+    }
+    const relaySession = await resolveIrohRelaySession(
+      { userId: auth.userId, orgId: auth.orgId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!relaySession) {
+      return { status: "relay_unavailable" };
+    }
+    const relayUrls = resolveTargetRelayUrls(
+      transport.relayUrls,
+      relaySession.relayUrls,
+    );
+    if (relayUrls.length === 0) {
+      return { status: "relay_unavailable" };
+    }
+    return {
+      status: "ready",
+      connect: {
+        target: {
+          nodeId,
+          endpointId: transport.endpointId,
+          relayUrls,
+          relayToken: relaySession.relayToken,
+          directAddrs: [...transport.directAddrs],
+        },
+      },
+    };
+  },
+);
+
 // Sandbox publishes an outbound, single-use relay instead of receiving device
 // wakes. Only the current Runner assignment may replace its waiting relay.
 const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
@@ -82,9 +199,19 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (auth.tokenType !== "agent" || !auth.runId) {
     return unavailable();
   }
-  const { nodeId, targets, previousPipeId } = body.data;
+  const { nodeId, targets, previousPipeId, irohTransport } = body.data;
   const db = set(writeDb$);
   const runId = auth.runId;
+  const instant = now();
+  const irohCheck = verifyOfferIrohTransport(
+    irohTransport,
+    runId,
+    nodeId,
+    instant,
+  );
+  if (!irohCheck.ok) {
+    return invalidSandboxIroh;
+  }
   const [assignment] = await db
     .select({
       runnerId: runs.runnerId,
@@ -108,13 +235,13 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
     userId: auth.userId,
   });
   const { pipeId, port, sub, hostSig, exp } = grant;
-  const instant = now();
   const values = {
     nodeId,
     runnerId: assignment.runnerId,
     runnerGeneration: assignment.generation,
     pipeId,
     pipeExp: exp,
+    irohTransport: irohCheck.transport,
     claimed: tcpPort === undefined,
     leaseUntil: new Date(instant + LEASE_SECONDS * 1000),
   };
@@ -156,6 +283,13 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!result.rowCount) {
     return occupied;
   }
+  const relaySession = irohCheck.transport
+    ? await resolveIrohRelaySession(
+        { userId: auth.userId, orgId: auth.orgId },
+        signal,
+      )
+    : null;
+  signal.throwIfAborted();
   return {
     status: 200 as const,
     body: {
@@ -172,6 +306,12 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
         exp,
         relayUrl: pipeRelayUrl(),
       },
+      ...(relaySession
+        ? {
+            irohRelays: [...relaySession.relayUrls],
+            irohRelayToken: relaySession.relayToken,
+          }
+        : {}),
     },
   };
 });
@@ -258,6 +398,7 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
       nodeId: ports.nodeId,
       pipeId: ports.pipeId,
       exp: ports.pipeExp,
+      irohTransport: ports.irohTransport,
     });
   signal.throwIfAborted();
   const issuedAt = Math.floor(now() / 1000);
@@ -265,6 +406,19 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unavailable();
   }
   const nodeId = `sandbox:${runId}:${offer.nodeId}`;
+  const v3Result = await set(
+    buildSandboxV3Connect$,
+    {
+      auth,
+      nodeId,
+      transport: offer.irohTransport,
+    },
+    signal,
+  );
+  if (v3Result.status === "relay_unavailable") {
+    return irohRelayUnavailable;
+  }
+  const v3 = v3Result.status === "ready" ? v3Result.connect : undefined;
   const ticket = signNodeTicket(
     {
       nodeId,
@@ -272,6 +426,7 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
       userId: auth.userId,
       maxTtlSeconds: offer.exp - issuedAt,
       scope: [`tcp://127.0.0.1:${port}`],
+      ...(v3 ? { endpointId: v3.target.endpointId } : {}),
     },
     issuedAt,
   );
@@ -285,6 +440,7 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
         offer.pipeId,
         offer.exp,
       ),
+      ...(v3 ? { v3 } : {}),
     },
   };
 });
@@ -370,6 +526,7 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
       pipeId: nodes.pipeId,
       exp: nodes.pipeExp,
       targets: pending.targets,
+      irohTransport: nodes.irohTransport,
     });
   signal.throwIfAborted();
   const issuedAt = Math.floor(now() / 1000);
@@ -380,6 +537,19 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
     offer.targets[0] === "svc:agent:context"
       ? `context:${runId}:${offer.nodeId}:${offer.pipeId}`
       : `sandbox:${runId}:${offer.nodeId}`;
+  const v3Result = await set(
+    buildSandboxV3Connect$,
+    {
+      auth,
+      nodeId,
+      transport: offer.irohTransport,
+    },
+    signal,
+  );
+  if (v3Result.status === "relay_unavailable") {
+    return irohRelayUnavailable;
+  }
+  const v3 = v3Result.status === "ready" ? v3Result.connect : undefined;
   const ticket = signNodeTicket(
     {
       nodeId,
@@ -387,6 +557,7 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
       userId: auth.userId,
       maxTtlSeconds: offer.exp - issuedAt,
       scope: ["svc:agent"],
+      ...(v3 ? { endpointId: v3.target.endpointId } : {}),
     },
     issuedAt,
   );
@@ -400,6 +571,7 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
         offer.pipeId,
         offer.exp,
       ),
+      ...(v3 ? { v3 } : {}),
     },
   };
 });

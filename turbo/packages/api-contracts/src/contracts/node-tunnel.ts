@@ -7,6 +7,7 @@ import {
   number,
   object,
   string,
+  url,
   uuid,
   enum as zEnum,
   type infer as zInfer,
@@ -31,6 +32,53 @@ export function supportsServiceSessions(capabilities: readonly string[] = []) {
 
 /** Capability a Desktop/Node host advertises when it runs the resident node tunnel. */
 export const NODE_TUNNEL_CAPABILITY = "node.tunnel.v2";
+
+/** Capability a Desktop/Node host advertises when it runs Okou Tunnel v3 (native iroh + QUIC). */
+export const NODE_TUNNEL_V3_CAPABILITY = "node.tunnel.v3";
+
+export const irohRelayUrlSchema = url();
+
+export const irohEndpointIdSchema = string().regex(/^[0-9a-f]{64}$/);
+
+export const irohHostTransportSchema = object({
+  endpointId: irohEndpointIdSchema,
+  endpointProof: string().regex(/^[A-Za-z0-9_-]{86}$/),
+  proofTimestamp: number().int().positive(),
+  relayUrls: array(irohRelayUrlSchema).max(8).default([]),
+  directAddrs: array(string().min(1).max(128)).max(16).default([]),
+});
+
+export const irohSandboxTransportSchema = object({
+  endpointId: irohEndpointIdSchema,
+  endpointProof: string().regex(/^[A-Za-z0-9_-]{86}$/),
+  proofTimestamp: number().int().positive(),
+  relayUrls: array(irohRelayUrlSchema).max(8).default([]),
+  directAddrs: array(string().min(1).max(128)).max(16).default([]),
+});
+
+export const nodeTunnelV3TargetSchema = object({
+  nodeId: string(),
+  endpointId: irohEndpointIdSchema,
+  relayUrls: array(irohRelayUrlSchema),
+  /** Short-lived signed Ed25519 token (`okr1.`) for authenticating to `*.relay.okou.site`. */
+  relayToken: string().min(1).optional(),
+  directAddrs: array(string().min(1)),
+});
+
+export const sandboxV3ConnectSchema = object({
+  target: nodeTunnelV3TargetSchema,
+});
+
+export const nodeTunnelV3ConnectResponseSchema = object({
+  service: zEnum(["control", "network"]).optional(),
+  ticket: string().min(1),
+  ticketExp: number().int().positive(),
+  target: nodeTunnelV3TargetSchema,
+  managed: literal(true).optional(),
+  /** Chat thread of the calling run; the CLI labels activity log records with it. */
+  threadId: string().optional(),
+  threadTitle: string().optional(),
+});
 
 export const NODE_DELEGATE_CAPABILITY = "node.delegate.v1";
 export const NODE_SCREEN_CAPABILITY = "node.screen.v2";
@@ -117,6 +165,10 @@ const sandboxOfferSchema = object({
   grant: nodeTunnelPipeGrantSchema
     .omit({ clientSig: true })
     .extend({ hostSig: pipeTokenSchema }),
+  /** Server-configured Okou iroh-relay URLs (RelayMap) for Tunnel v3. */
+  irohRelays: array(irohRelayUrlSchema).optional(),
+  /** Short-lived signed Ed25519 relay auth token (`okr1.`) for Tunnel v3. */
+  irohRelayToken: string().min(1).optional(),
 });
 
 export const nodeTunnelContract = initContract().router({
@@ -147,8 +199,10 @@ export const nodeTunnelContract = initContract().router({
       200: object({
         authorization: nodeTunnelTicketSchema,
         grant: nodeTunnelPipeGrantSchema,
+        v3: sandboxV3ConnectSchema.optional(),
       }),
       ...sandboxErrors,
+      503: apiErrorSchema,
     },
     summary: "Claim one published loopback port on another running Sandbox",
   },
@@ -156,13 +210,17 @@ export const nodeTunnelContract = initContract().router({
     method: "POST",
     path: "/api/node-tunnel/sandbox/context",
     headers: authHeadersSchema,
-    body: object({ runId: uuid() }).strict(),
+    body: object({
+      runId: uuid(),
+    }).strict(),
     responses: {
       200: object({
         authorization: nodeTunnelTicketSchema,
         grant: nodeTunnelPipeGrantSchema,
+        v3: sandboxV3ConnectSchema.optional(),
       }),
       ...sandboxErrors,
+      503: apiErrorSchema,
     },
     summary:
       "Claim read-only context as a browser session or the agent service as a peer Run",
@@ -175,6 +233,7 @@ export const nodeTunnelContract = initContract().router({
       nodeId: uuid(),
       previousPipeId: pipeTokenSchema.optional(),
       targets: array(sandboxTargetSchema).min(1).max(32),
+      irohTransport: irohSandboxTransportSchema.optional(),
     }).strict(),
     responses: { 200: sandboxOfferSchema, ...sandboxErrors },
     summary:
@@ -347,7 +406,37 @@ export const nodeTunnelContract = initContract().router({
     summary:
       "Authorize a relay pipe and wake the node so a client can open a node tunnel through pipe-worker",
   },
+  connectV3: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/connect",
+    query: object({
+      service: zEnum(["control", "network"]).optional(),
+    }),
+    headers: authHeadersSchema,
+    body: object({
+      connectionId: uuid(),
+      services: nodeTunnelServicesSchema,
+    }).strict(),
+    responses: {
+      200: nodeTunnelV3ConnectResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+      503: apiErrorSchema,
+    },
+    summary:
+      "Issue an endpoint-bound Tunnel v3 ticket, target iroh relay hints, and a 24-hour relay auth token",
+  },
 });
+
+export type IrohHostTransport = zInfer<typeof irohHostTransportSchema>;
+export type IrohSandboxTransport = zInfer<typeof irohSandboxTransportSchema>;
+export type SandboxV3Connect = zInfer<typeof sandboxV3ConnectSchema>;
+export type NodeTunnelV3ConnectResponse = zInfer<
+  typeof nodeTunnelV3ConnectResponseSchema
+>;
 
 export type NodeTunnelService = zInfer<typeof nodeTunnelServiceSchema>;
 export type NodeTunnelTicket = zInfer<typeof nodeTunnelTicketSchema>;

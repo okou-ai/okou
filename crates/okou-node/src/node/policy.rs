@@ -93,6 +93,9 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
             !claims.loopback_only
                 && claims.managed_link.is_none()
                 && claims.sub == publication.subject()
+                && publication
+                    .endpoint_id()
+                    .is_none_or(|eid| claims.endpoint_id.as_deref() == Some(eid))
                 && matches!(
                     claims.scope.as_slice(),
                     [target] if publication.allows_target(target)
@@ -100,6 +103,15 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
         }
         LinkKind::WebRtc { managed } | LinkKind::Relay { managed, .. } => {
             !claims.loopback_only && claims.managed_link == *managed
+        }
+        LinkKind::Iroh {
+            managed,
+            endpoint_id,
+            ..
+        } => {
+            !claims.loopback_only
+                && claims.managed_link == *managed
+                && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
         }
     }
 }
@@ -393,6 +405,7 @@ mod tests {
             jti: "jti-1".into(),
             loopback_only,
             managed_link: managed_link.map(str::to_string),
+            endpoint_id: None,
         }
     }
 

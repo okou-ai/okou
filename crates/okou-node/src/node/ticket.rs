@@ -62,6 +62,8 @@ pub struct TicketClaims {
     /// Issued without Remote Device approval; valid only on the loopback link.
     pub loopback_only: bool,
     pub managed_link: Option<String>,
+    /// Target `iroh` 64-hex `EndpointId` bound to Tunnel v3 tickets (`eid` claim).
+    pub endpoint_id: Option<String>,
 }
 
 impl TicketClaims {
@@ -117,6 +119,8 @@ struct Payload {
     jti: String,
     /// `"loopback"` restricts the ticket to the loopback link.
     link: Option<String>,
+    /// Target `iroh` `EndpointId` for Tunnel v3.
+    eid: Option<String>,
 }
 
 pub const LINK_LOOPBACK: &str = "loopback";
@@ -245,6 +249,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
         managed_link: payload
             .link
             .filter(|link| super::policy::is_relay_link(link)),
+        endpoint_id: payload.eid,
     })
 }
 

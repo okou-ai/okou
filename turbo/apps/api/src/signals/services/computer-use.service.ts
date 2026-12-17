@@ -8,6 +8,7 @@ import { nodeRequest } from "./pipe-grant";
 import { revokeRemotePipes$ } from "./remote-pipes";
 import {
   NODE_DELEGATE_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
   supportsServiceSessions,
   NODE_RESOURCES_CAPABILITY,
   NODE_WEBRTC_CAPABILITY,
@@ -16,7 +17,9 @@ import {
   NODE_MANAGED_RTC_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
   NODE_SCREEN_CAPABILITY,
+  type IrohHostTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
 import type {
   ComputerService,
   RemoteService,
@@ -71,6 +74,7 @@ import {
   type ComputerUseSessionIdentity,
 } from "./computer-use-host-auth.service";
 import { remoteDeviceRunActive } from "./remote-device-access";
+import { verifyIrohTransportRegistration } from "./iroh-transport";
 
 const COMPUTER_USE_HOST_CLOSED_AFTER_MS = 90 * 1000;
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
@@ -104,7 +108,8 @@ type HeartbeatComputerUseHostResult =
       readonly hostId: string;
       readonly hasPendingCommands: false;
     }
-  | { readonly status: "invalid_connection" };
+  | { readonly status: "invalid_connection" }
+  | { readonly status: "invalid_iroh_transport" };
 
 type StopComputerUseHostResult =
   | { readonly status: "stopped"; readonly hostId: string }
@@ -170,6 +175,40 @@ function samePermissions(
     JSON.stringify(normalizedLeft.automation) ===
       JSON.stringify(normalizedRight.automation)
   );
+}
+
+function sameIrohTransport(
+  left: ComputerUseIrohTransport | null | undefined,
+  right: ComputerUseIrohTransport | null | undefined,
+): boolean {
+  return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
+}
+
+function verifyHostIrohTransport(
+  irohTransport: IrohHostTransport | null | undefined,
+  installationId: string | null,
+  now: Date,
+):
+  | {
+      readonly ok: true;
+      readonly value: ComputerUseIrohTransport | null | undefined;
+    }
+  | { readonly ok: false } {
+  if (irohTransport === undefined) {
+    return { ok: true, value: undefined };
+  }
+  if (irohTransport === null) {
+    return { ok: true, value: null };
+  }
+  if (installationId === null) {
+    return { ok: false };
+  }
+  const verified = verifyIrohTransportRegistration(
+    irohTransport,
+    installationId,
+    Math.floor(now.getTime() / 1000),
+  );
+  return verified ? { ok: true, value: verified } : { ok: false };
 }
 
 function normalizeHostPermissions(
@@ -462,6 +501,7 @@ interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly osVersion: string;
   readonly supportedCapabilities: readonly string[];
   readonly permissions: ComputerUseHostRow["permissions"];
+  readonly irohTransport?: IrohHostTransport | null;
 }
 
 function checkMinimumHostVersion(
@@ -531,14 +571,15 @@ type ComputerLimitReached = {
 
 // Both registration paths consume the same per-member allowance. Reconnecting
 // updates the original row even after a downgrade or before slots were assigned.
+type RegisterInstallationParams = (
+  | StartComputerUseHostParams
+  | (EnrollNodeHostParams & { readonly credentialHash: string })
+) & {
+  readonly verifiedIrohTransport?: ComputerUseIrohTransport | null;
+};
+
 const registerInstallation$ = command(
-  async (
-    { set },
-    params:
-      | StartComputerUseHostParams
-      | (EnrollNodeHostParams & { readonly credentialHash: string }),
-    signal: AbortSignal,
-  ) => {
+  async ({ set }, params: RegisterInstallationParams, signal: AbortSignal) => {
     const db = set(writeDb$);
     const hosts = computerUseHosts;
     const node = "credentialHash" in params;
@@ -591,14 +632,15 @@ const registerInstallation$ = command(
         id, org_id, user_id, installation_id, plan_slot, display_name,
         session_id, session_validated_at, gateway_credential_hash, connection_generation,
         app_version, os_version, supported_capabilities, permissions, liveness_mode,
-        status, last_seen_at, created_at, updated_at
+        iroh_transport, status, last_seen_at, created_at, updated_at
       )
       SELECT ${candidateId}, ${params.orgId}, ${params.userId}, ${params.installationId},
         slot, ${displayName}, ${node ? nodeHostSessionId(candidateId) : params.sessionId},
         ${sql.param(now, hosts.sessionValidatedAt)}, ${node ? params.credentialHash : null},
         ${node ? 0 : 1}, ${appVersion}, ${osVersion},
         ${sql.param(supportedCapabilities, hosts.supportedCapabilities)},
-        ${sql.param(params.permissions, hosts.permissions)}, ${livenessMode}, ${status},
+        ${sql.param(params.permissions, hosts.permissions)}, ${livenessMode},
+        ${sql.param(params.verifiedIrohTransport ?? null, hosts.irohTransport)}, ${status},
         ${sql.param(now, hosts.lastSeenAt)}, ${sql.param(now, hosts.createdAt)}, ${sql.param(now, hosts.updatedAt)}
       FROM ${plan}, generate_series(1, ${plan.maxHosts}) AS slots(slot)
       WHERE NOT EXISTS (SELECT 1 FROM ${active} WHERE ${active.installationId} = ${params.installationId})
@@ -644,6 +686,9 @@ const registerInstallation$ = command(
         supportedCapabilities,
         permissions: params.permissions,
         livenessMode,
+        ...(params.verifiedIrohTransport !== undefined
+          ? { irohTransport: params.verifiedIrohTransport }
+          : {}),
         status,
         lastSeenAt: now,
         updatedAt: now,
@@ -674,6 +719,7 @@ export const startComputerUseHost$ = command(
     | ComputerLimitReached
     | DesktopUpgradeRequired
     | { readonly status: "invalid_session" }
+    | { readonly status: "invalid_iroh_transport" }
   > => {
     signal.throwIfAborted();
     if (!(await set(verifyComputerUseHostSession$, params, signal))) {
@@ -686,7 +732,19 @@ export const startComputerUseHost$ = command(
     if (upgradeRequired) {
       return upgradeRequired;
     }
-    const host = await set(registerInstallation$, params, signal);
+    const verifiedIroh = verifyHostIrohTransport(
+      params.irohTransport,
+      params.installationId,
+      nowDate(),
+    );
+    if (!verifiedIroh.ok) {
+      return { status: "invalid_iroh_transport" };
+    }
+    const host = await set(
+      registerInstallation$,
+      { ...params, verifiedIrohTransport: verifiedIroh.value },
+      signal,
+    );
     if (host.status === "computer_limit_reached") {
       return host;
     }
@@ -790,12 +848,14 @@ export const startNodeComputerUseHost$ = command(
       readonly osVersion: string;
       readonly supportedCapabilities: readonly string[];
       readonly permissions: ComputerUseHostRow["permissions"];
+      readonly irohTransport?: IrohHostTransport | null;
     },
     signal: AbortSignal,
   ): Promise<
     | StartComputerUseHostResult
     | DesktopUpgradeRequired
     | { readonly status: "invalid_session" }
+    | { readonly status: "invalid_iroh_transport" }
   > => {
     signal.throwIfAborted();
     if (!(await verifyClerkComputerUseMembership(params, signal))) {
@@ -815,6 +875,37 @@ export const startNodeComputerUseHost$ = command(
     const now = nowDate();
     const livenessMode = resolveHostLivenessMode(params, "heartbeat");
 
+    let verifiedIrohValue: ComputerUseIrohTransport | null | undefined =
+      params.irohTransport === null ? null : undefined;
+    if (params.irohTransport) {
+      const [existing] = await db
+        .select({ installationId: computerUseHosts.installationId })
+        .from(computerUseHosts)
+        .where(
+          and(
+            eq(computerUseHosts.id, params.hostId),
+            eq(computerUseHosts.orgId, params.orgId),
+            eq(computerUseHosts.userId, params.userId),
+            eq(computerUseHosts.nodeCredentialHash, params.credentialHash),
+            isNull(computerUseHosts.revokedAt),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      if (!existing) {
+        return { status: "invalid_session" };
+      }
+      const verified = verifyHostIrohTransport(
+        params.irohTransport,
+        existing.installationId,
+        now,
+      );
+      if (!verified.ok) {
+        return { status: "invalid_iroh_transport" };
+      }
+      verifiedIrohValue = verified.value;
+    }
+
     const [host] = await db
       .update(computerUseHosts)
       .set({
@@ -827,6 +918,9 @@ export const startNodeComputerUseHost$ = command(
         supportedCapabilities,
         permissions: params.permissions,
         livenessMode,
+        ...(verifiedIrohValue !== undefined
+          ? { irohTransport: verifiedIrohValue }
+          : {}),
         status: "online",
         lastSeenAt: now,
         updatedAt: now,
@@ -891,6 +985,7 @@ export const revokeNodeComputerUseHost$ = command(
         status: "offline",
         revokedAt: now,
         nodeCredentialHash: null,
+        irohTransport: null,
         connectionGeneration: sql`${computerUseHosts.connectionGeneration} + 1`,
         updatedAt: now,
       })
@@ -949,6 +1044,8 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
     isNodeHostSessionId(host.sessionId) &&
     host.supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY),
   );
+  const irohTransport = host.irohTransport ?? null;
+  const v3 = host.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY);
   return {
     ownerId: host.userId,
     serviceSessions: supportsServiceSessions(host.supportedCapabilities),
@@ -960,6 +1057,8 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
         delegatedOwner ||
         host.supportedCapabilities.includes(NODE_MANAGED_RTC_CAPABILITY)) &&
       host.supportedCapabilities.includes(NODE_WEBRTC_CAPABILITY),
+    v3,
+    irohTransport,
   };
 }
 
@@ -1096,6 +1195,8 @@ export const resolveGrantedNodeAccess$ = command(
         readonly rendezvous: boolean;
         readonly serviceSessions: boolean;
         readonly trickle: boolean;
+        readonly v3: boolean;
+        readonly irohTransport: ComputerUseIrohTransport | null;
         readonly maxTtlSeconds?: number;
         readonly accessDeadline?: number;
       }
@@ -1167,6 +1268,8 @@ export const resolveBrowserNodeAccess$ = command(
         readonly rendezvous: boolean;
         readonly serviceSessions: boolean;
         readonly trickle: boolean;
+        readonly v3: boolean;
+        readonly irohTransport: ComputerUseIrohTransport | null;
       }
     | { readonly status: "not_found" }
     | { readonly status: "host_offline" }
@@ -1244,6 +1347,7 @@ export const heartbeatComputerUseHost$ = command(
       readonly osVersion: string;
       readonly supportedCapabilities: readonly string[];
       readonly permissions: ComputerUseHostRow["permissions"];
+      readonly irohTransport?: IrohHostTransport | null;
     },
     signal: AbortSignal,
   ): Promise<HeartbeatComputerUseHostResult> => {
@@ -1258,12 +1362,24 @@ export const heartbeatComputerUseHost$ = command(
     }
 
     const now = nowDate();
+    const verifiedIroh = verifyHostIrohTransport(
+      params.irohTransport,
+      host.installationId,
+      now,
+    );
+    if (!verifiedIroh.ok) {
+      return { status: "invalid_iroh_transport" };
+    }
+    const irohChanged =
+      verifiedIroh.value !== undefined &&
+      !sameIrohTransport(host.irohTransport, verifiedIroh.value);
     const stateChanged =
       (!host.nameCustomized && host.displayName !== displayName) ||
       host.appVersion !== appVersion ||
       host.osVersion !== osVersion ||
       !sameStringArray(host.supportedCapabilities, supportedCapabilities) ||
-      !samePermissions(host.permissions, params.permissions);
+      !samePermissions(host.permissions, params.permissions) ||
+      irohChanged;
     if (!stateChanged && computerUseHostLivenessIsFresh(host, now)) {
       return { status: "ok", hostId: host.id, hasPendingCommands: false };
     }
@@ -1276,6 +1392,9 @@ export const heartbeatComputerUseHost$ = command(
         osVersion,
         supportedCapabilities,
         permissions: params.permissions,
+        ...(verifiedIroh.value !== undefined
+          ? { irohTransport: verifiedIroh.value }
+          : {}),
         status: "online",
         lastSeenAt: now,
         updatedAt: now,
@@ -1306,7 +1425,8 @@ export const stopComputerUseHost$ = command(
     signal: AbortSignal,
   ): Promise<StopComputerUseHostResult> => {
     const db = set(writeDb$);
-    if (!(await set(resolveComputerUseHost$, params, signal))) {
+    const host = await set(resolveComputerUseHost$, params, signal);
+    if (!host) {
       return { status: "invalid_connection" };
     }
     const now = nowDate();

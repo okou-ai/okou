@@ -3,6 +3,12 @@ import type { WorkspaceSkill } from "@okouai/api-contracts/validators/workspaces
 export type ComputerUseSupportedCapabilities = string[];
 export type ComputerUseHostPersonalSkills = WorkspaceSkill[];
 
+export interface ComputerUseIrohTransport {
+  readonly endpointId: string;
+  readonly relayUrls: readonly string[];
+  readonly directAddrs: readonly string[];
+}
+
 export interface ComputerUsePermissions {
   readonly accessibility: boolean;
   readonly screenRecording: boolean;

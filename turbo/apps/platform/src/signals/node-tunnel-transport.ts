@@ -16,11 +16,23 @@ import {
   RelayWakeTimeoutError,
   openWokenRelayTunnel,
 } from "@okouai/core/node-tunnel/index";
-import type { NodeTunnelSession } from "@okouai/core/node-tunnel/session";
+import {
+  connectNodeTunnelV3,
+  type PureBrowserIrohDialer,
+} from "@okouai/core/node-tunnel/v3/client";
+import {
+  NodeTunnelError,
+  type NodeTunnelSession,
+} from "@okouai/core/node-tunnel/session";
+import { createIrohWasmDialer } from "@okouai/tunnel-wasm";
 import { command, computed, state } from "ccstate";
 import { captureNodeSession } from "../lib/posthog.ts";
 import { accept } from "../lib/accept.ts";
 import { monotonicNow, now } from "../lib/time.ts";
+import type {
+  InitClientArgs,
+  InitClientReturn,
+} from "@okouai/api-contracts/client/types";
 import { apiClient$ } from "./api-client.ts";
 import { authenticatedSessionKey$ } from "./auth.ts";
 import { rootSignal$, rootVersion$ } from "./root-signal.ts";
@@ -361,6 +373,118 @@ const controlPool$ = computed((get) => {
   return createControlPool(now);
 });
 
+function controlServices(): NodeTunnelService[] {
+  return ["svc:meta", "svc:fs", "svc:resources"];
+}
+
+type ControlSessionEntry = {
+  session: NodeTunnelSession;
+  direct: boolean;
+  ticket: string;
+  ticketExp: number;
+};
+
+const defaultPureBrowserIrohDialer = createIrohWasmDialer();
+const pureBrowserIrohDialerState$ = state<{
+  readonly dial: PureBrowserIrohDialer;
+}>({
+  dial: defaultPureBrowserIrohDialer,
+});
+export const pureBrowserIrohDialer$ = computed((get) => {
+  return get(pureBrowserIrohDialerState$).dial;
+});
+
+/** Replaces the Path 2 pure-browser `iroh-wasm` dialer (used by tests). */
+export const setPureBrowserIrohDialer$ = command(
+  ({ set }, dialer: PureBrowserIrohDialer = defaultPureBrowserIrohDialer) => {
+    set(pureBrowserIrohDialerState$, { dial: dialer });
+  },
+);
+
+/**
+ * Establishes or renews a Tunnel v3 Control session.
+ *
+ * Strictly fail-closed (Red Line 2): once a host advertises Tunnel v3, any
+ * connectV3 API error or pure-browser iroh-wasm failure throws rather than
+ * falling back to Tunnel v2.
+ */
+async function acquireControlV3(params: {
+  readonly api: InitClientReturn<typeof nodeTunnelContract, InitClientArgs>;
+  readonly connectionId: string;
+  readonly started: number;
+  readonly onStage: ((stage: TunnelStage) => void) | undefined;
+  readonly owner: AbortSignal;
+  readonly existing: ControlSessionEntry | undefined;
+  readonly pureBrowserDialer: PureBrowserIrohDialer;
+}): Promise<ControlSessionEntry> {
+  const {
+    api,
+    connectionId,
+    started,
+    onStage,
+    owner,
+    existing,
+    pureBrowserDialer,
+  } = params;
+  const v3Response = await accept(
+    api.connectV3({
+      body: {
+        connectionId,
+        services: controlServices(),
+      },
+      query: { service: "control" },
+      fetchOptions: { signal: owner },
+    }),
+    [200, 400, 403, 404, 409, 503],
+    owner,
+    { showErrorToast: false },
+  );
+  owner.throwIfAborted();
+  if (v3Response.status !== 200) {
+    throw new NodeTunnelError(
+      errorCode(v3Response.body) ?? "connect_v3_failed",
+      `Tunnel v3 connect refused (${v3Response.status})`,
+    );
+  }
+  if (existing) {
+    const { ticket, ticketExp, target } = v3Response.body;
+    const endpointMismatch =
+      existing.session.welcome.endpointId &&
+      existing.session.welcome.endpointId !== target.endpointId;
+    if (existing.session.welcome.nodeId !== target.nodeId || endpointMismatch) {
+      throw new Error("Control host changed");
+    }
+    await existing.session.reauth(ticket);
+    return { ...existing, ticket, ticketExp };
+  }
+  onStage?.("grant");
+  const connected = await connectNodeTunnelV3({
+    connect: v3Response.body,
+    client: TUNNEL_CLIENT,
+    signal: owner,
+    pureBrowserDialer,
+  });
+  if (
+    connected.session.welcome.services.length !== 1 ||
+    connected.session.welcome.services[0] !== "svc:control"
+  ) {
+    connected.session.close("Control negotiation failed");
+    throw new Error("Expected a Control session");
+  }
+  const direct = connected.session.welcome.transportPath === "direct";
+  captureNodeSession(
+    direct,
+    direct ? "grant" : "relay",
+    Math.round(monotonicNow() - started),
+  );
+  return {
+    session: connected.session,
+    direct,
+    ticket: v3Response.body.ticket,
+    ticketExp: v3Response.body.ticketExp,
+  };
+}
+
 export const acquireControl$ = command(
   async (
     { get, set },
@@ -371,29 +495,37 @@ export const acquireControl$ = command(
     const started = monotonicNow();
     const devices = await get(remoteDeviceDirectory$);
     signal.throwIfAborted();
-    if (
-      !devices.some((device) => {
-        return (
-          device.serviceSessions &&
-          device.connections.some((connection) => {
-            return connection.id === connectionId;
-          })
-        );
-      })
-    ) {
+    const targetDevice = devices.find((device) => {
+      return (
+        (device.serviceSessions || device.supportsTunnelV3) &&
+        device.connections.some((connection) => {
+          return connection.id === connectionId;
+        })
+      );
+    });
+    if (!targetDevice) {
       return;
     }
-    const services: NodeTunnelService[] = [
-      "svc:meta",
-      "svc:fs",
-      "svc:resources",
-    ];
+    const supportsTunnelV3 = targetDevice.supportsTunnelV3 === true;
+    const services = controlServices();
     const api = get(apiClient$)(nodeTunnelContract);
+    const pureBrowserDialer = get(pureBrowserIrohDialer$);
 
     const lease = await get(controlPool$).acquire(
       connectionId,
       signal,
       async (owner, existing) => {
+        if (supportsTunnelV3) {
+          return await acquireControlV3({
+            api,
+            connectionId,
+            started,
+            onStage,
+            owner,
+            existing,
+            pureBrowserDialer,
+          });
+        }
         const issued = await accept(
           api.createTicket({
             body: { connectionId, services },

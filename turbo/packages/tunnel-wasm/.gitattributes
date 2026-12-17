@@ -1,0 +1,3 @@
+# Preserve wasm-bindgen generated JS/d.ts and compressed WASM binary bytes.
+dist/** -whitespace
+dist/*.wasm.gz binary

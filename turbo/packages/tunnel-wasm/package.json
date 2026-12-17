@@ -1,0 +1,35 @@
+{
+  "name": "@okouai/tunnel-wasm",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pure-browser iroh QUIC (WASM) dialer for Okou Tunnel v3",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "import": "./src/index.ts",
+      "types": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build:wasm": "bash ./scripts/build-wasm.sh",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "oxlint && oxlint --type-aware -c ../../.oxlintrc.typeaware.json && eslint . --max-warnings 0",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@okouai/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@okouai/eslint-config": "workspace:*",
+    "@okouai/typescript-config": "workspace:*",
+    "@types/node": "^24.3.0",
+    "@typescript/native": "npm:typescript@7.0.2",
+    "eslint": "^9.34.0",
+    "oxlint": "^1.75.0",
+    "oxlint-tsgolint": "7.0.2001",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.1.2"
+  }
+}

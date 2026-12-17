@@ -19,6 +19,8 @@ use crate::activity_log::{
 };
 use crate::node::context::NodeContext;
 use crate::node::frame::{Control, Limits, OpenPayload, read_json, write_json};
+use crate::node::iroh::endpoint::describe_connection_path;
+use crate::node::iroh::stream::IrohBiStream;
 use crate::node::policy::{self, AuthorizedTarget, RevocationEvent, SessionPolicy};
 use crate::node::registry::Target;
 use crate::node::services;
@@ -44,6 +46,14 @@ pub enum LinkKind {
         managed: Option<String>,
         colo: Option<String>,
         country: Option<String>,
+    },
+    #[serde(rename = "Iroh")]
+    Iroh {
+        #[serde(skip)]
+        managed: Option<String>,
+        #[serde(rename = "endpointId")]
+        endpoint_id: String,
+        path: String,
     },
     #[serde(skip)]
     Sandbox(Arc<super::sandbox::Publication>),
@@ -89,7 +99,59 @@ impl Drop for ForwardActivity {
     }
 }
 
-pub(super) type TunnelStream = Compat<Stream>;
+pub(super) enum TunnelStream {
+    Yamux(Compat<Stream>),
+    Iroh(IrohBiStream),
+}
+
+impl TunnelStream {
+    fn is_closed(&self) -> bool {
+        match self {
+            Self::Yamux(stream) => stream.get_ref().is_closed(),
+            Self::Iroh(stream) => stream.is_closed(),
+        }
+    }
+}
+
+impl AsyncRead for TunnelStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        match &mut *self {
+            Self::Yamux(stream) => Pin::new(stream).poll_read(cx, buf),
+            Self::Iroh(stream) => Pin::new(stream).poll_read(cx, buf),
+        }
+    }
+}
+
+impl AsyncWrite for TunnelStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        match &mut *self {
+            Self::Yamux(stream) => Pin::new(stream).poll_write(cx, buf),
+            Self::Iroh(stream) => Pin::new(stream).poll_write(cx, buf),
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match &mut *self {
+            Self::Yamux(stream) => Pin::new(stream).poll_flush(cx),
+            Self::Iroh(stream) => Pin::new(stream).poll_flush(cx),
+        }
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match &mut *self {
+            Self::Yamux(stream) => Pin::new(stream).poll_shutdown(cx),
+            Self::Iroh(stream) => Pin::new(stream).poll_shutdown(cx),
+        }
+    }
+}
 // Scoped to this authenticated tunnel. A second screen open cannot consume
 // another ticket or reach a clipboard without the paired capture running.
 #[derive(Default, Clone)]
@@ -120,10 +182,7 @@ impl AsyncRead for ForwardStream {
     ) -> Poll<io::Result<()>> {
         let before = buffer.filled().len();
         ready!(Pin::new(&mut self.inner).poll_read(cx, buffer))?;
-        if buffer.filled().len() == before
-            && !self.write_finished
-            && self.inner.get_ref().is_closed()
-        {
+        if buffer.filled().len() == before && !self.write_finished && self.inner.is_closed() {
             return Poll::Ready(Err(io::ErrorKind::ConnectionReset.into()));
         }
         Poll::Ready(Ok(()))
@@ -155,7 +214,7 @@ pub async fn run(io: DuplexStream, ctx: Arc<NodeContext>, kind: LinkKind) -> Str
     config.set_max_num_streams(MAX_STREAMS + 1);
     let mut connection = Connection::new(io.compat(), config, Mode::Server);
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
-    let session = serve_session(incoming, ctx, kind);
+    let session = serve_session(incoming, ctx, kind, None);
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -165,12 +224,85 @@ pub async fn run(io: DuplexStream, ctx: Arc<NodeContext>, kind: LinkKind) -> Str
             }
             next = poll_fn(|cx| connection.poll_next_inbound(cx)) => match next {
                 Some(Ok(stream)) => {
-                    if sender.try_send(stream.compat()).is_err() {
+                    if sender.try_send(TunnelStream::Yamux(stream.compat())).is_err() {
                         return "too_many_streams".into();
                     }
                 }
                 Some(Err(err)) => return err.to_string(),
                 None => return "link closed".into(),
+            }
+        }
+    }
+}
+
+/// Runs an Okou Tunnel v3 session directly on a native `iroh` QUIC connection (zero Yamux).
+pub async fn run_iroh(conn: iroh::endpoint::Connection, ctx: Arc<NodeContext>) -> String {
+    let Some(endpoint_id) = ctx.endpoint_id() else {
+        conn.close(
+            iroh::endpoint::VarInt::from_u32(503),
+            b"endpoint_uninitialized",
+        );
+        return "endpoint_uninitialized".into();
+    };
+    let path_info = describe_connection_path(&conn);
+    let kind = LinkKind::Iroh {
+        managed: None,
+        endpoint_id,
+        path: path_info.transport_path.to_string(),
+    };
+    run_iroh_connection(conn, ctx, kind).await
+}
+
+/// Runs a Sandbox [`super::sandbox::Publication`] session over a native `iroh` QUIC connection (Okou Tunnel v3).
+pub async fn run_iroh_sandbox(
+    conn: iroh::endpoint::Connection,
+    ctx: Arc<NodeContext>,
+    publication: Arc<super::sandbox::Publication>,
+) -> String {
+    let Some(endpoint_id) = ctx.endpoint_id() else {
+        conn.close(
+            iroh::endpoint::VarInt::from_u32(503),
+            b"endpoint_uninitialized",
+        );
+        return "endpoint_uninitialized".into();
+    };
+    let path_info = describe_connection_path(&conn);
+    let bound =
+        Arc::new(publication.with_iroh_binding(endpoint_id, path_info.transport_path.to_string()));
+    run_iroh_connection(conn, ctx, LinkKind::Sandbox(bound)).await
+}
+
+async fn run_iroh_connection(
+    conn: iroh::endpoint::Connection,
+    ctx: Arc<NodeContext>,
+    kind: LinkKind,
+) -> String {
+    let (sender, incoming) = mpsc::channel(MAX_STREAMS);
+    let session_token = ctx.session_token();
+    let session = serve_session(incoming, ctx.clone(), kind, Some(conn.clone()));
+    tokio::pin!(session);
+    loop {
+        tokio::select! {
+            _ = session_token.cancelled() => {
+                let reason = ctx.cancel_reason();
+                conn.close(iroh::endpoint::VarInt::from_u32(403), reason.as_bytes());
+                return reason.to_string();
+            }
+            reason = &mut session => {
+                // Allow a final Control::Error / Goaway frame on the QUIC control stream to
+                // flush to the peer before sending CONNECTION_CLOSE.
+                let _ = timeout(Duration::from_millis(75), conn.closed()).await;
+                conn.close(iroh::endpoint::VarInt::from_u32(0), reason.as_bytes());
+                return reason;
+            }
+            accepted = conn.accept_bi() => match accepted {
+                Ok((send, recv)) => {
+                    if sender.try_send(TunnelStream::Iroh(IrohBiStream::new(send, recv))).is_err() {
+                        conn.close(iroh::endpoint::VarInt::from_u32(429), b"too_many_streams");
+                        return "too_many_streams".into();
+                    }
+                }
+                Err(_) => return "link closed".into(),
             }
         }
     }
@@ -193,6 +325,7 @@ async fn serve_session(
     mut incoming: mpsc::Receiver<TunnelStream>,
     ctx: Arc<NodeContext>,
     kind: LinkKind,
+    iroh_conn: Option<iroh::endpoint::Connection>,
 ) -> String {
     let started = Instant::now();
     let deadline = started + HANDSHAKE_TIMEOUT;
@@ -233,7 +366,18 @@ async fn serve_session(
     let transport = match policy.link() {
         LinkKind::WebRtc { .. } => "webrtc",
         LinkKind::Relay { .. } => "relay",
+        LinkKind::Iroh { .. } => "iroh",
         LinkKind::Sandbox(_) => "sandbox",
+    };
+    let (welcome_endpoint_id, welcome_transport_path) = match policy.link() {
+        LinkKind::Iroh {
+            endpoint_id, path, ..
+        } => (Some(endpoint_id.clone()), Some(path.clone())),
+        LinkKind::Sandbox(publication) => (
+            publication.endpoint_id().map(str::to_owned),
+            publication.transport_path().map(str::to_owned),
+        ),
+        _ => (None, None),
     };
     let mut goaway = ctx.goaway_receiver();
     tracing::info!(
@@ -267,6 +411,8 @@ async fn serve_session(
         },
         session_id: interactive.session_id.to_string(),
         ticket_exp: policy.ticket_exp(),
+        endpoint_id: welcome_endpoint_id,
+        transport_path: welcome_transport_path,
     };
 
     // The owner grant is a hard boundary for existing streams. Ordinary ticket
@@ -332,6 +478,7 @@ async fn serve_session(
                             policy.clone(),
                             forwards.clone(),
                             interactive.clone(),
+                            iroh_conn.clone(),
                             draining,
                         ));
                     }
@@ -392,6 +539,7 @@ async fn serve_stream(
     policy: SessionPolicy,
     forwards: Arc<Mutex<ForwardActivity>>,
     interactive: Interactive,
+    iroh_conn: Option<iroh::endpoint::Connection>,
     draining: bool,
 ) -> io::Result<()> {
     let Ok(Ok(open)) = timeout(HANDSHAKE_TIMEOUT, read_json::<OpenPayload>(&mut stream)).await
@@ -494,7 +642,7 @@ async fn serve_stream(
                 if !*enabled.borrow_and_update() {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                let capture = super::desktop::serve(stream, secret, |sender| {
+                let capture = super::desktop::serve(stream, secret, iroh_conn, |sender| {
                     *interactive
                         .clipboard
                         .lock()

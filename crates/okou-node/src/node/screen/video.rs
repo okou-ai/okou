@@ -3,7 +3,7 @@
 mod hevc;
 use super::{AVC, HEVC, invalid};
 use std::{io, sync::Arc, time::Duration};
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::{Instant, timeout};
 use webrtc::{
     api::{
@@ -100,7 +100,10 @@ async fn answer(offer: String, codec: u8) -> webrtc::error::Result<(Video, Strin
     ))
 }
 
-pub(super) async fn negotiate(stream: &mut DuplexStream, codec: u8) -> io::Result<Option<Video>> {
+pub(super) async fn negotiate(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    codec: u8,
+) -> io::Result<Option<Video>> {
     let len = stream.read_u32().await?;
     if len == 0 {
         return Ok(None);

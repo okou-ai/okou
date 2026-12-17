@@ -12,6 +12,7 @@ mod exec_preview;
 pub mod frame;
 pub mod fs_search;
 pub mod http;
+pub mod iroh;
 
 pub mod link_relay;
 pub(crate) mod link_webrtc;
@@ -25,7 +26,7 @@ pub(crate) mod rendezvous;
 mod resources;
 pub mod sandbox;
 mod sandbox_client;
-pub(crate) mod screen;
+pub mod screen;
 pub mod services;
 pub mod session;
 pub mod shell;

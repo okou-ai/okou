@@ -2,12 +2,14 @@ import {
   bigint,
   boolean,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
+import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
 import { activeAgentRuns } from "./active-agent-run";
 
 /**
@@ -30,6 +32,7 @@ export const sandboxNodes = pgTable("sandbox_nodes", {
   targets: text("targets").array().notNull(),
   pipeId: text("pipe_id").notNull(),
   pipeExp: integer("pipe_exp").notNull(),
+  irohTransport: jsonb("iroh_transport").$type<SandboxIrohTransport>(),
   claimed: boolean("claimed").notNull().default(false),
   leaseUntil: timestamp("lease_until").notNull(),
 });
@@ -53,6 +56,7 @@ export const sandboxPorts = pgTable(
     runnerId: uuid("runner_id").notNull(),
     pipeId: text("pipe_id").notNull(),
     pipeExp: integer("pipe_exp").notNull(),
+    irohTransport: jsonb("iroh_transport").$type<SandboxIrohTransport>(),
     claimed: boolean("claimed").notNull(),
     leaseUntil: timestamp("lease_until").notNull(),
   },

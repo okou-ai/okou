@@ -293,6 +293,7 @@ export async function nodeTunnelFetch(
   const stream: NodeTunnelStream = await session.openStream(target, {
     reason: request.reason,
     signal: request.signal,
+    pipelined: true,
   });
   const onAbort = () => {
     stream.reset("cancelled", "Request aborted");

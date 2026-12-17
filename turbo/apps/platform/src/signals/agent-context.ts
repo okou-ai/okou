@@ -12,11 +12,17 @@ import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type {
   NodeTunnelPipeGrant,
   NodeTunnelTicket,
+  SandboxV3Connect,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { openRelayTunnel } from "@okouai/core/node-tunnel/index";
+import {
+  connectNodeTunnelV3,
+  type PureBrowserIrohDialer,
+} from "@okouai/core/node-tunnel/v3/client";
 import { command, computed, state, type Computed } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { apiClient$ } from "./api-client.ts";
+import { pureBrowserIrohDialer$ } from "./node-tunnel-transport.ts";
 import {
   createDeferredPromise,
   type DeferredPromise,
@@ -28,19 +34,40 @@ import {
 const MAX_FRAME_LENGTH = 128 * 1024;
 
 async function readContext(
-  issued: { authorization: NodeTunnelTicket; grant: NodeTunnelPipeGrant },
+  options: {
+    readonly issued: {
+      readonly authorization: NodeTunnelTicket;
+      readonly grant: NodeTunnelPipeGrant;
+      readonly v3?: SandboxV3Connect;
+    };
+    readonly pureBrowserDialer: PureBrowserIrohDialer;
+    readonly progress: boolean;
+    readonly activity: boolean;
+    readonly update: (snapshot: LiveRunDiagnostics) => void;
+  },
   signal: AbortSignal,
-  progress: boolean,
-  activity: boolean,
-  update: (snapshot: LiveRunDiagnostics) => void,
 ) {
-  const session = await openRelayTunnel({
-    grant: issued.grant,
-    ticket: issued.authorization.ticket,
-    expectedNodeId: issued.authorization.nodeId,
-    client: { kind: "web", version: __OKOU_APP_VERSION__ },
-    signal,
-  });
+  const { issued, pureBrowserDialer, progress, activity, update } = options;
+  const session = issued.v3
+    ? (
+        await connectNodeTunnelV3({
+          connect: {
+            ticket: issued.authorization.ticket,
+            ticketExp: issued.authorization.ticketExp,
+            target: issued.v3.target,
+          },
+          client: { kind: "web", version: __OKOU_APP_VERSION__ },
+          signal,
+          pureBrowserDialer,
+        })
+      ).session
+    : await openRelayTunnel({
+        grant: issued.grant,
+        ticket: issued.authorization.ticket,
+        expectedNodeId: issued.authorization.nodeId,
+        client: { kind: "web", version: __OKOU_APP_VERSION__ },
+        signal,
+      });
   const close = () => {
     return session.close("Run diagnostics stopped");
   };
@@ -139,6 +166,50 @@ function createDiagnosticsFrames(target$: Computed<string | null>) {
   return { session$, frame$, begin$, receiveFrame$ };
 }
 
+async function connectLiveDiagnosticsOnce(
+  options: {
+    readonly openTicket: (
+      body: { readonly runId: string },
+      signal: AbortSignal,
+    ) => Promise<
+      | {
+          readonly status: 200;
+          readonly body: {
+            readonly authorization: NodeTunnelTicket;
+            readonly grant: NodeTunnelPipeGrant;
+            readonly v3?: SandboxV3Connect;
+          };
+        }
+      | { readonly status: 400 | 403 | 404 | 409 | 503 }
+    >;
+    readonly readProgressFlag: () => Promise<boolean>;
+    readonly pureBrowserDialer: PureBrowserIrohDialer;
+    readonly runId: string;
+    readonly activity: boolean;
+    readonly update: (snapshot: LiveRunDiagnostics) => void;
+  },
+  signal: AbortSignal,
+): Promise<number> {
+  const response = await options.openTicket({ runId: options.runId }, signal);
+  signal.throwIfAborted();
+  if (response.status !== 200) {
+    return response.status;
+  }
+  const progress = await options.readProgressFlag();
+  signal.throwIfAborted();
+  await readContext(
+    {
+      issued: response.body,
+      pureBrowserDialer: options.pureBrowserDialer,
+      progress,
+      activity: options.activity,
+      update: options.update,
+    },
+    signal,
+  );
+  return 200;
+}
+
 export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
   const activityRunId$ = state<string | null>(null);
   const target$ = computed((get) => {
@@ -177,37 +248,38 @@ export function createLiveDiagnostics(liveRunId$: Computed<string | null>) {
           return true;
         }
         signal.throwIfAborted();
-        const connect = async () => {
-          const response = await accept(
-            get(apiClient$)(nodeTunnelContract).openAgentContext({
-              body: { runId },
-              fetchOptions: { signal },
-            }),
-            [200, 400, 403, 404, 409],
-            signal,
-            { showErrorToast: false },
-          );
-          signal.throwIfAborted();
-          if (response.status !== 200) {
-            return response.status;
-          }
-          const flags = await get(featureSwitches$);
-          signal.throwIfAborted();
-          await readContext(
-            response.body,
-            signal,
-            flags[FeatureSwitchKey.ChatRunActivity],
-            activity,
-            (value) => {
-              if (!signal.aborted && get(target$) === runId) {
-                misses = 0;
-                set(receiveFrame$, value, signal);
-              }
+        const [outcome] = await Promise.allSettled([
+          connectLiveDiagnosticsOnce(
+            {
+              openTicket: (body, abortSignal) => {
+                return accept(
+                  get(apiClient$)(nodeTunnelContract).openAgentContext({
+                    body,
+                    fetchOptions: { signal: abortSignal },
+                  }),
+                  [200, 400, 403, 404, 409, 503],
+                  abortSignal,
+                  { showErrorToast: false },
+                );
+              },
+              readProgressFlag: async () => {
+                return (await get(featureSwitches$))[
+                  FeatureSwitchKey.ChatRunActivity
+                ];
+              },
+              pureBrowserDialer: get(pureBrowserIrohDialer$),
+              runId,
+              activity,
+              update: (value) => {
+                if (!signal.aborted && get(target$) === runId) {
+                  misses = 0;
+                  set(receiveFrame$, value, signal);
+                }
+              },
             },
-          );
-          return 200;
-        };
-        const [outcome] = await Promise.allSettled([connect()]);
+            signal,
+          ),
+        ]);
         if (signal.aborted) {
           return true;
         }

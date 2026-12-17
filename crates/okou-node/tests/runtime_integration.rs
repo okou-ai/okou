@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use okou_node::api::{ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager};
 use okou_node::config::NodeConfig;
-use okou_node::runtime::{NodeRuntimeOptions, run_node};
+use okou_node::runtime::{NodeIrohOptions, NodeRuntimeOptions, run_node};
 
 #[tokio::test]
 async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
@@ -186,6 +186,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
             accessibility: false,
             screen_recording: false,
         },
+        iroh_transport: None,
     };
     api_server
         .mock_async(|when, then| {
@@ -462,6 +463,7 @@ async fn rendezvous_tunnel_wakes_close_as_revoked_or_shutdown() {
                 host_name: "Tunnel Box".to_string(),
                 home_dir: temp_home.path().to_path_buf(),
                 shareable: false,
+                iroh: NodeIrohOptions::default(),
             },
             shutdown,
         ),

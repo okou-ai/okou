@@ -8,11 +8,21 @@ import Foundation
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int
   public let hostId: String
+  public let irohRelays: [String]?
+  public let irohRelayToken: String?
   public let rendezvous: Bool
 
-  public init(connectionGeneration: Int, hostId: String, rendezvous: Bool) {
+  public init(
+    connectionGeneration: Int,
+    hostId: String,
+    irohRelays: [String]? = nil,
+    irohRelayToken: String? = nil,
+    rendezvous: Bool
+  ) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
+    self.irohRelays = irohRelays
+    self.irohRelayToken = irohRelayToken
     self.rendezvous = rendezvous
   }
 }
@@ -21,10 +31,16 @@ public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
 public struct ComputerUseHostState: Codable, Equatable, Sendable {
   public let ok: Bool
   public let hostId: String
+  public let irohRelays: [String]?
+  public let irohRelayToken: String?
 
-  public init(ok: Bool, hostId: String) {
+  public init(
+    ok: Bool, hostId: String, irohRelays: [String]? = nil, irohRelayToken: String? = nil
+  ) {
     self.ok = ok
     self.hostId = hostId
+    self.irohRelays = irohRelays
+    self.irohRelayToken = irohRelayToken
   }
 }
 
@@ -652,6 +668,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let managed: Bool?
     public let ownerAccess: Bool?
     public let supportsResources: Bool?
+    public let supportsTunnelV3: Bool?
     public let desktopUpdateRequired: Bool?
     public let unifiedAccess: Bool?
     public let batchAccess: Bool?
@@ -672,6 +689,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       managed: Bool? = nil,
       ownerAccess: Bool? = nil,
       supportsResources: Bool? = nil,
+      supportsTunnelV3: Bool? = nil,
       desktopUpdateRequired: Bool? = nil,
       unifiedAccess: Bool? = nil,
       batchAccess: Bool? = nil,
@@ -691,6 +709,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.managed = managed
       self.ownerAccess = ownerAccess
       self.supportsResources = supportsResources
+      self.supportsTunnelV3 = supportsTunnelV3
       self.desktopUpdateRequired = desktopUpdateRequired
       self.unifiedAccess = unifiedAccess
       self.batchAccess = batchAccess
@@ -712,6 +731,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case managed = "managed"
       case ownerAccess = "ownerAccess"
       case supportsResources = "supportsResources"
+      case supportsTunnelV3 = "supportsTunnelV3"
       case desktopUpdateRequired = "desktopUpdateRequired"
       case unifiedAccess = "unifiedAccess"
       case batchAccess = "batchAccess"
@@ -741,6 +761,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       managed = try container.decodeIfPresent(Bool.self, forKey: .managed)
       ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
       supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
+      supportsTunnelV3 = try container.decodeIfPresent(Bool.self, forKey: .supportsTunnelV3)
       desktopUpdateRequired = try container.decodeIfPresent(
         Bool.self, forKey: .desktopUpdateRequired)
       unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
@@ -764,6 +785,7 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(managed, forKey: .managed)
       try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
       try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
+      try container.encodeIfPresent(supportsTunnelV3, forKey: .supportsTunnelV3)
       try container.encodeIfPresent(desktopUpdateRequired, forKey: .desktopUpdateRequired)
       try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
       try container.encodeIfPresent(batchAccess, forKey: .batchAccess)
