@@ -1032,22 +1032,32 @@ jobs:
         with:
           version: 10.33.4
       - uses: ./.github/actions/toolchain-init
-      - name: Restore pinned subscription usage CLIs
+      - name: Restore pinned subscription usage CLIs from R2
         id: cli-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/subscription-usage-clis
-          key: subscription-usage-clis-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('crates/runner/scripts/build-template.sh', '.github/scripts/checks/install-subscription-usage-clis.sh') }}
+        if: >-
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+            (github.event.pull_request.user.login != 'dependabot[bot]' &&
+             github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: bash .github/scripts/checks/install-subscription-usage-clis.sh restore "$RUNNER_TEMP/subscription-usage-clis"
       - name: Install pinned subscription usage CLIs
-        run: bash .github/scripts/checks/install-subscription-usage-clis.sh "$RUNNER_TEMP/subscription-usage-clis"
+        if: steps.cli-cache.outputs.cache-hit != 'true'
+        run: bash .github/scripts/checks/install-subscription-usage-clis.sh install "$RUNNER_TEMP/subscription-usage-clis"
       - name: Test subscription usage CLI wire parity
         run: PATH="$RUNNER_TEMP/subscription-usage-clis/bin:$PATH" pnpm --dir turbo -F api test:subscription-usage-cli-parity
-      - name: Save pinned subscription usage CLIs
+      - name: Publish pinned subscription usage CLIs to R2
         if: github.event_name == 'merge_group' && steps.cli-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/subscription-usage-clis
-          key: ${{ steps.cli-cache.outputs.cache-primary-key }}
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: bash .github/scripts/checks/install-subscription-usage-clis.sh publish "$RUNNER_TEMP/subscription-usage-clis"
 
   test-discord-gateway:
     needs: [detect-turbo-ts-checks]
