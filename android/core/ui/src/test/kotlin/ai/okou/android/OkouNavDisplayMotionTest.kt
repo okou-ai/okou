@@ -711,6 +711,7 @@ internal class OkouNavDisplayMotionTest {
         for ((edge, expectedSign) in dragEdges) {
             drag(progress = 0.6f, edge = edge)
             assertEquals(
+                "Expected dragged left for edge=$edge",
                 initial.left.value + containerWidth.value * 0.6f * expectedSign,
                 unclippedBounds("motion-page-1").left.value,
                 2f,
@@ -754,6 +755,15 @@ internal class OkouNavDisplayMotionTest {
                 Snapshot.sendApplyNotifications()
             }
             compose.waitForIdle()
+            assertEquals(
+                "Expected restored motion after edge=$edge abort to keep page 1 at " +
+                    "${initial.left}",
+                initial.left.value,
+                unclippedBounds("motion-page-1").left.value,
+                0.5f,
+            )
+            val restored = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
+            assertEquals(Color.Blue, restored[restored.width / 2, restored.height / 2])
         }
     }
 
