@@ -88,13 +88,7 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
         return File.createTempFile("read-", ".zip", zipReadDirectory)
     }
 
-    override fun createZipExtractDir(layerId: Long): File {
-        zipReadDirectory.mkdirs()
-        return File(zipReadDirectory, "layer-$layerId").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-    }
+    override fun createZipExtractDir(layerId: Long): File = File(zipReadDirectory, "layer-$layerId")
 
     @OptIn(DelicateCoilApi::class)
     override fun onCreate() {

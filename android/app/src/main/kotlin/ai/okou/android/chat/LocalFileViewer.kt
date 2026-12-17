@@ -35,7 +35,6 @@ import ai.okou.android.artifacts.ViewerPageChrome
 import ai.okou.android.artifacts.ViewerPagingFocus
 import ai.okou.android.artifacts.ZipArchiveIndex
 import ai.okou.android.artifacts.ZipArchiveReader
-import ai.okou.android.artifacts.ZipEntryKind
 import ai.okou.android.artifacts.ZipEntryOverlay
 import ai.okou.android.artifacts.ZipEntrySequenceScreen
 import ai.okou.android.artifacts.ZipInspectResult
@@ -50,6 +49,7 @@ import ai.okou.android.artifacts.parseArtifactStructuredText
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.rememberReadableFileState
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.artifacts.usesImageTransition
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
@@ -358,7 +358,7 @@ internal fun LocalFileViewer(
     }
     fun createLocalZipTempDir(layerId: Long): File =
         mediaHost?.createZipExtractDir(layerId)
-            ?: File(context.cacheDir, "zip_reads/layer-$layerId").apply { mkdirs() }
+            ?: File(context.cacheDir, "zip_reads/local-layer-$layerId")
     fun clearLocalZipStack() {
         val current = zipStack
         if (current.isNotEmpty()) {
@@ -667,26 +667,12 @@ internal fun LocalFileViewer(
                     toDepth > fromDepth ->
                         artifactPreviewTransition(
                             WorkspacePageDirection.Push,
-                            (to as? ZipEntryOverlay)?.let { overlay ->
-                                !overlay.initiallyExpanded &&
-                                    overlay.index.entries
-                                        .getOrNull(overlay.initialEntryIndex)
-                                        ?.let {
-                                            !it.isEncrypted && it.kind == ZipEntryKind.Image
-                                        } == true
-                            } == true,
+                            (to as? ZipEntryOverlay)?.usesImageTransition(settled = false) == true,
                         )
                     toDepth < fromDepth ->
                         artifactPreviewTransition(
                             WorkspacePageDirection.Pop,
-                            (from as? ZipEntryOverlay)?.let { overlay ->
-                                !overlay.initiallyExpanded &&
-                                    overlay.index.entries
-                                        .getOrNull(overlay.settledEntryIndex)
-                                        ?.let {
-                                            !it.isEncrypted && it.kind == ZipEntryKind.Image
-                                        } == true
-                            } == true,
+                            (from as? ZipEntryOverlay)?.usesImageTransition(settled = true) == true,
                         )
                     else -> null
                 }

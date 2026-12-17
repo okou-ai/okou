@@ -469,6 +469,7 @@ class ArtifactZipPreviewStoreTest {
             val index = (state.content as ArtifactContent.Zip).index
             assertTrue(model.previewStore.openRootZipEntry(zipId, "Private ZIP", index, 0))
             val dir1 = model.previewStore.zipEntryStack.single().tempDir
+            dir1.mkdirs()
             File(dir1, "marker.txt").writeText("x")
             assertTrue(dir1.exists())
 

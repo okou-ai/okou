@@ -77,6 +77,13 @@ private val ZipArchiveEntry.usesFullViewport: Boolean
         !isEncrypted &&
             (kind == ZipEntryKind.Image || kind == ZipEntryKind.Pdf || kind == ZipEntryKind.Video)
 
+internal fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
+    if (initiallyExpanded) return false
+    val indexInList = if (settled) settledEntryIndex else initialEntryIndex
+    val entry = index.entries.getOrNull(indexInList) ?: return false
+    return !entry.isEncrypted && entry.kind == ZipEntryKind.Image
+}
+
 @Composable
 internal fun ZipEntrySequenceScreen(
     overlay: ZipEntryOverlay,
@@ -290,11 +297,24 @@ internal fun ZipEntrySequenceScreen(
         remember(settledEntry.mimeType, settledEntry.filename) {
             normalizeExportMediaType(settledEntry.mimeType, settledEntry.filename)
         }
+    val settledPrepared =
+        if (preparedKey == settledEntry.key) {
+            preparedState
+        } else {
+            when {
+                settledEntry.isEncrypted -> ZipEntryPrepared.Encrypted
+                settledEntry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
+                else -> ZipEntryPrepared.Loading
+            }
+        }
+    val settledUsesFullViewport =
+        settledEntry.usesFullViewport &&
+            (settledPrepared is ZipEntryPrepared.FileReady ||
+                settledPrepared is ZipEntryPrepared.Loading)
     val settledImageReady =
-        settledEntry.kind == ZipEntryKind.Image &&
-            !settledEntry.isEncrypted &&
-            preparedKey == settledEntry.key &&
-            preparedState is ZipEntryPrepared.FileReady
+        settledUsesFullViewport &&
+            settledEntry.kind == ZipEntryKind.Image &&
+            settledPrepared is ZipEntryPrepared.FileReady
     var pdfPagingLocked by remember(overlay.overlayId, settledIndex) { mutableStateOf(false) }
     val wideDetail = wide && !expandedState.value
 
@@ -346,8 +366,8 @@ internal fun ZipEntrySequenceScreen(
                 onSource = null,
                 links = null,
                 scopeTitle = overlay.archiveName,
-                imageActions = settledEntry.kind == ZipEntryKind.Image && !settledEntry.isEncrypted,
-                wideDetailInset = !settledEntry.usesFullViewport,
+                imageActions = settledUsesFullViewport && settledEntry.kind == ZipEntryKind.Image,
+                wideDetailInset = !settledUsesFullViewport,
             )
         },
     ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->

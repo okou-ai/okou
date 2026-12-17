@@ -472,4 +472,47 @@ class ZipArchiveReaderTest {
         assertEquals("text/plain", ZipArchiveReader.mimeTypeForEntry("README"))
         assertEquals("application/octet-stream", ZipArchiveReader.mimeTypeForEntry("archive.bin"))
     }
+
+    @Test
+    fun rejectsCorruptCrcAndStoredSizeMismatchWithoutProducingReadyResult() {
+        val mismatched =
+            writeRawZip(
+                "stored-mismatch.zip",
+                listOf(
+                    RawZipEntrySpec(
+                        nameBytes = "bad.txt".toByteArray(Charsets.UTF_8),
+                        payload = "hello world".toByteArray(Charsets.UTF_8),
+                        gpbf = 0x0800,
+                        method = ZipEntry.STORED,
+                        uncompressedSizeOverride = 5,
+                    ),
+                ),
+            )
+        val index = (ZipArchiveReader.inspect(mismatched) as ZipInspectResult.Ready).index
+        val out = ByteArrayOutputStream()
+        assertEquals(
+            ZipStreamResult.Failed,
+            ZipArchiveReader.extractEntryToStream(
+                archiveFile = mismatched,
+                entry = index.entries.single(),
+                maxBytes = 1024L,
+                output = out,
+            ),
+        )
+        assertEquals(0, out.size())
+
+        // Corrupt a single payload byte in a valid archive -> CRC32 check fails extraction.
+        val valid =
+            writeStandardZip("crc-test.zip", listOf("data.txt" to "abcdefghij".toByteArray()))
+        val validIndex = (ZipArchiveReader.inspect(valid) as ZipInspectResult.Ready).index
+        val validEntry = validIndex.entries.single()
+        val bytes = valid.readBytes()
+        val dataPos = validEntry.localHeaderOffset.toInt() + 30 + "data.txt".length
+        bytes[dataPos] = (bytes[dataPos].toInt() xor 0xFF).toByte()
+        valid.writeBytes(bytes)
+        assertEquals(
+            ZipTextExtractResult.Failed,
+            ZipArchiveReader.extractEntryToText(valid, validEntry),
+        )
+    }
 }

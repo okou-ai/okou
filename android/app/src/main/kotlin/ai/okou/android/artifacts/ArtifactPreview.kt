@@ -482,32 +482,21 @@ private fun PreviewContent(
                 surface.aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height),
                 contentScale = ContentScale.Fit,
             )
-        content is ArtifactContent.Zip -> {
+        content is ArtifactContent.Zip || content is ArtifactContent.LocalZip -> {
+            val zipIndex =
+                when (content) {
+                    is ArtifactContent.Zip -> content.index
+                    is ArtifactContent.LocalZip -> content.index
+                }
             val archiveName =
                 preview.item?.title?.takeIf { it.isNotBlank() }
                     ?: preview.access?.name?.takeIf { it.isNotBlank() }
                     ?: stringResource(R.string.artifact_zip)
             ArtifactZipArchiveBody(
-                index = content.index,
+                index = zipIndex,
                 active = active,
                 onOpenEntry = { entryIndex ->
-                    onOpenZipEntry?.invoke(archiveName, content.index, entryIndex)
-                },
-                modifier = surface,
-                returnFocusKey = zipReturnFocusKey,
-                onReturnFocusConsumed = onConsumeZipReturnFocus,
-            )
-        }
-        content is ArtifactContent.LocalZip -> {
-            val archiveName =
-                preview.item?.title?.takeIf { it.isNotBlank() }
-                    ?: preview.access?.name?.takeIf { it.isNotBlank() }
-                    ?: stringResource(R.string.artifact_zip)
-            ArtifactZipArchiveBody(
-                index = content.index,
-                active = active,
-                onOpenEntry = { entryIndex ->
-                    onOpenZipEntry?.invoke(archiveName, content.index, entryIndex)
+                    onOpenZipEntry?.invoke(archiveName, zipIndex, entryIndex)
                 },
                 modifier = surface,
                 returnFocusKey = zipReturnFocusKey,

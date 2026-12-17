@@ -161,13 +161,6 @@ private fun ArtifactDocumentOverlay?.usesImageTransition(): Boolean =
         null -> false
     }
 
-private fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
-    if (initiallyExpanded) return false
-    val indexInList = if (settled) settledEntryIndex else initialEntryIndex
-    val entry = index.entries.getOrNull(indexInList) ?: return false
-    return !entry.isEncrypted && entry.kind == ZipEntryKind.Image
-}
-
 private fun documentHostDepth(page: Any): Int =
     when (page) {
         RootDocumentPage -> 0

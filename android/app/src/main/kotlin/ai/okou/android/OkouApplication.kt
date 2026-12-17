@@ -52,6 +52,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,10 +81,11 @@ open class OkouApplication :
     private val pdfReadDirectory by lazy {
         cacheDir.resolve("pdf_reads").apply { deleteRecursively() }
     }
-    // The first ZIP transfer or extraction clears working files left by a previous process.
-    private val zipReadDirectory by lazy {
-        cacheDir.resolve("zip_reads").apply { deleteRecursively() }
-    }
+    // Process-scoped working directory avoids racing startup cleanup against active ZIP views.
+    private val zipRunDirName = "run-${UUID.randomUUID()}"
+    private val zipRunDirectory: File
+        get() = File(cacheDir.resolve("zip_reads"), zipRunDirName)
+
     private val pdfDiskCacheLazy = lazy {
         DiskCache.Builder()
             .directory(pdfCacheDirectory().toOkioPath())
@@ -165,17 +167,11 @@ open class OkouApplication :
 
     override fun createZipReadFile(): File {
         // Android can reclaim the directory between transfers in the same process.
-        zipReadDirectory.mkdirs()
-        return File.createTempFile("read-", ".zip", zipReadDirectory)
+        zipRunDirectory.mkdirs()
+        return File.createTempFile("read-", ".zip", zipRunDirectory)
     }
 
-    override fun createZipExtractDir(layerId: Long): File {
-        zipReadDirectory.mkdirs()
-        return File(zipReadDirectory, "layer-$layerId").apply {
-            deleteRecursively()
-            mkdirs()
-        }
-    }
+    override fun createZipExtractDir(layerId: Long): File = File(zipRunDirectory, "layer-$layerId")
 
     open val updates by lazy {
         AppUpdates(
@@ -311,7 +307,9 @@ open class OkouApplication :
             cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
             cacheDir.resolve("artifact-image-reads").deleteRecursively()
             cacheDir.resolve("coil3_disk_cache").deleteRecursively()
-            cacheDir.resolve("zip_reads").deleteRecursively()
+            cacheDir.resolve("zip_reads").listFiles()?.forEach { child ->
+                if (child.name != zipRunDirName) child.deleteRecursively()
+            }
             chatCache.removeLegacyReadingAnchors()
         }
         startCrashReporting()

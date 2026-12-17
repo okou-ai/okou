@@ -445,6 +445,9 @@ object ZipArchiveReader {
                 val lfhExtraLen = lfhBuf.getShort(28).toInt() and 0xFFFF
                 val dataStart = lfhOffset + LOCAL_HEADER_FIXED_SIZE + lfhNameLen + lfhExtraLen
                 val compressedSize = entry.compressedSize
+                if (isStored && compressedSize != entry.uncompressedSize) {
+                    return ZipStreamResult.Failed
+                }
                 if (
                     compressedSize < 0L ||
                         dataStart > fileLength ||
@@ -830,7 +833,9 @@ object ZipArchiveReader {
                     if (localHeaderOffset == UINT32_MAX) localHeaderOffset = zip64.localHeaderOffset
                 }
                 if (
-                    localHeaderOffset < 0L ||
+                    uncompressedSize < 0L ||
+                        compressedSize < 0L ||
+                        localHeaderOffset < 0L ||
                         localHeaderOffset + LOCAL_HEADER_FIXED_SIZE > fileLength
                 ) {
                     return CentralDirScan.Corrupt
