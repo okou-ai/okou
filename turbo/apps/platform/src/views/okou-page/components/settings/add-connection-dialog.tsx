@@ -72,6 +72,7 @@ import {
 } from "../../../../signals/okou-page/settings/connector-connect-continuation.ts";
 import { hasTokenInputValue } from "../../../../signals/okou-page/settings/token-input.ts";
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
+import { reverificationPending$ } from "../../../../signals/reverification.ts";
 
 import { ConnectorIcon } from "./connector-icons.tsx";
 import { detach, onDomEventFn, Reason } from "../../../../signals/utils.ts";
@@ -1176,6 +1177,7 @@ export function ConnectModal({
   );
   const connectorExternalCodeState = useGet(builtinConnectorExternalCodeState$);
   const cancelConnection = useSet(cancelBuiltinConnectorConnection$);
+  const verifying = useGet(reverificationPending$);
 
   const selectedConnectorSlug = item.slug;
 
@@ -1194,20 +1196,24 @@ export function ConnectModal({
     <Dialog
       open
       onOpenChange={(open, eventDetails) => {
+        if (open) {
+          return;
+        }
         if (
-          !open &&
-          connectFlowActive &&
-          eventDetails.reason === "outside-press"
+          verifying ||
+          (connectFlowActive && eventDetails.reason === "outside-press")
         ) {
           eventDetails.cancel();
           return;
         }
-        if (!open) {
-          cancel();
-        }
+        cancel();
       }}
     >
-      <DialogContent maxWidth="md" aria-describedby={undefined}>
+      <DialogContent
+        maxWidth="md"
+        aria-describedby={undefined}
+        hidden={verifying}
+      >
         <DialogHeader>
           <div className="flex items-center gap-3">
             <div className="flex h-5 w-5 shrink-0 items-center justify-center">
