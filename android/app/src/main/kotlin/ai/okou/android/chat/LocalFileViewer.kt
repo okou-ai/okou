@@ -19,6 +19,7 @@ import ai.okou.android.artifacts.ArtifactTextPreviewBody
 import ai.okou.android.artifacts.ArtifactZipArchiveBody
 import ai.okou.android.artifacts.AudioMediaPreview
 import ai.okou.android.artifacts.AudioPreviewHeight
+import ai.okou.android.artifacts.ChatArtifactDocumentActions
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
@@ -873,7 +874,7 @@ private fun rememberLocalMarkdownActions(
         latestFeedback(CopyFeedbackNotice(message, isError = true))
     }
     return remember(context) {
-        ArtifactDocumentActions(
+        ChatArtifactDocumentActions(
             media =
                 ChatArtifactActions(
                     open = { _, _ ->

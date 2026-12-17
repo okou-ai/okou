@@ -259,7 +259,7 @@ internal fun rememberDocumentActions(
     allowDocumentOverlay: Boolean = true,
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
     chatReturn: ArtifactChatReturnChannel? = null,
-): ArtifactDocumentActions {
+): ChatArtifactDocumentActions {
     val context = LocalContext.current
     val sharedMermaid = LocalConversationMermaidRenderer.current
     val mermaid =
