@@ -1035,7 +1035,7 @@ export async function authenticateClerkSession(
 
   return {
     identity: {
-      recentlyVerified: auth.has?.({ reverification: "strict" }) === true,
+      recentlyVerified: auth.has?.({ reverification: "moderate" }) === true,
       userId,
       sessionId:
         typeof auth.sessionId === "string" && auth.sessionId.length > 0

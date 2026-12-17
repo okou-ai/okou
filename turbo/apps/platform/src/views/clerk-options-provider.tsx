@@ -82,7 +82,7 @@ function ReverificationHost() {
       return Promise.resolve(true);
     }
     attempt.prompted = true;
-    return Promise.resolve(reverificationError("strict"));
+    return Promise.resolve(reverificationError("moderate"));
   });
   const mount = (node: HTMLSpanElement | null) => {
     if (!node) {

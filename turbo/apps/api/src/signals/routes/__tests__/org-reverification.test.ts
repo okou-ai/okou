@@ -8,12 +8,14 @@ import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-de
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { randomUUID } from "node:crypto";
+import { signedInAuthObject } from "@clerk/backend/internal";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
+import { now } from "../../../lib/time";
 import { orgReadRoutes } from "../org-read";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { purchaseUsagePacks } from "./helpers/public-usage-pack-checkout";
@@ -39,17 +41,27 @@ async function workspace(tier: "team" | "pro" | "free") {
       { tier },
     );
   }
-  return (orgRole = "org:admin", verified = false) => {
+  // Clerk's own auth object decides freshness from the session token's factor
+  // age, so these tests follow the real reverification window.
+  return (orgRole = "org:admin", minutesSinceVerification = 24 * 60) => {
+    const issuedAt = Math.floor(now() / 1000);
+    const claims: Parameters<typeof signedInAuthObject>[2] = {
+      __raw: "clerk-session",
+      iss: "https://clerk.test",
+      sub: actor.userId,
+      sid: `sess_${actor.userId}`,
+      nbf: issuedAt,
+      iat: issuedAt,
+      exp: issuedAt + 60,
+      org_id: actor.orgId,
+      org_role: orgRole,
+      // First factor age in minutes; -1 means no second factor is enrolled.
+      fva: [minutesSinceVerification, -1],
+    };
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: true,
       toAuth: () => {
-        return {
-          ...actor,
-          orgRole,
-          has: ({ reverification }: { reverification: string }) => {
-            return verified && reverification === "strict";
-          },
-        };
+        return signedInAuthObject({}, claims.__raw, claims);
       },
     });
   };
@@ -103,7 +115,7 @@ test.each(["free", "pro"] as const)(
 
 test("a Team workspace enforces the administrator policy for direct grants and protects disabling it", async () => {
   const signIn = await workspace("team");
-  signIn("org:member", true);
+  signIn("org:member", 0);
   await accept(change(true), [403]);
   signIn();
   const before = await accept(org.reverification({ headers }), [200]);
@@ -117,12 +129,12 @@ test("a Team workspace enforces the administrator policy for direct grants and p
   // This workspace has no Slack account. Denials and verified requests
   // still reach the normal account lookup.
   await accept(grant("deny"), [404]);
-  signIn("org:member", true);
+  signIn("org:member", 0);
   await accept(grant("allow"), [404]);
   await accept(change(false), [403]);
   signIn();
   await accept(change(false), [403]);
-  signIn("org:admin", true);
+  signIn("org:admin", 0);
   await accept(change(false), [200]);
   signIn("org:member");
   await accept(grant("allow"), [404]);
@@ -150,7 +162,7 @@ test("hosted consent logs the server identity decision without asserting consent
   signIn();
   await accept(change(true), [200]);
   await accept(org.verifyConsent({ headers, body: {} }), [403]);
-  signIn("org:member", true);
+  signIn("org:member", 0);
   await accept(org.verifyConsent({ headers, body: {} }), [200]);
   const audit = setupApp({ context, routes: auditEventsRoutes })(
     auditEventsContract,
@@ -167,6 +179,23 @@ test("hosted consent logs the server identity decision without asserting consent
     [{ operation: "oauthConsent" }, "success"],
     [{ operation: "oauthConsent" }, "denied"],
   ]);
+});
+
+test("a Team identity check stays valid for an hour", async () => {
+  const signIn = await workspace("team");
+  signIn();
+  await accept(change(true), [200]);
+  signIn("org:member", 30);
+  const fresh = await accept(org.reverification({ headers }), [200]);
+  expect(fresh.body).toStrictEqual({ enabled: true, required: false });
+  // This workspace has no Slack account, so a verified grant reaches the
+  // normal account lookup.
+  await accept(grant("allow"), [404]);
+  signIn("org:member", 60);
+  const stale = await accept(org.reverification({ headers }), [200]);
+  expect(stale.body).toStrictEqual({ enabled: true, required: true });
+  const blocked = await accept(grant("allow"), [403]);
+  expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
 });
 
 test("stale Team sessions cannot grant a device service or pair a desktop directly", async () => {
@@ -229,7 +258,7 @@ test("changing a computer limit requires and records the Team identity check", a
   expect(
     (await accept(org.get({ headers }), [200])).body.computerAccessLimit,
   ).toBe("always");
-  signIn("org:admin", true);
+  signIn("org:admin", 0);
   await accept(limit(), [204]);
   expect(
     (await accept(org.get({ headers }), [200])).body.computerAccessLimit,
