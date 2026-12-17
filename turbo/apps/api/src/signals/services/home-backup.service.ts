@@ -113,30 +113,28 @@ const readManifest$ = command(
   },
 );
 
-const currentMember$ = command(
-  async ({ set }, scope: HomeBackupScope, signal: AbortSignal) => {
-    const member = await set(
-      sharedThreadMember$,
-      scope.orgId,
-      scope.userId,
-      signal,
-    );
-    return member?.organization.id === scope.orgId;
-  },
-);
-
-// Re-read the assignment after external I/O. A Thread can be deleted
-// or gain a newer terminal Run while a grant is being prepared.
-const stillAssigned$ = command(
+// The initial assignment scopes private metadata reads. Check membership
+// after storage I/O, then re-read the assignment in case the Thread changed
+// during the Clerk request. Only then publish a manifest or release a URL.
+const stillAuthorized$ = command(
   async (
     { set },
     input: HomeBackupRequest,
     scope: HomeBackupScope,
     signal: AbortSignal,
   ) => {
-    return isDeepStrictEqual(
-      scope,
-      await set(resolveHomeBackupScope$, input, signal),
+    const member = await set(
+      sharedThreadMember$,
+      scope.orgId,
+      scope.userId,
+      signal,
+    );
+    return (
+      member?.organization.id === scope.orgId &&
+      isDeepStrictEqual(
+        scope,
+        await set(resolveHomeBackupScope$, input, signal),
+      )
     );
   },
 );
@@ -155,7 +153,7 @@ const commit$ = command(
       archive: input.archive,
     };
     const etag = await set(verifyUpload$, attempt, signal);
-    if (!etag || !(await set(stillAssigned$, input, scope, signal))) {
+    if (!etag || !(await set(stillAuthorized$, input, scope, signal))) {
       return unavailable;
     }
     const manifest: HomeBackupManifest = { ...attempt, etag };
@@ -187,8 +185,7 @@ const commit$ = command(
 
     // Deletion can purge the prefix while the PUT is in flight. A lost
     // heartbeat alone cannot invalidate a winner acknowledged by a retry.
-    const authorized = await set(currentMember$, scope, signal);
-    if (!(await set(stillAssigned$, input, scope, signal))) {
+    if (!(await set(stillAuthorized$, input, scope, signal))) {
       if (publication.ok) {
         const [current] = await get(db$)
           .select({ id: lastThreadRunMeta.lastRunId })
@@ -206,9 +203,6 @@ const commit$ = command(
       }
       return unavailable;
     }
-    if (!authorized) {
-      return unavailable;
-    }
     return {
       status: 200 as const,
       body: { action: input.action, attemptId: input.attemptId },
@@ -219,7 +213,7 @@ const commit$ = command(
 export const accessHomeBackup$ = command(
   async ({ get, set }, input: HomeBackupRequest, signal: AbortSignal) => {
     const scope = await set(resolveHomeBackupScope$, input, signal);
-    if (!scope || !(await set(currentMember$, scope, signal))) {
+    if (!scope) {
       return unavailable;
     }
     if (input.action === "commit") {
@@ -244,7 +238,7 @@ export const accessHomeBackup$ = command(
         responseCacheControl: "private, no-store",
       });
       signal.throwIfAborted();
-      if (!(await set(stillAssigned$, input, scope, signal))) {
+      if (!(await set(stillAuthorized$, input, scope, signal))) {
         return unavailable;
       }
       return {
@@ -276,7 +270,7 @@ export const accessHomeBackup$ = command(
       ),
     );
     signal.throwIfAborted();
-    if (!(await set(stillAssigned$, input, scope, signal))) {
+    if (!(await set(stillAuthorized$, input, scope, signal))) {
       return unavailable;
     }
     const headers = {

@@ -57,6 +57,17 @@ function access(body: HomeBackupRequest) {
   });
 }
 
+function revokeDuringStorageRequest() {
+  const storage = context.mocks.s3.send.getMockImplementation()!;
+  context.mocks.s3.send.mockImplementationOnce(async (command) => {
+    const response = await storage(command);
+    context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValueOnce(
+      { data: [] },
+    );
+    return response;
+  });
+}
+
 async function completedHome(entitled: EntitledChatActor) {
   const { actor, runnerGroup } = entitled;
   const orgId = requireOrgId(actor);
@@ -257,6 +268,45 @@ describe("Runner Home backups", () => {
       await home.completeReader(read.runId);
       await accept(access(first.commit), [404]);
       await accept(access(home.prepare), [404]);
+    },
+  );
+
+  it(
+    "leaves the generation available if membership is revoked while verifying the upload",
+    {
+      timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+    },
+    async () => {
+      const home = await completedHome(entitled);
+      const first = await home.upload();
+      first.finish();
+      revokeDuringStorageRequest();
+      await accept(access(first.commit), [404]);
+
+      const next = await home.upload();
+      next.finish();
+      const committed = await accept(access(next.commit), [200]);
+      expect(committed.body).toMatchObject({
+        attemptId: next.commit.attemptId,
+      });
+    },
+  );
+
+  it(
+    "withholds the download grant if membership is revoked during the manifest read",
+    {
+      timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
+    },
+    async () => {
+      const home = await completedHome(entitled);
+      const file = await home.upload();
+      file.finish();
+      await accept(access(file.commit), [200]);
+      const read = await home.startReader();
+      revokeDuringStorageRequest();
+      const denied = await accept(access(read), [404]);
+      expect(denied.body.error.code).toBe("NOT_FOUND");
+      await accept(access(read), [200]);
     },
   );
 
