@@ -1028,6 +1028,13 @@
         "bonusCredits": "Créditos de bonificación",
         "bonusIncluded": "{{credits}} de bonificación incluidos",
         "choosePlan": "Elige un plan",
+        "cloudComputerAddon": {
+          "addAction": "Añadir ordenadores en la nube",
+          "description": "Añade ordenadores en la nube dedicados en el plan Team para ejecutar más tareas en paralelo.",
+          "perComputer": "por ordenador en la nube",
+          "title": "Complemento de ordenadores en la nube",
+          "upgradeAction": "Cambiar a Team"
+        },
         "concurrentSlots": "Ordenadores en la nube",
         "configurePackages": "Configurar paquetes de miembros",
         "credits": "Créditos",

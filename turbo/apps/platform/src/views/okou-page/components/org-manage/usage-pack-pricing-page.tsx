@@ -1520,16 +1520,118 @@ function CheckoutOrderSummary({
   );
 }
 
-function PlanSelectionStep({
-  catalog,
+const DEFAULT_CLOUD_COMPUTER_ADDON_PRICE_CENTS = 10_000;
+
+function CloudComputerAddonEntryCard({
+  canBuyConcurrency,
+  concurrencyUnitAmountCents,
   onAction,
-  resolveAction,
+  onOpenConcurrencyAddOn,
+  teamAction,
 }: {
-  readonly catalog: readonly MemberUsagePackOption[] | null;
+  readonly canBuyConcurrency: boolean;
+  readonly concurrencyUnitAmountCents: number | null;
   readonly onAction?: (
     plan: UsagePackPlanTier,
     action: PlanSelectionAction,
   ) => void;
+  readonly onOpenConcurrencyAddOn?: () => void;
+  readonly teamAction: PlanSelectionAction | "loading";
+}) {
+  const usdFormat = useGet(usdFormat$);
+  const usdWholeFormat = useGet(usdWholeFormat$);
+  const amountCents =
+    concurrencyUnitAmountCents ?? DEFAULT_CLOUD_COMPUTER_ADDON_PRICE_CENTS;
+  const formattedPrice = (
+    amountCents % 100 === 0 ? usdWholeFormat : usdFormat
+  ).format(amountCents / 100);
+  const canOpenDirectly = canBuyConcurrency && Boolean(onOpenConcurrencyAddOn);
+  const disabled = canOpenDirectly
+    ? false
+    : teamAction === "loading" ||
+      teamAction === "disabled" ||
+      teamAction === "unavailable" ||
+      !onAction;
+  const buttonLabel = canOpenDirectly
+    ? i18n.t(($) => {
+        return $.billing.plans.usagePacks.cloudComputerAddon.addAction;
+      })
+    : i18n.t(($) => {
+        return $.billing.plans.usagePacks.cloudComputerAddon.upgradeAction;
+      });
+  return (
+    <section
+      aria-label={i18n.t(($) => {
+        return $.billing.plans.usagePacks.cloudComputerAddon.title;
+      })}
+      className="flex flex-col gap-4 border-t border-[hsl(var(--gray-200))] bg-card px-6 py-4 sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="min-w-0">
+        <h3 className="text-sm font-medium text-foreground">
+          {i18n.t(($) => {
+            return $.billing.plans.usagePacks.cloudComputerAddon.title;
+          })}
+        </h3>
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+          {i18n.t(($) => {
+            return $.billing.plans.usagePacks.cloudComputerAddon.description;
+          })}
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-4 sm:justify-end">
+        <div className="text-left sm:text-right">
+          <p className="whitespace-nowrap text-base font-medium leading-tight tabular-nums text-foreground">
+            {formattedPrice}
+            <span className="text-xs font-normal text-muted-foreground">
+              {i18n.t(($) => {
+                return $.billing.plans.perMonth;
+              })}
+            </span>
+          </p>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {i18n.t(($) => {
+              return $.billing.plans.usagePacks.cloudComputerAddon.perComputer;
+            })}
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          className="h-9 shrink-0 px-3.5 text-sm font-medium"
+          disabled={disabled}
+          onClick={() => {
+            if (canOpenDirectly) {
+              onOpenConcurrencyAddOn?.();
+              return;
+            }
+            if (teamAction !== "loading") {
+              onAction?.("team", teamAction);
+            }
+          }}
+        >
+          {buttonLabel}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function PlanSelectionStep({
+  canBuyConcurrency = false,
+  catalog,
+  concurrencyUnitAmountCents = null,
+  onAction,
+  onOpenConcurrencyAddOn,
+  resolveAction,
+}: {
+  readonly canBuyConcurrency?: boolean;
+  readonly catalog: readonly MemberUsagePackOption[] | null;
+  readonly concurrencyUnitAmountCents?: number | null;
+  readonly onAction?: (
+    plan: UsagePackPlanTier,
+    action: PlanSelectionAction,
+  ) => void;
+  readonly onOpenConcurrencyAddOn?: () => void;
   readonly resolveAction?: (
     targetTier: UsagePackPlanTier,
   ) => PlanSelectionAction;
@@ -1538,6 +1640,8 @@ function PlanSelectionStep({
     useGet(billingEntryAttribution$)?.entry_point === "workspace_security";
   const [pro, team] = useUsagePackPlans();
   const plans = security ? [team, pro] : [pro, team];
+  const teamAction =
+    catalog && resolveAction && onAction ? resolveAction("team") : "loading";
   return (
     /* No panel border inside the dialog frame -- the only rule between the two
        plans is the hairline the second column carries, and it runs the full
@@ -1567,6 +1671,13 @@ function PlanSelectionStep({
           );
         })}
       </div>
+      <CloudComputerAddonEntryCard
+        canBuyConcurrency={canBuyConcurrency}
+        concurrencyUnitAmountCents={concurrencyUnitAmountCents}
+        onAction={onAction}
+        onOpenConcurrencyAddOn={onOpenConcurrencyAddOn}
+        teamAction={teamAction}
+      />
       <p className="shrink-0 border-t border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-5 text-sm leading-snug text-muted-foreground">
         {i18n.t(($) => {
           return $.billing.plans.usagePacks.packagePerMemberNote;
@@ -3211,15 +3322,21 @@ function usePricingData(currentTier: BillingTier | undefined) {
   return { catalog, management, managementLoaded };
 }
 
+interface UsagePackPricingEligibility {
+  readonly canBuyConcurrency?: boolean;
+  readonly checkoutAllowed: boolean;
+  readonly concurrencyUnitAmountCents?: number | null;
+  readonly currentTier: BillingTier;
+  readonly grantedPlanCheckoutAllowed: boolean;
+}
+
 export function UsagePackPricingContent({
   eligibility,
+  onOpenConcurrencyAddOn,
   onReplaceCancellationWithPro,
 }: {
-  readonly eligibility: {
-    readonly currentTier: BillingTier;
-    readonly checkoutAllowed: boolean;
-    readonly grantedPlanCheckoutAllowed: boolean;
-  } | null;
+  readonly eligibility: UsagePackPricingEligibility | null;
+  readonly onOpenConcurrencyAddOn?: () => void;
   readonly onReplaceCancellationWithPro?: () => void;
 }) {
   const selectedPlanTier = useGet(selectedUsagePackPlan$);
@@ -3238,8 +3355,13 @@ export function UsagePackPricingContent({
       </PricingStepContent>
     );
   }
-  const { currentTier, checkoutAllowed, grantedPlanCheckoutAllowed } =
-    eligibility;
+  const {
+    canBuyConcurrency,
+    checkoutAllowed,
+    concurrencyUnitAmountCents,
+    currentTier,
+    grantedPlanCheckoutAllowed,
+  } = eligibility;
   const selectedPlan = plans.find((plan) => {
     return (
       plan.tier === selectedPlanTier &&
@@ -3288,7 +3410,10 @@ export function UsagePackPricingContent({
         />
       ) : (
         <PlanSelectionStep
+          canBuyConcurrency={canBuyConcurrency}
           catalog={catalog}
+          concurrencyUnitAmountCents={concurrencyUnitAmountCents}
+          onOpenConcurrencyAddOn={onOpenConcurrencyAddOn}
           onAction={(plan, action) => {
             if (action === "disabled" || action === "unavailable") {
               return;

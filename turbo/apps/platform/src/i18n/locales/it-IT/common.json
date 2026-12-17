@@ -1028,6 +1028,13 @@
         "bonusCredits": "Crediti bonus",
         "bonusIncluded": "{{credits}} bonus inclusi",
         "choosePlan": "Scegli un piano",
+        "cloudComputerAddon": {
+          "addAction": "Aggiungi computer cloud",
+          "description": "Aggiungi computer cloud dedicati con il piano Team per eseguire più attività in parallelo.",
+          "perComputer": "per computer cloud",
+          "title": "Componente aggiuntivo computer cloud",
+          "upgradeAction": "Passa a Team"
+        },
         "concurrentSlots": "Computer cloud",
         "configurePackages": "Configura i pacchetti dei membri",
         "credits": "Crediti",

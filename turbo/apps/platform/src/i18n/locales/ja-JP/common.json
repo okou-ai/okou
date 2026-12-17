@@ -1013,6 +1013,13 @@
         "bonusCredits": "ボーナスクレジット",
         "bonusIncluded": "ボーナス {{credits}} を含む",
         "choosePlan": "プランを選択",
+        "cloudComputerAddon": {
+          "addAction": "クラウドコンピューターを追加",
+          "description": "Teamプランで専用クラウドコンピューターを追加し、より多くのタスクを並列実行できます。",
+          "perComputer": "クラウドコンピューター1台あたり",
+          "title": "クラウドコンピューターアドオン",
+          "upgradeAction": "Teamにアップグレード"
+        },
         "concurrentSlots": "クラウドコンピューター",
         "configurePackages": "メンバーパッケージを設定",
         "credits": "クレジット",

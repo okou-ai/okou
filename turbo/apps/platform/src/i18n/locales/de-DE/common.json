@@ -1017,6 +1017,13 @@
         "bonusCredits": "Bonus-Credits",
         "bonusIncluded": "inklusive {{credits}} Bonus",
         "choosePlan": "Plan auswählen",
+        "cloudComputerAddon": {
+          "addAction": "Cloud-Computer hinzufügen",
+          "description": "Fügen Sie im Team-Plan dedizierte Cloud-Computer hinzu, um mehr Aufgaben parallel auszuführen.",
+          "perComputer": "pro Cloud-Computer",
+          "title": "Cloud-Computer-Add-on",
+          "upgradeAction": "Auf Team upgraden"
+        },
         "concurrentSlots": "Cloud-Computer",
         "configurePackages": "Mitgliederpakete konfigurieren",
         "credits": "Credits",

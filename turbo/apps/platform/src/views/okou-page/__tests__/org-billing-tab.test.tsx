@@ -82,6 +82,12 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
   expect(chooser).toHaveTextContent(
     "Choose a paid package for each member in the next step, or select No package.",
   );
+  const addonCard = within(chooser).getByRole("region", {
+    name: "Cloud computer add-on",
+  });
+  expect(addonCard).toHaveTextContent("$100/month");
+  expect(addonCard).toHaveTextContent("per cloud computer");
+  await expect(action("Upgrade to Team", addonCard)).resolves.toBeEnabled();
   expect(within(chooser).queryByRole("combobox")).not.toBeInTheDocument();
 });
 const defaultWorkspacePackages = [

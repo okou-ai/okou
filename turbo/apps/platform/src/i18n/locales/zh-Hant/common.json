@@ -1013,6 +1013,13 @@
         "bonusCredits": "贈送積分",
         "bonusIncluded": "含 {{credits}} 贈送積分",
         "choosePlan": "選擇套餐",
+        "cloudComputerAddon": {
+          "addAction": "新增雲端電腦",
+          "description": "在 Team 方案中按需加購專屬雲端電腦，平行處理更多任務。",
+          "perComputer": "每台雲端電腦",
+          "title": "雲端電腦擴充方案",
+          "upgradeAction": "升級至 Team"
+        },
         "concurrentSlots": "雲端電腦",
         "configurePackages": "配置成員套包",
         "credits": "積分",

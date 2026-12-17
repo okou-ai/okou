@@ -1017,6 +1017,13 @@
         "bonusCredits": "बोनस क्रेडिट",
         "bonusIncluded": "{{credits}} बोनस शामिल",
         "choosePlan": "प्लान चुनें",
+        "cloudComputerAddon": {
+          "addAction": "क्लाउड कंप्यूटर जोड़ें",
+          "description": "अधिक कार्य समानांतर में चलाने के लिए Team प्लान में समर्पित क्लाउड कंप्यूटर जोड़ें।",
+          "perComputer": "प्रति क्लाउड कंप्यूटर",
+          "title": "क्लाउड कंप्यूटर ऐड-ऑन",
+          "upgradeAction": "Team में अपग्रेड करें"
+        },
         "concurrentSlots": "क्लाउड कंप्यूटर",
         "configurePackages": "सदस्य पैकेज कॉन्फ़िगर करें",
         "credits": "क्रेडिट",

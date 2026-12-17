@@ -1028,6 +1028,13 @@
         "bonusCredits": "Crédits bonus",
         "bonusIncluded": "{{credits}} en bonus inclus",
         "choosePlan": "Choisissez un forfait",
+        "cloudComputerAddon": {
+          "addAction": "Ajouter des ordinateurs cloud",
+          "description": "Ajoutez des ordinateurs cloud dédiés avec l’offre Team pour exécuter davantage de tâches en parallèle.",
+          "perComputer": "par ordinateur cloud",
+          "title": "Option ordinateurs cloud",
+          "upgradeAction": "Passer à Team"
+        },
         "concurrentSlots": "Ordinateurs cloud",
         "configurePackages": "Configurer les forfaits des membres",
         "credits": "Crédits",

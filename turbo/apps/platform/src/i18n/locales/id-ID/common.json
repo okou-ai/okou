@@ -1013,6 +1013,13 @@
         "bonusCredits": "Kredit bonus",
         "bonusIncluded": "termasuk {{credits}} bonus",
         "choosePlan": "Pilih paket",
+        "cloudComputerAddon": {
+          "addAction": "Tambah komputer cloud",
+          "description": "Tambahkan komputer cloud khusus di paket Team untuk menjalankan lebih banyak tugas secara paralel.",
+          "perComputer": "per komputer cloud",
+          "title": "Add-on komputer cloud",
+          "upgradeAction": "Upgrade ke Team"
+        },
         "concurrentSlots": "Komputer cloud",
         "configurePackages": "Konfigurasikan paket anggota",
         "credits": "Kredit",

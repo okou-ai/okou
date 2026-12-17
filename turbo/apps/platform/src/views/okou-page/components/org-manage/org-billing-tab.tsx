@@ -8,6 +8,7 @@ import {
   useLastResolved,
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
+import { openQueueDrawer$ } from "../../../../signals/queue-page/queue-drawer-state.ts";
 import { useTranslation } from "react-i18next";
 import { ExternalLink, ChevronRight, Coins, Minus, Plus } from "lucide-react";
 import {
@@ -1835,6 +1836,7 @@ function UsagePackPricingFlowContent({
   const setBillingSubPage = useSet(setBillingSubPage$);
   const openMigrationPage = useSet(openBillingMigrationSubPage$);
   const dismissPlans = useSet(dismissBillingPlans$);
+  const openQueueDrawer = useSet(openQueueDrawer$);
   const modeLoadable = useLastLoadable(billingPricingMode$);
   if (modeLoadable.state === "loading") {
     return <UsagePackPricingContent eligibility={null} />;
@@ -1884,11 +1886,17 @@ function UsagePackPricingFlowContent({
   return (
     <UsagePackPricingContent
       eligibility={{
-        currentTier: apiTierToBillingTier(mode.status.tier),
+        canBuyConcurrency: mode.status.canBuyConcurrency,
         checkoutAllowed: !mode.status.hasSubscription,
+        concurrencyUnitAmountCents: mode.status.concurrencyUnitAmountCents,
+        currentTier: apiTierToBillingTier(mode.status.tier),
         grantedPlanCheckoutAllowed:
           mode.status.subscriptionStatus === "atom_grant" ||
           mode.status.subscriptionStatus === "invoice_grant",
+      }}
+      onOpenConcurrencyAddOn={() => {
+        dismissPlans();
+        openQueueDrawer();
       }}
       onReplaceCancellationWithPro={onReplaceCancellationWithPro}
     />

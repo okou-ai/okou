@@ -1013,6 +1013,13 @@
         "bonusCredits": "赠送积分",
         "bonusIncluded": "含 {{credits}} 赠送积分",
         "choosePlan": "选择套餐",
+        "cloudComputerAddon": {
+          "addAction": "添加云电脑",
+          "description": "在 Team 方案中按需增购专属云电脑，并行处理更多任务。",
+          "perComputer": "每台云电脑",
+          "title": "云电脑扩展包",
+          "upgradeAction": "升级到 Team"
+        },
         "concurrentSlots": "云电脑",
         "configurePackages": "配置成员套包",
         "credits": "积分",

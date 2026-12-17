@@ -1013,6 +1013,13 @@
         "bonusCredits": "보너스 크레딧",
         "bonusIncluded": "보너스 {{credits}} 포함",
         "choosePlan": "플랜 선택",
+        "cloudComputerAddon": {
+          "addAction": "클라우드 컴퓨터 추가",
+          "description": "Team 플랜에서 전용 클라우드 컴퓨터를 추가해 더 많은 작업을 동시에 실행하세요.",
+          "perComputer": "클라우드 컴퓨터 1대당",
+          "title": "클라우드 컴퓨터 애드온",
+          "upgradeAction": "Team으로 업그레이드"
+        },
         "concurrentSlots": "클라우드 컴퓨터",
         "configurePackages": "구성원 패키지 설정",
         "credits": "크레딧",
