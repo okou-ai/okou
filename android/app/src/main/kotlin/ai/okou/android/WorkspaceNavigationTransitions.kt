@@ -397,7 +397,7 @@ internal sealed interface WorkspaceBackStep {
         val clearModelAccountsFailure: Boolean,
     ) : WorkspaceBackStep
 
-    data object ReturnFromLink : WorkspaceBackStep
+    data class ReturnFromLink(val expectedDepth: Int) : WorkspaceBackStep
 
     data class ReturnFromRecoveryNewChat(val origin: WorkspaceNavigation) : WorkspaceBackStep
 
@@ -407,7 +407,7 @@ internal sealed interface WorkspaceBackStep {
 
     data object ReturnFromArtifactSource : WorkspaceBackStep
 
-    data object CloseSearch : WorkspaceBackStep
+    data class CloseSearch(val managingChatConnectors: Boolean) : WorkspaceBackStep
 
     data object ReturnToWorkflows : WorkspaceBackStep
 
@@ -419,7 +419,7 @@ internal fun resolveWorkspaceBackStep(
     settingsReturnDirectly: Boolean,
     hasFind: Boolean,
     hasFindTarget: Boolean,
-    hasLinkReturns: Boolean,
+    linkReturnDepth: Int,
     recoveryNewChatOrigin: WorkspaceNavigation?,
     target: WorkspaceTarget,
     returnsToForYou: Boolean,
@@ -461,13 +461,14 @@ internal fun resolveWorkspaceBackStep(
         }
     }
     return when {
-        hasLinkReturns -> WorkspaceBackStep.ReturnFromLink
+        linkReturnDepth > 0 -> WorkspaceBackStep.ReturnFromLink(linkReturnDepth)
         recoveryNewChatOrigin != null && target is WorkspaceTarget.NewChat ->
             WorkspaceBackStep.ReturnFromRecoveryNewChat(recoveryNewChatOrigin)
         returnsToForYou -> WorkspaceBackStep.ReturnToForYou
         target == WorkspaceTarget.ForYou -> WorkspaceBackStep.ExitForYouToList
         artifactSource != null -> WorkspaceBackStep.ReturnFromArtifactSource
-        searchOpen || managingChatConnectors -> WorkspaceBackStep.CloseSearch
+        searchOpen || managingChatConnectors ->
+            WorkspaceBackStep.CloseSearch(managingChatConnectors)
         chatFromWorkflows -> WorkspaceBackStep.ReturnToWorkflows
         else -> WorkspaceBackStep.ReturnToList
     }

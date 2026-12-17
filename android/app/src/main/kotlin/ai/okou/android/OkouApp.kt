@@ -289,6 +289,7 @@ private fun WorkspaceContentHost(
                 WorkspaceSettingsScreenHost(
                     destination = page.page,
                     state = state,
+                    backStep = backNavigation.backStep,
                     settingsProgress = settingsProgress,
                     settingsActions = settingsActions,
                     settingsContent = settingsContent,

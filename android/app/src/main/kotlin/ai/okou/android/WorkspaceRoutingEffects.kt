@@ -949,8 +949,10 @@ internal data class WorkspaceBackNavigation(
     val outerBackStack: List<WorkspaceScreen>,
     val outerBackAction: (() -> Unit)?,
     val fallbackBackEnabled: Boolean,
+    val backStep: WorkspaceBackStep,
+    val fallbackBackStep: WorkspaceFallbackBackStep,
+    val managingChatConnectors: Boolean,
     val workflowGuards: WorkspaceWorkflowGuards?,
-    val searchOwnsFallbackBack: Boolean,
     val searchPredictiveBackEnabled: Boolean,
     val hubWorkflowHandlesBack: Boolean,
 )
@@ -1197,6 +1199,22 @@ internal fun rememberWorkspaceBackNavigation(
             activeShare != null ||
             expandedCode ||
             managingChatConnectors
+    val backStep =
+        resolveWorkspaceBackStep(
+            settings = settings,
+            settingsReturnDirectly = navigation.settingsReturnDirectly,
+            hasFind = findVisit != null,
+            hasFindTarget = findVisit?.target != null,
+            linkReturnDepth = if (linkReturns.isNotEmpty()) linkDepth else 0,
+            recoveryNewChatOrigin = recoveryNewChatOrigin,
+            target = target,
+            returnsToForYou = session.returnsToForYou,
+            artifactSource = hub.artifactSource,
+            searchOpen = navigation.search.isOpen,
+            managingChatConnectors = managingChatConnectors,
+            chatFromWorkflows = chatFromWorkflows,
+        )
+    val backAction: () -> Unit = { actions.back(backStep) }
     val detailBackAction: (() -> Unit)? =
         if (detailBackSuppressed || detailBackStack.size <= 1) {
             null
@@ -1212,11 +1230,10 @@ internal fun rememberWorkspaceBackNavigation(
                 is WorkspaceDetailPage.Resources -> ({
                         actions.closeResources(returnToActions = true)
                     })
-                is WorkspaceDetailPage.Find -> if (!searchOwnsFallbackBack) actions::back else null
+                is WorkspaceDetailPage.Find -> if (!searchOwnsFallbackBack) backAction else null
                 is WorkspaceDetailPage.Main ->
                     // Pages above a Find match can still preview the conversation.
-                    if (!searchOwnsFallbackBack && findVisit?.target == null) actions::back
-                    else null
+                    if (!searchOwnsFallbackBack && findVisit?.target == null) backAction else null
                 is WorkspaceDetailPage.Hub -> null
             }
         }
@@ -1241,8 +1258,8 @@ internal fun rememberWorkspaceBackNavigation(
                 managingChatConnectors &&
                 hub.selectedHubDetail == null &&
                 !workflowGuardActive ->
-                WorkspacePaneBack(WorkspacePane.Detail, actions::closeSearch)
-            phoneDetailReturnsToStart -> WorkspacePaneBack(WorkspacePane.Start, actions::back)
+                WorkspacePaneBack(WorkspacePane.Detail) { actions.closeSearch(managing = true) }
+            phoneDetailReturnsToStart -> WorkspacePaneBack(WorkspacePane.Start, backAction)
             else -> null
         }
     val directConnectorPermissionsOwnBack =
@@ -1300,7 +1317,7 @@ internal fun rememberWorkspaceBackNavigation(
                 is WorkspaceScreen.DirectWorkflow ->
                     if (!workflowGuardActive) ({ actions.closeWorkflows() }) else null
                 is WorkspaceScreen.Settings ->
-                    if (settingsPredictiveBackEnabled) actions::back else null
+                    if (settingsPredictiveBackEnabled) backAction else null
                 is WorkspaceScreen.Workspace ->
                     if (
                         !hub.searchActive &&
@@ -1312,12 +1329,13 @@ internal fun rememberWorkspaceBackNavigation(
                             !session.returnsToForYou &&
                             hub.artifactSource == null
                     ) {
-                        actions::back
+                        backAction
                     } else {
                         null
                     }
             }
         }
+    val codeVisible = state.codeVisible
     val fallbackBackEnabled =
         isFallbackBackEnabled(
             directTool = directTool,
@@ -1328,11 +1346,18 @@ internal fun rememberWorkspaceBackNavigation(
             searchPredictiveBackEnabled = searchPredictiveBackEnabled,
             connectorPermissionsOpen = connectorPermissionsOpen,
             hubWorkflowHandlesBack = hubWorkflowHandlesBack,
-            codeVisible = state.codeVisible,
+            codeVisible = codeVisible,
             hasSettings = settings != null,
             showWorkspaceBack = state.showWorkspaceBack,
             searchActive = hub.searchActive,
             hasFindVisit = findVisit != null,
+        )
+    val fallbackBackStep =
+        resolveFallbackBackStep(
+            codeVisible = codeVisible,
+            searchActive = hub.searchActive,
+            selectedHubDetail = hub.selectedHubDetail,
+            searchOwnsFallbackBack = searchOwnsFallbackBack,
         )
     return WorkspaceBackNavigation(
         screen = screen,
@@ -1343,8 +1368,10 @@ internal fun rememberWorkspaceBackNavigation(
         outerBackStack = outerBackStack,
         outerBackAction = outerBackAction,
         fallbackBackEnabled = fallbackBackEnabled,
+        backStep = backStep,
+        fallbackBackStep = fallbackBackStep,
+        managingChatConnectors = managingChatConnectors,
         workflowGuards = workflowGuards,
-        searchOwnsFallbackBack = searchOwnsFallbackBack,
         searchPredictiveBackEnabled = searchPredictiveBackEnabled,
         hubWorkflowHandlesBack = hubWorkflowHandlesBack,
     )
@@ -1359,21 +1386,15 @@ internal fun WorkspaceBackHandlers(
     // A same-chat jump changes the return stack even when both routes use ordinary Back.
     key(backNavigation.screen, backNavigation.detailRoute) {
         LiveDestinationBackHandler(backNavigation.fallbackBackEnabled) {
-            when (
-                resolveFallbackBackStep(
-                    codeVisible = state.codeVisible,
-                    searchActive = state.hub.searchActive,
-                    selectedHubDetail = state.hub.selectedHubDetail,
-                    searchOwnsFallbackBack = backNavigation.searchOwnsFallbackBack,
-                )
-            ) {
+            when (backNavigation.fallbackBackStep) {
                 WorkspaceFallbackBackStep.CloseCodeReader -> state.actions.closeCodeReader()
                 WorkspaceFallbackBackStep.CloseHubArtifactDetail ->
                     state.actions.closeHubArtifactDetail()
                 WorkspaceFallbackBackStep.CloseHubConnectorDetail ->
                     state.actions.closeHubConnectorDetail()
-                WorkspaceFallbackBackStep.CloseSearch -> state.actions.closeSearch()
-                WorkspaceFallbackBackStep.Back -> state.actions.back()
+                WorkspaceFallbackBackStep.CloseSearch ->
+                    state.actions.closeSearch(managing = backNavigation.managingChatConnectors)
+                WorkspaceFallbackBackStep.Back -> state.actions.back(backNavigation.backStep)
             }
         }
     }

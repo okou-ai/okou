@@ -126,13 +126,14 @@ internal fun WorkspaceListPaneHost(
                 frame.target != WorkspaceTarget.List &&
                 hub.artifactSource == null &&
                 returnSearchRoute(frame.navigation.search, listWidth != null).isOpen
+    val closeSearch = { actions.closeSearch(managing = frame.managingChatConnectors) }
     val transition =
         if (listSearch || detailBarMetrics.showHomeToolbar || !interactive) {
             rememberWorkspaceSearchTransition(
                 listSearch,
                 ownsBack = backNavigation.searchPredictiveBackEnabled,
                 animateNavigation = frame.animateNavigation,
-                closeSearch = actions::closeSearch,
+                closeSearch = closeSearch,
             )
         } else null
     WorkspaceSearchPane(
@@ -158,7 +159,7 @@ internal fun WorkspaceListPaneHost(
                 transition = searchTransition,
                 liveSearch = listSearch,
                 avatar = workspaceAvatar,
-                searchBack = { WorkspaceSearchBackButton(actions::closeSearch) },
+                searchBack = { WorkspaceSearchBackButton(closeSearch) },
                 field = { fieldModifier, search ->
                     WorkspaceListSearchFieldHost(
                         state = state,

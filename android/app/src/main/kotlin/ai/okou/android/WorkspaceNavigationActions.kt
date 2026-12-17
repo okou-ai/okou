@@ -365,11 +365,15 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         resetHubWorkflowRoute()
     }
 
-    fun closeSearchNow() {
+    fun closeSearchNow(managing: Boolean = state.managingChatConnectors) {
+        if (managing) {
+            if (!state.managingChatConnectors) return
+        } else if (!state.navigation.search.isOpen) {
+            return
+        }
         platform.cancelNotificationRouting()
         releaseSearchFocus()
         val artifactId = state.detailHubArtifactId
-        val managing = state.managingChatConnectors
         val activeSearchHost = state.searchHost
         resetHubTransientState(artifactId = artifactId)
         activeSearchHost.reset()
@@ -385,8 +389,8 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         }
     }
 
-    fun closeSearch() {
-        guardHubEdit { closeSearchNow() }
+    fun closeSearch(managing: Boolean = state.managingChatConnectors) {
+        guardHubEdit { closeSearchNow(managing) }
     }
 
     fun closeCodeReader() {
@@ -493,6 +497,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun returnToWorkflows() {
+        if (!state.chatFromWorkflows) return
         clearConversationLinks()
         models.composer?.closeDraftPreview(restoreFocus = false)
         if (state.workflowOrigin.artifacts?.sourceId != null) {
@@ -758,6 +763,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun returnFromLink(chatUnavailable: Boolean = false): Boolean {
+        if (state.linkReturns.isEmpty()) return false
         val pop =
             popLinkReturn(
                 current = state.linkReturns,
@@ -1091,6 +1097,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
     }
 
     fun returnFromArtifactSource(chatUnavailable: Boolean = false) {
+        if (state.navigation.artifacts?.sourceId == null) return
         state.linkPosition = null
         closeResources()
         closeFind()
@@ -1160,35 +1167,17 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
             )
     }
 
-    fun back() {
+    fun back(step: WorkspaceBackStep) {
         platform.cancelNotificationRouting()
         val nav = state.navigation
-        val target = state.target
-        val find = state.findVisit
-        val returnsToForYou =
-            nav.forYouReturnThread != null &&
-                nav.forYouReturnThread == (target as? WorkspaceTarget.Chat)?.id
-        when (
-            val step =
-                resolveWorkspaceBackStep(
-                    settings = nav.settings,
-                    settingsReturnDirectly = nav.settingsReturnDirectly,
-                    hasFind = find != null,
-                    hasFindTarget = find?.target != null,
-                    hasLinkReturns = state.linkReturns.isNotEmpty(),
-                    recoveryNewChatOrigin = state.recoveryNewChatOrigin,
-                    target = target,
-                    returnsToForYou = returnsToForYou,
-                    artifactSource = nav.artifacts?.sourceId,
-                    searchOpen = nav.search.isOpen,
-                    managingChatConnectors = state.managingChatConnectors,
-                    chatFromWorkflows = state.chatFromWorkflows,
-                )
-        ) {
+        when (step) {
             WorkspaceBackStep.CloseFind -> closeFind(returnToActions = true)
             WorkspaceBackStep.ReturnFindToResults -> {
-                platform.focus.clearFocus()
-                find?.returnToResults(platform.returnInputMode.inputMode)
+                val find = state.findVisit
+                if (find?.target != null) {
+                    platform.focus.clearFocus()
+                    find.returnToResults(platform.returnInputMode.inputMode)
+                }
             }
             is WorkspaceBackStep.NavigateSettings -> {
                 if (step.clearModelAccountsFailure) {
@@ -1201,8 +1190,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                             if (step.resetReturnDirectly) false else nav.settingsReturnDirectly,
                     )
             }
-            WorkspaceBackStep.ReturnFromLink -> returnFromLink()
+            is WorkspaceBackStep.ReturnFromLink -> {
+                if (state.linkDepth == step.expectedDepth) {
+                    returnFromLink()
+                }
+            }
             is WorkspaceBackStep.ReturnFromRecoveryNewChat -> {
+                if (state.recoveryNewChatOrigin == null) return
                 state.recoveryNewChatOrigin = null
                 state.navigation = step.origin
                 val threadId = (step.origin.target as? WorkspaceTarget.Chat)?.id
@@ -1219,7 +1213,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                 returnToList()
             }
             WorkspaceBackStep.ReturnFromArtifactSource -> returnFromArtifactSource()
-            WorkspaceBackStep.CloseSearch -> closeSearch()
+            is WorkspaceBackStep.CloseSearch -> closeSearch(managing = step.managingChatConnectors)
             WorkspaceBackStep.ReturnToWorkflows -> returnToWorkflows()
             WorkspaceBackStep.ReturnToList -> returnToList()
         }

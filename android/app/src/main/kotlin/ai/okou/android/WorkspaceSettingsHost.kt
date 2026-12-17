@@ -98,6 +98,7 @@ internal fun WorkspaceSettingsTopBar(
 internal fun WorkspaceSettingsScreenHost(
     destination: SettingsDestination,
     state: WorkspaceState,
+    backStep: WorkspaceBackStep,
     settingsProgress: @Composable (SettingsDestination) -> Unit,
     settingsActions: @Composable (SettingsDestination) -> Unit,
     settingsContent:
@@ -109,6 +110,7 @@ internal fun WorkspaceSettingsScreenHost(
             close: () -> Unit,
         ) -> Unit,
 ) {
+    val onBack = { state.actions.back(backStep) }
     val visit = retainLivePageContent(state.licensesVisit != null, state.licensesVisit)
     val selectedLicense = visit?.detail
     val scroll =
@@ -123,7 +125,7 @@ internal fun WorkspaceSettingsScreenHost(
             destination = destination,
             licenseName = selectedLicense?.name,
             state = state,
-            onBack = state.actions::back,
+            onBack = onBack,
             settingsActions = settingsActions,
         )
         when (destination) {
@@ -152,7 +154,7 @@ internal fun WorkspaceSettingsScreenHost(
                         destination,
                         viewport,
                         state.actions::openSettingsPage,
-                        state.actions::back,
+                        onBack,
                     )
                 }
         }

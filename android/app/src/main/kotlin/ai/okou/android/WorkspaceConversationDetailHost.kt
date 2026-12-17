@@ -528,7 +528,7 @@ internal fun WorkspaceDetailBarHost(
                     {
                         platform.focus.clearFocus()
                         platform.keyboard?.hide()
-                        actions.back()
+                        actions.back(frame.backNavigation.backStep)
                     }
                 } else null,
             backLabel =
@@ -795,7 +795,9 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                 titleStyle =
                     if (pageConversationTitle) detailBarMetrics.conversationTitleStyle
                     else MaterialTheme.typography.titleLarge,
-                onBack = if (pageShowsBack) state.actions::back else null,
+                onBack =
+                    if (pageShowsBack) ({ state.actions.back(frame.backNavigation.backStep) })
+                    else null,
                 backLabel = stringResource(pageBackLabel),
                 horizontalInset =
                     if (pageConversationTitle && frame.windowWidthDp < 360) 8.dp else 12.dp,
