@@ -438,6 +438,19 @@ function v3IrohTransportUnavailable() {
   };
 }
 
+function v3IrohRelayAdmissionFailed() {
+  return {
+    status: 503 as const,
+    body: {
+      error: {
+        code: "IROH_RELAY_ADMISSION_FAILED",
+        message:
+          "Unable to admit Tunnel v3 endpoints on the configured iroh relay.",
+      },
+    },
+  };
+}
+
 function signLocalBridges(params: {
   bridgeHosts: readonly {
     hostId: string;
@@ -566,7 +579,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     directAddrs,
   });
 
-  await admitIrohRelayEndpoints(
+  const admission = await admitIrohRelayEndpoints(
     [
       targetEndpointId,
       body.data.clientEndpointId,
@@ -578,6 +591,9 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
+  if (admission === "failed") {
+    return v3IrohRelayAdmissionFailed();
+  }
 
   return {
     status: 200 as const,

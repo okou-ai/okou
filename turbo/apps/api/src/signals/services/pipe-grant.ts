@@ -224,6 +224,8 @@ export function irohPipeRelayControlOrigin(): string | null {
   return configuredIrohRelayUrls().includes(normalized) ? normalized : null;
 }
 
+export type IrohRelayAdmissionStatus = "admitted" | "skipped" | "failed";
+
 async function postIrohRelayControl(
   pathname: "/v1/iroh/admit" | "/v1/iroh/revoke",
   payload: Record<string, unknown>,
@@ -253,7 +255,7 @@ async function postIrohRelayControl(
     signal,
   );
   if (!settled.ok) {
-    L.warn("Preview iroh-relay control request failed", {
+    L.warn("Co-hosted iroh-relay control request failed", {
       pathname,
       error:
         settled.error instanceof Error
@@ -263,7 +265,7 @@ async function postIrohRelayControl(
     return false;
   }
   if (settled.value.status !== 204) {
-    L.warn("Preview iroh-relay control request rejected", {
+    L.warn("Co-hosted iroh-relay control request rejected", {
       pathname,
       status: settled.value.status,
     });
@@ -275,16 +277,17 @@ async function postIrohRelayControl(
 /**
  * Admits verified `iroh` EndpointIds on the co-hosted `pipe-worker` Container
  * relay so hosts, sandboxes, local bridges, and authorized v3 dialers pass
- * upstream `iroh-relay`'s `[access.http]` allowlist. No-op when using an
- * external standalone `iroh-relay` or while `IROH_RELAY_ENABLED=false`.
+ * upstream `iroh-relay`'s `[access.http]` allowlist. Returns `"skipped"` when
+ * using an external standalone `iroh-relay`, `"admitted"` on HTTP 204, or
+ * `"failed"` when the co-hosted relay rejected or could not be reached.
  */
 export async function admitIrohRelayEndpoints(
   endpointIds: readonly (string | null | undefined)[],
   ttlSeconds: number,
   signal?: AbortSignal,
-): Promise<boolean> {
+): Promise<IrohRelayAdmissionStatus> {
   if (!irohPipeRelayControlOrigin()) {
-    return false;
+    return "skipped";
   }
   const valid = [
     ...new Set(
@@ -294,23 +297,25 @@ export async function admitIrohRelayEndpoints(
     ),
   ];
   if (valid.length === 0) {
-    return false;
+    return "skipped";
   }
   const clampedTtl = Math.max(
     60,
     Math.min(IROH_ADMIT_MAX_TTL_SECONDS, Math.floor(ttlSeconds)),
   );
   const exp = Math.floor(now() / 1000) + clampedTtl;
-  return await postIrohRelayControl(
+  const ok = await postIrohRelayControl(
     "/v1/iroh/admit",
     { endpointIds: valid, exp },
     signal,
   );
+  return ok ? "admitted" : "failed";
 }
 
 /**
- * Immediately revokes an `iroh` EndpointId on the co-hosted `pipe-worker`
- * Container relay and tears down the Container instance so active sockets drop.
+ * Revokes an `iroh` EndpointId from the co-hosted `pipe-worker` Container
+ * relay admission allowlist so future relay connections from that endpoint are
+ * rejected. Does not restart the Container or drop other active relay sessions.
  */
 export async function revokeIrohRelayEndpoint(
   endpointId: string,

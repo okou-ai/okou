@@ -1533,5 +1533,50 @@ describe("node tunnel routes", () => {
     expect(JSON.parse(revokes[0]!.body)).toStrictEqual({
       endpointId: previewIdentity.endpointId,
     });
+
+    // 3. When the co-hosted pipe-worker rejects /v1/iroh/admit, /v3/connect
+    // must surface 503 IROH_RELAY_ADMISSION_FAILED instead of returning 200.
+    const failingOwner = member();
+    const failingInstallId = randomUUID();
+    const failingIdentity = makeIrohTransport(failingInstallId, {
+      withBridge: false,
+    });
+    const failingHost = await computerUse.startComputerUseHost(failingOwner, {
+      installationId: failingInstallId,
+      hostName: "Admit Fail Mac",
+      supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      irohTransport: {
+        ...failingIdentity.transport,
+        relayUrls: [previewOrigin],
+      },
+    });
+    createRouteMocks(context).clerk.session(
+      failingOwner.userId,
+      failingOwner.orgId,
+    );
+    await accept(
+      featureSwitchesApi.update({
+        headers,
+        body: { switches: { [FeatureSwitchKey.NodeTunnelV3]: true } },
+      }),
+      [200],
+    );
+    server.use(
+      http.post(`${previewOrigin}/v1/iroh/admit`, () => {
+        return new HttpResponse("relay down", { status: 500 });
+      }),
+    );
+    const failedConnect = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        body: {
+          connectionId: failingHost.hostId,
+          services: ["svc:meta"],
+          clientEndpointId: randomBytes(32).toString("hex"),
+        },
+      }),
+      [503],
+    );
+    expect(failedConnect.body.error.code).toBe("IROH_RELAY_ADMISSION_FAILED");
   });
 });

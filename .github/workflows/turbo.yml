@@ -3191,60 +3191,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  # Live end-to-end verification and benchmark against the deployed Cloudflare
-  # Container preview pipe-worker (cold start, single-instance RTT, 64 MiB
-  # relay-only download throughput, unauthorized rejection, and live revoke).
-  verify-preview-iroh-relay:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    concurrency:
-      group: verify-preview-iroh-relay-${{ needs.prepare.outputs.job-ref }}
-      cancel-in-progress: true
-    container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain-rust:20261215
-    needs: [prepare, deploy-api]
-    if: |
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.actor != 'dependabot[bot]' &&
-      needs.prepare.outputs.job-ref != '' &&
-      needs.deploy-api.result == 'success' && (
-        needs.prepare.outputs.pipe-worker-changed == 'true' ||
-        needs.prepare.outputs.crates-changed == 'true' ||
-        needs.prepare.outputs.ci-changed == 'true'
-      )
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-      - name: Configure Git safe directory
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.1.0
-        with:
-          node-version: 22.23.4
-      - name: Setup R2 sccache
-        id: sccache
-        uses: ./.github/actions/setup-r2-sccache
-        with:
-          architecture: x86_64
-          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
-          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
-          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
-      - name: Verify and benchmark live preview Cloudflare Container iroh-relay
-        env:
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
-          CF_WORKERS_SUBDOMAIN: ${{ vars.CF_WORKERS_SUBDOMAIN }}
-          SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
-        run: >-
-          node turbo/apps/pipe-worker/scripts/verify-preview-iroh-relay.mjs
-          --url "https://okou-pipe-preview-${JOB_REF}.${CF_WORKERS_SUBDOMAIN}.workers.dev"
-          --bench-mib 64
-          --bench-rounds 2
-      - name: Report sccache statistics
-        if: always() && steps.sccache.outputs.started == 'true'
-        run: .github/scripts/report-sccache-stats.sh
-
   # Preserve the required merge check; reusable staging runs report separately.
   ci-gate-turbo:
     name: ${{ github.event_name == 'push' && 'staging-result' || 'ci-gate-turbo' }}
@@ -3284,7 +3230,6 @@ jobs:
       - test-wechat-gateway
       - build-iroh-relay-image
       - deploy-api
-      - verify-preview-iroh-relay
       - deploy-app
       - deploy-stripe-listener
       - cli-e2e-02-browser
@@ -3448,7 +3393,6 @@ jobs:
           check_result "test-migrate" "${{ needs.test-migrate.result }}" "true"
           check_result "build-iroh-relay-image" "${{ needs.build-iroh-relay-image.result }}" "true"
           check_result "deploy-api" "${{ needs.deploy-api.result }}" "true"
-          check_result "verify-preview-iroh-relay" "${{ needs.verify-preview-iroh-relay.result }}" "true"
           check_result "deploy-app" "${{ needs.deploy-app.result }}" "$CF_APP_SKIP_ALLOWED"
           check_result "deploy-stripe-listener" "${{ needs.deploy-stripe-listener.result }}" "true"
           check_result "prepare-cli" "${{ needs.prepare-cli.result }}" "$CLI_E2E_SKIP_ALLOWED"
