@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.15.158](https://github.com/okou-ai/okou/compare/app-worker-v1.15.157...app-worker-v1.15.158) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.988.0
+
 ## [1.15.157](https://github.com/okou-ai/okou/compare/app-worker-v1.15.156...app-worker-v1.15.157) (2026-12-17)
 
 

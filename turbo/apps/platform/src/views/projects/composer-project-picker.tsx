@@ -10,8 +10,8 @@ import {
   PopoverClose,
   PopoverContent,
   PopoverItem,
-  PopoverSeparator,
   PopoverTrigger,
+  cn,
 } from "@okouai/ui";
 import { useGet, useLastResolved, useSet } from "ccstate-react";
 import {
@@ -171,25 +171,26 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
   });
   return (
     <div ref={mount} className="flex min-h-0 flex-col">
-      <div className="relative mx-2">
-        <Search
-          size={16}
-          aria-hidden
-          className="absolute top-1/2 left-0 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          type="search"
-          value={search}
-          aria-label={placeholder}
-          placeholder={placeholder}
-          className="border-0 bg-transparent pl-6 shadow-none"
-          onChange={(event) => {
-            setSearch(event.currentTarget.value);
-          }}
-        />
+      <div className="shrink-0 border-b border-divider px-2.5 py-2">
+        <div className="relative">
+          <Search
+            size={16}
+            aria-hidden
+            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            type="search"
+            value={search}
+            aria-label={placeholder}
+            placeholder={placeholder}
+            className="pl-8"
+            onChange={(event) => {
+              setSearch(event.currentTarget.value);
+            }}
+          />
+        </div>
       </div>
-      <PopoverSeparator />
-      <div className="min-h-0 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto p-1">
         {!query && (
           <PopoverClose
             render={
@@ -243,22 +244,22 @@ function ProjectOptions({ picker }: { picker: ComposerProjectSignals }) {
           </p>
         )}
       </div>
-      <PopoverSeparator />
-      <PopoverClose
-        render={
-          <PopoverItem
-            className="shrink-0"
-            onClick={() => {
-              openEditor();
-            }}
-          />
-        }
-      >
-        <FolderPlus aria-hidden />
-        {t(($) => {
-          return $.projects.new;
-        })}
-      </PopoverClose>
+      <div className="shrink-0 border-t border-divider p-1">
+        <PopoverClose
+          render={
+            <PopoverItem
+              onClick={() => {
+                openEditor();
+              }}
+            />
+          }
+        >
+          <FolderPlus aria-hidden />
+          {t(($) => {
+            return $.projects.new;
+          })}
+        </PopoverClose>
+      </div>
     </div>
   );
 }
@@ -290,7 +291,10 @@ function ProjectPicker({
           <Button
             size="sm"
             variant="quiet"
-            className="min-w-0 justify-start gap-2 px-2 text-foreground data-[popup-open]:bg-state-hover"
+            className={cn(
+              "min-w-0 max-w-48 justify-start gap-1.5 px-2 font-normal data-[popup-open]:bg-state-hover data-[popup-open]:text-foreground",
+              project && "text-foreground",
+            )}
           />
         }
       >
@@ -304,13 +308,13 @@ function ProjectPicker({
             })}
           </>
         )}
-        <ChevronDown size={12} aria-hidden />
+        <ChevronDown aria-hidden className="!size-3 shrink-0 opacity-70" />
       </PopoverTrigger>
       <PopoverContent
         side="top"
         align="start"
         aria-label={label}
-        className="flex max-h-[min(26rem,var(--available-height))] w-88 max-w-[var(--available-width)] flex-col p-1"
+        className="flex max-h-[min(26rem,var(--available-height))] w-88 max-w-[var(--available-width)] flex-col overflow-hidden p-0"
       >
         <ProjectOptions picker={picker} />
       </PopoverContent>
@@ -328,7 +332,7 @@ export function ComposerProjectRow({
   const picker = signals.project;
   if (project?.connectionId && project.path) {
     return (
-      <div className="flex h-8 min-w-0 items-center gap-1 text-sm">
+      <div className="flex h-8 min-w-0 max-w-56 items-center gap-1 text-sm text-foreground">
         <BoundLocation
           connectionId={project.connectionId}
           path={project.path}
@@ -346,7 +350,7 @@ export function ComposerProjectRow({
     return <ProjectPicker picker={picker} project={project} />;
   }
   return project ? (
-    <div className="flex h-8 min-w-0 items-center gap-2 px-2 text-sm">
+    <div className="flex h-8 min-w-0 max-w-48 items-center gap-1.5 px-2 text-sm text-muted-foreground">
       <ProjectSummary project={project} />
     </div>
   ) : null;

@@ -12,13 +12,18 @@ impl PolicyCapacity for NetworkPolicy {
     }
 }
 
-/// Exact JSON growth when the four-field policy becomes fail-closed.
+/// Exact JSON growth when the policy becomes fail-closed.
 ///
 /// Field names and array brackets cancel. Combining k nonempty arrays adds k-1
 /// commas; each removed duplicate subtracts its encoded string plus one comma.
 /// The final unknownPolicy is the six-byte JSON string `"deny"`. This measures
 /// capacity only; actual policy transitions still use `fail_closed_policy`.
 pub(super) fn policy_growth(policy: &NetworkPolicy) -> RunnerResult<u64> {
+    // Removing the entire mcpTools field saves more than the maximum
+    // possible growth of the HTTP policy (two commas and the deny string).
+    if !policy.mcp_tools.is_empty() {
+        return Ok(0);
+    }
     arrays_growth(
         [&policy.allow, &policy.deny, &policy.ask],
         &policy.unknown_policy,

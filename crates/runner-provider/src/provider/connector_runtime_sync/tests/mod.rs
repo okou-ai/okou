@@ -120,6 +120,7 @@ fn custom_runtime_firewall_with_source(
             placeholders: None,
             name: format!("custom_connector_{}", custom_connector_id.replace('-', "")),
             apis: vec![FirewallApi {
+                mcp_endpoint: None,
                 network_intent: None,
                 id: "custom-api:0".to_string(),
                 base: "https://custom.example.test/api/".to_string(),
@@ -149,12 +150,13 @@ fn custom_runtime_source_must_match_registration() {
         custom_runtime_firewall_with_source(custom_connector_id, Some(expected_source_id));
     let state = ConnectorRuntimeSyncState::Available {
         network_policy: NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["custom.read".to_string()],
             deny: vec![],
             ask: vec![],
             unknown_policy: "deny".to_string(),
         },
-        firewall: Some(firewall),
+        firewall: Some(Box::new(firewall)),
     };
 
     assert!(
@@ -181,12 +183,13 @@ fn custom_runtime_source_must_match_registration() {
     ));
     let source_less_state = ConnectorRuntimeSyncState::Available {
         network_policy: NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["custom.read".to_string()],
             deny: vec![],
             ask: vec![],
             unknown_policy: "deny".to_string(),
         },
-        firewall: Some(custom_runtime_firewall(custom_connector_id)),
+        firewall: Some(Box::new(custom_runtime_firewall(custom_connector_id))),
     };
     assert!(matches!(
         custom_connector_runtime_registry_state(
@@ -338,6 +341,7 @@ impl ConnectorRuntimeSyncHarness {
                 (
                     connector_slug.clone(),
                     NetworkPolicy {
+                        mcp_tools: Default::default(),
                         allow: vec!["chat:write".to_string()],
                         deny: vec!["files:write".to_string()],
                         ask: vec!["channels:read".to_string()],
@@ -771,6 +775,7 @@ async fn registered_slack_registry(
     network_policies.insert(
         "slack".to_string(),
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["chat:write".to_string()],
             deny: vec!["files:write".to_string()],
             ask: vec!["channels:read".to_string()],
@@ -945,6 +950,7 @@ async fn register_builtin_runtime(
             (
                 (*connector_slug).to_string(),
                 NetworkPolicy {
+                    mcp_tools: Default::default(),
                     allow: vec!["last-known-good".to_string()],
                     deny: vec![],
                     ask: vec![],
@@ -1981,6 +1987,7 @@ async fn builtin_target_retains_last_known_good_until_runtime_sync_recovers() {
     let policies = HashMap::from([(
         "slack".to_string(),
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["chat:write".to_string()],
             deny: vec!["files:write".to_string()],
             ask: vec![],
@@ -2087,6 +2094,7 @@ async fn builtin_target_retains_last_known_good_until_runtime_sync_recovers() {
                     "state": "available",
                     "networkPolicy": {
                         "allow": ["chat:write", "files:write"],
+                        "mcpTools": {"https://example.test/mcp": ["list_channels"]},
                         "deny": [],
                         "ask": [],
                         "unknownPolicy": "allow",
@@ -2126,6 +2134,10 @@ async fn builtin_target_retains_last_known_good_until_runtime_sync_recovers() {
     assert_eq!(
         sandbox["networkPolicies"]["slack"]["allow"],
         json!(["chat:write", "files:write"])
+    );
+    assert_eq!(
+        sandbox["networkPolicies"]["slack"]["mcpTools"],
+        json!({"https://example.test/mcp": ["list_channels"]})
     );
     assert!(sandbox.get("omittedBuiltinFirewalls").is_none());
     let active_runs = core.inner.active_runs.lock().await;
@@ -2171,6 +2183,7 @@ async fn builtin_target_becomes_terminally_absent_and_restores_from_wakeup() {
     let policies = HashMap::from([(
         "slack".to_string(),
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["chat:write".to_string()],
             deny: vec![],
             ask: vec![],
@@ -2702,6 +2715,7 @@ async fn custom_target_rejects_builtin_unresolved_reason() {
     let policies = HashMap::from([(
         policy_name,
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["custom.read".to_string()],
             deny: vec![],
             ask: vec![],
@@ -2954,6 +2968,7 @@ async fn custom_target_rejects_routing_value_replacement() {
     let initial_policies = HashMap::from([(
         initial_name,
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["custom.read".to_string()],
             deny: vec![],
             ask: vec![],
@@ -3004,6 +3019,7 @@ async fn invalid_custom_response_retains_last_known_good_and_retries() {
     let initial_policies = HashMap::from([(
         initial_name.clone(),
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["custom.read".to_string()],
             deny: vec![],
             ask: vec![],
@@ -3141,6 +3157,7 @@ async fn builtin_response_with_inline_firewall_retains_last_known_good_and_retri
     let initial_policies = HashMap::from([(
         "slack".to_string(),
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["last-known-good".to_string()],
             deny: vec![],
             ask: vec![],
@@ -3199,6 +3216,7 @@ async fn runtime_sync_http_failure_retains_builtin_last_known_good_and_retries()
     let policies = HashMap::from([(
         "slack".to_string(),
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["chat:write".to_string()],
             deny: vec!["files:write".to_string()],
             ask: vec![],
@@ -3257,6 +3275,7 @@ async fn runtime_sync_http_failure_retains_custom_last_known_good_and_retries() 
     let policies = HashMap::from([(
         firewall_name,
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["custom.read".to_string()],
             deny: vec![],
             ask: vec![],
@@ -3319,6 +3338,7 @@ async fn terminal_builtin_keeps_policy_without_matching_firewall() {
     let policies = HashMap::from([(
         "slack".to_string(),
         NetworkPolicy {
+            mcp_tools: Default::default(),
             allow: vec!["chat:write".to_string()],
             deny: vec![],
             ask: vec![],
@@ -4026,6 +4046,7 @@ async fn assert_terminal_run_reconciliation(custom_ownership_conflict: bool) {
         custom_firewall,
     ];
     let initial_policy = NetworkPolicy {
+        mcp_tools: Default::default(),
         allow: vec!["chat:write".to_string()],
         deny: vec!["files:write".to_string()],
         ask: vec!["channels:read".to_string()],
@@ -4327,6 +4348,7 @@ async fn delayed_scheduled_producer_preserves_newest_pending_generation() {
     .await;
     let handle = ConnectorRuntimeSyncHandle::new(api_client_for_url(server.url()));
     let initial_policy = NetworkPolicy {
+        mcp_tools: Default::default(),
         allow: vec!["old:read".to_string()],
         deny: vec![],
         ask: vec![],

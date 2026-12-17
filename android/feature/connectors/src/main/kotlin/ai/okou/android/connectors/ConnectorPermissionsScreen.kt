@@ -93,7 +93,7 @@ internal fun ConnectorPermissionsScreen(
     val ready = catalog != null && accountsKnown && (readOnly || grants != null)
     val draft = state.permissionDraft
     val editable = actionsEnabled && model != null && ready && !readOnly
-    val canReset = editable && draft.canReset(catalog, state.confirmedPermissionGrants, now)
+    val canReset = editable && draft.canReset(catalog, state.confirmedPermissionGrants)
     var confirmDiscard by remember { mutableStateOf(false) }
     LaunchedEffect(canApply) { if (!canApply) confirmDiscard = false }
     LaunchedWhenInteractive(pendingExit, catalog, canApply) {
@@ -281,9 +281,10 @@ private fun ConnectorPermissionList(
                 }
         }
     val showOther =
-        query.isEmpty() ||
-            otherLabel.contains(query, ignoreCase = true) ||
-            otherEndpoints.description?.contains(query, ignoreCase = true) == true
+        catalog.supports(OTHER_CONNECTOR_ENDPOINTS) &&
+            (query.isEmpty() ||
+                otherLabel.contains(query, ignoreCase = true) ||
+                otherEndpoints.description?.contains(query, ignoreCase = true) == true)
     val rules =
         remember(catalog, draft, grants, now) {
             (catalog.permissions.map { it.name } + OTHER_CONNECTOR_ENDPOINTS).associateWith {

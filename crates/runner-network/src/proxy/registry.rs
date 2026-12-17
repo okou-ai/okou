@@ -1251,6 +1251,7 @@ fn fail_closed_policy(policy: &NetworkPolicy) -> NetworkPolicy {
     permission_names.sort();
     permission_names.dedup();
     NetworkPolicy {
+        mcp_tools: Default::default(),
         allow: Vec::new(),
         deny: permission_names,
         ask: Vec::new(),

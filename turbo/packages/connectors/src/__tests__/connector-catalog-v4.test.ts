@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readCatalogEntry } from "../connector-catalog/entry-columns";
 import { readFileSync } from "node:fs";
 
 import {
@@ -376,9 +377,9 @@ describe("v4 connector catalog reader", () => {
 
     const accepted = requiredConnector(decode(artifact), "plaud-mcp");
     expect(accepted.mcp).toStrictEqual(connector.mcp);
-    expect(connectorCatalogFirewallConfig(accepted)?.apis[0]?.base).toBe(
-      "https://mcp.plaud.ai/mcp",
-    );
+    expect(
+      connectorCatalogFirewallConfig(readCatalogEntry(accepted))?.apis[0]?.base,
+    ).toBe("https://mcp.plaud.ai/mcp");
     const payload: unknown = JSON.parse(
       connectorCatalogEntryPayload(accepted).toString("utf8"),
     );
@@ -582,7 +583,9 @@ describe("v4 connector catalog reader", () => {
     };
     const artifact = configuredMcpArtifact(headers);
     const connector = requiredConnector(decode(artifact), "plaud-mcp");
-    const firewall = connectorCatalogFirewallConfig(connector);
+    const firewall = connectorCatalogFirewallConfig(
+      readCatalogEntry(connector),
+    );
     if (firewall === null) {
       throw new Error("Expected the accepted MCP firewall");
     }
@@ -601,7 +604,9 @@ describe("v4 connector catalog reader", () => {
       ),
       "plaud-mcp",
     );
-    const changedFirewall = connectorCatalogFirewallConfig(changed);
+    const changedFirewall = connectorCatalogFirewallConfig(
+      readCatalogEntry(changed),
+    );
     if (changedFirewall === null) {
       throw new Error("Expected the changed MCP firewall");
     }

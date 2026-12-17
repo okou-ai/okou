@@ -3,9 +3,14 @@ import {
   boolean,
   discriminatedUnion,
   iso,
+  json,
+  record,
+  strictObject,
+  enum as zEnum,
   literal,
   object,
   string,
+  union,
   url,
   uuid,
   type infer as zInfer,
@@ -22,14 +27,26 @@ import {
   connectorResponseConnectionStatusSchema,
 } from "./connector-schemas";
 import {
+  MCP_ELICITATION_MAX_INVOCATION_BYTES,
+  elicitationRequestKeySchema,
+  elicitationRequestStateSchema,
   mcpElicitationConsumedSchema,
   mcpElicitationConsumeSchema,
   mcpElicitationCreateSchema,
 } from "./mcp-elicitation-schemas";
 
+import { mcpElicitationPayloadSchema } from "../validators/mcp-elicitation";
+import { connectorSlugSchema } from "./connector-identity";
 const c = initContract();
 
+const serverId = string().regex(/^[a-z][a-z0-9_-]{0,63}$/u);
 export const mcpConnectorSchema = object({
+  server: serverId.optional(),
+  // A CLI hint for routing and approvals. The Firewall checks the actual request.
+  toolPermissions: object({
+    allowed: array(string()),
+    presets: array(string()),
+  }).optional(),
   ...connectorAccountFieldMetadataSchema.shape,
   target: connectorAccountTargetSchema,
   connectionId: uuid(),
@@ -43,6 +60,98 @@ export const mcpConnectorSchema = object({
 });
 export type McpConnector = zInfer<typeof mcpConnectorSchema>;
 
+const account = { slug: connectorSlugSchema, connectionId: uuid() };
+const toolName = string().min(1).max(128);
+const toolArguments = record(string(), json()).refine((args) => {
+  return (
+    new TextEncoder().encode(JSON.stringify(args)).byteLength <=
+    MCP_ELICITATION_MAX_INVOCATION_BYTES / 2
+  );
+}, "Tool arguments exceed the 128 KiB confirmation input limit");
+const providerForm = strictObject({
+  key: elicitationRequestKeySchema,
+  state: elicitationRequestStateSchema.optional(),
+  payload: mcpElicitationPayloadSchema,
+});
+export const toolRequestSchema = discriminatedUnion("action", [
+  strictObject({
+    ...account,
+    action: literal("call"),
+    server: serverId.optional(),
+    toolName,
+    arguments: toolArguments,
+  }),
+  strictObject({
+    ...account,
+    action: literal("confirm"),
+    server: serverId,
+    toolName,
+    arguments: toolArguments,
+    prompt: providerForm,
+  }),
+  strictObject({
+    ...account,
+    action: literal("resume"),
+    toolName,
+    requestId: uuid(),
+  }),
+]);
+export type ToolRequest = zInfer<typeof toolRequestSchema>;
+const toolForm = { requestId: uuid(), threadId: uuid() };
+const toolCallbackSchema = object({ message: string(), refused: boolean() });
+export const toolConfirmationPayloadSchema = mcpElicitationPayloadSchema.extend(
+  {
+    toolContext: string().optional(),
+  },
+);
+const toolConfirmationSchema = union([
+  object({
+    payload: toolConfirmationPayloadSchema,
+    token: uuid(),
+    source: zEnum(["okou", "provider"]),
+  }),
+  object({
+    payload: toolConfirmationPayloadSchema,
+    callback: toolCallbackSchema,
+  }),
+]);
+export type ToolConfirmation = zInfer<typeof toolConfirmationSchema>;
+export const toolAnswerSchema = strictObject({
+  ...toolForm,
+  token: uuid(),
+  answer: mcpElicitationConsumeSchema.shape.answer,
+});
+export type ToolAnswer = zInfer<typeof toolAnswerSchema>;
+export const toolResultSchema = discriminatedUnion("kind", [
+  object({
+    kind: literal("approval"),
+    verifyToolOn: serverId.optional(),
+    requestId: uuid(),
+    actionUrl: url(),
+    source: zEnum(["okou", "provider"]),
+  }),
+  object({
+    kind: literal("ready"),
+    server: serverId,
+    arguments: toolArguments,
+    replay: providerForm
+      .extend({
+        payload: toolConfirmationPayloadSchema,
+        answer: mcpElicitationConsumedSchema.shape.answer,
+      })
+      .optional(),
+  }),
+  object({ kind: literal("refused") }),
+]);
+export type ToolResult = zInfer<typeof toolResultSchema>;
+const errors = {
+  400: apiErrorSchema,
+  401: apiErrorSchema,
+  403: apiErrorSchema,
+  404: apiErrorSchema,
+  409: apiErrorSchema,
+  500: apiErrorSchema,
+} as const;
 export const mcpConnectorListResponseSchema = object({
   connectors: array(mcpConnectorSchema),
 });
@@ -96,6 +205,33 @@ export const mcpConnectorsContract = c.router({
       500: apiErrorSchema,
     },
     summary: "List MCP connectors authorized for the current Agent Run",
+  },
+  tools: {
+    method: "POST",
+    path: "/api/mcp-connectors/tools",
+    headers: authHeadersSchema,
+    body: toolRequestSchema,
+    responses: { 200: toolResultSchema, ...errors, 503: apiErrorSchema },
+    summary: "Read MCP tool grants and manage member confirmations",
+  },
+  toolForm: {
+    method: "GET",
+    path: "/api/mcp-connectors/tools/form",
+    headers: authHeadersSchema,
+    query: strictObject(toolForm),
+    responses: {
+      200: toolConfirmationSchema,
+      ...errors,
+    },
+    summary: "Read a tool confirmation or its saved Chat callback as its owner",
+  },
+  answerToolForm: {
+    method: "POST",
+    path: "/api/mcp-connectors/tools/answer",
+    headers: authHeadersSchema,
+    body: toolAnswerSchema,
+    responses: { 200: toolCallbackSchema, ...errors },
+    summary: "Answer a pending tool confirmation as its owner",
   },
   reauthorizeOAuth: {
     method: "POST",

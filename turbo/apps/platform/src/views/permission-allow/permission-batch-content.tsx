@@ -38,7 +38,7 @@ function useBatchResources(signals: PermissionBatchSignals) {
   const user = useLastLoadable(user$);
   const grants = useLastLoadable(signals.grants$);
   const metadata = useLastLoadable(signals.metadata$);
-  // Retain the last data during refresh, but never approve against a failed read.
+  // Keep the review visible while refreshing. Only current reads can authorize a save.
   const currentGrants = useLoadable(signals.grants$);
   const currentMetadata = useLoadable(signals.metadata$);
   const dismissed = useGet(signals.dismissed$);
@@ -63,6 +63,8 @@ function useBatchResources(signals: PermissionBatchSignals) {
       target.state === "hasData" &&
       grants.state === "hasData" &&
       metadata.state === "hasData",
+    refreshing:
+      currentGrants.state === "loading" || currentMetadata.state === "loading",
     loadFailed:
       target.state === "hasError" ||
       currentGrants.state === "hasError" ||
@@ -437,7 +439,7 @@ function BatchActions({
     dismiss,
   } = batch;
   async function allow() {
-    if (await confirm(pageSignal)) {
+    if (await confirm(batch.metadata, pageSignal)) {
       onAllowed?.();
     }
   }
@@ -446,7 +448,9 @@ function BatchActions({
       {!allowed && !batch.receipt && (
         <Button
           type="button"
-          disabled={busy || loadFailed || !complete || saveFailed}
+          disabled={
+            busy || batch.refreshing || loadFailed || !complete || saveFailed
+          }
           onClick={() => {
             detach(allow(), Reason.DomCallback);
           }}

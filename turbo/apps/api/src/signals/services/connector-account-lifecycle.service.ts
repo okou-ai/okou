@@ -10,6 +10,7 @@ import type {
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import {
   connectorSlugSchema,
+  connectorAuthMethodIdSchema,
   type ConnectorSlug,
 } from "@okouai/api-contracts/contracts/connector-identity";
 import {
@@ -276,10 +277,10 @@ function builtinConnection(
   snapshot: ConnectorRuntimeAuthLookup | null,
   now: Date,
   includeScopeMismatch = false,
-): ConnectorAccountConnection {
+): ConnectorAccountConnection | null {
   const parsedSlug = connectorSlugSchema.safeParse(row.connectorSlug);
   if (!parsedSlug.success) {
-    throw new Error("Stored connector account has an invalid builtin identity");
+    return null;
   }
   if (!snapshot) {
     throw new Error("Builtin connector account metadata is unavailable");
@@ -393,6 +394,9 @@ function projectConnection(
   now: Date,
   includeBuiltinScopeMismatch = false,
 ): ConnectorAccountConnection | null {
+  if (!connectorAuthMethodIdSchema.safeParse(row.authMethod).success) {
+    return null;
+  }
   if (row.connectorSlug !== null) {
     return builtinConnection(row, snapshot, now, includeBuiltinScopeMismatch);
   }
@@ -492,8 +496,9 @@ export function builtinConnectorAccountSlugs(
           isNotNull(connectors.connectorSlug),
         ),
       );
-    return rows.map((row) => {
-      return connectorSlugSchema.parse(row.connectorSlug);
+    return rows.flatMap((row) => {
+      const slug = connectorSlugSchema.safeParse(row.connectorSlug);
+      return slug.success ? [slug.data] : [];
     });
   });
 }

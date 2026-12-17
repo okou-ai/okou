@@ -43,19 +43,6 @@ function accountOwner(owner: MemberOverviewOwner) {
       );
 }
 
-function accountTargetKey(
-  connectorSlug: string | null,
-  customConnectorId: string | null,
-) {
-  return connectorAccountTargetKey(
-    connectorAccountTargetSchema.parse(
-      connectorSlug !== null
-        ? { kind: "builtin", connectorSlug }
-        : { kind: "custom", customConnectorId },
-    ),
-  );
-}
-
 function connectorEntries(connected: ConnectedConnectors) {
   return [
     ...connected.builtinConnectors.map((connector) => {
@@ -101,12 +88,18 @@ export function memberConnectorOverview(
       authMethod,
       ...row
     } of rows) {
-      const key = accountTargetKey(connectorSlug, customConnectorId);
+      const target = connectorAccountTargetSchema.safeParse(
+        connectorSlug !== null
+          ? { kind: "builtin", connectorSlug }
+          : { kind: "custom", customConnectorId },
+      );
+      const method = connectorAuthMethodIdSchema.safeParse(authMethod);
+      if (!target.success || !method.success) {
+        continue;
+      }
+      const key = connectorAccountTargetKey(target.data);
       const group = accounts.get(key) ?? [];
-      group.push({
-        ...row,
-        authMethod: connectorAuthMethodIdSchema.parse(authMethod),
-      });
+      group.push({ ...row, authMethod: method.data });
       accounts.set(key, group);
     }
     return connectorEntries(connected).map((entry) => {

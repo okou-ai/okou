@@ -35,7 +35,7 @@ async function directory() {
   click(await findButton("Add connectors"));
   return screen.findByRole("dialog", { name: "Connectors" });
 }
-test("connector-directory-001 Public Tools has an account and opens its MCP details", async () => {
+async function openPublicToolsDetails(permissionCount: number) {
   const service = {
     ...publicStatusItem({
       connectorSlug: "public-tools",
@@ -52,8 +52,8 @@ test("connector-directory-001 Public Tools has an account and opens its MCP deta
         },
       ],
       permissionSummary: {
-        hasPermissions: true,
-        permissionCount: 2,
+        hasPermissions: permissionCount > 0,
+        permissionCount,
         hasCategories: false,
         hasDefaultPolicyOverrides: false,
       },
@@ -76,10 +76,23 @@ test("connector-directory-001 Public Tools has an account and opens its MCP deta
   click(await findButton("Open Public Tools details"));
   const detail = await screen.findByRole("dialog", { name: "Public Tools" });
   await within(detail).findByText("Connected");
+  return detail;
+}
+
+test("connector-directory-001 Public Tools has no editable permissions with only a direct MCP service", async () => {
+  const detail = await openPublicToolsDetails(0);
   expect(
     within(detail).queryByRole("heading", { name: "Permissions" }),
   ).not.toBeInTheDocument();
   expect(queryButton("Configure", detail)).toBeNull();
+});
+
+test("a direct MCP service can share a connector with editable HTTP permissions", async () => {
+  const detail = await openPublicToolsDetails(2);
+  expect(
+    within(detail).getByRole("heading", { name: "Permissions" }),
+  ).toBeInTheDocument();
+  expect(queryButton("Configure", detail)).toBeEnabled();
 });
 
 test("connector-directory-002 search locates GitHub among connected results", async () => {

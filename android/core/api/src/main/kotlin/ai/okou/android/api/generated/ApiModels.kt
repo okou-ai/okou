@@ -1503,6 +1503,7 @@ data class ConnectorPermissionsPermissions(
     val `permissions`: List<ConnectorPermissionsPermissionsPermissionsItem>,
     val `categories`: ConnectorPermissionsPermissionsCategories?,
     val `defaultPolicy`: ConnectorPermissionsPermissionsDefaultPolicy,
+    val `supportsUnknownEndpoints`: Boolean? = null,
 )
 
 @Serializable

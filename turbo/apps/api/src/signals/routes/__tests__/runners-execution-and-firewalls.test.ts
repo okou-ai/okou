@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readCatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../../lib/model-provider-firewalls";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-provider-env-placeholders";
 import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
@@ -40,7 +41,9 @@ function officialRunnerAuthHeaders() {
 function expectedRunnerFirewallCatalog() {
   return createRunnerRuntimeFirewallCatalog([
     ...API_TEST_CONNECTOR_CATALOG.connectors.flatMap((connector) => {
-      const firewall = projectRunnerConnectorFirewall(connector);
+      const firewall = projectRunnerConnectorFirewall(
+        readCatalogEntry(connector),
+      );
       return firewall === null ? [] : [firewall];
     }),
     ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS).map(
@@ -170,6 +173,8 @@ describe("Runner execution and builtin firewalls", () => {
                 "GET /codex/responses",
                 "POST /codex/responses",
                 "GET /codex/models",
+                "POST /codex/images/generations",
+                "POST /codex/images/edits",
                 "GET /wham/accounts/check",
                 "GET /wham/usage",
               ],

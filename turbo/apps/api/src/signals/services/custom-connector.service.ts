@@ -538,8 +538,12 @@ export function normaliseCustomConnectorRow<
   },
   oauthConfig: OAuthConfig | null = null,
 ): CustomConnectorRow<OAuthConfig> {
+  const definition = parseStoredCustomConnectorDefinition(row, oauthConfig);
+  if ("error" in definition) {
+    throw new Error(definition.error);
+  }
   return {
-    ...normaliseCustomConnectorConnectionDefinition(row, oauthConfig),
+    ...definition,
     iconDataUrl: row.iconDataUrl,
     enabled: row.enabled,
     skillMarkdown: row.skillMarkdown,
@@ -550,7 +554,37 @@ export function normaliseCustomConnectorRow<
   };
 }
 
-export function normaliseCustomConnectorConnectionDefinition<
+/** Invalid stored configuration disables this definition for execution only. */
+export function customConnectorDefinitionForRun<
+  OAuthConfig extends CustomConnectorOAuthAdapter,
+>(
+  row: CustomConnectorConnectionDefinitionRow,
+  oauthConfig: OAuthConfig | null,
+) {
+  const definition = parseStoredCustomConnectorDefinition(row, oauthConfig);
+  // The storage readers tolerate malformed array entries. Never execute a
+  // partial definition that silently lost a field, route or auth injection.
+  if (
+    "error" in definition ||
+    row.fields.length !== definition.fields.length ||
+    row.headerInjections.length !== definition.headerInjections.length ||
+    row.queryInjections.length !== definition.queryInjections.length ||
+    row.prefixTemplates.length !==
+      (definition.kind === "http" ? definition.prefixTemplates.length : 0)
+  ) {
+    L.warn("Custom connector excluded from Run", {
+      customConnectorId: row.id,
+      reason:
+        "error" in definition
+          ? definition.error
+          : "Invalid persisted Custom Connector array entry",
+    });
+    return null;
+  }
+  return definition;
+}
+
+function parseStoredCustomConnectorDefinition<
   OAuthConfig extends CustomConnectorOAuthAdapter,
 >(
   row: CustomConnectorConnectionDefinitionRow,
@@ -565,13 +599,13 @@ export function normaliseCustomConnectorConnectionDefinition<
     (row.authMode === "manual" || row.authMode === "none") &&
     oauthConfig !== null
   ) {
-    throw new Error("Invalid persisted non-OAuth Custom Connector config");
+    return { error: "Invalid persisted non-OAuth Custom Connector config" };
   }
   if (row.authMode === "automatic" && (isHttp || oauthConfig !== null)) {
-    throw new Error("Invalid persisted Automatic Custom Connector config");
+    return { error: "Invalid persisted Automatic Custom Connector config" };
   }
   if (row.authMode === "oauth" && oauthConfig === null) {
-    throw new Error("Invalid persisted Custom OAuth app configuration");
+    return { error: "Invalid persisted Custom OAuth app configuration" };
   }
   const shared = {
     id: row.id,
@@ -596,7 +630,7 @@ export function normaliseCustomConnectorConnectionDefinition<
         queryInjections,
       )
     ) {
-      throw new Error("Invalid persisted HTTP Custom Connector definition");
+      return { error: "Invalid persisted HTTP Custom Connector definition" };
     }
     return {
       ...shared,
@@ -615,7 +649,7 @@ export function normaliseCustomConnectorConnectionDefinition<
       queryInjections,
     )
   ) {
-    throw new Error("Invalid persisted MCP Custom Connector definition");
+    return { error: "Invalid persisted MCP Custom Connector definition" };
   }
   return {
     ...shared,
@@ -3952,11 +3986,14 @@ export function customConnectorRuntimeDataFromRows(
     values.push(value);
     valuesByConnectorId.set(value.connectorId, values);
   }
-  return connectorRows.map((row) => {
-    const connector = normaliseCustomConnectorRow(
+  return connectorRows.flatMap((row) => {
+    const connector = customConnectorDefinitionForRun(
       row.connector,
       row.oauthConfig,
     );
+    if (!connector) {
+      return [];
+    }
     const credentialAccess = runtimeStorage.accesses.get(connector.id);
     if (!credentialAccess) {
       throw new Error("Expected custom connector credential access");
@@ -3971,7 +4008,7 @@ export function customConnectorRuntimeDataFromRows(
         return declaredFields.has(customConnectorValueMarkerKey(value));
       },
     );
-    return { connector, values, credentialAccess };
+    return [{ connector, values, credentialAccess }];
   });
 }
 

@@ -512,11 +512,18 @@ export function decodeBase64UrlUtf8(encoded: string): string | null {
   }
 }
 
+// Only links can request member verification. A provider's form cannot
+// choose how the client submits an answer.
+const elicitationActionPayloadSchema = mcpElicitationPayloadSchema.extend({
+  confirmation: literal("member").optional(),
+});
+type ElicitationActionPayload = zInfer<typeof elicitationActionPayloadSchema>;
+
 export interface BuildElicitationActionUrlArgs {
   readonly origin: string;
   readonly requestId: string;
   readonly threadId: string;
-  readonly payload: McpElicitationPayload;
+  readonly payload: ElicitationActionPayload;
 }
 
 export function buildElicitationActionUrl(
@@ -524,7 +531,7 @@ export function buildElicitationActionUrl(
 ): string {
   const parsedRequestId = idSchema.parse(args.requestId);
   const parsedThreadId = idSchema.parse(args.threadId);
-  const parsedPayload = mcpElicitationPayloadSchema.parse({
+  const parsedPayload = elicitationActionPayloadSchema.parse({
     ...args.payload,
     requestedSchema: normalizeRequestedSchema(args.payload.requestedSchema),
   });
@@ -552,7 +559,7 @@ export function buildElicitationActionUrl(
 export interface ParsedElicitationActionUrl {
   readonly requestId: string;
   readonly threadId: string;
-  readonly payload: McpElicitationPayload;
+  readonly payload: ElicitationActionPayload;
   readonly encodedPayload: string;
 }
 
@@ -615,7 +622,7 @@ export function parseElicitationActionUrlParts(
     return null;
   }
 
-  const parsedPayload = mcpElicitationPayloadSchema.safeParse(rawPayload);
+  const parsedPayload = elicitationActionPayloadSchema.safeParse(rawPayload);
   if (!parsedPayload.success) {
     return null;
   }

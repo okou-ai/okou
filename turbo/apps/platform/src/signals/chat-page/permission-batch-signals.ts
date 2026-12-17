@@ -12,9 +12,9 @@ import {
 import { command, computed, state } from "ccstate";
 
 import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
-import { firewallPermissionMetadataByConnector } from "../firewall-permission-metadata.ts";
 import {
   findPermissionInMetadata,
+  permissionMetadataForApproval,
   resolveUserPermissionGrantPolicy,
   permissionGrantsForConnectors,
   applyUserPermissionGrants$,
@@ -44,7 +44,7 @@ function createBatchResources(descriptor: PermissionBatchActionDescriptor) {
       }),
     ),
   ].map((connectorSlug) => {
-    return firewallPermissionMetadataByConnector({ connectorSlug });
+    return permissionMetadataForApproval(connectorSlug);
   });
   const metadata$ = computed(
     async (get): Promise<readonly PlatformConnectorPermissionMetadata[]> => {
@@ -114,7 +114,7 @@ function missingPermissionGroups(
     return missing.length
       ? [
           {
-            connectorSlug: entry.connectorSlug,
+            metadata: entry,
             grants: missing.map((item) => {
               return {
                 permission: item.permission,
@@ -139,7 +139,7 @@ function mergeBatchAcknowledgements(
     for (const requested of group.grants) {
       const grant = returned.find((candidate) => {
         return (
-          candidate.connectorSlug === group.connectorSlug &&
+          candidate.connectorSlug === group.metadata.connectorSlug &&
           candidate.permission === requested.permission
         );
       });
@@ -173,16 +173,20 @@ function createBatchSaveCommand(
     chatThreadSortEventId: crypto.randomUUID(),
   };
   const performSave$ = command(
-    async ({ get, set }, signal: AbortSignal): Promise<boolean> => {
+    async (
+      { get, set },
+      metadata: readonly PlatformConnectorPermissionMetadata[],
+      signal: AbortSignal,
+    ): Promise<boolean> => {
       const expiresIn = get(local.expiresIn$);
       signal.throwIfAborted();
       if (get(local.dismissed$)) {
         return false;
       }
-      const [, grants, metadata] = await Promise.all([
+      // Skip grants already made elsewhere, but keep the catalog the member saw.
+      const [, grants] = await Promise.all([
         get(resources.target$),
         get(resources.grants$),
-        get(resources.metadata$),
       ]);
       signal.throwIfAborted();
       if (descriptor.threadId) {
@@ -211,8 +215,7 @@ function createBatchSaveCommand(
             applyUserPermissionGrants$,
             {
               owner: descriptor.owner,
-              connectorSlug: group.connectorSlug,
-              grants: group.grants,
+              ...group,
             },
             signal,
           );

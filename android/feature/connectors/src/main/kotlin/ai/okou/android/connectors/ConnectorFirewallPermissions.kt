@@ -42,6 +42,7 @@ class ConnectorPermissionCatalog(
     private val permissionDefault: ConnectorFirewallPolicy,
     private val unknownPolicy: ConnectorFirewallPolicy,
     private val overrides: Map<String, ConnectorFirewallPolicy>,
+    private val supportsUnknownEndpoints: Boolean = true,
 ) {
     private val permissionsByName =
         permissions.filterNot { it.name == OTHER_CONNECTOR_ENDPOINTS }.associateBy { it.name }
@@ -80,7 +81,8 @@ class ConnectorPermissionCatalog(
     }
 
     fun supports(permission: String): Boolean =
-        permission == OTHER_CONNECTOR_ENDPOINTS || permission in permissionsByName
+        if (permission == OTHER_CONNECTOR_ENDPOINTS) supportsUnknownEndpoints
+        else permission in permissionsByName
 
     fun description(permission: String): String? = permissionsByName[permission]?.description
 
@@ -141,9 +143,8 @@ data class ConnectorFirewallDraft(
     fun canReset(
         catalog: ConnectorPermissionCatalog,
         confirmed: Map<String, ConnectorPermissionGrant>?,
-        now: Instant,
     ): Boolean =
-        !resetPending && (confirmed == null || confirmed.values.any { it.isActive(now) }) ||
+        !resetPending && (confirmed == null || confirmed.isNotEmpty()) ||
             edits.any { (permission, choice) ->
                 catalog.supports(permission) &&
                     !choice.matches(catalog.defaultPolicy(permission), null)
@@ -163,23 +164,23 @@ data class ConnectorFirewallDraft(
         confirmed: Map<String, ConnectorPermissionGrant>?,
         now: Instant,
     ): ConnectorFirewallSavePlan? {
-        val active = confirmed?.filterValues { it.isActive(now) }
-        val baseline = if (resetPending) emptyMap() else active
+        val baseline = if (resetPending) emptyMap() else confirmed
         val changes = edits.filter { (permission, choice) ->
             if (!catalog.supports(permission)) return@filter false
             // An unknown baseline cannot prove that the user's choice is already in effect.
             if (baseline == null) return@filter true
-            val grant = baseline[permission]
+            val grant = baseline[permission]?.takeIf { it.isActive(now) }
             !choice.matches(grant?.policy ?: catalog.defaultPolicy(permission), grant?.expiresAt)
         }
         if (!resetPending) {
             return changes.takeIf { it.isNotEmpty() }?.let { ConnectorFirewallSavePlan(false, it) }
         }
+        // A reset removes stored rules even if they expired while the editor was open.
         val sameGrants =
-            active != null &&
-                active.keys == changes.keys &&
+            confirmed != null &&
+                confirmed.keys == changes.keys &&
                 changes.all { (permission, choice) ->
-                    val grant = active.getValue(permission)
+                    val grant = confirmed.getValue(permission)
                     choice.matches(grant.policy, grant.expiresAt)
                 }
         return if (sameGrants) null else ConnectorFirewallSavePlan(true, changes)

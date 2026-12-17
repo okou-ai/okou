@@ -1,20 +1,23 @@
+import { permissionChangeRequiresVerification } from "../../user-permission-grants.ts";
+import { authenticatedSessionKey$ } from "../../auth.ts";
+import { setAblyLoop$ } from "../../realtime.ts";
+import { refreshPermissionDrawer$ } from "./permissions-dialog.ts";
 import { reverify$ } from "../../reverification.ts";
+import { toast } from "@okouai/ui/components/ui/sonner";
 import { command, computed, state, type Command } from "ccstate";
 import { connectorPermissionsContract } from "@okouai/api-contracts/client/connector-permissions";
 import { connectorCatalogContract } from "@okouai/api-contracts/client/connector-catalog";
 import { accept } from "../../../lib/accept.ts";
 import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
-import type {
-  PlatformUserPermissionGrant,
-  PlatformConnectorPermissionMetadata,
-} from "../../connector-domain.ts";
+import type { PlatformConnectorPermissionMetadata } from "../../connector-domain.ts";
 import { onRef, resetSignal } from "../../utils.ts";
 import type { ConnectorAccountTarget } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorPermissionDraftChanges } from "./permission-grant-save.ts";
 import type {
   PermissionDrawerChanges,
   PermissionDrawerSession,
+  PermissionDrawerSnapshot,
 } from "./permission-drawer-session.ts";
 
 export interface ConnectorPermissionsTarget {
@@ -35,7 +38,10 @@ async function readPermissionMetadata(
     [200, 404],
     signal,
   );
-  return result.status === 200 ? result.body.permissions : null;
+  return result.status === 200 &&
+    result.body.permissions.connectorSlug === entry.target.connectorSlug
+    ? result.body.permissions
+    : null;
 }
 
 function permissionRequests(
@@ -43,18 +49,32 @@ function permissionRequests(
   ownerSignal: AbortSignal,
 ) {
   return {
-    metadata: (client: ApiClientFactory) => {
-      return readPermissionMetadata(client, entry, ownerSignal);
-    },
-    read: (client: ApiClientFactory) => {
-      return accept(
-        client(connectorPermissionsContract).get({
-          query: entry.target,
-          fetchOptions: { signal: ownerSignal },
+    async read(
+      client: ApiClientFactory,
+      owner: symbol,
+    ): Promise<PermissionDrawerSnapshot | null> {
+      const [result, metadata] = await Promise.all([
+        accept(
+          client(connectorPermissionsContract).get({
+            query: entry.target,
+            fetchOptions: { signal: ownerSignal },
+          }),
+          [200],
+          ownerSignal,
+        ),
+        readPermissionMetadata(client, entry, ownerSignal),
+      ]);
+      ownerSignal.throwIfAborted();
+      if (!metadata) {
+        return null;
+      }
+      return {
+        owner,
+        metadata,
+        grants: result.body.grants.map((grant) => {
+          return { ...grant, connectorSlug: metadata.connectorSlug };
         }),
-        [200],
-        ownerSignal,
-      );
+      };
     },
     save: (
       client: ApiClientFactory,
@@ -67,7 +87,7 @@ function permissionRequests(
           body,
           fetchOptions: { signal },
         }),
-        [200],
+        [200, 400],
         signal,
       );
     },
@@ -97,42 +117,51 @@ export function createConnectorPermissionsSignals(
   const initialFocus$ = command(({ get }) => {
     return get(dialogElement$) ?? false;
   });
-  const requests$ = state<ReturnType<typeof permissionRequests> | null>(null);
-  const resetOwner$ = resetSignal();
-  const metadata$ = computed(async (get) => {
-    const requests = get(requests$);
-    return requests ? await requests.metadata(get(apiClient$)) : null;
-  });
-  const grants$ = computed(
-    async (get): Promise<readonly PlatformUserPermissionGrant[] | null> => {
-      const requests = get(requests$);
-      if (!requests) {
-        return null;
-      }
-      const [result, metadata] = await Promise.all([
-        requests.read(get(apiClient$)),
-        get(metadata$),
-      ]);
-      return metadata
-        ? result.body.grants.map((grant) => {
-            return {
-              ...grant,
-              connectorSlug: metadata.connectorSlug,
-            };
-          })
-        : [];
-    },
+  const openRequests$ = state<ReturnType<typeof permissionRequests> | null>(
+    null,
   );
-  const open$ = command(({ set }, signal: AbortSignal) => {
-    set(requests$, permissionRequests(entry, set(resetOwner$, signal)));
+  const requests$ = computed((get) => {
+    const requests = get(openRequests$);
+    // A session switch starts a new draft even on the same connector.
+    get(authenticatedSessionKey$);
+    return requests ? { ...requests, owner: Symbol() } : null;
   });
-  const editorMetadata$ = computed(async (get) => {
-    const grants = await get(grants$);
-    return grants === null ? null : await get(metadata$);
+  const resetOwner$ = resetSignal();
+  const revision$ = state(0);
+  const snapshot$ = computed(async (get) => {
+    const requests = get(requests$);
+    get(revision$);
+    return requests
+      ? await requests.read(get(apiClient$), requests.owner)
+      : null;
+  });
+  const refresh$ = command(async ({ get, set }, signal: AbortSignal) => {
+    set(revision$, (revision) => {
+      return revision + 1;
+    });
+    const pending = get(snapshot$);
+    const after = await pending;
+    signal.throwIfAborted();
+    if (after && get(snapshot$) === pending) {
+      set(refreshPermissionDrawer$, after);
+    }
+    return false;
+  });
+  const open$ = command(({ set }, signal: AbortSignal) => {
+    const owner = set(resetOwner$, signal);
+    set(openRequests$, permissionRequests(entry, owner));
+    set(
+      setAblyLoop$,
+      {
+        topic: "connectorPermissionUpdated",
+        loopCommand$: refresh$,
+      },
+      owner,
+    );
   });
   const close$ = command(({ set }) => {
     set(resetOwner$);
-    set(requests$, null);
+    set(openRequests$, null);
   });
   const save$ = command(
     async (
@@ -140,47 +169,49 @@ export function createConnectorPermissionsSignals(
       args: PermissionDrawerChanges,
       signal: AbortSignal,
     ): Promise<boolean> => {
-      const changes = connectorPermissionDraftChanges({
-        ...args,
-        connectorSlug: args.metadata.connectorSlug,
-      });
+      const changes = connectorPermissionDraftChanges(args);
       const requests = get(requests$);
       if (!requests) {
-        return true;
+        return false;
       }
-      if (
-        changes.mode === "replace" ||
-        changes.grants.some((grant) => {
-          return grant.action === "allow";
-        })
-      ) {
+      if (permissionChangeRequiresVerification(changes)) {
         if (!(await set(reverify$, signal))) {
           return false;
         }
-        if (get(requests$) !== requests) {
-          return true;
-        }
+        signal.throwIfAborted();
       }
-      await requests.save(
+      if ((await get(snapshot$))?.metadata !== args.metadata) {
+        return false;
+      }
+      signal.throwIfAborted();
+      const result = await requests.save(
         get(apiClient$),
         {
           target: entry.target,
-          mode: changes.mode,
-          grants: [...changes.grants],
+          ...changes,
         },
         signal,
       );
+      signal.throwIfAborted();
+      if (get(requests$) !== requests) {
+        return false;
+      }
+      if (result.status === 400) {
+        // A reset can remove a personal tool before its notification arrives.
+        // Let the member review the surviving edits before trying again.
+        toast.error(result.body.error.message);
+        await set(refresh$, signal);
+        return false;
+      }
       return true;
     },
   );
   const permissionDrawer: PermissionDrawerSession = {
-    grants$,
-    metadata$: editorMetadata$,
+    snapshot$,
     save$,
     close$: dismiss$,
   };
   return {
-    grants$,
     open$,
     close$,
     permissionDrawer,

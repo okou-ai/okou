@@ -16,6 +16,8 @@ import ai.okou.android.api.generated.WorkflowDetail
 import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.generated.Workflows
+import ai.okou.android.api.generated.WorkspaceWorkflowAutomations
 import ai.okou.android.api.generated.WorkspaceWorkflowAutomationsItem
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
@@ -74,6 +76,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -148,8 +151,8 @@ private object EmptyWorkflowService : WorkflowService {
                                 ),
                         ),
                 ),
-            schedule = kotlinx.serialization.json.JsonNull,
-            scheduleSummary = kotlinx.serialization.json.JsonNull,
+            schedule = JsonNull,
+            scheduleSummary = JsonNull,
         )
     private val detail =
         WorkflowDetail(
@@ -173,12 +176,11 @@ private object EmptyWorkflowService : WorkflowService {
             automations = listOf(gmailRule),
         )
 
-    override suspend fun workflows(): ai.okou.android.api.generated.Workflows = listOf(summary)
+    override suspend fun workflows(): Workflows = listOf(summary)
 
     override suspend fun workflow(id: String): WorkflowDetail = detail
 
-    override suspend fun workflowAutomations():
-        ai.okou.android.api.generated.WorkspaceWorkflowAutomations =
+    override suspend fun workflowAutomations(): WorkspaceWorkflowAutomations =
         listOf(WorkspaceWorkflowAutomationsItem(workflow = summary, automation = gmailRule))
 
     override suspend fun workflowConnections() = emptySet<String>()
@@ -210,11 +212,17 @@ abstract class ChatConnectorOptionsTestFixture {
         get() = compose.activity.application as ChatConnectorRootApplication
 
     protected val primaryPolicy = policyRow("Allow always")
+    protected val deniedPolicy = policyRow("Deny")
     protected val repairTag = "chat-connector-repair-$CONNECTOR_CALENDAR_SECONDARY"
     protected val calendarTag = "chat-connector-service-$CONNECTOR_CALENDAR"
+    protected val slackTag = "chat-connector-service-slack"
+    protected val manageTag = "chat-connector-manage"
+    protected val overviewRead = "/api/connector-account-access" to null
+    protected val policyError = "Couldn’t confirm the access policy change."
+    protected val refreshError = "Couldn’t refresh. Showing the last loaded connectors."
     protected val calendarReads =
         listOf(
-            "/api/connector-account-access" to null,
+            overviewRead,
             "/api/connector-accounts/connections" to CONNECTOR_CALENDAR,
             "/api/connector-account-access/policies" to CONNECTOR_CALENDAR,
         )
@@ -275,8 +283,14 @@ abstract class ChatConnectorOptionsTestFixture {
         waitForComposer()
     }
 
+    protected fun openPersonalChat(waitComposer: Boolean = true) {
+        waitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        if (waitComposer) waitForComposer()
+    }
+
     protected fun openProjectDraftFromComposer() {
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
         waitText("Research")
         compose.onNodeWithText("Research").performSemanticsAction(SemanticsActions.OnLongClick)
         compose.onNodeWithText("New chat in this Project").performClick()
@@ -306,29 +320,50 @@ abstract class ChatConnectorOptionsTestFixture {
             .performScrollTo()
             .assertIsDisplayed()
             .performClick()
-        waitTag(if (waitForRows) calendarTag else "chat-connector-manage")
+        waitTag(if (waitForRows) calendarTag else manageTag)
+    }
+
+    protected fun openManageConnectors() {
+        openOverview()
+        compose.onNodeWithTag(manageTag).assertIsDisplayed().performClick()
+        waitTag("connector_filter")
+    }
+
+    protected fun clickBack() {
+        compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    protected fun clickSheetBack() {
+        inSheet(hasContentDescription("Back")).performClick()
     }
 
     protected fun backToComposer() {
-        inSheet(hasContentDescription("Back")).performClick()
+        clickSheetBack()
         waitPolicy(primaryPolicy)
         closeOptions()
     }
 
-    protected fun closeOptions() {
-        inSheet(hasContentDescription("Back")).performClick()
-        waitTag(calendarTag)
-        inSheet(hasContentDescription("Back")).performClick()
+    protected fun closeOverview() {
+        clickSheetBack()
         dismissParentOptions()
+    }
+
+    protected fun closeOptions() {
+        clickSheetBack()
+        waitTag(calendarTag)
+        closeOverview()
     }
 
     protected fun dismissParentOptions() {
         waitTag("chat-options-connectors")
         compose.onNodeWithTag("chat-options-connectors").assertIsDisplayed()
         dismissSheet()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("chat-options-connectors").fetchSemanticsNodes().isEmpty()
-        }
+        waitTagGone("chat-options-connectors")
+    }
+
+    protected fun dismissConnectorSheet() {
+        dismissSheet()
+        waitTagGone("connector-sheet")
     }
 
     protected fun dismissSheet() {
@@ -338,6 +373,68 @@ abstract class ChatConnectorOptionsTestFixture {
                     !hasAnyAncestor(isPopup()),
             )
             .performSemanticsAction(SemanticsActions.Dismiss)
+    }
+
+    protected fun selectPolicy(choice: String, from: SemanticsMatcher = primaryPolicy) {
+        compose.onNode(from).performClick()
+        compose.onNodeWithText(choice).performClick()
+    }
+
+    protected fun <T> withGate(attach: (CountDownLatch) -> Unit, block: () -> T): T {
+        val gate = CountDownLatch(1)
+        attach(gate)
+        return try {
+            block()
+        } finally {
+            gate.countDown()
+        }
+    }
+
+    protected fun withHeldDenySave(block: () -> Unit) =
+        withGate({ app.connectors.policyWriteReplyGate = it }) {
+            selectPolicy("Deny")
+            compose.waitUntil(10_000) { app.connectors.policyWriteReplyStarted.count == 0L }
+            block()
+        }
+
+    protected fun typeDraft(text: String, cursor: Int? = null) =
+        compose.onNodeWithTag("message_input").apply {
+            performClick().assertIsFocused()
+            performTextReplacement(text)
+            if (cursor != null) performTextInputSelection(TextRange(cursor))
+        }
+
+    protected fun assertDraftFocused(text: String, cursor: Int) {
+        val input = compose.onNodeWithTag("message_input")
+        input.assertTextContains(text).assertIsFocused()
+        assertEquals(
+            TextRange(cursor),
+            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+        )
+    }
+
+    protected fun openSameDialog(toAccounts: Boolean = false): android.app.Dialog? {
+        compose.onNodeWithTag("chat-options-button").performClick()
+        waitTag("chat-options-connectors")
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNodeWithTag("chat-options-connectors").performClick()
+        waitTag(calendarTag)
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+        if (toAccounts) {
+            compose.onNodeWithTag(calendarTag).performClick()
+            waitPolicy(primaryPolicy)
+            compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+        }
+        return dialog
+    }
+
+    protected fun manualClock(block: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     protected fun inSheet(matcher: SemanticsMatcher) =
@@ -352,6 +449,11 @@ abstract class ChatConnectorOptionsTestFixture {
     protected fun waitTag(tag: String) =
         compose.waitUntil(10_000) {
             compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+        }
+
+    protected fun waitTagGone(tag: String) =
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty()
         }
 
     protected fun waitText(label: String) =
@@ -377,12 +479,10 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         compose
             .onNodeWithTag("content-read-failure-illustration", useUnmergedTree = true)
             .assertIsDisplayed()
-        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
-        val overviewRead = "/api/connector-account-access" to null
+        compose.onNodeWithTag(manageTag).assertIsDisplayed()
         assertEquals(3, app.connectors.chatConnectorReads.count { it == overviewRead })
 
-        inSheet(hasContentDescription("Back")).performClick()
-        dismissParentOptions()
+        closeOverview()
         app.connectors.failChatOverview = false
         openOverview()
         app.connectors.failAccountReads = true
@@ -392,7 +492,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         compose
             .onNodeWithTag("content-read-failure-illustration", useUnmergedTree = true)
             .assertIsDisplayed()
-        inSheet(hasContentDescription("Back")).performClick()
+        clickSheetBack()
         compose.onNodeWithTag(calendarTag).assertIsDisplayed()
         assertEquals(4, app.connectors.chatConnectorReads.count { it == overviewRead })
     }
@@ -401,16 +501,15 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
     fun warmOverviewRefreshFailureKeepsRowsAndClearsItsSnackbarOnRecovery() {
         openNewChat()
         openOverview()
-        val lastService = compose.onNodeWithTag("chat-connector-service-slack")
-        val footer = compose.onNodeWithTag("chat-connector-manage")
+        val lastService = compose.onNodeWithTag(slackTag)
+        val footer = compose.onNodeWithTag(manageTag)
         val serviceBounds = lastService.getUnclippedBoundsInRoot()
         val footerBounds = footer.getUnclippedBoundsInRoot()
         assertTrue(footerBounds.top - serviceBounds.bottom <= 16.dp)
         app.connectors.failChatOverview = true
         compose.runOnIdle { connectorOptions().invalidate("slack") }
-        val message = "Couldn’t refresh. Showing the last loaded connectors."
-        waitText(message)
-        val snackbar = compose.onNodeWithText(message).assertIsDisplayed()
+        waitText(refreshError)
+        val snackbar = compose.onNodeWithText(refreshError).assertIsDisplayed()
         compose.onNodeWithTag(calendarTag).assertIsDisplayed()
         lastService.assertIsDisplayed()
         footer.assertIsDisplayed()
@@ -424,17 +523,15 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
                 serviceNode.positionOnScreen.y + serviceNode.size.height,
         )
         assertTrue(messageNode.positionOnScreen.y + messageNode.size.height <= footerTop)
-        val overviewRead = "/api/connector-account-access" to null
         assertEquals(4, app.connectors.chatConnectorReads.count { it == overviewRead })
 
-        inSheet(hasContentDescription("Back")).performClick()
-        dismissParentOptions()
+        closeOverview()
         app.connectors.failChatOverview = false
         val recovered = app.connectors.chatConnectorReads.size + 1
         openOverview()
         compose.waitUntil(10_000) {
             app.connectors.chatConnectorReads.size == recovered &&
-                compose.onAllNodesWithText(message).fetchSemanticsNodes().isEmpty()
+                compose.onAllNodesWithText(refreshError).fetchSemanticsNodes().isEmpty()
         }
         compose.onNodeWithTag(calendarTag).assertIsDisplayed()
         assertEquals(5, app.connectors.chatConnectorReads.count { it == overviewRead })
@@ -463,15 +560,14 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
                         LiveRegionMode.Polite,
                     ),
                 )
-            val footer = compose.onNodeWithTag("chat-connector-manage")
+            val footer = compose.onNodeWithTag(manageTag)
             val before = footer.getUnclippedBoundsInRoot()
 
             app.connectors.failChatOverview = true
             compose.runOnIdle { connectorOptions().invalidate("slack") }
-            val message = "Couldn’t refresh. Showing the last loaded connectors."
-            waitText(message)
+            waitText(refreshError)
             val layouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(message).assertIsDisplayed().performSemanticsAction(
+            compose.onNodeWithText(refreshError).assertIsDisplayed().performSemanticsAction(
                 SemanticsActions.GetTextLayoutResult,
             ) {
                 assertTrue(it(layouts))
@@ -497,8 +593,8 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         compose.onNodeWithTag("connector-sheet").performTouchInput {
             swipeUp(startY = height * 0.8f, endY = height * 0.2f)
         }
-        compose.onNodeWithTag("chat-connector-service-slack").assertIsDisplayed()
-        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+        compose.onNodeWithTag(slackTag).assertIsDisplayed()
+        compose.onNodeWithTag(manageTag).assertIsDisplayed()
         assertEquals(before, back.assertIsDisplayed().getUnclippedBoundsInRoot())
         back.performClick()
         waitTag("chat-options-connectors")
@@ -507,26 +603,18 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
     @Test
     fun switchingChatsSharesPendingReadsAndReusesFreshServiceData() {
         openNewChat()
-        val overview = "/api/connector-account-access" to null
-        val held = CountDownLatch(1)
-        app.connectors.overviewReplyGate = held
-        try {
+        withGate({ app.connectors.overviewReplyGate = it }) {
             openOverview(waitForRows = false)
-            compose.waitUntil(10_000) { app.connectors.chatConnectorReads.contains(overview) }
-            inSheet(hasContentDescription("Back")).performClick()
-            dismissParentOptions()
-            compose.onNodeWithContentDescription("Back").performClick()
-            waitText("Personal chat")
-            compose.onNodeWithText("Personal chat").performClick()
-            waitForComposer()
+            compose.waitUntil(10_000) { app.connectors.chatConnectorReads.contains(overviewRead) }
+            closeOverview()
+            clickBack()
+            openPersonalChat()
             openOverview(waitForRows = false)
-            assertEquals(listOf(overview), app.connectors.chatConnectorReads.toList())
-        } finally {
-            held.countDown()
+            assertEquals(listOf(overviewRead), app.connectors.chatConnectorReads.toList())
         }
         waitTag(calendarTag)
-        assertEquals(listOf(overview), app.connectors.chatConnectorReads.toList())
-        compose.onNodeWithTag("chat-connector-service-slack").assertExists()
+        assertEquals(listOf(overviewRead), app.connectors.chatConnectorReads.toList())
+        compose.onNodeWithTag(slackTag).assertExists()
         val row = compose.onNodeWithTag(calendarTag).getUnclippedBoundsInRoot()
         assertTrue(row.bottom - row.top >= 72.dp)
         compose.onNodeWithText("1 saved account").assertIsDisplayed()
@@ -534,27 +622,22 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         val title = compose.onNodeWithText("Google Calendar", useUnmergedTree = true)
         val count = compose.onNodeWithText("2 saved accounts", useUnmergedTree = true)
         assertTrue(title.getUnclippedBoundsInRoot().bottom <= count.getUnclippedBoundsInRoot().top)
-        inSheet(hasContentDescription("Back")).performClick()
-        dismissParentOptions()
+        closeOverview()
         openOverview()
-        compose.onNodeWithTag("chat-connector-service-slack").assertIsDisplayed()
+        compose.onNodeWithTag(slackTag).assertIsDisplayed()
         val accounts = "/api/connector-accounts/connections" to CONNECTOR_CALENDAR
-        val pendingAccounts = CountDownLatch(1)
-        app.connectors.accountsReplyGate = pendingAccounts
-        try {
+        withGate({ app.connectors.accountsReplyGate = it }) {
             compose.onNodeWithTag(calendarTag).performClick()
             compose.waitUntil(10_000) { accounts in app.connectors.chatConnectorReads }
             closeOptions()
-            compose.onNodeWithContentDescription("Back").performClick()
+            clickBack()
             openNewChat()
             openOverview()
             compose.onNodeWithTag(calendarTag).performClick()
-        } finally {
-            pendingAccounts.countDown()
         }
         waitPolicy(primaryPolicy)
         assertEquals(calendarReads, app.connectors.chatConnectorReads.toList())
-        inSheet(hasContentDescription("Back")).performClick()
+        clickSheetBack()
         waitTag(calendarTag)
         waitText("1 account available · Accounts need attention")
         compose.onNodeWithTag(calendarTag).assertIsFocused().performClick()
@@ -563,7 +646,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
 
         compose.runOnIdle { ShadowSystemClock.simulateDeepSleep(Duration.ofMinutes(10)) }
         compose.onNode(primaryPolicy).assertIsDisplayed()
-        inSheet(hasContentDescription("Back")).performClick()
+        clickSheetBack()
         waitTag(calendarTag)
         compose.onNodeWithTag(calendarTag).performClick()
         compose.waitUntil(10_000) {
@@ -577,10 +660,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         app.connectors.denyPolicyReads = true
         openNewChat()
         openOverview()
-        assertEquals(
-            listOf("/api/connector-account-access" to null),
-            app.connectors.chatConnectorReads.toList(),
-        )
+        assertEquals(listOf(overviewRead), app.connectors.chatConnectorReads.toList())
         compose.onNodeWithTag(calendarTag).performClick()
         waitTag(repairTag)
         waitText("Couldn’t load access policies.")
@@ -597,7 +677,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         openNewChat()
         openPicker()
         closeOptions()
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
         compose.onNodeWithContentDescription("Switch workspace", substring = true).performClick()
         compose.onNodeWithText("Workspace B").performClick()
         compose.waitUntilAtLeastOneExists(
@@ -606,14 +686,10 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         )
 
         app.connectors.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-        val read = CountDownLatch(1)
-        app.connectors.overviewReplyGate = read
-        try {
+        withGate({ app.connectors.overviewReplyGate = it }) {
             openNewChat()
             openOverview(waitForRows = false)
             compose.onNodeWithTag(calendarTag).assertDoesNotExist()
-        } finally {
-            read.countDown()
         }
         waitTag(calendarTag)
         compose.onNodeWithTag(calendarTag).performClick()
@@ -628,21 +704,14 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
     @Test
     fun unhealthyRowOpensTheExactAccountAndRetainsTheDraftAndCursor() {
         openNewChat()
-        val input = compose.onNodeWithTag("message_input")
-        input.performClick().assertIsFocused()
-        input.performTextReplacement("Review the release calendar")
-        input.performTextInputSelection(TextRange(11))
+        typeDraft("Review the release calendar", cursor = 11)
         openPicker()
         compose.onNodeWithTag(repairTag).performClick()
         waitText("Update permissions")
         inSheet(hasText("team@example.com")).assertExists()
 
         backToComposer()
-        input.assertTextContains("Review the release calendar").assertIsFocused()
-        assertEquals(
-            TextRange(11),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertDraftFocused("Review the release calendar", cursor = 11)
         assertTrue(app.chats.inputs.isEmpty())
     }
 
@@ -650,46 +719,29 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
     fun aPolicyFailureRollsBackWithAPanelSnackbarAndDoesNotLeakToAnotherComposer() {
         openNewChat()
         openPicker()
-        val application = app
-        val deniedPolicy = policyRow("Deny")
-        val error = "Couldn’t confirm the access policy change."
         val repairBefore = compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot()
         val policyBefore = compose.onNode(primaryPolicy).getUnclippedBoundsInRoot()
-        application.connectors.rejectPolicyWrite = 503
-        val save = CountDownLatch(1)
-        application.connectors.policyWriteReplyGate = save
-        try {
-            compose.onNode(primaryPolicy).performClick()
-            compose.onNodeWithText("Deny").performClick()
-            compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
+        app.connectors.rejectPolicyWrite = 503
+        withHeldDenySave {
             // Optimistic update shows Deny immediately with no layout shift or sibling locking.
             compose.onNode(deniedPolicy).assertIsDisplayed().assertIsEnabled()
             compose.onNodeWithTag(repairTag).assertIsEnabled()
             assertEquals(repairBefore, compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot())
-            assertEquals(
-                policyBefore,
-                compose.onNode(deniedPolicy).getUnclippedBoundsInRoot(),
-            )
+            assertEquals(policyBefore, compose.onNode(deniedPolicy).getUnclippedBoundsInRoot())
 
             closeOptions()
             openProjectDraftFromComposer()
             openPicker(deniedPolicy)
-        } finally {
-            save.countDown()
         }
         // Failure in the originating draft rolls back the shared state without leaking a Snackbar
         // into the unrelated Project draft.
-        compose.waitUntilAtLeastOneExists(
-            primaryPolicy and isEnabled(),
-            10_000,
-        )
-        compose.onNodeWithText(error).assertDoesNotExist()
+        compose.waitUntilAtLeastOneExists(primaryPolicy and isEnabled(), 10_000)
+        compose.onNodeWithText(policyError).assertDoesNotExist()
 
         // The phone sheet has room for feedback above it, leaving the restored row visible.
         val repairInProject = compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot()
-        compose.onNode(primaryPolicy).performClick()
-        compose.onNodeWithText("Deny").performClick()
-        val feedback = isPopup() and hasAnyDescendant(hasText(error))
+        selectPolicy("Deny")
+        val feedback = isPopup() and hasAnyDescendant(hasText(policyError))
         compose.waitUntilAtLeastOneExists(feedback, 10_000)
         compose.waitUntilAtLeastOneExists(primaryPolicy and isEnabled(), 10_000)
         val snackbar = compose.onNode(feedback).fetchSemanticsNode()
@@ -701,9 +753,9 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         )
         assertEquals(repairInProject, compose.onNodeWithTag(repairTag).getUnclippedBoundsInRoot())
         closeOptions()
-        compose.onNodeWithText(error).assertDoesNotExist()
+        compose.onNodeWithText(policyError).assertDoesNotExist()
         openPicker()
-        compose.onNodeWithText(error).assertDoesNotExist()
+        compose.onNodeWithText(policyError).assertDoesNotExist()
     }
 
     @Test
@@ -711,71 +763,47 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         app.connectors.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
         openNewChat()
         openPicker()
-        val error = "Couldn’t confirm the access policy change."
         app.connectors.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
-        compose.onNode(primaryPolicy).performClick()
-        compose.onNodeWithText("Deny").performClick()
+        selectPolicy("Deny")
 
-        compose.waitUntilAtLeastOneExists(hasText(error) and hasAnyAncestor(isPopup()), 10_000)
-        waitTag("chat-connector-service-slack")
+        val popupError = hasText(policyError) and hasAnyAncestor(isPopup())
+        compose.waitUntilAtLeastOneExists(popupError, 10_000)
+        waitTag(slackTag)
         compose.onNodeWithTag(calendarTag).assertDoesNotExist()
-        compose.onNode(hasText(error) and hasAnyAncestor(isPopup())).assertIsDisplayed()
-        inSheet(hasContentDescription("Back")).performClick()
-        dismissParentOptions()
-        compose.onNodeWithText(error).assertDoesNotExist()
+        compose.onNode(popupError).assertIsDisplayed()
+        closeOverview()
+        compose.onNodeWithText(policyError).assertDoesNotExist()
     }
 
     @Test
     fun aPolicyFailureAfterClosingThePickerShowsASnackbarOnTheOriginatingDraft() {
         openNewChat()
         openPicker()
-        val application = app
-        val deniedPolicy = policyRow("Deny")
-        val error = "Couldn’t confirm the access policy change."
-        application.connectors.rejectPolicyWrite = 400
-        val save = CountDownLatch(1)
-        application.connectors.policyWriteReplyGate = save
-        try {
-            compose.onNode(primaryPolicy).performClick()
-            compose.onNodeWithText("Deny").performClick()
-            compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
+        app.connectors.rejectPolicyWrite = 400
+        withHeldDenySave {
             compose.onNode(deniedPolicy).assertIsDisplayed()
             closeOptions()
-            compose.onNodeWithText(error).assertDoesNotExist()
-        } finally {
-            save.countDown()
+            compose.onNodeWithText(policyError).assertDoesNotExist()
         }
         compose.waitUntilAtLeastOneExists(
-            hasText(error) and hasAnyAncestor(hasTestTag("conversation_feedback")),
+            hasText(policyError) and hasAnyAncestor(hasTestTag("conversation_feedback")),
             10_000,
         )
         openPicker(primaryPolicy)
-        compose.onNodeWithText(error).assertDoesNotExist()
+        compose.onNodeWithText(policyError).assertDoesNotExist()
     }
 
     @Test
     fun aPolicyFailureAfterClosingThePickerShowsASnackbarOnTheOriginatingChat() {
-        waitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        waitForComposer()
+        openPersonalChat()
         openPicker()
-        val application = app
-        val deniedPolicy = policyRow("Deny")
-        val error = "Couldn’t confirm the access policy change."
-        application.connectors.losePolicyReply = true
-        val save = CountDownLatch(1)
-        application.connectors.policyWriteReplyGate = save
-        try {
-            compose.onNode(primaryPolicy).performClick()
-            compose.onNodeWithText("Deny").performClick()
-            compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
+        app.connectors.losePolicyReply = true
+        withHeldDenySave {
             compose.onNode(deniedPolicy).assertIsDisplayed()
             closeOptions()
-        } finally {
-            save.countDown()
         }
-        waitText(error)
-        compose.onNodeWithText(error).assertIsDisplayed()
+        waitText(policyError)
+        compose.onNodeWithText(policyError).assertIsDisplayed()
     }
 
     @Test
@@ -790,17 +818,12 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
             firstGate.await()
         }
         try {
-            compose.onNode(primaryPolicy).performClick()
-            compose.onNodeWithText("Deny").performClick()
+            selectPolicy("Deny")
             compose.waitUntil(10_000) { firstStarted.count == 0L }
-            val deniedPolicy = policyRow("Deny")
-            compose.onNode(deniedPolicy).assertIsDisplayed().performClick()
-            compose.onNodeWithText("Allow for 1h").performClick()
-            compose
-                .onNode(policyRow("Allowed ·", substring = true))
-                .assertIsDisplayed()
-                .performClick()
-            compose.onNodeWithText("Allow for 24h").performClick()
+            compose.onNode(deniedPolicy).assertIsDisplayed()
+            selectPolicy("Allow for 1h", from = deniedPolicy)
+            compose.onNode(policyRow("Allowed ·", substring = true)).assertIsDisplayed()
+            selectPolicy("Allow for 24h", from = policyRow("Allowed ·", substring = true))
             application.connectors.onPolicyWriteReply = null
         } finally {
             firstGate.countDown()
@@ -824,23 +847,16 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
     fun projectSendProceedsDuringAPolicySaveAndRecoversTheOriginalInput() {
         openNewChat()
         val message = "Summarize the Project calendar"
-        val deniedPolicy = policyRow("Deny")
         val field = compose.onNodeWithTag("message_input")
         field.performTextReplacement(message)
         openPicker()
         val application = app
-        val save = CountDownLatch(1)
-        application.connectors.policyWriteReplyGate = save
-        try {
-            compose.onNode(primaryPolicy).performClick()
-            compose.onNodeWithText("Deny").performClick()
-            compose.waitUntil(10_000) { application.connectors.policyWriteReplyStarted.count == 0L }
+        withHeldDenySave {
             compose.onNode(deniedPolicy).assertIsDisplayed()
-            inSheet(hasContentDescription("Back")).performClick()
+            clickSheetBack()
             waitTag(calendarTag)
-            compose.onNodeWithTag("chat-connector-manage").assertIsEnabled()
-            inSheet(hasContentDescription("Back")).performClick()
-            dismissParentOptions()
+            compose.onNodeWithTag(manageTag).assertIsEnabled()
+            closeOverview()
             openProjectDraftFromComposer()
             field.assertTextContains(message)
             openPicker(deniedPolicy)
@@ -852,8 +868,6 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
             compose.waitUntil(10_000) {
                 compose.runOnIdle { application.chats.inputs.size == 1 }
             }
-        } finally {
-            save.countDown()
         }
         val chat = app.chats.created.single()
         assertEquals(CHAT_PROJECT, chat.getValue("projectId").jsonPrimitive.content)
@@ -880,29 +894,13 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
     @Test
     fun dismissingConnectorsOrServiceAccountClosesDirectlyAndRestoresComposer() {
         openNewChat()
-        val input = compose.onNodeWithTag("message_input")
-        input.performClick().assertIsFocused()
-        input.performTextReplacement("Review the release calendar")
-        input.performTextInputSelection(TextRange(11))
-
-        compose.onNodeWithTag("chat-options-button").performClick()
-        waitTag("chat-options-connectors")
-        val overviewDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-        compose.onNodeWithTag("chat-options-connectors").performClick()
-        waitTag(calendarTag)
-        compose.runOnIdle { assertSame(overviewDialog, ShadowDialog.getLatestDialog()) }
+        val input = typeDraft("Review the release calendar", cursor = 11)
+        openSameDialog()
 
         // Dismiss directly from Connectors overview without reopening Chat options.
-        dismissSheet()
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
-        }
+        dismissConnectorSheet()
         compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
-        input.assertTextContains("Review the release calendar").assertIsFocused()
-        assertEquals(
-            TextRange(11),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertDraftFocused("Review the release calendar", cursor = 11)
 
         // Dismissing when the editor was unfocused restores focus to the + trigger button.
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -914,10 +912,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
             waitTag("chat-options-connectors")
             compose.onNodeWithTag("chat-options-connectors").performClick()
             waitTag(calendarTag)
-            dismissSheet()
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
-            }
+            dismissConnectorSheet()
             add.assertIsFocused()
         } finally {
             instrumentation.resetInTouchMode()
@@ -926,40 +921,16 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         // Dismiss directly from a single service during a pending save, then send immediately.
         input.performClick().assertIsFocused()
         input.performTextInputSelection(TextRange(11))
-        compose.onNodeWithTag("chat-options-button").performClick()
-        waitTag("chat-options-connectors")
-        val accountDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-        compose.onNodeWithTag("chat-options-connectors").performClick()
-        waitTag(calendarTag)
-        compose.runOnIdle { assertSame(accountDialog, ShadowDialog.getLatestDialog()) }
-        compose.onNodeWithTag(calendarTag).performClick()
-        waitPolicy(primaryPolicy)
-        compose.runOnIdle { assertSame(accountDialog, ShadowDialog.getLatestDialog()) }
+        openSameDialog(toAccounts = true)
 
-        val save = CountDownLatch(1)
-        app.connectors.policyWriteReplyGate = save
-        try {
-            compose.onNode(primaryPolicy).performClick()
-            compose.onNodeWithText("Deny").performClick()
-            compose.waitUntil(10_000) { app.connectors.policyWriteReplyStarted.count == 0L }
-            compose.onNode(policyRow("Deny")).assertIsDisplayed()
-            dismissSheet()
-            compose.waitUntil(10_000) {
-                compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
-            }
+        withHeldDenySave {
+            compose.onNode(deniedPolicy).assertIsDisplayed()
+            dismissConnectorSheet()
             compose.onNodeWithTag(calendarTag).assertDoesNotExist()
             compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
-            input.assertTextContains("Review the release calendar").assertIsFocused()
-            assertEquals(
-                TextRange(11),
-                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-            )
+            assertDraftFocused("Review the release calendar", cursor = 11)
             compose.onNodeWithContentDescription("Send").assertIsEnabled().performClick()
-            compose.waitUntil(10_000) {
-                compose.runOnIdle { app.chats.inputs.size == 1 }
-            }
-        } finally {
-            save.countDown()
+            compose.waitUntil(10_000) { compose.runOnIdle { app.chats.inputs.size == 1 } }
         }
         waitText("New conversation")
     }
@@ -968,20 +939,8 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideCenteredConnectorDialogSeparatesOutsideDismissFromStepwiseBackInSameWindow() {
         waitForComposer()
-        val input = compose.onNodeWithTag("message_input")
-        input.performClick().assertIsFocused()
-        input.performTextReplacement("Wide draft")
-        input.performTextInputSelection(TextRange(4))
-
-        compose.onNodeWithTag("chat-options-button").performClick()
-        waitTag("chat-options-connectors")
-        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-        compose.onNodeWithTag("chat-options-connectors").performClick()
-        waitTag(calendarTag)
-        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-        compose.onNodeWithTag(calendarTag).performClick()
-        waitPolicy(primaryPolicy)
-        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+        typeDraft("Wide draft", cursor = 4)
+        val dialog = openSameDialog(toAccounts = true)
 
         val back = (dialog as ComponentDialog).onBackPressedDispatcher
         val headerBack =
@@ -1023,16 +982,10 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
                 }
             }
         }
-        compose.waitUntil(10_000) {
-            compose.onAllNodesWithTag("connector-sheet").fetchSemanticsNodes().isEmpty()
-        }
+        waitTagGone("connector-sheet")
         compose.onNodeWithTag(calendarTag).assertDoesNotExist()
         compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
-        input.assertTextContains("Wide draft").assertIsFocused()
-        assertEquals(
-            TextRange(4),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertDraftFocused("Wide draft", cursor = 4)
     }
 
     @Test
@@ -1062,17 +1015,13 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         waitTag(calendarTag)
         val accountHeading = compose.onNodeWithText("工作日历", useUnmergedTree = true)
         val repairRow = compose.onNodeWithTag(repairTag)
-        val policyReply = CountDownLatch(1)
-        app.connectors.policyReadReplyGate = policyReply
         val repairOffset =
-            try {
+            withGate({ app.connectors.policyReadReplyGate = it }) {
                 compose.onNodeWithTag(calendarTag).performClick()
                 compose.waitUntil(10_000) { app.connectors.policyReadReplyStarted.count == 0L }
                 waitTag(repairTag)
                 repairRow.getUnclippedBoundsInRoot().top -
                     accountHeading.getUnclippedBoundsInRoot().top
-            } finally {
-                policyReply.countDown()
             }
         waitPolicy(primaryPolicy)
 
@@ -1100,9 +1049,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
     @Test
     fun manageConnectorsOpensHubConnectorsUnfocusedAndReturnsToChatOptions() {
         openNewChat()
-        openOverview()
-        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed().performClick()
-        waitTag("connector_filter")
+        openManageConnectors()
         compose.onNodeWithTag("search_type_Connectors").assertIsSelected()
         compose.onNodeWithTag("chat_search_query").assertIsNotFocused()
         waitText("Google Calendar")
@@ -1117,14 +1064,14 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         waitText("View connections")
         compose.onNodeWithText("View connections").performScrollTo().performClick()
         waitTag("connector-detail")
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
         waitText("View connections")
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
         waitText("Release review")
 
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
         waitTag(calendarTag)
-        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+        compose.onNodeWithTag(manageTag).assertIsDisplayed()
     }
 
     @Test
@@ -1133,9 +1080,7 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         // dismiss New chat's Chat Options when returning, while preserving the searched tab/query.
         waitText("Personal chat")
         openNewChat()
-        openOverview()
-        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed().performClick()
-        waitTag("connector_filter")
+        openManageConnectors()
 
         compose.onNodeWithTag("search_type_Chats").performClick()
         compose.onNodeWithTag("chat_search_query").performClick().performTextInput("Personal")
@@ -1143,23 +1088,19 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         compose.onNodeWithText("Personal chat").assertIsDisplayed().performClick()
         waitForComposer()
         compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
         waitTag("chat_search_query")
         compose.onNodeWithTag("search_type_Chats").assertIsSelected()
         compose.onNodeWithTag("chat_search_query").assertTextContains("Personal")
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
         openNewChat()
         compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
 
         // Starting a workflow creation draft from an existing chat -> Manage connectors ->
         // Workflows must dismiss that originating chat's Chat Options when returning via Back.
-        waitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        waitForComposer()
-        openOverview()
-        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed().performClick()
-        waitTag("connector_filter")
+        openPersonalChat()
+        openManageConnectors()
         compose.onNodeWithTag("search_type_Workflows").performScrollTo().performClick()
         waitTag("workflow_create")
         compose.onNodeWithTag("workflow_create").assertIsEnabled().performClick()
@@ -1170,10 +1111,10 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
             .assertTextContains(
                 "${compose.activity.getString(R.string.workflow_creation_prompt)}\n\n",
             )
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
         waitTag("workflow_create")
         compose.onNodeWithTag("search_type_Workflows").assertIsSelected()
-        compose.onNodeWithContentDescription("Back").performClick()
+        clickBack()
         waitForComposer()
         compose.onNodeWithText("Personal chat").assertIsDisplayed()
         compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
@@ -1192,7 +1133,7 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         openNewChat()
         val draft = compose.onNodeWithTag("message_input")
         draft.performTextInput("Keep this draft")
-        openContextualConnectors()
+        openManageConnectors()
         val search = compose.onNodeWithTag("chat_search_query")
         val bounds = search.getUnclippedBoundsInRoot()
         val back = PredictiveBackGesture(compose)
@@ -1203,16 +1144,15 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         back.assertSlides(search)
         back.commit()
         waitTag("connector-sheet")
-        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+        compose.onNodeWithTag(manageTag).assertIsDisplayed()
         dismissSheet()
         draft.assertTextContains("Keep this draft")
     }
 
     @Test
     fun connectorDetailAndContextualHubBackRetainTheDirectoryAndReturnToTheChat() {
-        waitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        openContextualConnectors()
+        openPersonalChat(waitComposer = false)
+        openManageConnectors()
         val query = compose.onNodeWithTag("chat_search_query")
         val filter = compose.onNodeWithTag("connector_filter")
         val calendar = compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR")
@@ -1249,7 +1189,7 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         back.assertSlides(compose.onNodeWithTag("chat_search"))
         back.commit()
         waitTag(calendarTag)
-        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+        compose.onNodeWithTag(manageTag).assertIsDisplayed()
         dismissSheet()
         compose.onNodeWithText("Personal chat").assertIsDisplayed()
     }
@@ -1257,9 +1197,8 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideContextualDirectoryKeepsTheTwoPanesStationaryDuringBack() {
-        waitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        openContextualConnectors()
+        openPersonalChat(waitComposer = false)
+        openManageConnectors()
         val detailPrompt = "Select a connector to see details"
         waitText(detailPrompt)
         val searchPane = compose.onNodeWithTag("chat_search")
@@ -1272,7 +1211,7 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         assertEquals(detailBounds, detail.getUnclippedBoundsInRoot())
         back.commit()
         waitTag(calendarTag)
-        compose.onNodeWithTag("chat-connector-manage").assertIsDisplayed()
+        compose.onNodeWithTag(manageTag).assertIsDisplayed()
     }
 
     @Test
@@ -1283,15 +1222,12 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         waitText("Update permissions")
         inSheet(hasText("team@example.com")).assertExists()
 
-        compose.mainClock.autoAdvance = false
-        try {
-            inSheet(hasContentDescription("Back")).performClick()
+        manualClock {
+            clickSheetBack()
             compose.mainClock.advanceTimeBy(48)
             compose.onNodeWithText("Update permissions").assertDoesNotExist()
             compose.onNodeWithTag(repairTag).assertExists()
             compose.mainClock.advanceTimeBy(250)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         compose.onNodeWithTag("connector-detail").assertDoesNotExist()
         waitTag(repairTag)
@@ -1299,32 +1235,22 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
 
     @Test
     fun phoneHubConnectorKeepsDetailVisibleWhileExiting() {
-        waitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        openContextualConnectors()
+        openPersonalChat(waitComposer = false)
+        openManageConnectors()
         val calendar = compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR")
         waitTag("connector-$CONNECTOR_CALENDAR")
         calendar.performClick()
         waitTag("connector-detail")
         waitText("team@example.com")
 
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.onNodeWithContentDescription("Back").performClick()
+        manualClock {
+            clickBack()
             compose.mainClock.advanceTimeBy(80)
             compose.onNodeWithTag("connector-detail", useUnmergedTree = true).assertExists()
             compose.onNodeWithText("team@example.com", useUnmergedTree = true).assertExists()
             compose.mainClock.advanceTimeBy(250)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         compose.onNodeWithTag("connector-detail").assertDoesNotExist()
         waitTag("connector-$CONNECTOR_CALENDAR")
-    }
-
-    private fun openContextualConnectors() {
-        openOverview()
-        compose.onNodeWithTag("chat-connector-manage").performClick()
-        waitTag("connector_filter")
     }
 }

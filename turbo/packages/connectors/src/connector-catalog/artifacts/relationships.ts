@@ -7,11 +7,8 @@ import {
   type FirewallConfig,
 } from "../../firewall-types";
 
-import type {
-  ConnectorCatalogArtifact,
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "./artifacts";
+import type { CatalogEntry, CatalogValidationView } from "../entry-columns";
+import type { HttpFirewall, ConnectorCatalogAuthMethod } from "./artifacts";
 import {
   firewallAuthInjectsCredentials,
   firewallBaseVariableNames,
@@ -32,7 +29,11 @@ import {
   AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME,
   automaticMcpRuntimeFirewallAuthKind,
 } from "./mcp-auth";
-import { mcpEndpointFirewallBase } from "./mcp-endpoint";
+import {
+  mcpEndpointFirewallBase,
+  onlyServiceRoutes,
+  serviceResource,
+} from "./mcp-endpoint";
 
 const MODEL_PROVIDER_FIREWALL_PREFIX = "model-provider:";
 
@@ -122,7 +123,7 @@ function sourceGrant(method: ConnectorCatalogAuthMethod): ConnectorGrantSource {
   }
 }
 
-function validateConnectorSemantics(artifact: ConnectorCatalogArtifact): void {
+function validateConnectorSemantics(artifact: CatalogValidationView): void {
   const catalogSource = catalogSourceSchema.parse({
     catalogVersion: artifact.catalogVersion,
     categoryMetadata: artifact.categoryMetadata,
@@ -158,7 +159,6 @@ function validateConnectorSemantics(artifact: ConnectorCatalogArtifact): void {
       category: connector.category,
       generation: connector.generation,
       tags: connector.tags,
-      ...(connector.mcp === undefined ? {} : { mcp: connector.mcp }),
       authMethods: connector.authMethods.map((method) => {
         return {
           id: method.id,
@@ -175,6 +175,7 @@ function validateConnectorSemantics(artifact: ConnectorCatalogArtifact): void {
     });
     validateConnectorSourceSemantics({
       connectorSlug: connector.slug,
+      hasMcp: connector.mcp !== undefined || connector.firewall.kind === "mcp",
       source,
     });
 
@@ -228,18 +229,18 @@ function validateConnectorSemantics(artifact: ConnectorCatalogArtifact): void {
 }
 
 export function connectorCatalogFirewallConfig(
-  connector: Pick<ConnectorCatalogArtifactConnector, "slug" | "firewall">,
+  connector: Pick<CatalogEntry, "slug" | "firewall">,
 ): FirewallConfig | null {
-  return connector.firewall.kind === "none"
-    ? null
-    : {
-        name: connector.slug,
-        ...connector.firewall.config,
-      };
+  const http =
+    connector.firewall.kind === "mcp"
+      ? connector.firewall.http
+      : connector.firewall;
+  if (!http || http.kind === "none") return null;
+  return { name: connector.slug, ...http.config };
 }
 
 function validateFirewallBindings(args: {
-  readonly connector: ConnectorCatalogArtifactConnector;
+  readonly connector: CatalogEntry;
   readonly firewall: FirewallConfig;
 }): void {
   const knownEnvironmentNames = new Set<string>();
@@ -382,70 +383,123 @@ export function deriveConnectorCatalogFirewallRouting(
   };
 }
 
-function validateGenericMcpFirewall(
-  firewall: Extract<
-    ConnectorCatalogArtifactConnector["firewall"],
-    { kind: "generated" }
-  >,
+function validateServiceRoute(
   api: FirewallConfig["apis"][number],
-  allowAutomaticAuth: boolean,
-): void {
-  const authKind = automaticMcpRuntimeFirewallAuthKind(api.auth);
-  const authIsAllowed =
-    authKind === "none" || (allowAutomaticAuth && authKind === "oauth");
+  generic: boolean,
+  automatic: boolean,
+) {
+  const kind = automaticMcpRuntimeFirewallAuthKind(api.auth);
   if (
-    !authIsAllowed ||
-    (api.permissions?.length ?? 0) !== 0 ||
-    Object.keys(firewall.config.placeholders ?? {}).length !== 0 ||
-    firewall.categories !== null ||
-    firewall.defaultAllowed !== null ||
-    firewall.defaultUnknownPolicy !== "allow"
+    api.auth.base !== undefined ||
+    api.hostPolicy !== undefined ||
+    (generic &&
+      ((kind !== "none" && !(automatic && kind === "oauth")) ||
+        (api.permissions?.length ?? 0) > 0))
   ) {
     throw new ConnectorCatalogRelationshipError(
       "mcp-firewall-contract",
-      "MCP firewall auth must be empty or use the Automatic runtime OAuth bearer token with service-level transport access",
+      "Invalid MCP service authentication or endpoint",
+    );
+  }
+}
+
+function validateServiceDefaults(
+  http: HttpFirewall,
+  count: number,
+  generic: boolean,
+) {
+  if (
+    http.config.apis.length !== count ||
+    (generic &&
+      (Object.keys(http.config.placeholders ?? {}).length !== 0 ||
+        http.categories !== null ||
+        http.defaultAllowed !== null ||
+        http.defaultUnknownPolicy !== "allow"))
+  ) {
+    throw new ConnectorCatalogRelationshipError(
+      "mcp-firewall-contract",
+      "Invalid MCP service defaults",
     );
   }
 }
 
 function validateMcpFirewall(
-  connector: ConnectorCatalogArtifactConnector,
+  connector: CatalogEntry,
+  http: HttpFirewall | undefined,
 ): void {
-  if (connector.mcp === undefined) {
-    return;
+  if (!connector.mcp) return;
+  const services = connector.mcp.servers;
+  const automatic = connector.authMethods.some((method) => {
+    return method.grant.kind === "automatic";
+  });
+  const generic =
+    automatic ||
+    connector.authMethods.some((method) => {
+      return method.grant.kind === "none";
+    });
+  if (!http) {
+    throw new ConnectorCatalogRelationshipError(
+      "mcp-firewall-contract",
+      "Missing service network routes",
+    );
   }
-  const api =
-    connector.firewall.kind === "generated"
-      ? connector.firewall.config.apis[0]
-      : undefined;
+  if (onlyServiceRoutes(connector.mcp)) {
+    validateServiceDefaults(http, services.length, generic);
+  }
+  // A service endpoint has one query-free network route. Resolve all
+  // endpoints in one pass, including in large mixed catalogs.
+  const bases = new Set(
+    services.map(({ endpoint }) => {
+      return mcpEndpointFirewallBase(endpoint);
+    }),
+  );
+  const routes = http.config.apis.filter((api) => {
+    return bases.has(api.base);
+  });
   if (
-    connector.firewall.kind !== "generated" ||
-    connector.firewall.config.apis.length !== 1 ||
-    api === undefined ||
-    api.base !== mcpEndpointFirewallBase(connector.mcp.endpoint) ||
-    api.auth.base !== undefined ||
-    api.hostPolicy !== undefined
+    routes.length !== services.length ||
+    bases.size !== services.length ||
+    new Set(
+      routes.map(({ base }) => {
+        return base;
+      }),
+    ).size !== bases.size
   ) {
     throw new ConnectorCatalogRelationshipError(
       "mcp-firewall-contract",
-      "MCP firewall must target exactly its fixed endpoint",
+      "MCP service needs a unique fixed network route",
     );
   }
-  const hasAutomaticAuth = connector.authMethods.some((method) => {
-    return method.grant.kind === "automatic";
-  });
-  const hasNoAuth = connector.authMethods.some((method) => {
-    return method.grant.kind === "none";
-  });
-  if (hasAutomaticAuth || hasNoAuth) {
-    validateGenericMcpFirewall(connector.firewall, api, hasAutomaticAuth);
+  for (const api of routes) {
+    validateServiceRoute(api, generic, automatic);
+  }
+  if (
+    automatic &&
+    (!serviceResource(connector.mcp) ||
+      http.config.apis.some((api) => {
+        return (
+          !bases.has(api.base) &&
+          firewallTemplateReferences(api.auth).secrets.has(
+            AUTOMATIC_MCP_RUNTIME_ACCESS_TOKEN_SECRET_NAME,
+          )
+        );
+      }))
+  ) {
+    throw new ConnectorCatalogRelationshipError(
+      "mcp-firewall-contract",
+      "Automatic OAuth requires one identifiable MCP resource for the account",
+    );
   }
 }
 
-function validateFirewallSemantics(artifact: ConnectorCatalogArtifact): void {
+function validateFirewallSemantics(artifact: CatalogValidationView): void {
   for (const connector of artifact.connectors) {
-    validateMcpFirewall(connector);
-    if (connector.firewall.kind === "none") {
+    const http =
+      connector.firewall.kind === "mcp"
+        ? connector.firewall.http
+        : connector.firewall;
+    validateMcpFirewall(connector, http?.kind === "none" ? undefined : http);
+    if (!http || http.kind === "none") {
       continue;
     }
     const firewall = connectorCatalogFirewallConfig(connector);
@@ -457,9 +511,9 @@ function validateFirewallSemantics(artifact: ConnectorCatalogArtifact): void {
     }
     validateFirewallGeneratorResult({
       firewall,
-      categories: connector.firewall.categories,
-      defaultAllowed: connector.firewall.defaultAllowed,
-      defaultUnknownPolicy: connector.firewall.defaultUnknownPolicy,
+      categories: http.categories,
+      defaultAllowed: http.defaultAllowed,
+      defaultUnknownPolicy: http.defaultUnknownPolicy,
     });
     validateFirewallBindings({ connector, firewall });
     validateBaseUrlTemplates(connector.slug, firewall);
@@ -478,7 +532,7 @@ function validateFirewallSemantics(artifact: ConnectorCatalogArtifact): void {
 }
 
 export function validateConnectorCatalogArtifact(
-  artifact: ConnectorCatalogArtifact,
+  artifact: CatalogValidationView,
 ): void {
   validateConnectorSemantics(artifact);
   validateFirewallSemantics(artifact);

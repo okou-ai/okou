@@ -4,7 +4,7 @@ import {
   type OrgCustomConnectorOAuthProviderAdapter,
 } from "@okouai/db/schema/org-custom-connector-oauth-config";
 import { and, eq } from "drizzle-orm";
-import type { ConnectorCatalogArtifact } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogView } from "./connector-catalog-view";
 
 import type { CustomConnectorPermissionBundle } from "./custom-connector-permission-bundle.service";
 import { effectiveCustomConnectorPermissionBundleRef } from "./feishu-custom-connector-permissions";
@@ -24,7 +24,7 @@ type CustomConnectorWakeupRow = Pick<
 };
 
 export function customCatalogWakeupReadPlan(
-  artifact: ConnectorCatalogArtifact,
+  artifact: ConnectorCatalogView["artifact"],
 ) {
   return {
     catalog: createAcceptedConnectorServerFirewallCatalogFromConnectors({

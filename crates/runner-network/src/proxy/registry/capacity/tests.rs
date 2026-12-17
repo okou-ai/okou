@@ -13,6 +13,23 @@ fn assert_matches_serialized_transition(policy: &NetworkPolicy) {
 }
 
 #[test]
+fn fail_closed_drops_all_mcp_tool_grants() {
+    let policy = NetworkPolicy {
+        mcp_tools: [("https://example.test/mcp".into(), vec!["read".into()])].into(),
+        allow: vec!["http".into()],
+        deny: vec![],
+        ask: vec![],
+        unknown_policy: "allow".into(),
+    };
+    assert_matches_serialized_transition(&policy);
+    assert!(
+        super::super::fail_closed_policy(&policy)
+            .mcp_tools
+            .is_empty()
+    );
+}
+
+#[test]
 fn capacity_matches_actual_fail_closed_bytes_for_string_and_duplicate_boundaries() {
     let atoms = ["", "read", "\"", "\\", "\n", "\u{0}", "雪", "😀"];
     let mut lists = vec![Vec::new()];
@@ -25,6 +42,7 @@ fn capacity_matches_actual_fail_closed_bytes_for_string_and_duplicate_boundaries
             for ask in &lists {
                 for unknown_policy in ["allow", "deny", "ask", "", "x", "\"", "\n", "雪"] {
                     assert_matches_serialized_transition(&NetworkPolicy {
+                        mcp_tools: Default::default(),
                         allow: allow.clone(),
                         deny: deny.clone(),
                         ask: ask.clone(),
@@ -47,6 +65,7 @@ fn capacity_preserves_mixed_array_growth_and_long_policy_strings() {
                 ask.push("permission.17".into());
             }
             assert_matches_serialized_transition(&NetworkPolicy {
+                mcp_tools: Default::default(),
                 allow,
                 deny,
                 ask,

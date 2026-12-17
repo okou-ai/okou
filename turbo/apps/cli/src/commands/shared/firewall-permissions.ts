@@ -14,7 +14,7 @@ export interface ConnectorPermissionInfo {
   readonly hasPolicyEntry: boolean;
   readonly permissions: readonly ConnectorCatalogPermissionDetail["permissions"][number][];
   readonly policies: Readonly<Record<string, FirewallPolicyValue>> | null;
-  readonly unknownPolicy: FirewallPolicyValue;
+  readonly unknownPolicy: FirewallPolicyValue | null;
 }
 
 type PermissionMetadataBySlug = Map<
@@ -64,7 +64,10 @@ function connectorPermissionInfo(args: {
     hasPolicyEntry: connectorPolicy !== undefined,
     permissions: args.metadata.permissions,
     policies,
-    unknownPolicy: connectorPolicy?.unknownPolicy ?? "allow",
+    unknownPolicy:
+      args.metadata.supportsUnknownEndpoints === false
+        ? null
+        : (connectorPolicy?.unknownPolicy ?? "allow"),
   };
 }
 

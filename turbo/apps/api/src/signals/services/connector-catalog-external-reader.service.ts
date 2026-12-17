@@ -1,3 +1,7 @@
+import {
+  serviceResource,
+  onlyServiceRoutes,
+} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { BuiltinConnectorSearchItem } from "@okouai/api-contracts/contracts/connectors";
 import {
@@ -24,21 +28,21 @@ import { command } from "ccstate";
 
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
-import type {
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogAuthMethod } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   compactConnectorCatalogDefaultPolicy,
+  readCatalogEntry,
   connectorCatalogPermissionSummary,
+  type CatalogEntry,
+  type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
+import { withToolPermissions } from "./connector-tool-policy";
 import {
   acceptedCatalogIdentityReadPlan,
   acceptedCatalogEntriesReadPlan,
-  materializeConnectorCatalogDisplayRow,
-  materializeConnectorCatalogSearchRow,
-  materializeConnectorCatalogRuntimeMetadataRow,
+  readCatalogMetadata,
   type ConnectorCatalogDisplayConnector,
+  type ConnectorCatalogResolutionConnector,
   type ConnectorCatalogSearchConnector,
 } from "./connector-catalog-columns";
 import { isConnectorCatalogIconKey } from "@okouai/connectors/connector-catalog/artifacts/icon";
@@ -73,18 +77,17 @@ export type AcceptedConnectorCatalogSnapshot = ConnectorCatalogRuntimeView;
  * immutable entries; catalog-wide reads build it from the accepted snapshot.
  */
 type CompatibleCatalogConnector = Pick<
-  ConnectorCatalogArtifactConnector,
+  CatalogEntry,
   "slug" | "authMethods" | "mcp"
 >;
 
 type CatalogPermissionConnector = Pick<
-  ConnectorCatalogArtifactConnector,
-  "slug" | "authMethods" | "mcp" | "label" | "icon" | "firewall"
->;
+  CatalogEntry,
+  "slug" | "authMethods" | "mcp" | "label" | "icon"
+> & { readonly firewall: CatalogFirewall };
 
 export interface ConnectorCatalogSlugSource<
-  Connector extends CompatibleCatalogConnector =
-    ConnectorCatalogArtifactConnector,
+  Connector extends CompatibleCatalogConnector = CatalogEntry,
 > {
   readonly connectors: readonly Connector[];
   readonly filteredMethodKeys: ReadonlySet<string>;
@@ -299,7 +302,7 @@ export const loadAcceptedDisplayConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(materializeConnectorCatalogDisplayRow),
+      connectors: rows.map(readCatalogMetadata),
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -340,7 +343,7 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(materializeConnectorCatalogSearchRow),
+      connectors: rows.map(readCatalogMetadata),
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -374,7 +377,9 @@ export const loadAcceptedConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(materializeConnectorCatalogRuntimeMetadataRow),
+      connectors: rows.map((row) => {
+        return readCatalogEntry(row);
+      }),
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -440,7 +445,7 @@ function effectiveConnectors<
 }
 
 export function iconForCatalog(
-  connector: Pick<ConnectorCatalogArtifactConnector, "icon">,
+  connector: Pick<CatalogEntry, "icon">,
 ): PublicConnectorCatalogIcon {
   const key = connector.icon.key;
   if (!isConnectorCatalogIconKey(key)) {
@@ -513,6 +518,8 @@ function connectorCatalogItem(
     popularityIndex,
     effective.connector.slug,
   );
+  const { hasToolPolicy: _hasToolPolicy, ...permissionSummary } =
+    effective.connector.permissionSummary;
   return {
     slug: effective.connector.slug,
     label: effective.connector.label,
@@ -522,11 +529,9 @@ function connectorCatalogItem(
     ...(rank === Number.MAX_SAFE_INTEGER ? {} : { popularityRank: rank }),
     generation: [...effective.connector.generation],
     tags: [...effective.connector.tags],
-    ...(effective.connector.mcp === undefined
-      ? {}
-      : { mcp: { ...effective.connector.mcp } }),
+    mcp: serviceResource(effective.connector.mcp),
     authMethods: effective.authMethods.map(authMethodSummaryForCatalog),
-    permissionSummary: effective.connector.permissionSummary,
+    permissionSummary,
   };
 }
 
@@ -541,7 +546,7 @@ function connectorCatalogDetail(
 }
 
 export function getConnectorCatalogResolutionDetail(
-  connector: Omit<ConnectorCatalogArtifactConnector, "skill">,
+  connector: ConnectorCatalogResolutionConnector,
 ): PublicConnectorCatalogDetail {
   return connectorCatalogDetail({
     connector: {
@@ -899,7 +904,9 @@ function connectorCatalogStatusResponse(
 }
 
 export function publicConnectorCatalogPermissionDetailFromSource(
-  args: ExternalCatalogConnectorReadArgs<CatalogPermissionConnector>,
+  args: ExternalCatalogConnectorReadArgs<CatalogPermissionConnector> & {
+    readonly grantsByName: readonly { name: string }[];
+  },
 ): PublicConnectorCatalogPermissionDetail | null {
   const effective = effectiveConnectors(args);
   const entry = effective.find((connector) => {
@@ -907,19 +914,34 @@ export function publicConnectorCatalogPermissionDetailFromSource(
   });
   if (
     !entry ||
-    entry.connector.mcp !== undefined ||
-    entry.connector.firewall.kind === "none"
+    (onlyServiceRoutes(entry.connector.mcp) &&
+      entry.connector.firewall.kind !== "mcp")
   ) {
     return null;
   }
+  const identity = {
+    connectorSlug: entry.connector.slug,
+    label: entry.connector.label,
+    icon: iconForCatalog(entry.connector),
+  };
   const firewall = entry.connector.firewall;
+  if (firewall.kind === "none") {
+    return null;
+  }
+  if (firewall.kind === "mcp") {
+    return withToolPermissions(
+      identity,
+      onlyServiceRoutes(entry.connector.mcp)
+        ? { ...firewall, http: undefined }
+        : firewall,
+      args.grantsByName,
+    );
+  }
   const permissions = deriveConnectorCatalogFirewallPermissions(
     firewall.config.apis,
   );
   return {
-    connectorSlug: entry.connector.slug,
-    label: entry.connector.label,
-    icon: iconForCatalog(entry.connector),
+    ...identity,
     permissionCount: permissions.length,
     permissions: permissions.map((permission) => {
       return { ...permission };
@@ -931,6 +953,6 @@ export function publicConnectorCatalogPermissionDetailFromSource(
             categories: { ...firewall.categories.byPermission },
             displayOrder: [...firewall.categories.displayOrder],
           },
-    defaultPolicy: compactConnectorCatalogDefaultPolicy(entry.connector),
+    defaultPolicy: compactConnectorCatalogDefaultPolicy({ firewall }),
   };
 }

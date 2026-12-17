@@ -11,6 +11,7 @@ async fn registration_decoder_preserves_owned_writer_values() {
     let policies = HashMap::from([(
         "connector".into(),
         NetworkPolicy {
+            mcp_tools: [("https://example.test/mcp".into(), vec!["read".into()])].into(),
             allow: vec!["plain".into(), "".into(), "雪😀".into()],
             deny: vec!["quoted\"\\\n\0".into(), "plain".into()],
             ask: vec!["plain".into()],

@@ -1,7 +1,6 @@
-import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import { servingCatalogCondition } from "./catalog-generation";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
 import { computed } from "ccstate";
-import { eq } from "drizzle-orm";
 
 import { db$ } from "../external/db";
 
@@ -13,11 +12,6 @@ export const acceptedConnectorCatalogRelease$ = computed(async (get) => {
       catalogVersion: connectorCatalog.catalogVersion,
     })
     .from(connectorCatalog)
-    .where(
-      eq(
-        connectorCatalog.schemaVersion,
-        SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-      ),
-    );
+    .where(servingCatalogCondition());
   return catalog ?? null;
 });

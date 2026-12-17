@@ -1856,6 +1856,8 @@
       "declineAnswer": "Decline to answer",
       "defaultTitle": "Action required",
       "loadFailed": "Could not load this request.",
+      "notifyApproval": "Send saved approval to chat",
+      "notifyRefusal": "Send saved refusal to chat",
       "openConversation": "Open conversation",
       "selectPlaceholder": "Select an option",
       "submit": "Submit",

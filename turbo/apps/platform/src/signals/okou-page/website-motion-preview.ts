@@ -1,6 +1,12 @@
 import { command } from "ccstate";
 import { animationFrame, timeout } from "signal-timers";
-import { detach, onRef, onDomEventFn, Reason } from "../utils.ts";
+import {
+  detach,
+  onRef,
+  onDomEventFn,
+  Reason,
+  resetSignalByOwner,
+} from "../utils.ts";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const CLIPS = "video[data-preview-url]";
@@ -112,36 +118,31 @@ export const bindWebsitePreviews$ = onRef(
   }),
 );
 
+const resetPreview$ = resetSignalByOwner<HTMLVideoElement>();
+
 // A presentation clip is the bare scene. Only load it for deliberate hover or
 // keyboard focus, leaving the complete cover visible while browsing the grid.
 export const bindAmbientClip$ = onRef(
-  command((_, video: HTMLVideoElement, signal: AbortSignal) => {
+  command(({ set }, video: HTMLVideoElement, signal: AbortSignal) => {
     const tile = video.closest("button");
     if (!tile) {
       return;
     }
     const reduced = window.matchMedia(REDUCED_MOTION);
-    let revision = 0;
     const stop = () => {
-      revision++;
+      set(resetPreview$, video, signal);
       pause(video);
     };
     const start = () => {
-      const current = ++revision;
       timeout(
         onDomEventFn(() => {
-          if (
-            current !== revision ||
-            reduced.matches ||
-            document.hidden ||
-            !video.dataset.previewUrl
-          ) {
+          if (reduced.matches || document.hidden || !video.dataset.previewUrl) {
             return;
           }
           return playPreview(video, video.dataset.previewUrl);
         }),
         200,
-        { signal },
+        { signal: set(resetPreview$, video, signal) },
       );
     };
     tile.addEventListener(
@@ -166,6 +167,12 @@ export const bindAmbientClip$ = onRef(
     tile.addEventListener("blur", stop, { signal });
     document.addEventListener("visibilitychange", stop, { signal });
     reduced.addEventListener("change", stop, { signal });
-    signal.addEventListener("abort", stop, { once: true });
+    signal.addEventListener(
+      "abort",
+      () => {
+        pause(video);
+      },
+      { once: true },
+    );
   }),
 );

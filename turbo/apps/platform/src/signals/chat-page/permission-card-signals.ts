@@ -5,8 +5,10 @@ import type {
   PlatformConnectorPermissionMetadata,
   PlatformUserPermissionGrant,
 } from "../connector-domain.ts";
-import { firewallPermissionMetadataByConnector } from "../firewall-permission-metadata.ts";
-import { permissionGrantsForConnectors } from "../permission-allow/permission-allow-signals.ts";
+import {
+  permissionGrantsForConnectors,
+  permissionMetadataForApproval,
+} from "../permission-allow/permission-allow-signals.ts";
 import {
   permissionActionResourceKey,
   type PermissionActionDescriptor,
@@ -43,9 +45,7 @@ function createPermissionSignals(
     href: permissionActionResourceKey(descriptor),
     target$: permissionActionTarget(descriptor.owner, descriptor.threadId),
     grants$: permissionGrantsForConnectors([descriptor.connectorSlug]),
-    metadata$: firewallPermissionMetadataByConnector({
-      connectorSlug: descriptor.connectorSlug,
-    }),
+    metadata$: permissionMetadataForApproval(descriptor.connectorSlug),
   };
 }
 

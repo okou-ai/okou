@@ -89,6 +89,9 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
+import type { FirewallMcpRequest } from "@okouai/api-contracts/contracts/webhooks";
+import { admitMcpFirewallRequest$ } from "./connector-mcp-firewall.service";
+import { runnerCredentialsAllowed } from "./connector-tool-route";
 import { connectors } from "@okouai/db/runtime/connector";
 import { secrets as secretsTable } from "@okouai/db/schema/secret";
 import { variables as variablesTable } from "@okouai/db/schema/variable";
@@ -158,7 +161,8 @@ const FREE_DATA_ROUTER_RUN_CREDIT_LIMIT = 1000;
 const REFRESH_TIMEOUT_ERROR_CODE = "oauth_refresh_timeout";
 const ACTIVE_FIREWALL_AUTH_RUN_STATUSES = ["pending", "running"] as const;
 
-interface FirewallAuthBody {
+export interface FirewallAuthBody {
+  readonly mcpRequest?: FirewallMcpRequest;
   readonly networkIntent?: CustomConnectorNetworkIntent;
   readonly authHeaders: Record<string, string>;
   readonly authBase?: string;
@@ -380,6 +384,7 @@ type FirewallAuthMaterialResolution =
 interface ResolveResult {
   readonly status: 200;
   readonly body: {
+    readonly mcpAdmitted?: true;
     readonly headers: Record<string, string>;
     readonly base?: string;
     readonly query?: Record<string, string>;
@@ -2575,6 +2580,26 @@ function hasMissingFirewallVariables(args: {
   });
 }
 
+function matchesBuiltinMcpService(
+  snapshot: ConnectorRuntimeAuthSelection,
+  body: FirewallAuthBody,
+): boolean {
+  const match = body.matchedFirewall;
+  if (!match?.connectorSlug) {
+    return false;
+  }
+  if (!match.base) {
+    return snapshot.serverFirewalls.isMcp(match.connectorSlug);
+  }
+  return (
+    snapshot.connectors
+      .get(match.connectorSlug)
+      ?.services.some(({ endpoint }) => {
+        return mcpEndpointFirewallBase(endpoint) === match.base;
+      }) ?? false
+  );
+}
+
 /** MCP aliases are local to the explicitly matched account, never global Run
  * secret owners. A caller-owned alias or another connector's alias must not
  * override this account's proxy credentials. */
@@ -2590,8 +2615,7 @@ function bindMatchedBuiltinMcpSecrets(args: {
   const connectorSlug = args.body.matchedFirewall?.connectorSlug;
   if (
     connectorSlug === undefined ||
-    !args.connectorCatalogSnapshot.connectors.get(connectorSlug)
-      ?.catalogConnector.mcp
+    !matchesBuiltinMcpService(args.connectorCatalogSnapshot, args.body)
   ) {
     return args.body;
   }
@@ -2670,8 +2694,7 @@ const prepareFirewallConnectorBindings$ = command(
     }
     if (
       matchedConnectorSlug !== undefined &&
-      args.connectorCatalogSnapshot.connectors.get(matchedConnectorSlug)
-        ?.catalogConnector.mcp !== undefined
+      matchesBuiltinMcpService(args.connectorCatalogSnapshot, args.body)
     ) {
       const matchedAccess = connectorAccessBySlug.get(matchedConnectorSlug);
       if (
@@ -2940,6 +2963,7 @@ export const admitPreparedFirewallAuthResponse$ = command(
     { set },
     args: {
       readonly auth: FirewallAuth;
+      readonly body: FirewallAuthBody;
       readonly response: ResolveFirewallAuthResult;
     },
     signal: AbortSignal,
@@ -2963,9 +2987,30 @@ export const admitPreparedFirewallAuthResponse$ = command(
           .for("update")
           .limit(1);
         signal.throwIfAborted();
-        return run && firewallAuthRunIsActive(run.status)
-          ? response
-          : forbiddenTerminalRun();
+        if (!run || !firewallAuthRunIsActive(run.status)) {
+          return forbiddenTerminalRun();
+        }
+        const { mcpRequest, matchedFirewall } = args.body;
+        if (!mcpRequest) {
+          return response;
+        }
+        const allowed = await set(
+          admitMcpFirewallRequest$,
+          args.auth,
+          matchedFirewall,
+          mcpRequest,
+          signal,
+        );
+        if (!allowed) {
+          return firewallAuthError(403, {
+            code: "FORBIDDEN",
+            message: "MCP credential or confirmation is unavailable",
+          });
+        }
+        return {
+          status: 200 as const,
+          body: { ...response.body, mcpAdmitted: true as const },
+        };
       })(),
       (result) => {
         return result.status === 200;
@@ -3838,12 +3883,7 @@ function requestedAutomaticMcpCatalogAuth(args: {
   if (connectorSlug === undefined || matchedBase === undefined) {
     return null;
   }
-  const mcpEndpoint =
-    args.snapshot.connectors.get(connectorSlug)?.catalogConnector.mcp?.endpoint;
-  if (
-    mcpEndpoint === undefined ||
-    matchedBase !== mcpEndpointFirewallBase(mcpEndpoint)
-  ) {
+  if (!matchesBuiltinMcpService(args.snapshot, args.body)) {
     return null;
   }
   const currentCatalogApi = args.snapshot.serverFirewalls
@@ -3921,6 +3961,21 @@ const prepareNonCustomFirewallAuth$ = command(
       readFirewallConnectorCatalog$,
       body,
     );
+    const sources = firewallAuthReferencedConnectorSlugs({
+      body,
+      referencedSecretKeys: args.referenced.secrets,
+    });
+    const admitted = sources.every((slug) => {
+      const match = connectorSlug === slug ? body.matchedFirewall : undefined;
+      // The MCP account and any saved answer are checked at final admission.
+      if (match && body.mcpRequest) {
+        return true;
+      }
+      return runnerCredentialsAllowed(connectorCatalogSnapshot, slug, match);
+    });
+    if (!admitted) {
+      return { ok: false, response: connectorNotConfigured() };
+    }
     const requestedAutomaticMcpAuth = requestedAutomaticMcpCatalogAuth({
       snapshot: connectorCatalogSnapshot,
       body: args.body,
@@ -3930,8 +3985,7 @@ const prepareNonCustomFirewallAuth$ = command(
     // the lease before reading the account so slow resolution cannot extend it.
     const builtinMcpExpiresAt =
       connectorSlug !== undefined &&
-      connectorCatalogSnapshot.connectors.get(connectorSlug)?.catalogConnector
-        .mcp !== undefined
+      matchesBuiltinMcpService(connectorCatalogSnapshot, args.body)
         ? currentSecond() + BUILTIN_MCP_AUTH_LEASE_SECONDS
         : null;
     if (
@@ -4494,6 +4548,12 @@ const prepareFirewallAuthRequest$ = command(
     const db = get(db$);
     const matchedFirewall = body.matchedFirewall;
     const customConnectorId = matchedFirewall?.customConnectorId;
+    const referenced = collectReferencedKeys(
+      body.authHeaders,
+      body.authBase,
+      body.authQuery,
+      body.authAwsSigv4,
+    );
     const [run] = await db
       .select({
         orgId: activeAgentRuns.orgId,
@@ -4509,12 +4569,6 @@ const prepareFirewallAuthRequest$ = command(
       return { ok: false, response: forbiddenTerminalRun() };
     }
     const orgId = run.orgId;
-    const referenced = collectReferencedKeys(
-      body.authHeaders,
-      body.authBase,
-      body.authQuery,
-      body.authAwsSigv4,
-    );
     const rejection = rejectInvalidFirewallAuthRequest(
       run.triggerSource,
       body,

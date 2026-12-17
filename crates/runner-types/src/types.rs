@@ -299,6 +299,13 @@ pub enum CustomConnectorNetworkIntent {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct FirewallApi {
+    /// The host must authorize the JSON-RPC operation before applying credentials.
+    #[serde(
+        default,
+        rename = "mcpEndpoint",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub mcp_endpoint: Option<String>,
     #[serde(
         default,
         rename = "networkIntent",
@@ -345,6 +352,16 @@ impl FirewallApi {
             return Err("base must be non-empty".to_string());
         }
         validate_firewall_base_for_cache(&self.base)?;
+        if let Some(endpoint) = &self.mcp_endpoint
+            && (endpoint.split('?').next() != Some(self.base.as_str())
+                || endpoint.contains('#')
+                || !self.auth.headers.contains_key("Authorization")
+                || self.network_intent.is_some())
+        {
+            return Err(
+                "MCP endpoint requires its own firewall base and Authorization header".to_string(),
+            );
+        }
         self.auth.validate_for_cache()?;
         let allow_aws_predicates = self.auth.aws_sigv4.is_some();
         if let Some(host_policy) = &self.host_policy {
@@ -1531,6 +1548,9 @@ impl FirewallAwsSigv4Auth {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkPolicy {
+    /// Allowed tools per protected endpoint. A missing endpoint grants no tools.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub mcp_tools: std::collections::BTreeMap<String, Vec<String>>,
     /// Permission names granted by the user.
     pub allow: Vec<String>,
     /// Permission names explicitly denied by the admin.
@@ -1680,7 +1700,7 @@ pub enum ConnectorRuntimeSyncState {
     Available {
         network_policy: NetworkPolicy,
         #[serde(default)]
-        firewall: Option<FirewallEntry>,
+        firewall: Option<Box<FirewallEntry>>,
     },
     Unresolved {
         reason: ConnectorRuntimeUnresolvedReason,
