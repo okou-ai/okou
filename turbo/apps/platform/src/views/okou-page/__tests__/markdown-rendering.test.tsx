@@ -86,6 +86,45 @@ test("Markdown keeps ordinary destinations and strips unsupported URLs and event
   expect(screen.getByText("Notes")).not.toHaveAttribute("href");
 });
 
+test("Markdown strips inline styles, arbitrary classes, IDs, rehype-attr comments, and non-markdown tags", async () => {
+  await read(
+    [
+      '<div id="app-root" class="fixed inset-0 z-50" style="position:fixed;inset:0" data-slot="spoof">Notice</div>',
+      "",
+      "Annotated<!--rehype:style=color:red&class=fixed&id=injected-->",
+      "",
+      "<fieldset><legend>Group</legend></fieldset>",
+      "",
+      '<svg><rect width="10" height="10"></rect></svg>',
+      "",
+      "<template><p>Hidden</p></template>",
+      "",
+      '<details open><summary>More</summary><p dir="rtl" lang="ar">Details</p></details>',
+    ].join("\n"),
+  );
+  const notice = await screen.findByText("Notice");
+  const markdown = notice.closest('[data-slot="markdown"]')!;
+  expect(notice).not.toHaveAttribute("id");
+  expect(notice).not.toHaveAttribute("class");
+  expect(notice).not.toHaveAttribute("style");
+  expect(notice).not.toHaveAttribute("data-slot");
+
+  const annotated = screen.getByText("Annotated");
+  expect(annotated).not.toHaveAttribute("style");
+  expect(annotated).not.toHaveAttribute("class");
+  expect(annotated).not.toHaveAttribute("id");
+
+  expect(markdown.querySelector("fieldset, legend, svg, template")).toBeNull();
+  expect(markdown).toHaveTextContent("<fieldset>Group</fieldset>");
+  expect(markdown).toHaveTextContent("<svg>");
+  expect(markdown).toHaveTextContent("<template>");
+
+  const detailsText = screen.getByText("Details");
+  expect(detailsText).toHaveAttribute("dir", "rtl");
+  expect(detailsText).toHaveAttribute("lang", "ar");
+  expect(detailsText.closest("details")).toHaveAttribute("open");
+});
+
 test("markdown-content-002 a completed checklist keeps its formatting and comparison table", async () => {
   await read(
     "**Urgent** *review* ~~obsolete~~\n\n- [x] Signed\n\n| Team | Reviewer |\n|---|---|\n| Finance | Mila |",
