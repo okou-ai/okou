@@ -1,6 +1,10 @@
 package ai.okou.android.auth
 
 import ai.okou.android.api.generated.InitializePreferencesRequestLocale
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
@@ -47,17 +51,25 @@ class WorkspaceDefaultsAndFeatureSwitchesTest {
     @Test
     fun concurrentReadsCoalesceAndApplyEffectiveUpdatesSnapshot() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val store = ViewModelStore()
         try {
             val reads = AtomicInteger()
             val gate = CompletableDeferred<Unit>()
             val switches =
-                WorkspaceFeatureSwitches(
-                    readEnabled = {
-                        reads.incrementAndGet()
-                        gate.await()
-                        setOf("_debug")
+                ViewModelProvider(
+                    store,
+                    viewModelFactory {
+                        initializer {
+                            WorkspaceFeatureSwitches(
+                                readEnabled = {
+                                    reads.incrementAndGet()
+                                    gate.await()
+                                    setOf("_debug")
+                                },
+                            )
+                        }
                     },
-                )
+                )[WorkspaceFeatureSwitches::class.java]
             val first = async { switches.read() }
             val second = async { switches.read() }
             runCurrent()
@@ -70,6 +82,8 @@ class WorkspaceDefaultsAndFeatureSwitchesTest {
             switches.markDisabled("_debug")
             assertEquals(false, switches.snapshot.value["_debug"])
         } finally {
+            store.clear()
+            runCurrent()
             Dispatchers.resetMain()
         }
     }
