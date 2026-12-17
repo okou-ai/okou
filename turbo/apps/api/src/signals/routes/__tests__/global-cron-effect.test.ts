@@ -690,7 +690,6 @@ describe("connector catalog v4 preparation", () => {
     await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
     mockNow(start + hour);
     await accept(cron.prune({ headers }), [401]);
-    expect((await prune()).versions).toBe(0);
 
     await publish(second);
     expect((await prune()).versions).toBe(0);

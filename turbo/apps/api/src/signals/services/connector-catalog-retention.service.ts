@@ -15,7 +15,6 @@ import {
   isNull,
   lte,
   notExists,
-  or,
   sql,
 } from "drizzle-orm";
 
@@ -32,29 +31,6 @@ export const pruneConnectorCatalog$ = command(
     signal.throwIfAborted();
     const db = set(writeDb$);
     const at = nowDate();
-    // Publication registers its version before moving the pointer. A rollback
-    // to a deployment without version rows can move it to an unregistered hash,
-    // which the pin repair below must reference.
-    const published = await db.select({ hash: pointer.hash }).from(pointer);
-    signal.throwIfAborted();
-    if (published.length > 0) {
-      await db
-        .insert(versions)
-        .values(
-          published.map(({ hash }) => {
-            return { hash, createdAt: at };
-          }),
-        )
-        .onConflictDoNothing();
-      signal.throwIfAborted();
-    }
-
-    // Repair legacy pointers (including a rollback that changed only hash).
-    await db
-      .update(pointer)
-      .set({ pinnedHash: pointer.hash })
-      .where(sql`${pointer.pinnedHash} IS DISTINCT FROM ${pointer.hash}`);
-    signal.throwIfAborted();
     const current = db
       .select({ hash: pointer.hash })
       .from(pointer)
@@ -75,20 +51,11 @@ export const pruneConnectorCatalog$ = command(
       .where(and(isNull(versions.retiredAt), notExists(current)));
     signal.throwIfAborted();
 
-    // Legacy generations registered by the removed discovery sweep have no
-    // creation time and get an hour to drain (API invocations last at most
-    // five minutes). Remove that branch once no version row lacks created_at.
     // Reserve the final hour of normal retention for scheduling jitter and
     // backlog.
     const eligible = and(
       notExists(current),
-      or(
-        lte(versions.retiredAt, new Date(at.getTime() - 23 * HOUR)),
-        and(
-          isNull(versions.createdAt),
-          lte(versions.retiredAt, new Date(at.getTime() - HOUR)),
-        ),
-      ),
+      lte(versions.retiredAt, new Date(at.getTime() - 23 * HOUR)),
     );
     const candidates = await db
       .select({ hash: versions.hash, retiredAt: versions.retiredAt })
