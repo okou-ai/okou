@@ -17,7 +17,7 @@ import {
   abortMultipartS3Upload,
   completeMultipartS3Upload,
   createMultipartS3Upload,
-  deleteS3Objects$,
+  deleteS3Objects,
   generatePresignedUploadPartUrl,
   isS3NotFoundError,
   isS3PreconditionFailedError,
@@ -40,12 +40,13 @@ function homeKey(owner: Owner) {
 }
 
 export const deleteThreadHomeBackup$ = command(
-  async ({ set }, owner: Owner, signal: AbortSignal) => {
-    await set(
-      deleteS3Objects$,
-      env("R2_USER_STORAGES_BUCKET_NAME"),
-      [homeKey(owner)],
-      signal,
+  async ({ get }, owner: Owner, signal: AbortSignal) => {
+    await get(
+      deleteS3Objects(
+        env("R2_USER_STORAGES_BUCKET_NAME"),
+        [homeKey(owner)],
+        signal,
+      ),
     );
   },
 );
