@@ -1,7 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.MaxChatAttachmentBytes
-import ai.okou.android.artifacts.artifactFileType
+import ai.okou.android.artifacts.artifactFileTypeForFilename
 import ai.okou.android.artifacts.isZipMimeType
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
@@ -89,7 +89,7 @@ internal val String.isAttachmentZip: Boolean
 private val ExportConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
 
 internal fun resolveAttachmentContentType(contentType: String, filename: String): String =
-    artifactFileType(contentType, filename.substringAfterLast('.', "").lowercase(Locale.ROOT))
+    artifactFileTypeForFilename(contentType, filename)
 
 internal fun normalizeExportMediaType(contentType: String, filename: String): String {
     val resolved = resolveAttachmentContentType(contentType, filename)

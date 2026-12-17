@@ -72,8 +72,24 @@ fun ArtifactStructuredTextPreview(
                 modifier = modifier,
             )
         is ArtifactStructuredText.FormattedJson ->
-            ArtifactJsonPreview(
-                json = structured,
+            ArtifactCodePreview(
+                label = "JSON",
+                language = "json",
+                displayText = structured.formatted,
+                copyText = structured.formatted,
+                previewTag = "artifact_json_preview",
+                sourceTag = "artifact_json_source",
+                onCopyFeedback = onCopyFeedback,
+                modifier = modifier,
+            )
+        is ArtifactStructuredText.Code ->
+            ArtifactCodePreview(
+                label = structured.label,
+                language = structured.language,
+                displayText = structured.displayText,
+                copyText = structured.copyText,
+                previewTag = "artifact_code_preview",
+                sourceTag = "artifact_code_source",
                 onCopyFeedback = onCopyFeedback,
                 modifier = modifier,
             )
@@ -149,9 +165,16 @@ private fun ArtifactTablePreview(
     }
 }
 
+private data class HighlightedCode(val language: String, val text: AnnotatedString)
+
 @Composable
-private fun ArtifactJsonPreview(
-    json: ArtifactStructuredText.FormattedJson,
+private fun ArtifactCodePreview(
+    label: String,
+    language: String,
+    displayText: String,
+    copyText: String,
+    previewTag: String,
+    sourceTag: String,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -159,7 +182,7 @@ private fun ArtifactJsonPreview(
     val background = colors.surfaceContainerLow
     val copy =
         rememberStructuredCopyAction(
-            text = { json.formatted },
+            text = { copyText },
             copiedMessage = UiR.string.conversation_code_copied,
             failedMessage = UiR.string.conversation_code_copy_failed,
             onFeedback = onCopyFeedback,
@@ -167,20 +190,29 @@ private fun ArtifactJsonPreview(
     val horizontalScroll = rememberScrollState()
     val highlighted by
         produceState(
-            initialValue = AnnotatedString(json.formatted),
-            json.formatted,
+            initialValue = HighlightedCode(language, AnnotatedString(displayText)),
+            displayText,
+            language,
             colors,
             background,
         ) {
             value =
-                withContext(Dispatchers.Default) {
-                    codeHighlight(json.formatted, "json", colors, background)
-                }
+                HighlightedCode(
+                    language = language,
+                    text =
+                        withContext(Dispatchers.Default) {
+                            codeHighlight(displayText, language, colors, background)
+                        },
+                )
         }
-    val displayText =
-        if (highlighted.text == json.formatted) highlighted else AnnotatedString(json.formatted)
+    val shownText =
+        if (highlighted.language == language && highlighted.text.text == displayText) {
+            highlighted.text
+        } else {
+            AnnotatedString(displayText)
+        }
     Surface(
-        modifier = modifier.fillMaxWidth().testTag("artifact_json_preview"),
+        modifier = modifier.fillMaxWidth().testTag(previewTag),
         shape = MaterialTheme.shapes.medium,
         color = background,
         contentColor = colors.onSurface,
@@ -189,7 +221,7 @@ private fun ArtifactJsonPreview(
         Column {
             DisableSelection {
                 ConversationBlockHeader(
-                    label = "JSON",
+                    label = label,
                     copyLabel = UiR.string.conversation_code_copy,
                     onCopy = copy,
                 )
@@ -199,10 +231,10 @@ private fun ArtifactJsonPreview(
                     Modifier.fillMaxWidth()
                         .pagerAwareHorizontalScroll(horizontalScroll)
                         .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                        .testTag("artifact_json_source"),
+                        .testTag(sourceTag),
                 ) {
                     Text(
-                        text = displayText,
+                        text = shownText,
                         softWrap = false,
                         style =
                             MaterialTheme.typography.bodyMedium.copy(

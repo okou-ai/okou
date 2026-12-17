@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -104,11 +105,17 @@ class ArtifactStructuredTextPreviewTest {
         val csvStructured = parseStructured(ArtifactDocumentFormat.Csv, csvRaw)
         val jsonRaw = """{"ok":true}"""
         val jsonStructured = parseStructured(ArtifactDocumentFormat.Json, jsonRaw)
+        val codeRaw = "port = 8080"
+        val codeStructured = parseStructured(ArtifactDocumentFormat.Code("toml"), codeRaw)
         compose.setContent {
             OkouTheme(dark = false) {
                 Column {
                     for ((raw, structured) in
-                        listOf(csvRaw to csvStructured, jsonRaw to jsonStructured)) {
+                        listOf(
+                            csvRaw to csvStructured,
+                            jsonRaw to jsonStructured,
+                            codeRaw to codeStructured,
+                        )) {
                         ArtifactTextPreviewBody(
                             text = raw,
                             markdown = null,
@@ -123,11 +130,28 @@ class ArtifactStructuredTextPreviewTest {
         }
         copyButton(UiR.string.conversation_table_copy).performClick()
         compose.waitUntil(5_000) { notices.size == 1 }
-        copyButton(UiR.string.conversation_code_copy).performClick()
+        compose
+            .onNode(
+                hasAnyAncestor(hasTestTag("artifact_json_preview")) and
+                    androidx.compose.ui.test.hasContentDescription(
+                        compose.activity.getString(UiR.string.conversation_code_copy),
+                    ),
+            )
+            .performClick()
         compose.waitUntil(5_000) { notices.size == 2 }
+        compose
+            .onNode(
+                hasAnyAncestor(hasTestTag("artifact_code_preview")) and
+                    androidx.compose.ui.test.hasContentDescription(
+                        compose.activity.getString(UiR.string.conversation_code_copy),
+                    ),
+            )
+            .performClick()
+        compose.waitUntil(5_000) { notices.size == 3 }
         assertEquals(
             listOf(
                 CopyFeedbackNotice(UiR.string.conversation_table_copied),
+                CopyFeedbackNotice(UiR.string.conversation_code_copied),
                 CopyFeedbackNotice(UiR.string.conversation_code_copied),
             ),
             notices,
@@ -509,6 +533,176 @@ class ArtifactStructuredTextPreviewTest {
             val brokenContent = loadText("broken.json", "application/json")
             assertEquals("{broken", brokenContent.text)
             assertNull(brokenContent.structured)
+        }
+    }
+
+    @Test
+    fun codeCardHighlightsOffThreadExpandsTabsAndCopiesRawSource() {
+        val raw = "fun greet(): Int {\r\n\tval msg = \"ok\"\r\n\treturn 42 // answer\r\n}\r\n"
+        val structured =
+            parseStructured(ArtifactDocumentFormat.Code("kt"), raw) as ArtifactStructuredText.Code
+        showPreview(title = "Main.kt", text = raw, structured = structured)
+
+        compose.onNodeWithTag("artifact_code_preview").assertIsDisplayed()
+        compose.onNodeWithText("Kotlin").assertIsDisplayed()
+        val sourceNode = compose.onNodeWithText("    val msg = \"ok\"", substring = true)
+        sourceNode.assertIsDisplayed()
+
+        waitForSyntaxHighlight(sourceNode)
+
+        copyButton(UiR.string.conversation_code_copy).performClick()
+        compose.waitUntil(5_000) { clipboard() == raw }
+    }
+
+    @Test
+    fun codeCardUpdatesInPlaceWhenLanguageOrSourceChanges() {
+        val yaml =
+            parseStructured(
+                ArtifactDocumentFormat.Code("yaml"),
+                "enabled: true\nport: 8080 # yaml",
+            )
+                as ArtifactStructuredText.Code
+        val python =
+            parseStructured(
+                ArtifactDocumentFormat.Code("py"),
+                "def run():\n    return \"ok\" # py",
+            )
+                as ArtifactStructuredText.Code
+        val activeStructured = mutableStateOf<ArtifactStructuredText>(yaml)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ArtifactTextPreviewBody(
+                    text = yaml.copyText,
+                    markdown = null,
+                    interactiveActive = true,
+                    documentActions = null,
+                    structured = activeStructured.value,
+                )
+            }
+        }
+        compose.onNodeWithText("YAML").assertIsDisplayed()
+        compose.onNodeWithText("enabled: true", substring = true).assertIsDisplayed()
+
+        compose.runOnIdle { activeStructured.value = python }
+        compose.onNodeWithText("Python").assertIsDisplayed()
+        val updated = compose.onNodeWithText("def run():", substring = true)
+        updated.assertIsDisplayed()
+        compose.onNodeWithText("enabled: true", substring = true).assertDoesNotExist()
+        waitForSyntaxHighlight(updated)
+    }
+
+    @Test
+    @Config(fontScale = 2f)
+    fun codeCardKeepsLtrSourceInRtlDarkPagerAndHandsOffEdgeDrags() {
+        val wideYaml =
+            "service: okou\nendpoint: \"https://example.invalid/${"segment_".repeat(14)}\"\nretries: 3"
+        val structured = parseStructured(ArtifactDocumentFormat.Code("yaml"), wideYaml)
+        var currentPage = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                OkouTheme(dark = true) {
+                    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
+                    currentPage = pagerState.currentPage
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize().testTag("code_rtl_pager"),
+                    ) { page ->
+                        if (page == 0) {
+                            StructuredPreview(
+                                id = "rtl-yaml",
+                                title = "deploy.yaml",
+                                text = wideYaml,
+                                structured = structured,
+                                active = pagerState.currentPage == 0,
+                                modifier = Modifier.testTag("code_rtl_page_0"),
+                            )
+                        } else {
+                            Text("Next RTL page")
+                        }
+                    }
+                }
+            }
+        }
+
+        val label = compose.onNodeWithText("YAML").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val copy =
+            copyButton(UiR.string.conversation_code_copy)
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        assertTrue("Expected RTL header with label right of copy button", label.left >= copy.right)
+
+        val codeSource = descendant("artifact_code_source", "code_rtl_page_0")
+        val textNode = compose.onNodeWithText("service: okou", substring = true).assertIsDisplayed()
+        assertEquals(ResolvedTextDirection.Ltr, textLayoutOf(textNode).getParagraphDirection(0))
+        assertTrue(horizontalRange(codeSource).maxValue() > 0f)
+
+        // Inward drag scrolls LTR code horizontally without turning the RTL pager.
+        codeSource.performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(0, currentPage)
+        assertTrue(horizontalRange(codeSource).value() > 0f)
+
+        // Return to left edge (value == 0), then fresh swipeRight hands off to RTL page 1.
+        scrollBy(codeSource, -20_000f)
+        compose.waitForIdle()
+        assertEquals(0f, horizontalRange(codeSource).value(), 1f)
+        codeSource.performTouchInput { swipeRight() }
+        compose.waitUntil(5_000) { currentPage == 1 }
+    }
+
+    @Test
+    fun remoteArtifactServiceLoadsCodeConfigFilesAndRejectsNulBytePayloads() = runTest {
+        ArtifactsTestApi().use { api ->
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                when (request.requestUrl?.encodedPath) {
+                    "/artifact-bytes/deploy.yaml" ->
+                        MockResponse().setBody("\uFEFFname: okou\nreplicas: 2\n")
+                    "/artifact-bytes/Dockerfile" ->
+                        MockResponse().setBody("FROM alpine:3.20\nRUN echo ok\n")
+                    "/artifact-bytes/AndroidManifest.xml" ->
+                        MockResponse()
+                            .setBody(Buffer().write(byteArrayOf(0x03, 0x00, 0x08, 0x00, 0x3C)))
+                    else -> previous(request)
+                }
+            }
+            val service = api.artifacts
+            suspend fun load(name: String, mime: String): ArtifactContent {
+                val url = api.server.url("/artifact-bytes/$name")
+                return service.fileContent(
+                    ArtifactResource.File(url.toString(), name, mime, null),
+                    ArtifactAccess(url, mime, name),
+                )
+            }
+
+            val yaml = load("deploy.yaml", "application/x-yaml") as ArtifactContent.Text
+            assertEquals("name: okou\nreplicas: 2\n", yaml.text)
+            assertEquals(
+                ArtifactStructuredText.Code(
+                    language = "yaml",
+                    label = "YAML",
+                    displayText = "name: okou\nreplicas: 2",
+                    copyText = "name: okou\nreplicas: 2\n",
+                ),
+                yaml.structured,
+            )
+
+            val docker = load("Dockerfile", "application/octet-stream") as ArtifactContent.Text
+            assertEquals(
+                ArtifactStructuredText.Code(
+                    language = "dockerfile",
+                    label = "Dockerfile",
+                    displayText = "FROM alpine:3.20\nRUN echo ok",
+                    copyText = "FROM alpine:3.20\nRUN echo ok\n",
+                ),
+                docker.structured,
+            )
+
+            // Binary NUL-byte payload with .xml extension must be rejected as Unsupported.
+            assertEquals(
+                ArtifactContent.Unsupported,
+                load("AndroidManifest.xml", "application/xml"),
+            )
         }
     }
 

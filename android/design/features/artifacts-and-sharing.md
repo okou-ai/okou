@@ -235,15 +235,26 @@ opening document, restore focus at the opener and report the failure in its
 Snackbar. If the opening document changes or becomes unavailable, close the
 overlay and show the updated state.
 
-### CSV, TSV, and JSON documents
+### CSV, TSV, JSON, code, and configuration documents
 
 Open CSV (`text/csv`, `text/comma-separated-values`, `.csv`), TSV
-(`text/tab-separated-values`, `.tsv`), and JSON (`application/json`, `text/json`,
-`.json`) documents up to 256 KiB from the catalog, workspace search, chat
-resources, message cards, linked document overlays, and local draft or mail
-attachments in the shared centered reading frame. Explicit specific MIME types
-select the format first; generic `text/plain`, `application/octet-stream`, or
-empty MIME types fall back to the filename extension.
+(`text/tab-separated-values`, `.tsv`), JSON (`application/json`, `text/json`,
+`.json`), and common source code and configuration documents (XML, YAML/YML,
+TOML, INI/CFG/CONF/Properties/Env, CSS/SCSS, JS/MJS/CJS/JSX, TS/TSX,
+Kotlin/KTS/Gradle, Java, Python, Ruby, Rust, Go, C/H/C++/HPP/CC/CXX, C#,
+Swift, Shell/Bash/Zsh, SQL, Diff/Patch, `Dockerfile`, `Makefile`, plus
+extensionless plain-text `README`/`LICENSE`/`CHANGELOG`/`AUTHORS`) up to
+256 KiB from the catalog, workspace search, chat resources, message cards,
+linked document overlays, local draft or mail attachments, and recursive ZIP
+archive entries in the shared centered reading frame. Explicit specific MIME
+types select the format first; generic `text/plain`, `application/octet-stream`,
+or empty MIME types fall back to the filename extension or recognized
+extensionless basename. Reject text payloads containing NUL bytes (`0x00`) as
+unsupported across remote, local, and ZIP document reads. Keep standalone
+`.html`/`.htm` (`text/html`) excluded from standalone document preview so
+hosted/static HTML files keep their separate boundary, while highlighting
+`.html`/`.htm` source when already extracted as text inside a ZIP archive or
+served as `text/plain`.
 
 - **CSV and TSV tables**: Parse strict RFC 4180 delimited records off the main
   thread (supporting UTF-8 BOM, `\r\n`/`\n`/`\r`, quoted fields, escaped `""`,
@@ -272,6 +283,18 @@ empty MIME types fall back to the filename extension.
   text selection, and per-gesture horizontal boundary handoff inside
   `HorizontalPager`. Fall back to raw selectable text when invalid or over
   budget.
+- **Code and configuration files**: Prepare BOM-stripped UTF-8 source off the
+  main thread within bounded limits (up to 10,000 lines and 512 KiB expanded
+  display characters), normalizing line endings and expanding tabs to 4-space
+  stops for monospace display while preserving original source text for
+  clipboard copy. Render in the shared Material 3 `SurfaceContainerLow` code
+  card with a fixed non-selectable header showing the resolved language/format
+  label and `Copy code` (copying original source with standard clipboard
+  feedback), LTR monospace text without wrapping, off-main `>= 4.5:1` contrast
+  syntax highlighting across all eight palettes in light and dark themes (keyed
+  on language and display text to prevent stale flashes on in-place updates),
+  text selection, and per-gesture horizontal boundary handoff inside
+  `HorizontalPager`. Fall back to raw selectable text when blank or over budget.
 
 ### ZIP archives
 
@@ -815,17 +838,23 @@ cancelling system UI restores item, zoom, scroll and focus.
   label and `videocam` icon in lists, forwards its poster thumbnail and
   `updatedAt`, and opens in the full-screen video viewer with playback controls
   instead of a blank page.
-- Open valid, malformed, ragged, and over-budget `.csv`, `.tsv`, and `.json`
-  files from workspace artifacts, chat resources, and local draft or mail
-  attachments. Verify native Material 3 table rendering (header shading,
-  alternating rows, content-aware column widths, `Copy table` TSV clipboard and
-  Snackbar feedback) and 2-space formatted, syntax-highlighted LTR JSON cards
-  (`Copy code` clipboard and Snackbar feedback), clean fallback to raw
-  selectable text on malformed or over-budget inputs, per-gesture horizontal
-  boundary handoff inside `HorizontalPager` (mid-drag/fling containment without
-  accidental page swipes, fresh edge-start swipe handoff to adjacent items in
-  LTR and RTL), passive neighbor non-interactivity, and readable layout at
-  320dp, 200% font scale, light/dark themes, and RTL locales.
+- Open valid, malformed, ragged, and over-budget `.csv`, `.tsv`, `.json`, and
+  code/configuration files (`.yaml`, `.xml`, `.toml`, `.ini`, `.env`, `.kt`,
+  `.py`, `.ts`, `.sh`, `Dockerfile`, `Makefile`, plus `.html` inside ZIP
+  archives) from workspace artifacts, chat resources, local draft or mail
+  attachments, and recursive ZIP entries. Verify native Material 3 table
+  rendering (header shading, alternating rows, content-aware column widths,
+  `Copy table` TSV clipboard and Snackbar feedback), 2-space formatted
+  syntax-highlighted LTR JSON cards, and syntax-highlighted LTR code/config
+  cards (resolved language header, tab-aligned display, raw source `Copy code`
+  clipboard and Snackbar feedback, `>= 4.5:1` contrast across all palettes),
+  clean fallback to raw selectable text on blank, malformed, or over-budget
+  inputs, NUL-byte binary payload rejection across remote/local/ZIP reads,
+  standalone `.html` exclusion, per-gesture horizontal boundary handoff inside
+  `HorizontalPager` (mid-drag/fling containment without accidental page swipes,
+  fresh edge-start swipe handoff to adjacent items in LTR and RTL), passive
+  neighbor non-interactivity, and readable layout at 320dp, 200% font scale,
+  light/dark themes, and RTL locales.
 - Open an Image-kind result in the Images filter and file-kind
   media from All and Files. Check the loaded order and pagination,
   selection and toolbar stability and original entry restoration.

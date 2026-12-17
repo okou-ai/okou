@@ -77,12 +77,42 @@ private enum class CodeGrammar(words: String = "", val comment: String? = null) 
             "function if in local printf read return set shift source then unset until while",
         "#",
     ),
+    Ruby(
+        "alias and begin break case class def defined do else elsif end ensure false for if in " +
+            "module next nil not or redo rescue retry return self super then true undef unless " +
+            "until when while yield require include extend attr_reader attr_writer attr_accessor",
+        "#",
+    ),
+    CSharp(
+        "abstract as async await base bool break byte case catch char checked class const " +
+            "continue decimal default delegate do double else enum event explicit extern false " +
+            "finally fixed float for foreach goto if implicit in int interface internal is lock " +
+            "long namespace new null object operator out override params private protected public " +
+            "readonly record ref return sbyte sealed short sizeof stackalloc static string struct " +
+            "switch this throw true try typeof uint ulong unchecked unsafe ushort using var " +
+            "virtual void volatile while",
+        "//",
+    ),
     Yaml(
         "true false null yes no on off",
         "#",
     ),
     Toml(
         "true false",
+        "#",
+    ),
+    Ini(
+        "true false yes no on off",
+        "#",
+    ),
+    Dockerfile(
+        "from run cmd label maintainer expose env add copy entrypoint volume user workdir arg " +
+            "onbuild stopsignal healthcheck shell as",
+        "#",
+    ),
+    Makefile(
+        "ifeq ifneq ifdef ifndef else endif include sinclude export unexport override define " +
+            "endef vpath",
         "#",
     ),
     Markup,
@@ -101,12 +131,17 @@ private enum class CodeGrammar(words: String = "", val comment: String? = null) 
         get() = this == Python || this == Kotlin || this == Swift || this == Toml
 
     val keyed
-        get() = this == Yaml || this == Toml || this == Css
+        get() = this == Yaml || this == Toml || this == Css || this == Ini || this == Makefile
+
+    val caseInsensitiveKeywords
+        get() = this == Sql || this == Dockerfile
 }
 
 private fun codeLanguage(info: String) =
     when (info.lowercase()) {
         "js",
+        "mjs",
+        "cjs",
         "javascript" -> "JavaScript" to CodeGrammar.JavaScript
         "ts",
         "typescript" -> "TypeScript" to CodeGrammar.JavaScript
@@ -115,30 +150,50 @@ private fun codeLanguage(info: String) =
         "kt",
         "kts",
         "kotlin" -> "Kotlin" to CodeGrammar.Kotlin
+        "gradle" -> "Gradle" to CodeGrammar.Kotlin
         "py",
         "python" -> "Python" to CodeGrammar.Python
+        "rb",
+        "ruby" -> "Ruby" to CodeGrammar.Ruby
         "json" -> "JSON" to CodeGrammar.Json
         "java" -> "Java" to CodeGrammar.Java
+        "cs",
+        "csharp" -> "C#" to CodeGrammar.CSharp
         "rs",
         "rust" -> "Rust" to CodeGrammar.Rust
         "go",
         "golang" -> "Go" to CodeGrammar.Go
         "sql" -> "SQL" to CodeGrammar.Sql
-        "html" -> "HTML" to CodeGrammar.Markup
+        "html",
+        "htm" -> "HTML" to CodeGrammar.Markup
         "xml" -> "XML" to CodeGrammar.Markup
         "css" -> "CSS" to CodeGrammar.Css
+        "scss" -> "SCSS" to CodeGrammar.Css
         "sh",
         "shell" -> "Shell" to CodeGrammar.Shell
         "bash" -> "Bash" to CodeGrammar.Shell
+        "zsh" -> "Zsh" to CodeGrammar.Shell
         "yaml",
         "yml" -> "YAML" to CodeGrammar.Yaml
         "toml" -> "TOML" to CodeGrammar.Toml
+        "ini" -> "INI" to CodeGrammar.Ini
+        "cfg",
+        "conf" -> "Config" to CodeGrammar.Ini
+        "properties" -> "Properties" to CodeGrammar.Ini
+        "env" -> "Env" to CodeGrammar.Ini
+        "dockerfile" -> "Dockerfile" to CodeGrammar.Dockerfile
+        "makefile",
+        "mk" -> "Makefile" to CodeGrammar.Makefile
         "md",
         "markdown" -> "Markdown" to CodeGrammar.Markdown
         "swift" -> "Swift" to CodeGrammar.Swift
-        "c" -> "C" to CodeGrammar.C
+        "c",
+        "h" -> "C" to CodeGrammar.C
         "cpp",
-        "c++" -> "C++" to CodeGrammar.C
+        "c++",
+        "hpp",
+        "cc",
+        "cxx" -> "C++" to CodeGrammar.C
         "diff",
         "patch" -> "Diff" to CodeGrammar.Diff
         else -> null
@@ -248,7 +303,8 @@ private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedS
                         index++
                         null
                     }
-                    lineComment != null && text.startsWith(lineComment, index) -> {
+                    (lineComment != null && text.startsWith(lineComment, index)) ||
+                        (grammar == CodeGrammar.Ini && char == ';') -> {
                         index = text.lineEnd(start)
                         comment
                     }
@@ -256,9 +312,9 @@ private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedS
                         index = text.afterDelimiter("*/", index + 2)
                         comment
                     }
-                    grammar == CodeGrammar.Toml &&
+                    (grammar == CodeGrammar.Toml || grammar == CodeGrammar.Ini) &&
                         char == '[' &&
-                        (start == 0 || text[start - 1] == '\n') -> {
+                        text.isLineStartAfterSpaces(start) -> {
                         index = text.lineEnd(start)
                         keyword
                     }
@@ -301,26 +357,36 @@ private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedS
                     char.isLetter() ||
                         char == '_' ||
                         char == '$' ||
-                        (grammar == CodeGrammar.C && char == '#') -> {
+                        (grammar == CodeGrammar.C && char == '#') ||
+                        (grammar == CodeGrammar.Makefile &&
+                            char == '.' &&
+                            text.isLineStartAfterSpaces(start)) -> {
                         index++
                         while (
                             index < text.length &&
                                 (text[index].isLetterOrDigit() ||
                                     text[index] == '_' ||
                                     text[index] == '$' ||
-                                    grammar.keyed && text[index] == '-')
+                                    grammar.keyed && text[index] == '-' ||
+                                    (grammar == CodeGrammar.Ini && text[index] == '.'))
                         ) index++
                         val word = text.substring(start, index)
                         val separator =
                             if (grammar.keyed || inTag) text.afterSpaces(index) else null
+                        val keywordWord =
+                            if (grammar.caseInsensitiveKeywords) word.lowercase() else word
                         when {
-                            (if (grammar == CodeGrammar.Sql) word.lowercase() else word) in
-                                keywords || char == '#' -> keyword
-                            grammar == CodeGrammar.Shell && char == '$' -> number
+                            keywordWord in keywords || (grammar == CodeGrammar.C && char == '#') ->
+                                keyword
+                            (grammar == CodeGrammar.Shell || grammar == CodeGrammar.Makefile) &&
+                                char == '$' -> number
                             separator == '=' && (inTag || grammar == CodeGrammar.Toml) -> number
                             separator == ':' &&
                                 (grammar == CodeGrammar.Yaml || grammar == CodeGrammar.Css) ->
                                 keyword
+                            (grammar == CodeGrammar.Ini || grammar == CodeGrammar.Makefile) &&
+                                (separator == '=' || separator == ':') &&
+                                text.isLineStartAfterSpaces(start) -> keyword
                             grammar == CodeGrammar.Css && separator == '{' -> string
                             else -> null
                         }
@@ -348,6 +414,12 @@ private fun String.afterSpaces(start: Int): Char? {
     var index = start
     while (index < length && (this[index] == ' ' || this[index] == '\t')) index++
     return getOrNull(index)
+}
+
+private fun String.isLineStartAfterSpaces(start: Int): Boolean {
+    var index = start - 1
+    while (index >= 0 && (this[index] == ' ' || this[index] == '\t')) index--
+    return index < 0 || this[index] == '\n'
 }
 
 private fun String.quotedCodeEnd(

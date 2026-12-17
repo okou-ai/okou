@@ -483,4 +483,28 @@ class ArtifactZipPreviewUiTest {
             compose.waitUntilExactlyOneExists(hasText("Body 25"), 5_000)
         }
     }
+
+    @Test
+    fun zipEntryCodeAndHtmlFilesRenderSyntaxHighlightedCodeCards() {
+        val zipBytes =
+            buildZipBytes(
+                listOf(
+                    "index.html" to "<h1>Hello</h1>\n".toByteArray(),
+                    "src/Main.kt" to "fun main() {\n    println(\"ok\")\n}\n".toByteArray(),
+                ),
+            )
+        mountZipArtifact(zipBytes, title = "sources.zip") { _, _ ->
+            compose.waitUntilExactlyOneExists(hasText("index.html"), 5_000)
+            compose.onNodeWithText("index.html").performClick()
+
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_code_preview"), 5_000)
+            compose.onNodeWithText("HTML").assertIsDisplayed()
+            compose.onNodeWithText("<h1>Hello</h1>", substring = true).assertIsDisplayed()
+
+            // Swipe left to src/Main.kt -> renders Kotlin code card.
+            compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
+            compose.waitUntilExactlyOneExists(hasText("Kotlin"), 5_000)
+            compose.onNodeWithText("fun main()", substring = true).assertIsDisplayed()
+        }
+    }
 }

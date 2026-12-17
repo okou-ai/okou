@@ -703,11 +703,15 @@ Locally staged audio files open the shared full-screen audio preview (centered
 up to 768dp with 20dp phone / 32dp wide-detail horizontal insets, type icon,
 filename, metadata, shared Material 3 playback controls, and Save and Share
 actions).
-Locally staged Text, Markdown, JSON, CSV, TSV, and log documents up to 256 KiB
-open the shared full-screen document reader (centered up to 768dp with 20dp
-phone / 32dp wide-detail horizontal insets, rendered Markdown, native CSV/TSV
-tables, 2-space formatted syntax-highlighted JSON, or selectable plain text,
-and Save and Share actions).
+Locally staged Text, Markdown, JSON, CSV, TSV, log, and recognized code or
+configuration documents (YAML, XML, TOML, INI/Conf/Properties/Env, Kotlin,
+Java, Python, JS/TS, Rust, Go, C/C++, C#, Swift, Ruby, Shell, SQL, CSS,
+Diff/Patch, `Dockerfile`, `Makefile`, and extensionless plain-text docs) up to
+256 KiB open the shared full-screen document reader (centered up to 768dp with
+20dp phone / 32dp wide-detail horizontal insets, rendered Markdown, native
+CSV/TSV tables, 2-space formatted syntax-highlighted JSON, syntax-highlighted
+code/config cards, or selectable plain text, rejecting NUL-byte binary payloads
+as unsupported, and offering Save and Share actions).
 Restored server-only draft attachments route through the uploaded artifact
 preview.
 Previewable staged draft attachments in workspace composers (existing chats,

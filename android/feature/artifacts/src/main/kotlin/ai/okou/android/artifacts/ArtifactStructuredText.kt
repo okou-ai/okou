@@ -1,11 +1,16 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.chat.codeDisplayText
+import ai.okou.android.chat.codeLanguageName
+
 const val MAX_STRUCTURED_TABLE_ROWS = 500
 const val MAX_STRUCTURED_TABLE_COLUMNS = 64
 const val MAX_STRUCTURED_TABLE_CELLS = 4_000
 const val MAX_JSON_PREVIEW_DEPTH = 64
 const val MAX_JSON_PREVIEW_CHARS = 512 * 1024
 const val MAX_JSON_PREVIEW_LINES = 10_000
+const val MAX_CODE_PREVIEW_CHARS = 512 * 1024
+const val MAX_CODE_PREVIEW_LINES = 10_000
 
 private val structuredTableCellSeparators = Regex("[\\t\\r\\n]+")
 
@@ -21,6 +26,13 @@ sealed interface ArtifactStructuredText {
     }
 
     data class FormattedJson(val formatted: String) : ArtifactStructuredText
+
+    data class Code(
+        val language: String,
+        val label: String,
+        val displayText: String,
+        val copyText: String,
+    ) : ArtifactStructuredText
 }
 
 fun parseArtifactStructuredText(
@@ -34,9 +46,67 @@ fun parseArtifactStructuredText(
             parseDelimitedTable(text, delimiter = '\t', formatLabel = "TSV")
         ArtifactDocumentFormat.Json ->
             formatJsonForPreview(text)?.let(ArtifactStructuredText::FormattedJson)
+        is ArtifactDocumentFormat.Code -> prepareCodeForPreview(text, format.language)
         ArtifactDocumentFormat.PlainText,
         ArtifactDocumentFormat.Markdown -> null
     }
+
+/**
+ * Prepares bounded source code or configuration text for syntax-highlighted card rendering.
+ * Normalizes line endings and expands tabs for display while preserving original BOM-stripped
+ * source for clipboard copy. Returns `null` for blank or over-budget input so callers fall back
+ * cleanly to raw selectable text.
+ */
+fun prepareCodeForPreview(text: String, language: String): ArtifactStructuredText.Code? {
+    if (text.isBlank()) return null
+    val effectiveLength =
+        when {
+            text.endsWith("\r\n") -> text.length - 2
+            text.endsWith("\n") || text.endsWith("\r") -> text.length - 1
+            else -> text.length
+        }
+    var lines = 1
+    var expandedChars = 0
+    var column = 0
+    var index = 0
+    while (index < effectiveLength) {
+        val ch = text[index]
+        when (ch) {
+            '\r',
+            '\n' -> {
+                lines++
+                if (lines > MAX_CODE_PREVIEW_LINES) return null
+                expandedChars++
+                if (expandedChars > MAX_CODE_PREVIEW_CHARS) return null
+                column = 0
+                index +=
+                    if (ch == '\r' && index + 1 < effectiveLength && text[index + 1] == '\n') 2
+                    else 1
+            }
+            '\t' -> {
+                val spaces = 4 - column % 4
+                expandedChars += spaces
+                if (expandedChars > MAX_CODE_PREVIEW_CHARS) return null
+                column += spaces
+                index++
+            }
+            else -> {
+                expandedChars++
+                if (expandedChars > MAX_CODE_PREVIEW_CHARS) return null
+                if (!ch.isLowSurrogate()) column++
+                index++
+            }
+        }
+    }
+    val displayText = codeDisplayText(text)
+    if (displayText.isEmpty()) return null
+    return ArtifactStructuredText.Code(
+        language = language,
+        label = codeLanguageName(language),
+        displayText = displayText,
+        copyText = text,
+    )
+}
 
 /**
  * Parses strict RFC 4180 delimited data into a bounded rectangular table. Returns `null` for empty,

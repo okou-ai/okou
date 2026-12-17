@@ -835,6 +835,8 @@ private sealed interface LocalTextRead {
 
     data object TooLarge : LocalTextRead
 
+    data object Binary : LocalTextRead
+
     data class Ready(val text: String) : LocalTextRead
 }
 
@@ -854,7 +856,9 @@ private fun readBoundedLocalText(file: File): LocalTextRead {
                 output.write(chunk, 0, read)
             }
         }
-        LocalTextRead.Ready(String(output.toByteArray(), Charsets.UTF_8).removePrefix("\uFEFF"))
+        val bytes = output.toByteArray()
+        if (bytes.any { it == 0.toByte() }) return LocalTextRead.Binary
+        LocalTextRead.Ready(String(bytes, Charsets.UTF_8).removePrefix("\uFEFF"))
     } catch (_: IOException) {
         LocalTextRead.Unavailable
     } catch (_: SecurityException) {
@@ -954,7 +958,8 @@ private fun LocalDocumentPreviewPage(
                 loadState =
                     when (read) {
                         LocalTextRead.Unavailable -> LocalDocumentLoadState.Unavailable
-                        LocalTextRead.TooLarge -> LocalDocumentLoadState.Unsupported
+                        LocalTextRead.TooLarge,
+                        LocalTextRead.Binary -> LocalDocumentLoadState.Unsupported
                         is LocalTextRead.Ready -> {
                             val format = artifactDocumentFormat(mediaType, filename)
                             val markdown =

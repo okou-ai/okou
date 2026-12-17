@@ -159,6 +159,19 @@ class ArtifactPdfDetectionTest {
                 "csv" to "text/csv",
                 "tsv" to "text/tab-separated-values",
                 "json" to "application/json",
+                "xml" to "application/xml",
+                "yaml" to "text/yaml",
+                "yml" to "text/yaml",
+                "css" to "text/css",
+                "js" to "text/javascript",
+                "ts" to "text/plain",
+                "kt" to "text/plain",
+                "py" to "text/plain",
+                "toml" to "text/plain",
+                "ini" to "text/plain",
+                "sh" to "text/plain",
+                "sql" to "text/plain",
+                "diff" to "text/plain",
             )
         for ((extension, mime) in expected) {
             assertEquals(mime, artifactFileType("application/octet-stream", extension))
@@ -166,6 +179,13 @@ class ArtifactPdfDetectionTest {
             assertTrue(isPreviewableDocument("application/octet-stream", "sample.$extension"))
             assertTrue(isPreviewableDocument("", "SAMPLE.${extension.uppercase()}"))
         }
+
+        assertEquals(
+            "text/plain",
+            artifactFileTypeForFilename("application/octet-stream", "Dockerfile"),
+        )
+        assertTrue(isPreviewableDocument("application/octet-stream", "Makefile"))
+        assertTrue(isPreviewableDocument("application/octet-stream", "README"))
 
         assertEquals("application/zip", artifactFileType("application/zip", "md"))
         assertFalse(isPreviewableDocument("application/zip", "fake.md"))
