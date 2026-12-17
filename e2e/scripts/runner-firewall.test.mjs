@@ -191,3 +191,35 @@ test("callers without request filters still enforce URL rewriting", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout)[0].auth_url_rewrite, true);
 });
+
+test("no-auth MCP firewall logs match empty auth_resolved_secrets with POST and URL filters", () => {
+  const mcpEvent = {
+    firewall_name: "taaft-mcp",
+    host: "theresanaiforthat.com",
+    method: "POST",
+    url: "https://theresanaiforthat.com/mcp/",
+    action: "ALLOW",
+    auth_resolved_secrets: [],
+  };
+  const result = runWithAxiom(
+    [
+      batch({ ...mcpEvent, method: "GET" }),
+      batch({ ...mcpEvent, auth_resolved_secrets: ["UNEXPECTED_SECRET"] }),
+      batch(mcpEvent),
+    ],
+    "runner_e2e_wait_for_firewall_log",
+    "run-id",
+    "taaft-mcp",
+    "theresanaiforthat.com",
+    "[]",
+    "ignore",
+    "5",
+    "POST",
+    mcpEvent.url,
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  assert.deepEqual(JSON.parse(result.stdout), [
+    { ...mcpEvent, timestamp: null },
+  ]);
+});
