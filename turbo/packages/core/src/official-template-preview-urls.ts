@@ -6,6 +6,13 @@ export const PRESENTATION_EMBED_ASSET_BASE =
 
 export const PRESENTATION_TEMPLATE_EMBED_PATHS = {
   chalkboard: "93d89127-26c6-5705-858d-6078de49cbbb/chalkboard.html",
+  "cmf-fluted-glass": "cmf-v1/cmf-fluted-glass.html",
+  "cmf-cnc-chamfer": "cmf-v1/cmf-cnc-chamfer.html",
+  "cmf-celadon-glaze": "cmf-v1/cmf-celadon-glaze.html",
+  "cmf-liquid-metal": "cmf-v1/cmf-liquid-metal.html",
+  "cmf-anodized-aluminium": "cmf-v1/cmf-anodized-aluminium.html",
+  "cmf-smoked-titanium": "cmf-v1/cmf-smoked-titanium.html",
+  "cmf-brushed-steel": "cmf-v1/cmf-brushed-steel.html",
   "precision-minimal":
     "17b20f98-b406-48f6-a1b2-d1b8aa8cddbd/precision-minimal.html",
   "bold-signal": "20060873-61ca-47f0-9758-c282c6f56d2c/bold-signal.html",

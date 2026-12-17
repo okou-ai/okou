@@ -283,6 +283,59 @@ describe("presentation runbook packages", () => {
     expect(instructions).toContain("./generated/resources/chalkboard/SKILL.md");
   });
 
+  it.each([
+    "cmf-fluted-glass",
+    "cmf-cnc-chamfer",
+    "cmf-celadon-glaze",
+    "cmf-liquid-metal",
+    "cmf-anodized-aluminium",
+    "cmf-smoked-titanium",
+    "cmf-brushed-steel",
+  ])(
+    "exposes %s as an HTML-only fixed-theme presentation runbook package",
+    (slug) => {
+      const templateId = `template:html-ppt-${slug}`;
+      const resourceId = `${templateId}-runbook`;
+      const htmlPkg = findPresentationRunbookPackage(templateId, "html");
+      const pptxPkg = findPresentationRunbookPackage(templateId, "pptx");
+      expect(htmlPkg).toMatchObject({
+        templateId,
+        resourceId,
+        slug,
+        authoringFormat: "html",
+        outputFormat: "html",
+        supportedFormats: ["html"],
+        defaultColorSystem: slug,
+        fixedColorSystem: true,
+      });
+      expect(
+        listPresentationRunbookPackages("pptx").some((pkg) => {
+          return pkg.templateId === templateId;
+        }),
+      ).toBe(false);
+      expect(pptxPkg).toEqual({ ...htmlPkg, outputFormat: "pptx" });
+      expect(resolvePresentationRunbookColorToken(htmlPkg!, undefined)).toEqual(
+        {
+          token: slug,
+        },
+      );
+      expect(
+        resolvePresentationRunbookColorToken(htmlPkg!, "color-system:prism"),
+      ).toEqual({
+        token: slug,
+      });
+      const instructions = buildPresentationRunbookInstructionLines({
+        runbookPackage: htmlPkg!,
+        colorSystemToken: slug,
+        imageGenerationEnabled: false,
+      }).join("\n");
+      expect(instructions).toContain(
+        `okou resource pull ${resourceId} --dir ./generated/resources`,
+      );
+      expect(instructions).toContain(`./generated/resources/${slug}/SKILL.md`);
+    },
+  );
+
   it("locks fixed-theme mediterranean packages to their built-in riviera palette", () => {
     const htmlPkg = findPresentationRunbookPackage(
       "template:html-ppt-mediterranean",

@@ -244,6 +244,20 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
   // Presentation runbook packages (self-contained per-template archives).
   "template:html-ppt-ambient-runbook":
     "0b6cd55883133129fdd54e2bc8877e649f1a1c5bd88d6674638d742db1f5bfae",
+  "template:html-ppt-cmf-anodized-aluminium-runbook":
+    "dca0ccccb0413f77f49a31306c2d2589c07cdc7cce8eb83d83f7f2216a7b3c5b",
+  "template:html-ppt-cmf-brushed-steel-runbook":
+    "6bcf76bafba48eec02c62d54320f6718a0613f49d7956587167074f05dcc5f30",
+  "template:html-ppt-cmf-celadon-glaze-runbook":
+    "bc509431f4d10b7059b2792626b1cf2713bf6b9389dd0f367f689e4fea825be2",
+  "template:html-ppt-cmf-cnc-chamfer-runbook":
+    "17afe0c7b9bb73986d4ef8ce4aa3b873bebe4b849b731489fdf038105dbc3b61",
+  "template:html-ppt-cmf-fluted-glass-runbook":
+    "dc7008d6078cdcca7abce790f33faaeca29de3cb457051cfdc6925b7ed976e42",
+  "template:html-ppt-cmf-liquid-metal-runbook":
+    "660728223039a1a56594414cb1e486af0db4ecccc759db9266bc3a1c6ed658d4",
+  "template:html-ppt-cmf-smoked-titanium-runbook":
+    "1b8591438ed94aded63bd304c2a06d7941483a7543c4eb0db5bc4fbf8275b347",
   "template:html-ppt-bold-signal-runbook":
     "3101b68feb79068ed08d451448c41833bb4033e28a30c1a006855098eb6705f9",
   "template:html-ppt-editorial-luxury-runbook":

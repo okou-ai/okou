@@ -1789,6 +1789,7 @@ export function ComposerPresentationRecommendations({
     const visible = items.filter((item) => {
       return (
         !item.slug.startsWith("ambient-") &&
+        !item.slug.startsWith("cmf-") &&
         ![
           "chalkboard",
           "mediterranean",

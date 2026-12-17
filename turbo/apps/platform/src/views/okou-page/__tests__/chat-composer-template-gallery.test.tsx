@@ -549,6 +549,7 @@ test("chat-composer-presentation-gallery-mediterranean hides Mediterranean when 
   expect(queryAction("button", "Tide")).toBeNull();
   expect(screen.queryByText("In Motion")).toBeNull();
   expect(queryAction("button", "Bold Signal")).toBeNull();
+  expect(queryAction("button", "Fluted Glass")).toBeNull();
 });
 
 test("presentation tabs filter the available designs and keep import in All", async () => {
@@ -629,6 +630,7 @@ test("presentation tabs filter the available designs and keep import in All", as
   );
   expect(getAction("button", "Mediterranean", tray)).toBeVisible();
   expect(getAction("button", "Bold Signal", tray)).toBeVisible();
+  expect(getAction("button", "Fluted Glass", tray)).toBeVisible();
   expect(queryAction("button", deck.title, tray)).toBeNull();
   click(getAction("tab", "All", tray));
   await within(tray).findByText("Import your own deck");
@@ -774,6 +776,75 @@ test("selecting Chalkboard submits its fixed-theme HTML template without a color
       selection: {
         templateId: "template:html-ppt-chalkboard",
         previewUrl: expect.stringContaining("/chalkboard.html"),
+      },
+    },
+  });
+});
+
+test("CMF templates appear in Signature Styles with hover motion, live preview player, and fixed-theme submission", async () => {
+  const sent = captureTemplateSubmission(context);
+  await setupPage({
+    context,
+    path: "/",
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.NewTemplate]: true },
+  });
+  const editor = await screen.findByLabelText("Message");
+  await fill(editor, "Present the architectural glass monograph.");
+  click(await findAction("button", "Presentation"));
+  await findAction("button", "Fluted Glass");
+  const tray = await screen.findByRole("group", {
+    name: "Presentation templates",
+  });
+  const cover = getAction("button", "Fluted Glass", tray);
+  expect(cover).toHaveTextContent("Motion");
+  const clip = cover.querySelector("video");
+  expect(clip).not.toHaveAttribute("src");
+  await userEvent.hover(cover);
+  await waitFor(() => {
+    expect(clip).toHaveAttribute(
+      "src",
+      expect.stringContaining("/cmf-v1/cmf-fluted-glass-hover-v2.mp4"),
+    );
+  });
+  click(getAction("tab", "In Motion", tray));
+  await waitFor(() => {
+    expect(getAction("tab", "In Motion", tray)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  expect(queryAction("button", "Fluted Glass", tray)).toBeNull();
+  click(getAction("tab", "Color Play", tray));
+  await waitFor(() => {
+    expect(getAction("tab", "Color Play", tray)).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+  expect(queryAction("button", "Fluted Glass", tray)).toBeNull();
+  click(getAction("tab", "Signature Styles", tray));
+  await findAction("button", "Fluted Glass", tray);
+  click(getAction("button", "Preview template Fluted Glass", tray));
+  const modal = await screen.findByRole("dialog");
+  const frame =
+    await within(modal).findByTitle<HTMLIFrameElement>("Light & Structure");
+  expect(frame).toHaveAttribute("sandbox", "allow-same-origin allow-scripts");
+  expect(frame.src).toContain("/cmf-v1/cmf-fluted-glass-preview.html#preview");
+  click(getAction("button", "Use this template", modal));
+  await waitFor(() => {
+    return expect(editor).toHaveTextContent("Fluted Glass");
+  });
+  click(await findAction("button", "Send"));
+  const parts = (await sent.promise).userMessage?.parts;
+  expect(parts).toContainEqual({
+    type: "template",
+    titleSnapshot: "Fluted Glass",
+    template: {
+      type: "presentation",
+      selection: {
+        templateId: "template:html-ppt-cmf-fluted-glass",
+        previewUrl: expect.stringContaining("/cmf-v1/cmf-fluted-glass.html"),
       },
     },
   });
