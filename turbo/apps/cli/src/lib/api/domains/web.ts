@@ -757,6 +757,7 @@ export async function uploadWebFile(
     await assertPrivateArtifactUrl(prepared.url);
   }
 
+  const stream = createReadStream(localPath);
   const putRes = await fetch(prepared.uploadUrl, {
     method: "PUT",
     headers: {
@@ -764,8 +765,10 @@ export async function uploadWebFile(
       "Content-Length": String(stats.size),
       ...prepared.uploadHeaders,
     },
-    body: Readable.toWeb(createReadStream(localPath)),
+    body: Readable.toWeb(stream),
     duplex: "half",
+  }).finally(() => {
+    stream.destroy();
   });
 
   if (!putRes.ok) {

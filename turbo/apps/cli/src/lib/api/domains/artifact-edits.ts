@@ -137,15 +137,18 @@ export async function replaceArtifactFile(
   const [upload] = uploads;
   if (uploads.length !== 1 || upload?.path !== "/")
     throw new Error("Expected a single signed upload for the original file.");
+  const stream = createReadStream(localPath);
   const response = await fetch(upload.url, {
     method: "PUT",
-    body: Readable.toWeb(createReadStream(localPath)),
+    body: Readable.toWeb(stream),
     duplex: "half",
     headers: {
       "content-length": String(stats.size),
       ...upload.headers,
     },
     redirect: "error",
+  }).finally(() => {
+    stream.destroy();
   });
   if (!response.ok)
     throw new Error(`File revision upload failed (HTTP ${response.status}).`);
