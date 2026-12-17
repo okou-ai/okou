@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
-import { and, eq, gt } from "drizzle-orm";
+import { and, desc, eq, gt } from "drizzle-orm";
 import { array, boolean, literal, object, string, unknown } from "zod";
 import { mailDrafts } from "@okouai/db/schema/mail-draft";
 import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
@@ -44,7 +44,19 @@ export const reviewedGmailEnabled$ = command(
   },
 );
 
+const replaySchema = object({
+  requestState: string(),
+  inputResponses: object({
+    approval_choice: object({
+      action: literal("accept"),
+      content: object({ approval_choice: string() }),
+    }),
+  }),
+});
 const pendingSchema = object({
+  tool: literal(["get_draft", "send_message"]).default("send_message"),
+  payload: mcpElicitationPayloadSchema.optional(),
+  priorSend: replaySchema.optional(),
   kind: literal("gmail-reviewed-send"),
   mailDraftId: string(),
   draftId: string(),
@@ -204,25 +216,64 @@ export async function readGmailLinkMetadata(
   }).parse(decodedResult(result));
 }
 
+function activeReview(args: Send) {
+  return and(
+    eq(mcpElicitations.userId, args.userId),
+    eq(mcpElicitations.orgId, args.orgId),
+    eq(mcpElicitations.chatThreadId, args.chatThreadId),
+    eq(mcpElicitations.connectionId, args.connectorId),
+    gt(mcpElicitations.expiresAt, nowDate()),
+  );
+}
+
+// Only an explicit review action can restore a pending prompt. Never replay
+// approval on page load or expose Google's continuation state to the browser.
+const restoreApproval$ = command(
+  async ({ set }, args: Send, signal: AbortSignal) => {
+    const rows = await set(writeDb$)
+      .select()
+      .from(mcpElicitations)
+      .where(activeReview(args))
+      .orderBy(desc(mcpElicitations.expiresAt))
+      .limit(20);
+    signal.throwIfAborted();
+    for (const row of rows) {
+      const parsed = pendingSchema.safeParse(
+        JSON.parse(
+          await decryptPersistentSecretValue(row.encryptedInvocation, args),
+        ),
+      );
+      signal.throwIfAborted();
+      if (!parsed.success) {
+        continue;
+      }
+      const p = parsed.data;
+      if (
+        p.payload &&
+        p.mailDraftId === args.mailDraftId &&
+        p.draftId === args.draftId &&
+        p.messageId === args.review.messageId
+      ) {
+        return {
+          kind: "approval" as const,
+          approval: { requestId: row.id, payload: p.payload },
+        };
+      }
+    }
+    return null;
+  },
+);
+
 const consumeAnswer$ = command(
   async ({ set }, args: Send, signal: AbortSignal) => {
     const answer = args.review.answer;
     if (!answer) {
-      return {};
+      return { read: {}, send: {} };
     }
     const [stored] = await set(writeDb$)
       .select()
       .from(mcpElicitations)
-      .where(
-        and(
-          eq(mcpElicitations.id, answer.requestId),
-          eq(mcpElicitations.userId, args.userId),
-          eq(mcpElicitations.orgId, args.orgId),
-          eq(mcpElicitations.chatThreadId, args.chatThreadId),
-          eq(mcpElicitations.connectionId, args.connectorId),
-          gt(mcpElicitations.expiresAt, nowDate()),
-        ),
-      );
+      .where(and(eq(mcpElicitations.id, answer.requestId), activeReview(args)));
     signal.throwIfAborted();
     if (!stored) {
       return null;
@@ -259,7 +310,7 @@ const consumeAnswer$ = command(
     if (!consumed) {
       return null;
     }
-    return {
+    const replay = replaySchema.parse({
       requestState: p.state,
       inputResponses: {
         approval_choice: {
@@ -267,13 +318,25 @@ const consumeAnswer$ = command(
           content: { approval_choice: answer.choice },
         },
       },
-    };
+    });
+    return p.tool === "get_draft"
+      ? { read: replay, send: p.priorSend ?? {} }
+      : { read: {}, send: replay };
   },
 );
 
 const saveApproval$ = command(
-  async ({ set }, args: Send, result: unknown, signal: AbortSignal) => {
-    const request = promptSchema.parse(result);
+  async (
+    { set },
+    args: Send,
+    challenge: {
+      result: unknown;
+      tool: "get_draft" | "send_message";
+      priorSend?: object;
+    },
+    signal: AbortSignal,
+  ) => {
+    const request = promptSchema.parse(challenge.result);
     const params = request.inputRequests.approval_choice.params;
     const payload = mcpElicitationPayloadSchema.parse({
       v: 1,
@@ -310,6 +373,9 @@ const saveApproval$ = command(
       JSON.stringify(
         pendingSchema.parse({
           kind: "gmail-reviewed-send",
+          tool: challenge.tool,
+          payload,
+          priorSend: challenge.priorSend,
           mailDraftId: args.mailDraftId,
           draftId: args.draftId,
           messageId: args.review.messageId,
@@ -336,22 +402,48 @@ const saveApproval$ = command(
   },
 );
 
-// Claim before dispatch. An ambiguous write stays in sending and is never replayed.
-export const reviewedGmailSend$ = command(
+const verifyReview$ = command(
   async ({ set }, args: Send, signal: AbortSignal) => {
+    if (!args.review.answer) {
+      const existing = await set(restoreApproval$, args, signal);
+      if (existing) {
+        return existing;
+      }
+    }
     const replay = await set(consumeAnswer$, args, signal);
     if (!replay) {
       return stale;
     }
     const [snapshot] = await Promise.allSettled([
-      callGmail(args, "get_draft", {}, signal),
+      callGmail(args, "get_draft", replay.read, signal),
     ]);
     signal.throwIfAborted();
     if (
-      snapshot.status === "rejected" ||
-      snapshot.value.resultType === "input_required" ||
-      snapshot.value.isError === true
+      args.review.answer?.choice === "DENY_ONCE" &&
+      "requestState" in replay.read
     ) {
+      return { kind: "declined" as const };
+    }
+    if (
+      snapshot.status === "fulfilled" &&
+      snapshot.value.resultType === "input_required" &&
+      !snapshot.value.isError
+    ) {
+      if (args.review.answer?.choice === "DENY_ONCE") {
+        return { kind: "declined" as const };
+      }
+      return await set(
+        saveApproval$,
+        args,
+        {
+          result: snapshot.value,
+          tool: "get_draft",
+          priorSend: "requestState" in replay.send ? replay.send : undefined,
+        },
+        signal,
+      );
+    }
+    if (snapshot.status === "rejected" || snapshot.value.isError === true) {
       return {
         kind: "blocked" as const,
         message: "Gmail could not verify the draft. Review it in Gmail.",
@@ -363,6 +455,17 @@ export const reviewedGmailSend$ = command(
     }).safeParse(decodedResult(snapshot.value));
     if (!current.success) {
       return stale;
+    }
+    return { kind: "verified" as const, send: replay.send };
+  },
+);
+
+// Claim before dispatch. An ambiguous write stays in sending and is never replayed.
+export const reviewedGmailSend$ = command(
+  async ({ set }, args: Send, signal: AbortSignal) => {
+    const replay = await set(verifyReview$, args, signal);
+    if (replay.kind !== "verified") {
+      return replay;
     }
     const db = set(writeDb$);
     const [claimed] = await db
@@ -382,7 +485,7 @@ export const reviewedGmailSend$ = command(
     if (!claimed) {
       return stale;
     }
-    const result = await callGmail(args, "send_message", replay, signal);
+    const result = await callGmail(args, "send_message", replay.send, signal);
     if (
       result.resultType === "input_required" ||
       result.isError === true ||
@@ -402,7 +505,12 @@ export const reviewedGmailSend$ = command(
         return { kind: "declined" as const };
       }
       if (result.resultType === "input_required") {
-        return await set(saveApproval$, args, result, signal);
+        return await set(
+          saveApproval$,
+          args,
+          { result, tool: "send_message" },
+          signal,
+        );
       }
       return {
         kind: "blocked" as const,

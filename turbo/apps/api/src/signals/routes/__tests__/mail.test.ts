@@ -3258,6 +3258,102 @@ describe("Active chat Run Gmail drafts", () => {
   });
 });
 
+test("restores Gmail read and send challenges separately and never sends on a read denial", async () => {
+  const { actor, gmail, thread } = await gmailMember();
+  mockGmail(gmail.token, { "r-review": gmailJson("r-review") });
+  const { mailDraftId } = await linked(actor, thread.id, "r-review");
+  await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: true,
+  });
+  const messageId = "r-review-message";
+  const review = (requestId?: string, choice = "ALLOW_ONCE") => {
+    return mail.sendReviewedDraft({
+      headers: as(actor),
+      params: { mailDraftId },
+      body: {
+        messageId,
+        ...(requestId ? { answer: { requestId, choice } } : {}),
+      },
+    });
+  };
+  const calls: string[] = [];
+  server.use(
+    http.post("https://gmailmcp.googleapis.com/mcp/v1", async ({ request }) => {
+      const { id, params: tool } = (await request.json()) as {
+        id: string;
+        params: { name: string; requestState?: string };
+      };
+      calls.push(tool.name);
+      if (tool.requestState) {
+        expect(tool.requestState).toBe(tool.name + "-private-state");
+        return HttpResponse.json({
+          id,
+          jsonrpc: "2.0",
+          result: {
+            structuredContent:
+              tool.name === "get_draft"
+                ? { id: "r-review", messageId }
+                : { id: "sent", threadId: "thread" },
+          },
+        });
+      }
+      return HttpResponse.json({
+        id,
+        jsonrpc: "2.0",
+        result: {
+          resultType: "input_required",
+          requestState: tool.name + "-private-state",
+          inputRequests: {
+            approval_choice: {
+              method: "elicitation/create",
+              params: {
+                mode: "form",
+                message: tool.name,
+                requestedSchema: {
+                  type: "object",
+                  required: ["approval_choice"],
+                  properties: {
+                    approval_choice: {
+                      type: "string",
+                      enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                      enumNames: ["Allow once", "Deny"],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+    }),
+  );
+  const first = await accept(review(), [202]);
+  const restored = await accept(review(), [202]);
+  expect(restored.body).toStrictEqual(first.body);
+  expect(JSON.stringify(first.body)).not.toContain("private-state");
+  await accept(review(first.body.requestId, "DENY_ONCE"), [204]);
+  await accept(review(first.body.requestId), [400]);
+  expect(calls).toStrictEqual(["get_draft", "get_draft"]);
+  const read = await accept(review(), [202]);
+  const send = await accept(review(read.body.requestId), [202]);
+  expect(send.body.payload.message).toBe("send_message");
+  const again = await accept(review(), [202]);
+  expect(again.body).toStrictEqual(send.body);
+  const recheck = await accept(review(send.body.requestId), [202]);
+  expect(recheck.body.payload.message).toBe("get_draft");
+  await accept(review(recheck.body.requestId), [200]);
+  expect(calls).toStrictEqual([
+    "get_draft",
+    "get_draft",
+    "get_draft",
+    "get_draft",
+    "send_message",
+    "get_draft",
+    "get_draft",
+    "send_message",
+  ]);
+});
+
 test("binds Gmail MCP approval to the reviewed draft and consumes the Google state once", async () => {
   const { actor, gmail, thread } = await gmailMember();
   const recorder = mockGmail(gmail.token, {
