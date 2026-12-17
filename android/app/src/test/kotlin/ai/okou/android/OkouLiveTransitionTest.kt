@@ -82,6 +82,7 @@ import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.conversationFindHighlight
 import ai.okou.android.chat.mailDraft
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.AutomationContent
 import ai.okou.android.foryou.ForYouCard
@@ -1510,7 +1511,8 @@ internal class OkouLiveTransitionTest {
                 }
             }
 
-            val unavailableLabel = compose.activity.getString(R.string.artifact_image_unavailable)
+            val unavailableLabel =
+                compose.activity.getString(MediaR.string.artifact_image_unavailable)
             val sibling = compose.onNodeWithTag("sibling")
             compose.onNodeWithContentDescription("Photo").assertIsFocused()
 

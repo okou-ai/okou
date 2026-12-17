@@ -1,12 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
-import type { ConnectorCatalogArtifactConnector } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { connectors } from "@okouai/db/runtime/connector";
 import { and, inArray, isNull, sql } from "drizzle-orm";
 
 import { pgTextDecoder } from "../../lib/db-structured-result";
+import type { ConnectorCatalogRuntimeConnector } from "./connector-catalog-columns";
 
 type BuiltinRuntimeConnector = Pick<
-  ConnectorCatalogArtifactConnector,
+  ConnectorCatalogRuntimeConnector,
   "slug" | "mcp" | "authMethods" | "firewall"
 >;
 

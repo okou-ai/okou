@@ -14,6 +14,7 @@ CREATE TABLE "campaign_contacts" (
 	"profile" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
+	CONSTRAINT "uq_campaign_contacts_campaign_id_id" UNIQUE("campaign_id","id"),
 	CONSTRAINT "chk_campaign_contacts_status" CHECK ("campaign_contacts"."status" IN ('ready', 'contacted', 'replied', 'meeting', 'on_hold', 'paused', 'closed'))
 );
 --> statement-breakpoint
@@ -79,8 +80,8 @@ ALTER TABLE "campaign_chat_threads" ADD CONSTRAINT "campaign_chat_threads_chat_t
 ALTER TABLE "campaign_contacts" ADD CONSTRAINT "campaign_contacts_campaign_id_campaigns_id_fk" FOREIGN KEY ("campaign_id") REFERENCES "public"."campaigns"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "campaign_email_strategies" ADD CONSTRAINT "campaign_email_strategies_sender_connector_id_connectors_id_fk" FOREIGN KEY ("sender_connector_id") REFERENCES "public"."connectors"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "campaign_emails" ADD CONSTRAINT "campaign_emails_campaign_id_campaigns_id_fk" FOREIGN KEY ("campaign_id") REFERENCES "public"."campaigns"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "campaign_emails" ADD CONSTRAINT "campaign_emails_contact_id_campaign_contacts_id_fk" FOREIGN KEY ("contact_id") REFERENCES "public"."campaign_contacts"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "campaign_emails" ADD CONSTRAINT "campaign_emails_mail_draft_id_mail_drafts_id_fk" FOREIGN KEY ("mail_draft_id") REFERENCES "public"."mail_drafts"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "campaign_emails" ADD CONSTRAINT "campaign_emails_campaign_contact_fk" FOREIGN KEY ("campaign_id","contact_id") REFERENCES "public"."campaign_contacts"("campaign_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "campaigns" ADD CONSTRAINT "campaigns_email_strategy_id_campaign_email_strategies_id_fk" FOREIGN KEY ("email_strategy_id") REFERENCES "public"."campaign_email_strategies"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "people_forms" ADD CONSTRAINT "people_forms_chat_thread_id_chat_threads_id_fk" FOREIGN KEY ("chat_thread_id") REFERENCES "public"."chat_threads"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "idx_campaign_chat_threads_thread" ON "campaign_chat_threads" USING btree ("chat_thread_id","created_at" DESC NULLS LAST);--> statement-breakpoint

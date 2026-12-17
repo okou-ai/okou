@@ -10,6 +10,7 @@ import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceTwoPaneLayout
 import ai.okou.android.chat.ChatAttachmentReference
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.ArtifactPageState
 import android.content.Context
@@ -147,8 +148,8 @@ class ArtifactPresentationAndAvatarTest {
             val info = api.service.artifacts.info(avatarId)
             assertEquals(ArtifactKind.Avatar, info.item.kind)
             assertTrue(info.item.kind.isVideoKind)
-            assertEquals(R.string.artifact_avatar, info.item.kind.label())
-            assertEquals(R.drawable.ic_videocam, info.item.kind.icon())
+            assertEquals(MediaR.string.artifact_avatar, info.item.kind.label())
+            assertEquals(MediaR.drawable.ic_videocam, info.item.kind.icon())
             assertEquals(posterUrl, info.item.thumbnail)
             assertEquals(posterUrl, info.thumbnailUrl)
             assertEquals(updatedAt, info.item.updatedAt)
@@ -253,7 +254,7 @@ class ArtifactPresentationAndAvatarTest {
     fun fileBackedPptxPresentationIsNotTreatedAsHostedSite() {
         val pptxType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         val item = ArtifactItem("pptx-1", "Board slides.pptx", ArtifactKind.PresentationFile, null)
-        assertEquals(R.string.artifact_presentation, item.kind.label())
+        assertEquals(MediaR.string.artifact_presentation, item.kind.label())
         assertEquals(R.drawable.ic_slideshow, item.kind.icon())
         assertEquals(ArtifactPreviewMode.Standard, item.kind.previewMode())
         val fileInfo =
@@ -295,7 +296,7 @@ class ArtifactPresentationAndAvatarTest {
         val hostedId = "10000000-1000-4000-8000-000000000088"
         val hostedItem = ArtifactItem(hostedId, "Quarterly deck", ArtifactKind.Presentation, null)
         val hostedEntry = ArtifactPreviewEntry(hostedId, hostedItem.title, item = hostedItem)
-        assertEquals(R.string.artifact_presentation, hostedItem.kind.label())
+        assertEquals(MediaR.string.artifact_presentation, hostedItem.kind.label())
         assertEquals(R.drawable.ic_slideshow, hostedItem.kind.icon())
         assertTrue(hostedEntry.isHostedPresentation)
         assertEquals(ArtifactPreviewMode.Presentation, hostedEntry.previewMode)
@@ -346,7 +347,7 @@ class ArtifactPresentationAndAvatarTest {
 
             val info = runBlocking { api.service.artifacts.info(pptxId) }
             assertEquals(ArtifactKind.PresentationFile, info.item.kind)
-            assertEquals(R.string.artifact_presentation, info.item.kind.label())
+            assertEquals(MediaR.string.artifact_presentation, info.item.kind.label())
             assertEquals(R.drawable.ic_slideshow, info.item.kind.icon())
             assertEquals(ArtifactPreviewMode.Standard, info.item.kind.previewMode())
             assertFalse(ArtifactPreviewState(pptxId, info.item, info = info).isHosted)

@@ -1848,6 +1848,8 @@
       "declineAnswer": "Tolak menjawab",
       "defaultTitle": "Tindakan diperlukan",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
+      "notifyApproval": "Kirim persetujuan tersimpan ke obrolan",
+      "notifyRefusal": "Kirim penolakan tersimpan ke obrolan",
       "openConversation": "Buka percakapan",
       "selectPlaceholder": "Pilih opsi",
       "submit": "Kirim",

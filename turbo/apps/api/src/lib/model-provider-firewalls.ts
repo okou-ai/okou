@@ -147,6 +147,9 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
               "POST /v1internal:fetchAvailableModels",
               "POST /v1internal:fetchUserInfo",
               "POST /v1internal:retrieveUserQuotaSummary",
+              // Required after sign-in so agy loads default-enabled customizations
+              // (--agent okou and .agents/hooks.json) instead of falling back to default.
+              "POST /v1internal:listExperiments",
               // Pure inference endpoints.
               "POST /v1internal:generateContent",
               "POST /v1internal:streamGenerateContent",
@@ -156,7 +159,6 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
             ...antigravityCloudCodeExtendedPermission,
             rules: [
               "POST /v1internal:fetchAdminControls",
-              "POST /v1internal:listExperiments",
               "POST /v1internal:writeTrajectoryAcls",
             ],
           },
@@ -227,12 +229,15 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
           {
             name: "codex:api",
             description:
-              "Run Codex inference and read its routing, model, and quota metadata.",
+              "Run Codex inference and image generation, and read its routing, model, and quota metadata.",
             rules: [
               // Responses uses GET for WebSocket and POST for HTTP streaming.
               "GET /codex/responses",
               "POST /codex/responses",
               "GET /codex/models",
+              // Native image generation, enabled only when managed images are off.
+              "POST /codex/images/generations",
+              "POST /codex/images/edits",
               // Codex resolves the selected workspace before opening a turn.
               "GET /wham/accounts/check",
               // Codex checks remaining quota before updating local memories.

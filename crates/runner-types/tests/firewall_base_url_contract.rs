@@ -91,6 +91,7 @@ fn firewall(base: String) -> BuiltinFirewall {
         name: "contract-test".to_string(),
         placeholders: None,
         apis: vec![FirewallApi {
+            mcp_endpoint: None,
             network_intent: None,
             id: String::new(),
             base,

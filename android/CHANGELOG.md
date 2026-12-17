@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.162.0](https://github.com/okou-ai/okou/compare/android-v0.161.1...android-v0.162.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+
+
+### Refactoring
+
+* **android:** extract :core:media module for image, video, audio, and export viewers ([#57272](https://github.com/okou-ai/okou/issues/57272)) ([d10ad59](https://github.com/okou-ai/okou/commit/d10ad59bc851ff8b0bf12418b00a79b10da65ecf))
+* **android:** use 10% underlay parallax during pop page transitions ([#57300](https://github.com/okou-ai/okou/issues/57300)) ([4014459](https://github.com/okou-ai/okou/commit/4014459afd83f90f367af00b237edc30978363bb))
+
+## [0.161.1](https://github.com/okou-ai/okou/compare/android-v0.161.0...android-v0.161.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **android:** order debug lint analysis after debug unit tests ([#57285](https://github.com/okou-ai/okou/issues/57285)) ([d8bb6fc](https://github.com/okou-ai/okou/commit/d8bb6fc2c26a3ea1a66ae08870c772bc8aa31e3a))
+
 ## [0.161.0](https://github.com/okou-ai/okou/compare/android-v0.160.2...android-v0.161.0) (2026-12-17)
 
 

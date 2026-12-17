@@ -2836,9 +2836,53 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       );
       const connectionId = await envSetup.connectCustomOAuth(created.body.id);
 
+      const sibling = await accept(
+        customConnectorsApi.create({
+          headers: signIn(actor),
+          body: {
+            kind: "mcp",
+            displayName: "Public MCP",
+            endpoint: "https://public-mcp.example.test/mcp",
+            transport: "streamable-http",
+            authMode: "none",
+            fields: [],
+            headerInjections: [],
+            queryInjections: [],
+          },
+        }),
+        [201],
+      );
+      const publicAccount = await accept(
+        customConnectorValuesApi.set({
+          headers: signIn(actor),
+          params: { id: sibling.body.id },
+          body: { values: [], account: { intent: "add" } },
+        }),
+        [200],
+      );
+
       const started = await envSetup.startRun({
         prompt: "Resolve OAuth credentials for MCP connector",
       });
+      const list = await accept(
+        mcpConnectorsApi.list({
+          headers: bearerHeaders(okouTokenFromExecution(started.execution)),
+        }),
+        [200],
+      );
+      expect(list.body.connectors).toContainEqual(
+        expect.objectContaining({
+          connectionId,
+          endpoint,
+          runtimeAvailable: true,
+        }),
+      );
+      expect(list.body.connectors).toContainEqual(
+        expect.objectContaining({
+          connectionId: publicAccount.body.connectionId,
+          runtimeAvailable: true,
+        }),
+      );
       expect(JSON.stringify(started.execution)).not.toContain(
         "custom-oauth-initial-access-token",
       );

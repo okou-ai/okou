@@ -332,6 +332,7 @@ async fn speculative_repark_preserves_expected_capacity_rejection() {
         pattern: "prepare-for-reuse".into(),
         exit_code: 0,
         stdout: serde_json::to_vec(&ReusePreparationReport {
+            home_cleanup_attempted: false,
             before: FilesystemCapacity {
                 available_bytes: 64 * 1024 * 1024,
                 available_inodes: 4096,

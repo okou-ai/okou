@@ -46,6 +46,15 @@ const CLERK_AUTH_APPEARANCE_BASE = {
   },
 } satisfies ClerkAppearance;
 
+// An open Okou dialog already dims the page. Keep Clerk's backdrop mounted
+// for outside clicks, and leave its default color alone on standalone prompts.
+export const clerkUserVerificationAppearance = {
+  elements: {
+    modalBackdrop:
+      "in-has-[[data-slot=dialog-overlay][data-open]]:bg-transparent",
+  },
+} satisfies ClerkAppearance;
+
 /** Keep every hosted auth entry point on one Clerk appearance contract. */
 export function getClerkAuthAppearance(
   homeUrl: string,

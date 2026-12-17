@@ -11,6 +11,45 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.67.0](https://github.com/okou-ai/okou/compare/api-v3.66.1...api-v3.67.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+
+
+### Bug Fixes
+
+* **api:** load custom oauth adapter when listing run mcp connectors ([#57297](https://github.com/okou-ai/okou/issues/57297)) ([c6dd6d1](https://github.com/okou-ai/okou/commit/c6dd6d17c49c49db8e35dc49659e3e764ed418de))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.63.0
+    * @okouai/connectors bumped to 3.33.0
+    * @okouai/core bumped to 8.988.1
+    * @okouai/db bumped to 3.32.0
+    * @okouai/pi-agent-runtime bumped to 1.57.26
+
+## [3.66.1](https://github.com/okou-ai/okou/compare/api-v3.66.0...api-v3.66.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** allow codex native image generation through chatgpt firewall ([#57293](https://github.com/okou-ai/okou/issues/57293)) ([5fe4bce](https://github.com/okou-ai/okou/commit/5fe4bce3bf8f1675e150603ad6c15975975b2c42))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.988.0
+    * @okouai/db bumped to 3.31.6
+    * @okouai/pi-agent-runtime bumped to 1.57.25
+
 ## [3.66.0](https://github.com/okou-ai/okou/compare/api-v3.65.5...api-v3.66.0) (2026-12-17)
 
 

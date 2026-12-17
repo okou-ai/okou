@@ -15,6 +15,7 @@ import ai.okou.android.artifacts.LocalPdfPasswordUnlockSupported
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
+import ai.okou.android.core.media.R as MediaR
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
@@ -171,7 +172,7 @@ internal class LocalFileViewerTest {
 
                 // Removing the staged attachment releases ExoPlayer and shows unavailable.
                 compose.runOnIdle { attachmentsState.value = emptyList() }
-                waitText(str(R.string.inline_video_unavailable))
+                waitText(str(MediaR.string.inline_video_unavailable))
                 compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 0 } }
                 assertTrue(activePlayer.released)
             }
@@ -217,7 +218,7 @@ internal class LocalFileViewerTest {
 
                 // Playback failure renders unavailable state in place.
                 compose.runOnIdle { activePlayer.emitGenericError() }
-                waitText(str(R.string.artifact_preview_unavailable))
+                waitText(str(MediaR.string.artifact_preview_unavailable))
                 compose.waitUntil(5_000) { compose.runOnIdle { players.activeCount == 0 } }
                 assertTrue(activePlayer.released)
 
@@ -225,7 +226,7 @@ internal class LocalFileViewerTest {
                 compose.runOnIdle { attachmentsState.value = emptyList() }
                 compose.waitForIdle()
                 compose
-                    .onNodeWithContentDescription(str(R.string.artifact_more_actions))
+                    .onNodeWithContentDescription(str(MediaR.string.artifact_more_actions))
                     .assertDoesNotExist()
             }
         }
@@ -281,9 +282,11 @@ internal class LocalFileViewerTest {
             compose.onNodeWithText("diagram.png", substring = true).assertExists()
 
             // Overflow exposes Save file and Share file.
-            compose.onNodeWithContentDescription(str(R.string.artifact_more_actions)).performClick()
-            compose.onNodeWithText(str(R.string.artifact_save)).assertIsDisplayed()
-            compose.onNodeWithText(str(R.string.artifact_share_file)).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(str(MediaR.string.artifact_more_actions))
+                .performClick()
+            compose.onNodeWithText(str(MediaR.string.artifact_save)).assertIsDisplayed()
+            compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
             compose.runOnIdle { model.showDraftPreview(null) }
             compose.waitForIdle()
 
@@ -325,7 +328,7 @@ internal class LocalFileViewerTest {
                 }
             }
             compose.runOnIdle { attachmentsState.value = listOf(mdAttachment, jsonAttachment) }
-            waitText(str(R.string.artifact_preview_unavailable))
+            waitText(str(MediaR.string.artifact_preview_unavailable))
         }
     }
 
@@ -453,8 +456,8 @@ internal class LocalFileViewerTest {
             waitText("Wide pane note body")
             assertFalse(expandHost.expanded)
 
-            val expandLabel = str(R.string.artifact_preview_expand)
-            val collapseLabel = str(R.string.artifact_preview_collapse)
+            val expandLabel = str(MediaR.string.artifact_preview_expand)
+            val collapseLabel = str(MediaR.string.artifact_preview_collapse)
             compose.onNodeWithContentDescription(expandLabel).assertIsDisplayed().performClick()
             waitDesc(collapseLabel)
             assertTrue(expandHost.expanded)
@@ -500,15 +503,15 @@ internal class LocalFileViewerTest {
         }
 
         // Image mode uses image-specific overflow actions (Slice 3 MailPartPreview readiness).
-        val imageActionsLabel = str(R.string.artifact_image_actions)
+        val imageActionsLabel = str(MediaR.string.artifact_image_actions)
         waitDesc(imageActionsLabel)
         compose.onNodeWithContentDescription(imageActionsLabel).performClick()
-        compose.onNodeWithText(str(R.string.artifact_save_image)).assertIsDisplayed()
-        compose.onNodeWithText(str(R.string.artifact_share_image)).assertIsDisplayed()
+        compose.onNodeWithText(str(MediaR.string.artifact_save_image)).assertIsDisplayed()
+        compose.onNodeWithText(str(MediaR.string.artifact_share_image)).assertIsDisplayed()
 
         // Direct Document invocation enforces MAX_TEXT_BYTES defense-in-depth.
         compose.runOnIdle { mode.value = LocalFilePreviewKind.Document }
-        waitText(str(R.string.artifact_preview_unsupported))
+        waitText(str(MediaR.string.artifact_preview_unsupported))
         compose.onNodeWithContentDescription("Back").performClick()
         assertEquals(1, backCalls)
     }
@@ -549,10 +552,10 @@ internal class LocalFileViewerTest {
             )
         }
 
-        val moreActions = str(R.string.artifact_more_actions)
+        val moreActions = str(MediaR.string.artifact_more_actions)
         val pdfUnavailable = str(R.string.artifact_pdf_unavailable)
-        val videoUnavailable = str(R.string.inline_video_unavailable)
-        val previewUnavailable = str(R.string.artifact_preview_unavailable)
+        val videoUnavailable = str(MediaR.string.inline_video_unavailable)
+        val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
 
         // PDF: loading suppresses unavailable error and hides export actions, then renders ready.
         compose.waitForIdle()
@@ -630,7 +633,10 @@ internal class LocalFileViewerTest {
             compose.onNodeWithTag("artifact_preview_scope_title").assertTextEquals("Unsent images")
             compose.onNodeWithTag("image_viewer_pager").assertExists()
 
-            clickOverflowAction(R.string.artifact_save_image, R.string.artifact_image_actions)
+            clickOverflowAction(
+                MediaR.string.artifact_save_image,
+                MediaR.string.artifact_image_actions,
+            )
             assertCreateDocumentLaunch("image/png", "shot.png")
         }
     }
@@ -648,8 +654,8 @@ internal class LocalFileViewerTest {
         ) { _, _ ->
             compose.onNodeWithContentDescription("first.png").performClick()
             compose.waitUntilExactlyOneExists(imageTransform("first.png"), 5_000)
-            val imageActions = str(R.string.artifact_image_actions)
-            val unavailableLabel = str(R.string.artifact_image_unavailable)
+            val imageActions = str(MediaR.string.artifact_image_actions)
+            val unavailableLabel = str(MediaR.string.artifact_image_unavailable)
             compose.onNodeWithContentDescription(imageActions).assertIsDisplayed()
 
             compose.runOnIdle { attachmentsState.value = listOf(second) }
@@ -658,7 +664,7 @@ internal class LocalFileViewerTest {
 
             performCustomAction(
                 hasContentDescription(unavailableLabel),
-                str(R.string.artifact_image_next_page),
+                str(MediaR.string.artifact_image_next_page),
             )
             compose.waitUntilExactlyOneExists(imageTransform("second.png"), 5_000)
             compose.onNodeWithContentDescription(imageActions).assertIsDisplayed()
@@ -685,15 +691,15 @@ internal class LocalFileViewerTest {
             )
         }
 
-        val shareDenied = str(R.string.artifact_share_denied)
-        val shareFailed = str(R.string.artifact_share_failed)
-        val saveDenied = str(R.string.artifact_save_denied)
-        val saveFailed = str(R.string.artifact_save_failed)
+        val shareDenied = str(MediaR.string.artifact_share_denied)
+        val shareFailed = str(MediaR.string.artifact_share_failed)
+        val saveDenied = str(MediaR.string.artifact_save_denied)
+        val saveFailed = str(MediaR.string.artifact_save_failed)
 
         waitText("Share body")
 
         // Revoking access after the tap reports share-specific denial via snackbar.
-        clickOverflowAction(R.string.artifact_share_file)
+        clickOverflowAction(MediaR.string.artifact_share_file)
         waitText(shareDenied)
         compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
         compose.onNodeWithText(saveDenied).assertDoesNotExist()
@@ -702,7 +708,7 @@ internal class LocalFileViewerTest {
         // Removing the backing file before copy reports share-specific failure via snackbar.
         remainingAllowed.set(10)
         assertTrue(docFile.delete())
-        clickOverflowAction(R.string.artifact_share_file)
+        clickOverflowAction(MediaR.string.artifact_share_file)
         waitText(shareFailed)
         compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
         compose.onNodeWithText(shareDenied).assertDoesNotExist()
@@ -740,19 +746,22 @@ internal class LocalFileViewerTest {
             )
         }
 
-        val shareDenied = str(R.string.artifact_share_denied)
+        val shareDenied = str(MediaR.string.artifact_share_denied)
         val first = imageTransform("first-share.png")
         val second = imageTransform("second-share.png")
 
         compose.waitUntilExactlyOneExists(first, 5_000)
-        clickOverflowAction(R.string.artifact_share_image, R.string.artifact_image_actions)
+        clickOverflowAction(
+            MediaR.string.artifact_share_image,
+            MediaR.string.artifact_image_actions,
+        )
         waitText(shareDenied)
 
-        performCustomAction(first, str(R.string.artifact_image_next_page))
+        performCustomAction(first, str(MediaR.string.artifact_image_next_page))
         compose.waitUntilExactlyOneExists(second, 5_000)
         compose.onNodeWithText(shareDenied).assertDoesNotExist()
 
-        performCustomAction(second, str(R.string.artifact_image_previous_page))
+        performCustomAction(second, str(MediaR.string.artifact_image_previous_page))
         compose.waitUntilExactlyOneExists(first, 5_000)
         compose.waitForIdle()
         compose.onNodeWithText(shareDenied).assertDoesNotExist()
@@ -780,20 +789,20 @@ internal class LocalFileViewerTest {
         }
 
         waitText("Save body")
-        clickOverflowAction(R.string.artifact_save)
+        clickOverflowAction(MediaR.string.artifact_save)
         val launch = assertCreateDocumentLaunch()
 
         // Pointing Ready at an unreadable file flips rememberVerifiedLocalFile to Unavailable.
         compose.runOnIdle { fileState.value = LocalFileState.Ready(missingFile) }
-        waitText(str(R.string.artifact_preview_unavailable))
+        waitText(str(MediaR.string.artifact_preview_unavailable))
 
         dispatchActivityResult(
             launch.requestCode,
             Activity.RESULT_OK,
             Intent().setData(Uri.parse("content://okou.test/save-notes.txt")),
         )
-        waitText(str(R.string.artifact_save_failed))
-        compose.onNodeWithText(str(R.string.artifact_saved)).assertDoesNotExist()
+        waitText(str(MediaR.string.artifact_save_failed))
+        compose.onNodeWithText(str(MediaR.string.artifact_saved)).assertDoesNotExist()
     }
 
     @Test
@@ -855,14 +864,14 @@ internal class LocalFileViewerTest {
 
         waitText("Brief")
         compose.onNodeWithText(textSummary).assertIsDisplayed()
-        clickOverflowAction(R.string.artifact_save)
+        clickOverflowAction(MediaR.string.artifact_save)
         val mdLaunch = assertCreateDocumentLaunch("text/markdown", "brief.md")
         dispatchActivityResult(mdLaunch.requestCode, Activity.RESULT_CANCELED)
 
         compose.runOnIdle { showJson.value = true }
         waitTag("artifact_json_preview")
         compose.onNodeWithText("\"ok\": true", substring = true).assertIsDisplayed()
-        clickOverflowAction(R.string.artifact_save)
+        clickOverflowAction(MediaR.string.artifact_save)
         assertCreateDocumentLaunch("application/json", "payload.json")
     }
 
@@ -984,8 +993,8 @@ internal class LocalFileViewerTest {
                     return false
                 }
             }
-        val moreActions = str(R.string.artifact_more_actions)
-        val previewUnavailable = str(R.string.artifact_preview_unavailable)
+        val moreActions = str(MediaR.string.artifact_more_actions)
+        val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
         try {
             setViewerContent {
                 LocalFileViewer(
@@ -1034,8 +1043,8 @@ internal class LocalFileViewerTest {
                 }
             }
         val restoration = StateRestorationTester(compose)
-        val moreActions = str(R.string.artifact_more_actions)
-        val saveLabel = str(R.string.artifact_save)
+        val moreActions = str(MediaR.string.artifact_more_actions)
+        val saveLabel = str(MediaR.string.artifact_save)
         try {
             restoration.setContent {
                 CompositionLocalProvider(LocalDestinationInteractive provides true) {
@@ -1075,7 +1084,7 @@ internal class LocalFileViewerTest {
                 Activity.RESULT_OK,
                 Intent().setData(destination),
             )
-            waitText(str(R.string.artifact_saved))
+            waitText(str(MediaR.string.artifact_saved))
             assertEquals(contents, written.toString(Charsets.UTF_8.name()))
         } finally {
             releaseCheck.countDown()
@@ -1170,7 +1179,7 @@ internal class LocalFileViewerTest {
 
     private fun clickOverflowAction(
         actionRes: Int,
-        menuRes: Int = R.string.artifact_more_actions,
+        menuRes: Int = MediaR.string.artifact_more_actions,
     ) {
         compose.onNodeWithContentDescription(str(menuRes)).performClick()
         compose.onNodeWithText(str(actionRes)).performClick()

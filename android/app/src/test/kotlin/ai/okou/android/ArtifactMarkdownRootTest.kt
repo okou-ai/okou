@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.plainDraftDocument
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.content.ClipboardManager
 import androidx.browser.customtabs.CustomTabsIntent
@@ -323,7 +324,7 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
 
         oversized.set(true)
         resumeArtifactRoute()
-        awaitText(app.getString(R.string.artifact_preview_unsupported))
+        awaitText(app.getString(MediaR.string.artifact_preview_unsupported))
         compose.onNodeWithText("Check the release notes").assertDoesNotExist()
     }
 

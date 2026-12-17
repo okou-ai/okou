@@ -1875,6 +1875,8 @@
       "declineAnswer": "Refuser de répondre",
       "defaultTitle": "Action requise",
       "loadFailed": "Impossible de charger cette demande.",
+      "notifyApproval": "Envoyer l’accord enregistré dans la discussion",
+      "notifyRefusal": "Envoyer le refus enregistré dans la discussion",
       "openConversation": "Ouvrir la conversation",
       "selectPlaceholder": "Sélectionner une option",
       "submit": "Envoyer",

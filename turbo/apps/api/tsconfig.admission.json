@@ -76,6 +76,7 @@
     "src/signals/services/run-estimate.service.ts",
     "src/signals/services/voice-clips.service.ts",
     "src/signals/services/connector-account-resolution.service.ts",
+    "src/signals/services/builtin-connector-runtime-configuration.ts",
     "src/signals/services/connector-runtime-preparation.service.ts",
     "src/signals/services/discord-access.service.ts",
     "src/signals/services/discord-api-response.ts",

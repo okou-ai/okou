@@ -3,9 +3,11 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
+use guest_contracts::deferred_completion::{DeferredCompletion, MAX_RESULT_BYTES, result_path};
 use guest_contracts::diagnostics::{
     CliTerminationReason, FailureDiagnostic, GUEST_MEMORY_OOM_KILLED_ERROR,
 };
+use guest_contracts::stdout_framing::CompletionOwner;
 use sandbox::{
     ExecTermination, GuestProcessCancelHandle, GuestProcessControlHandle, GuestProcessHandle,
     OperationCancellationContext, ProcessControlFailureKind, ProcessControlGuestStatus,
@@ -1872,6 +1874,7 @@ pub(super) async fn run_in_sandbox(
 
 /// Preparation progress, owned startup delivery and cancellation policy for one Agent attempt.
 pub(super) struct AgentRunLifecycle {
+    pub(super) deferred_completion: Option<DeferredCompletion>,
     pub(super) storage_preparation_complete: bool,
     pub(super) instruction_preparation_complete: bool,
     pub(super) startup_report: Option<super::StartupReport>,
@@ -1908,6 +1911,7 @@ fn pre_agent_preparation_failure(
 impl AgentRunLifecycle {
     pub(super) fn new(process_cancel_timeouts: ProcessCancelTimeouts) -> Self {
         Self {
+            deferred_completion: None,
             storage_preparation_complete: false,
             instruction_preparation_complete: false,
             startup_report: None,
@@ -2115,6 +2119,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
     } = controls;
     let pre_spawn_start = &start;
     let pre_spawn_telemetry = &mut *telemetry;
+    let startup_report = &mut lifecycle.startup_report;
     let startup_report_cancel = cancel.clone();
     let cancellation = PreparationCancellation::new(&cancel, &hard_cancel);
     let pre_spawn_owner = OperationCancellationContext::new(
@@ -2405,7 +2410,7 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                         start.home_reuse_result,
                         context.reuse_key(),
                     );
-                    lifecycle.startup_report = Some(super::StartupReport::spawn(
+                    *startup_report = Some(super::StartupReport::spawn(
                         config.http.clone(), context.run_id, context.sandbox_token.clone(),
                         start.sandbox_startup_path, startup_report_cancel,
                     ));
@@ -2842,6 +2847,35 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
     if let Some(failure) = failure.as_mut() {
         enrich_provider_oauth_reconnect(failure, &config.log_paths.network_log(context.run_id))
             .await;
+    }
+
+    // The ordinary trailer saves a Guest read. A missing or truncated log
+    // cannot tell us whether the Guest left a result for this assignment.
+    let owner = stdout_drain_report
+        .completion_owner
+        .filter(|_| !exit.stream_overflowed);
+    if super::env::home_completion_enabled(context, &config.api_url)
+        && owner != Some(CompletionOwner::Guest)
+    {
+        lifecycle.deferred_completion = match sandbox
+            .read_file(&result_path(), MAX_RESULT_BYTES as u64)
+            .await
+        {
+            Ok(None) if owner.is_none() => None,
+            result => {
+                let verified = result.ok().flatten().and_then(|bytes| {
+                    DeferredCompletion::decode(
+                        &bytes,
+                        &context.run_id.to_string(),
+                        &context.sandbox_token,
+                    )
+                });
+                Some(verified.unwrap_or_else(|| {
+                    warn!(run_id = %context.run_id, "Guest completion unavailable or invalid, delaying Runner report");
+                    DeferredCompletion::Runner
+                }))
+            }
+        };
     }
 
     let sandbox_reuse_disposition =

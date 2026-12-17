@@ -1,5 +1,5 @@
 {
-  "id": "d518fd44-f748-41fd-a5a9-5d5a4ff97e9e",
+  "id": "36925b5e-8092-48de-a45c-872b8620c8f1",
   "prevId": "d18dfc39-d684-46f5-95eb-a0c3539e4514",
   "version": "7",
   "dialect": "postgresql",
@@ -5404,7 +5404,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "uq_campaign_contacts_campaign_id_id": {
+          "name": "uq_campaign_contacts_campaign_id_id",
+          "nullsNotDistinct": false,
+          "columns": [
+            "campaign_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "chk_campaign_contacts_status": {
@@ -5690,19 +5699,6 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "campaign_emails_contact_id_campaign_contacts_id_fk": {
-          "name": "campaign_emails_contact_id_campaign_contacts_id_fk",
-          "tableFrom": "campaign_emails",
-          "tableTo": "campaign_contacts",
-          "columnsFrom": [
-            "contact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "campaign_emails_mail_draft_id_mail_drafts_id_fk": {
           "name": "campaign_emails_mail_draft_id_mail_drafts_id_fk",
           "tableFrom": "campaign_emails",
@@ -5714,6 +5710,21 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "campaign_emails_campaign_contact_fk": {
+          "name": "campaign_emails_campaign_contact_fk",
+          "tableFrom": "campaign_emails",
+          "tableTo": "campaign_contacts",
+          "columnsFrom": [
+            "campaign_id",
+            "contact_id"
+          ],
+          "columnsTo": [
+            "campaign_id",
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

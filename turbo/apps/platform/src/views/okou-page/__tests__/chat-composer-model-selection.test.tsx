@@ -229,14 +229,6 @@ test("chat-composer-model-selection-012 temporary model notice formats xhigh eff
   });
   expect(within(notice).getByText("GPT 5.6 Luna · xHigh")).toBeInTheDocument();
   await expect(
-    findFastControl("button", "Set as default", notice),
+    findFastControl("button", "Use this for future chats", notice),
   ).resolves.toBeEnabled();
-  click(await findFastControl("button", "This chat only", notice));
-  const details = await screen.findByRole("dialog", {
-    name: "Model for this chat",
-  });
-  await expect(
-    findFastControl("button", "Set as default", details),
-  ).resolves.toBeEnabled();
-  expect(within(details).getByText("GPT 5.6 Luna · xHigh")).toBeInTheDocument();
 });

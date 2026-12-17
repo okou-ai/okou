@@ -1,21 +1,22 @@
 package ai.okou.android.artifacts
 
-import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.rememberSystemAnimationScale
+import ai.okou.android.state.ArtifactImageViewerState
+import ai.okou.android.state.rememberArtifactMediaOpened
+import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactWebScroll
+import android.content.Context
 import android.graphics.Bitmap
-import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.MutableLongState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.Modifier
+import com.github.panpf.zoomimage.compose.ZoomState
 import java.io.File
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlin.time.TimeMark
+import okhttp3.HttpUrl
 
 internal sealed interface ViewerMediaSource {
     val preview: ArtifactPreviewState?
@@ -38,24 +39,6 @@ internal sealed interface ViewerMediaSource {
     ) : ViewerMediaSource
 }
 
-@Stable
-internal data class ViewerPageChrome(
-    val saveResult: ArtifactSaveResult? = null,
-    val sharing: Boolean = false,
-    val shareSnackbar: SnackbarHostState? = null,
-    val startupLoading: Boolean? = null,
-    val edgeOverlay: (@Composable BoxScope.() -> Unit)? = null,
-    val onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
-)
-
-@Immutable
-internal data class ViewerPagingFocus(
-    val actions: List<CustomAccessibilityAction> = emptyList(),
-    val focusForPaging: Boolean = actions.isNotEmpty(),
-    val preserveEntryFocus: () -> Boolean = { false },
-    val onViewportFocusRestored: (() -> Unit)? = null,
-)
-
 @Composable
 internal fun ViewerMediaSource.rememberLocalFileState(): LocalFileState? =
     when (this) {
@@ -63,21 +46,217 @@ internal fun ViewerMediaSource.rememberLocalFileState(): LocalFileState? =
         is ViewerMediaSource.Artifact -> rememberReadableFileState(localFile)
     }
 
-@Composable
-internal fun rememberReadableFileState(file: File?): LocalFileState? {
-    var state by
-        remember(file) {
-            mutableStateOf<LocalFileState?>(if (file == null) null else LocalFileState.Loading)
-        }
-    if (file != null) {
-        LaunchedEffect(file) {
-            state =
-                if (withContext(Dispatchers.IO) { file.isFile && file.canRead() }) {
-                    LocalFileState.Ready(file)
-                } else {
-                    LocalFileState.Unavailable
-                }
-        }
+internal fun ViewerMediaSource.renewMediaAccessAction(): (suspend () -> HttpUrl?)? {
+    val id = (this as? ViewerMediaSource.Artifact)?.sourceId ?: preview?.id ?: return null
+    val catalog = model ?: return null
+    return { catalog.previewStore.renewMediaAccess(id) }
+}
+
+internal suspend fun shareArtifactOriginal(
+    context: Context,
+    model: ArtifactCatalogModel,
+    id: String,
+    original: ArtifactSave,
+): ArtifactSaveResult =
+    shareOriginalFile(context, original.filename, original.contentType) { copy ->
+        model.previewStore.prepareOriginalShare(id, original) { copy.outputStream() }
     }
-    return state
+
+@Composable
+internal fun rememberRetainedPreviewReadStart(
+    preview: ArtifactPreviewState?,
+    waiting: Boolean,
+): TimeMark? = rememberRetainedPreviewReadStart(preview?.readStartedAt, waiting)
+
+@Composable
+internal fun ImageViewerPage(
+    source: ViewerMediaSource,
+    description: String?,
+    zoom: ZoomState?,
+    viewer: ArtifactImageViewerState?,
+    modifier: Modifier,
+    animationScale: Float,
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
+) {
+    val preview = source.preview
+    val model = source.model
+    val localFileState = source.rememberLocalFileState()
+    val remoteOriginal = preview?.content as? ArtifactContent.OriginalImage
+    val independentThumbnail =
+        remember(model, preview?.info, preview?.access?.url) {
+            preview?.let { model?.independentThumbnailUrl(it) }
+        }
+    val fallbackThumbnailUrl =
+        independentThumbnail ?: preview?.info?.thumbnailUrl?.takeIf { preview.access != null }
+    ImageViewerPage(
+        source =
+            MediaImageSource(
+                sourceFile = remoteOriginal?.source,
+                fallbackBitmap = preview?.content?.previewBitmap,
+                thumbnail = source.thumbnail,
+                localFileState = localFileState,
+                isLocalSource = source is ViewerMediaSource.Local,
+                hasCatalog = model != null,
+                problem = preview?.problem,
+                unsupported = preview?.content == ArtifactContent.Unsupported,
+                previewOnly = preview?.access?.previewOnly == true,
+                readStartedAt = preview?.readStartedAt,
+                rememberFallbackThumbnail =
+                    if (model != null && fallbackThumbnailUrl != null) {
+                        {
+                            model.rememberThumbnail(
+                                fallbackThumbnailUrl,
+                                preview?.info?.item,
+                                preview?.access?.version,
+                                cacheOnly = independentThumbnail == null,
+                            )
+                        }
+                    } else null,
+                onDiscardUnreadable =
+                    if (preview != null && model != null) {
+                        { file -> model.previewStore.discardUnreadableImage(preview.id, file) }
+                    } else null,
+                onRetainDecoded =
+                    if (preview != null && remoteOriginal != null && model != null) {
+                        { decodedBitmap, memoryKey ->
+                            model.previewStore.retainDecodedImage(
+                                preview.id,
+                                remoteOriginal,
+                                decodedBitmap,
+                                memoryKey,
+                            )
+                        }
+                    } else null,
+            ),
+        description = description,
+        zoom = zoom,
+        viewer = viewer,
+        modifier = modifier,
+        animationScale = animationScale,
+        pagingFocus = pagingFocus,
+        chrome = chrome,
+    )
+}
+
+@Composable
+internal fun VideoViewerPage(
+    source: ViewerMediaSource,
+    description: String?,
+    modifier: Modifier,
+    active: Boolean,
+    paging: Boolean,
+    autoPlay: Boolean,
+    animationScale: Float = rememberSystemAnimationScale(),
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
+    playerOpened: MutableState<Boolean> = rememberArtifactMediaOpened(),
+    playbackPosition: MutableLongState = rememberArtifactMediaPosition(),
+) {
+    val preview = source.preview
+    val model = source.model
+    val localFileState = source.rememberLocalFileState()
+    val media = (preview?.content as? ArtifactContent.Media)?.takeIf { it.video }
+    val independentThumbnail =
+        remember(model, preview?.info, preview?.access?.url, media?.posterUrl) {
+            media?.posterUrl ?: preview?.let { model?.independentThumbnailUrl(it) }
+        }
+    VideoViewerPage(
+        source =
+            MediaVideoSource(
+                stream = media?.stream,
+                localFileState = localFileState,
+                isLocalSource = source is ViewerMediaSource.Local,
+                hasCatalog = model != null,
+                thumbnail = source.thumbnail,
+                problem = preview?.problem,
+                unsupported = preview?.content == ArtifactContent.Unsupported,
+                previewOnly = preview?.access?.previewOnly == true,
+                isAvatar = preview?.item?.kind == ArtifactKind.Avatar,
+                readStartedAt = preview?.readStartedAt,
+                onRenewMediaAccess = source.renewMediaAccessAction(),
+                rememberFallbackPoster =
+                    if (model != null && independentThumbnail != null) {
+                        { cacheOnly ->
+                            model.rememberThumbnail(
+                                independentThumbnail,
+                                preview?.info?.item,
+                                preview?.access?.version,
+                                cacheOnly = cacheOnly,
+                            )
+                        }
+                    } else null,
+            ),
+        description = description,
+        modifier = modifier,
+        active = active,
+        paging = paging,
+        autoPlay = autoPlay,
+        animationScale = animationScale,
+        pagingFocus = pagingFocus,
+        chrome = chrome,
+        playerOpened = playerOpened,
+        playbackPosition = playbackPosition,
+    )
+}
+
+@Composable
+internal fun AudioArtifactPreview(
+    source: ViewerMediaSource,
+    active: Boolean,
+    playerOpened: MutableState<Boolean>,
+    playbackPosition: MutableLongState,
+    onPlaybackFailure: () -> Unit,
+    paging: Boolean = false,
+) {
+    val content = (source.preview?.content as? ArtifactContent.Media)?.takeIf { !it.video }
+    val readableLocal =
+        when (source) {
+            is ViewerMediaSource.Local -> (source.file as? LocalFileState.Ready)?.file
+            is ViewerMediaSource.Artifact -> source.localFile
+        }
+    AudioArtifactPreview(
+        source =
+            MediaAudioSource(
+                stream = content?.stream,
+                localFile = readableLocal,
+                onRenewMediaAccess = source.renewMediaAccessAction(),
+            ),
+        active = active,
+        playerOpened = playerOpened,
+        playbackPosition = playbackPosition,
+        onPlaybackFailure = onPlaybackFailure,
+        paging = paging,
+    )
+}
+
+@Composable
+internal fun PresentationViewerPage(
+    preview: ArtifactPreviewState?,
+    description: String?,
+    modifier: Modifier,
+    active: Boolean,
+    animationScale: Float = rememberSystemAnimationScale(),
+    pagingFocus: ViewerPagingFocus = ViewerPagingFocus(),
+    chrome: ViewerPageChrome = ViewerPageChrome(),
+    scrollPosition: MutableIntState = rememberArtifactWebScroll(),
+) {
+    val content = preview?.content
+    PresentationViewerPage(
+        source =
+            MediaPresentationSource(
+                presentation = (content as? ArtifactContent.HostedPresentation)?.presentation,
+                problem = preview?.problem,
+                unsupported = content == ArtifactContent.Unsupported,
+                hasContent = content != null,
+                readStartedAt = preview?.readStartedAt,
+            ),
+        description = description,
+        modifier = modifier,
+        active = active,
+        animationScale = animationScale,
+        pagingFocus = pagingFocus,
+        chrome = chrome,
+        scrollPosition = scrollPosition,
+    )
 }

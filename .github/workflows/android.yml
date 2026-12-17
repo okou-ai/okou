@@ -230,6 +230,7 @@ jobs:
           android/core/api/build/test-results/test
           android/core/auth/build/test-results/testDebugUnitTest
           android/core/markdown/build/test-results/testDebugUnitTest
+          android/core/media/build/test-results/testDebugUnitTest
           android/core/push/build/test-results/testDebugUnitTest
           android/core/ui/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
@@ -285,8 +286,9 @@ jobs:
           fi
           python3 scripts/run-native-tests.py build/reports/instrumentation/logcat -- \
             ./gradlew "${assembly[@]}" :app:pixel2Api35DebugAndroidTest --no-daemon \
-            "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$SHARD_INDEX" \
-            "-Pandroid.testInstrumentationRunnerArguments.numShards=$SHARD_COUNT" \
+            -Pandroid.testInstrumentationRunnerArguments.filter=ai.okou.android.DeviceShardFilter \
+            "-Pandroid.testInstrumentationRunnerArguments.okouShardIndex=$SHARD_INDEX" \
+            "-Pandroid.testInstrumentationRunnerArguments.okouShardCount=$SHARD_COUNT" \
             -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
             --stacktrace --console=plain \
             2>&1 | tee build/reports/instrumentation/gradle.log

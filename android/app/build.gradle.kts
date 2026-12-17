@@ -201,11 +201,13 @@ tasks.withType<Test>().configureEach {
             }
             val shardOverrides =
                 if (shardCount == 3) {
-                    // CI reports show these two Compose suites together add about 135 seconds
-                    // of test work to shard 1, the busiest shard under the class-name hash.
+                    // Spread the slow Compose suites that hash to shard 1 across the other runners.
                     mapOf(
-                        "ai.okou.android.OkouAppTest" to 0,
-                        "ai.okou.android.chat.ConversationRouteTest" to 0,
+                        "ai.okou.android.ArtifactMarkdownRootTest" to 0,
+                        "ai.okou.android.ConversationShareRootTest" to 0,
+                        "ai.okou.android.ArtifactLinkRootTest" to 2,
+                        "ai.okou.android.ChatListRootTest" to 2,
+                        "ai.okou.android.WorkflowRuleRootTest" to 2,
                     )
                 } else {
                     emptyMap()
@@ -560,15 +562,8 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.coil.svg)
     implementation(libs.coil.video)
-    implementation(libs.media3.database)
-    implementation(libs.media3.datasource.okhttp)
-    implementation(libs.media3.exoplayer)
-    implementation(libs.media3.ui.compose)
-    implementation(libs.media3.ui.compose.material3)
     implementation(libs.androidx.pdf.compose)
     implementation(libs.androidx.pdf.document.service)
-    implementation(libs.exifinterface)
-    implementation(libs.zoomimage.compose)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.material3)
     implementation(libs.compose.foundation)
@@ -591,6 +586,7 @@ dependencies {
     implementation(project(":core:auth"))
     implementation(project(":core:database"))
     implementation(project(":core:markdown"))
+    implementation(project(":core:media"))
     implementation(project(":core:push"))
     implementation(project(":core:ui"))
     implementation(project(":feature:connectors"))

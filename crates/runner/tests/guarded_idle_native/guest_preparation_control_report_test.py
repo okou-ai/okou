@@ -43,7 +43,8 @@ def original(allow):
                "group_closed": True, "original_duplicate_closed": True, "observation_failed": False}
     stdout = json.dumps({"before": {"availableBytes": 1000000, "availableInodes": 1000},
                          "after": {"availableBytes": 1000000, "availableInodes": 1000},
-                         "removedEntries": 1}).encode() if allow else b""
+                         "home": {"availableBytes": 256*1024**2, "availableInodes": 2048},
+                         "homeCleanupAttempted": False, "removedEntries": 1}).encode() if allow else b""
     stderr = b"" if allow else b"runtime cleanup failed: Operation not permitted (os error 1)\n"
     answers = [
         {"child_pid": pid, "request_hex": stdin.hex(), "argv": argv,

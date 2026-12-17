@@ -2324,9 +2324,26 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
         withManualClock {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.advanceTimeBy(32)
-            assertEquals(expanded, field.getUnclippedBoundsInRoot())
+            val returning = field.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected expanded toolbar underlay to parallax from left of $expanded within " +
+                    "10%, saw $returning",
+                (expanded.left - returning.left).value in 1f..40.5f,
+            )
+            assertEquals(expanded.top, returning.top)
+            assertTrue(
+                abs(
+                    (expanded.right - expanded.left).value -
+                        (returning.right - returning.left).value,
+                ) < 1f,
+            )
             compose.mainClock.advanceTimeBy(48)
-            assertEquals(expanded, field.getUnclippedBoundsInRoot())
+            val laterReturning = field.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected returning underlay to move right toward $expanded from $returning, " +
+                    "saw $laterReturning",
+                laterReturning.left > returning.left && laterReturning.left < expanded.left,
+            )
             val exitingConversation =
                 compose
                     .onNodeWithTag("conversation", useUnmergedTree = true)

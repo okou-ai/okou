@@ -1875,6 +1875,8 @@
       "declineAnswer": "Rifiuta di rispondere",
       "defaultTitle": "Azione richiesta",
       "loadFailed": "Impossibile caricare questa richiesta.",
+      "notifyApproval": "Invia l’approvazione salvata alla chat",
+      "notifyRefusal": "Invia il rifiuto salvato alla chat",
       "openConversation": "Apri conversazione",
       "selectPlaceholder": "Seleziona un'opzione",
       "submit": "Invia",

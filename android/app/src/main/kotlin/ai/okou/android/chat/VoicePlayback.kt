@@ -4,9 +4,10 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.api.isWorkspaceSessionFailure
-import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.MediaStream
 import ai.okou.android.artifacts.rememberArtifactMediaPlayer
 import ai.okou.android.contentFade
+import ai.okou.android.core.media.R as MediaR
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -115,7 +116,7 @@ internal fun VoicePlayer(
         val clipIndex = index
         key(owner, clipIndex) {
             val fileId = ids.getOrNull(clipIndex)
-            var content by remember { mutableStateOf<ArtifactContent.Media?>(null) }
+            var content by remember { mutableStateOf<MediaStream?>(null) }
             var readable by remember { mutableStateOf<File?>(null) }
             LaunchedWhenInteractive(owner, clipIndex) {
                 try {
@@ -124,7 +125,7 @@ internal fun VoicePlayer(
                     } else {
                         val url = playback.resolve(checkNotNull(fileId))
                         content =
-                            ArtifactContent.Media(
+                            MediaStream(
                                 url,
                                 video = false,
                                 cacheKey = "voice:${playback.workspace}:$fileId",
@@ -225,7 +226,9 @@ internal fun VoicePlayer(
         modifier = Modifier.size(48.dp),
     ) {
         Icon(
-            painterResource(if (active) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+            painterResource(
+                if (active) MediaR.drawable.ic_pause else MediaR.drawable.ic_play_arrow,
+            ),
             stringResource(if (active) R.string.voice_pause else R.string.voice_play),
             modifier = Modifier.contentFade(active),
         )

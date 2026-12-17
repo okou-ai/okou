@@ -36,6 +36,7 @@ import ai.okou.android.artifacts.parseArtifactStructuredText
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.rememberReadableFileState
 import ai.okou.android.artifacts.shareOriginalFile
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
@@ -568,7 +569,7 @@ private fun LocalAudioPreviewPage(
                 }
             !ready ->
                 Box(surface) {
-                    PreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
+                    PreviewStatus(MediaR.string.artifact_preview_unavailable, ratio = false)
                 }
             else ->
                 AudioMediaPreview(
@@ -776,9 +777,9 @@ private fun LocalDocumentPreviewPage(
                     onCopyFeedback = onFeedback,
                 )
             LocalDocumentLoadState.Unavailable ->
-                Box(surface) { PreviewStatus(R.string.artifact_preview_unavailable) }
+                Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
             LocalDocumentLoadState.Unsupported ->
-                Box(surface) { PreviewStatus(R.string.artifact_preview_unsupported) }
+                Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unsupported) }
             LocalDocumentLoadState.Loading ->
                 if (showLoading) {
                     Box(surface) {

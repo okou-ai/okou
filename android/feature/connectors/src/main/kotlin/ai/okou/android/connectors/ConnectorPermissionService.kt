@@ -58,6 +58,7 @@ internal class ConnectorPermissionService(private val api: ApiClient) {
                         ConnectorFirewallPolicy.Ask
                 },
             overrides = overrides,
+            supportsUnknownEndpoints = result.supportsUnknownEndpoints != false,
         )
     }
 

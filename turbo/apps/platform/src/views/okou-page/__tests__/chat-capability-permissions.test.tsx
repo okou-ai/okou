@@ -1,3 +1,4 @@
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-event-send";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
@@ -76,17 +77,30 @@ function mockConnectorPermissions(
   connectorSlug: string,
   label: string,
   permissions: readonly string[],
+  server?: GrantServer,
 ): void {
   context.mocks.api(
     connectorCatalogContract.permissions,
-    ({ params, respond }) => {
+    async ({ params, respond }) => {
       if (params.connectorSlug !== connectorSlug) {
         return respond(404, {
           error: { code: "NOT_FOUND", message: "Connector not found" },
         });
       }
+      await server?.metadataHold;
+      const detail = permissionMetadata({ connectorSlug, label, permissions });
       return respond(200, {
-        permissions: permissionMetadata({ connectorSlug, label, permissions }),
+        permissions:
+          server?.supportsUnknownEndpoints === false
+            ? {
+                ...detail,
+                supportsUnknownEndpoints: false,
+                defaultPolicy: {
+                  permissionDefault: "deny",
+                  unknownPolicy: "deny",
+                },
+              }
+            : detail,
       });
     },
   );
@@ -102,6 +116,8 @@ function grantExpiry(write: GrantWrite): string | null {
 }
 
 interface GrantServer {
+  supportsUnknownEndpoints?: boolean;
+  metadataHold?: Promise<void>;
   grants: ConnectorPermissionFixture[];
   readable: boolean;
   writable: boolean;
@@ -457,6 +473,59 @@ test("A saved grant for a permission removed from the catalog cannot be confirme
     within(card).findByText("Unknown permission"),
   ).resolves.toBeInTheDocument();
   expect(cardButton(card, "Confirm")).toBeUndefined();
+});
+
+test("Two open Gmail tool cards can approve distinct tools consecutively", async () => {
+  const server = mockGrantServer();
+  server.supportsUnknownEndpoints = false;
+  const connectorSlug = "gmail";
+  const permissions = ["trash_message", "create_filter"];
+  let preflights = 0;
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    preflights++;
+    return respond(200, { enabled: false, required: false });
+  });
+  mockConnectorPermissions(connectorSlug, "Gmail", permissions, server);
+  await openPermissionChat(
+    permissions.map((permission) => {
+      return permissionLink({ connectorSlug, permission });
+    }),
+  );
+  const first = await findCard("Allow trash_message");
+  const second = await findCard("Allow create_filter");
+  await within(second).findByText("Confirm");
+  await confirm(first);
+  await within(first).findByText("Permissions updated");
+  await confirm(second);
+  await within(second).findByText("Permissions updated");
+  expect(preflights).toBe(2);
+  expect(server.writes).toMatchObject({
+    trash_message: { action: "allow" },
+    create_filter: { action: "allow" },
+  });
+});
+
+test("An open tool card cannot confirm while a remote permission change is refreshing", async () => {
+  const server = mockGrantServer();
+  server.supportsUnknownEndpoints = false;
+  const connectorSlug = "gmail";
+  const permission = "create_filter";
+  mockConnectorPermissions(connectorSlug, "Gmail", [permission], server);
+  await openPermissionChat([permissionLink({ connectorSlug, permission })]);
+  const card = await findCard("Allow create_filter");
+  const button = await within(card).findByText("Confirm");
+  expect(button).toBeEnabled();
+
+  const hold = context.mocks.deferred<void>();
+  server.metadataHold = hold.promise;
+  context.mocks.ably.trigger("connectorPermissionUpdated");
+  await waitFor(() => {
+    expect(cardButton(card, "Confirm")).toBeDisabled();
+  });
+  hold.resolve();
+  await confirm(card);
+  await within(card).findByText("Permissions updated");
+  expect(server.writes[permission]?.action).toBe("allow");
 });
 
 test("Reflect current connector permission decisions", async () => {

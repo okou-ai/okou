@@ -409,11 +409,11 @@ async fn idle_reclamation_admission_does_not_block_bypass_or_active_promotion() 
     assert_eq!(bypass_overrides.unpark_call_count(), 0);
     assert_eq!(bypass_overrides.destroy_call_count(), 2);
 
-    let sandbox = cache_sandbox(active.sandbox_id.to_string());
+    let mut sandbox = cache_sandbox(active.sandbox_id.to_string());
     let prepared = tokio::time::timeout(
         WAIT,
         prepare_home_image_from_active_sandbox(
-            &sandbox,
+            &mut sandbox,
             Some(active.promotion),
             "active_finalization",
         ),

@@ -30,6 +30,7 @@ import ai.okou.android.chat.SearchRefresh
 import ai.okou.android.chat.SearchWorkflowHit
 import ai.okou.android.chat.searchCatalog
 import ai.okou.android.state.WorkflowTab
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
@@ -81,6 +82,57 @@ internal abstract class WorkflowModelTestFixture {
             Dispatchers.resetMain()
         }
     }
+
+    protected fun TestScope.advance(ms: Long) {
+        advanceTimeBy(ms)
+        runCurrent()
+    }
+
+    protected fun TestScope.reforeground(model: WorkflowModel) {
+        model.foregroundChanged(false)
+        model.foregroundChanged(true)
+        runCurrent()
+    }
+
+    protected fun TestScope.reopen(model: WorkflowModel) {
+        model.visibilityChanged(false)
+        model.visibilityChanged(true)
+        runCurrent()
+    }
+
+    protected fun TestScope.openWorkflow(
+        model: WorkflowModel,
+        id: String,
+        tab: WorkflowTab? = null,
+    ) {
+        if (tab != null) model.select(id, tab) else model.select(id)
+        model.visibilityChanged(true)
+        runCurrent()
+    }
+
+    protected fun TestScope.editAndSave(model: WorkflowModel, edit: WorkflowEdit) {
+        model.edit(edit)
+        model.save(edit)
+        runCurrent()
+    }
+
+    protected fun WorkflowModel.editableInstructions() =
+        checkNotNull(state.value.detail).editableInstructions()
+
+    protected fun networkError(message: String = "Offline") =
+        ApiFailure.Network(IOException(message))
+
+    protected fun httpError(code: Int, retryAfter: Long? = null) =
+        ApiFailure.Http(code, null, null, retryAfter)
+
+    protected fun cronSchedule(cron: String = "0 9 * * 1-5") =
+        WorkflowAutomationVariant1ScheduleVariant1(
+            WorkflowAutomationVariant1ScheduleVariant1Type.CRON,
+            cron,
+            "UTC",
+        )
+
+    protected fun WorkflowAutomationVariant1.paused() = copy(enabled = false, nextRunAt = null)
 
     protected class Service : WorkflowService {
         val summary =
@@ -170,6 +222,11 @@ internal abstract class WorkflowModelTestFixture {
                 scheduleSummary = "Weekly at 09:00",
             )
 
+        fun setSingleRule(rule: WorkflowAutomation) {
+            detail = detail.copy(automations = listOf(rule))
+            rulesRead = { listOf(WorkspaceWorkflowAutomationsItem(summary, rule)) }
+        }
+
         override suspend fun workflows(): List<WorkflowSummary> {
             catalogReads++
             return catalogRead()
@@ -235,12 +292,6 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         service.rulesRead = { rules.await() }
         service.connectionsRead = { connections.await() }
 
-        fun reopen() {
-            model.visibilityChanged(false)
-            model.visibilityChanged(true)
-            runCurrent()
-        }
-
         model.visibilityChanged(true)
         runCurrent()
         advanceTimeBy(1_000)
@@ -271,7 +322,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
             service.detail
         }
 
-        reopen()
+        reopen(model)
         assertEquals(listOf(service.summary), model.state.value.catalog)
         assertTrue(model.state.value.rules?.isEmpty() == true)
         assertEquals(setOf("gmail"), model.state.value.connections)
@@ -283,25 +334,25 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
         advanceTimeBy(597_000)
         assertEquals(listOf(service.summary), model.state.value.catalog)
-        reopen()
+        reopen(model)
         assertNull(model.state.value.catalog)
         assertTrue(model.state.value.rules?.isEmpty() == true)
         assertEquals(setOf("gmail"), model.state.value.connections)
         assertEquals(service.detail, model.state.value.detail)
 
         advanceTimeBy(1_000)
-        reopen()
+        reopen(model)
         assertNull(model.state.value.rules)
         assertEquals(setOf("gmail"), model.state.value.connections)
         assertEquals(service.detail, model.state.value.detail)
 
         advanceTimeBy(1_000)
-        reopen()
+        reopen(model)
         assertNull(model.state.value.connections)
         assertEquals(service.detail, model.state.value.detail)
 
         advanceTimeBy(1_000)
-        reopen()
+        reopen(model)
         assertNull(model.state.value.detail)
         refresh.complete(Unit)
         runCurrent()
@@ -317,7 +368,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         val attempts = mutableListOf<String>()
         service.detailRead = { id ->
             attempts += id
-            if (attempts.size == 1) throw ApiFailure.Http(503, null, null, null)
+            if (attempts.size == 1) throw httpError(503)
             finish.await()
             service.detail.copy(id = id)
         }
@@ -327,8 +378,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertNull(model.state.value.detailReadStart)
         runCurrent()
         val first = checkNotNull(model.state.value.detailReadStart)
-        advanceTimeBy(3_000)
-        runCurrent()
+        advance(3_000)
         assertEquals(listOf(firstId, firstId), attempts)
         assertEquals(first, model.state.value.detailReadStart)
         assertEquals(3_000L, first.startedAt.elapsedNow().inWholeMilliseconds)
@@ -359,7 +409,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
             val refresh = CompletableDeferred<Unit>()
             service.catalogRead = {
                 refresh.await()
-                throw ApiFailure.Http(503, null, null, null)
+                throw httpError(503)
             }
 
             model.searchVisibilityChanged(true)
@@ -410,22 +460,18 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun searchReplacesAFailedInitialCatalogWithLoadingOnResume() = check { service, model ->
-        service.catalogRead = { throw ApiFailure.Network(IOException("Connection failed")) }
+        service.catalogRead = { throw networkError("Connection failed") }
         model.searchVisibilityChanged(true)
         runCurrent()
 
-        advanceTimeBy(3_000)
-        runCurrent()
+        advance(3_000)
         assertEquals(SearchRead.Loading, model.state.value.searchCatalog("release"))
-        advanceTimeBy(3_000)
-        runCurrent()
+        advance(3_000)
         assertEquals(SearchRead.Failed, model.state.value.searchCatalog("release"))
 
         val recovered = CompletableDeferred<List<WorkflowSummary>>()
         service.catalogRead = { recovered.await() }
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
         assertEquals(SearchRead.Loading, model.state.value.searchCatalog("release"))
         recovered.complete(emptyList())
         runCurrent()
@@ -442,9 +488,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
             val second = first.copy(id = "b2222222-2222-4222-8222-222222222222", name = "other")
             service.catalogRead = { listOf(service.summary, service.summary.copy(id = second.id)) }
             service.detailRead = { if (it == first.id) first else second }
-            model.visibilityChanged(true)
-            model.select(first.id)
-            runCurrent()
+            openWorkflow(model, first.id)
             model.select(second.id)
             runCurrent()
             assertEquals(second, model.state.value.detail)
@@ -469,23 +513,20 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun failedCatalogReadRecoversWhenTheAppReturnsToTheForeground() = check { service, model ->
-        service.catalogRead = { throw ApiFailure.Network(IOException("Offline")) }
+        service.catalogRead = { throw networkError() }
         model.visibilityChanged(true)
         runCurrent()
 
         assertEquals(1, service.catalogReads)
         assertNull(model.state.value.catalogFailure)
         assertNull(model.state.value.catalog)
-        advanceTimeBy(6_000)
-        runCurrent()
+        advance(6_000)
         assertEquals(3, service.catalogReads)
         assertTrue(model.state.value.catalogFailure is WorkflowReadFailure.Failed)
 
         val response = CompletableDeferred<List<WorkflowSummary>>()
         service.catalogRead = { response.await() }
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
         assertEquals(4, service.catalogReads)
         assertTrue(model.state.value.catalogRefreshing)
         assertNull(model.state.value.catalogFailure)
@@ -505,20 +546,16 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(saved, model.state.value.catalog)
         model.searchVisibilityChanged(false)
 
-        service.catalogRead = { throw ApiFailure.Network(IOException("Offline")) }
+        service.catalogRead = { throw networkError() }
         model.searchVisibilityChanged(true)
         runCurrent()
-        advanceTimeBy(6_000)
-        runCurrent()
+        advance(6_000)
         assertEquals(4, service.catalogReads)
         assertEquals(saved, model.state.value.catalog)
         val first = model.state.value.catalogFailure as WorkflowReadFailure.Failed
 
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
-        advanceTimeBy(6_000)
-        runCurrent()
+        reforeground(model)
+        advance(6_000)
         assertEquals(7, service.catalogReads)
         assertEquals(saved, model.state.value.catalog)
         val second = model.state.value.catalogFailure as WorkflowReadFailure.Failed
@@ -526,9 +563,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
         val refreshed = listOf(service.summary.copy(displayName = "Refreshed"))
         service.catalogRead = { refreshed }
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
         assertEquals(8, service.catalogReads)
         assertEquals(refreshed, model.state.value.catalog)
         assertNull(model.state.value.catalogFailure)
@@ -537,9 +572,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
         model.searchVisibilityChanged(false)
         advanceTimeBy(600_000)
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
         assertEquals(8, service.catalogReads)
     }
 
@@ -548,18 +581,15 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         val connections = CompletableDeferred<Set<String>>()
         service.connectionsRead = { connections.await() }
         service.detailRead = {
-            if (service.detailReads <= 3) throw ApiFailure.Network(IOException("Offline"))
+            if (service.detailReads <= 3) throw networkError()
             service.detail
         }
         model.select(service.summary.id)
         model.visibilityChanged(true)
-        advanceTimeBy(6_000)
-        runCurrent()
+        advance(6_000)
         assertTrue(model.state.value.detailFailure is WorkflowReadFailure.Failed)
 
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
         assertEquals(service.detail, model.state.value.detail)
         assertNull(model.state.value.detailFailure)
         assertNull(model.state.value.connections)
@@ -568,11 +598,9 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
     @Test
     fun cachedReadsWaitForTwoRetriesAndRetainTheEditorOnTerminalFailure() =
         check { service, model ->
-            model.select(service.summary.id)
-            model.visibilityChanged(true)
-            runCurrent()
+            openWorkflow(model, service.summary.id)
             assertNotNull(model.state.value.catalog)
-            val opened = checkNotNull(model.state.value.detail).editableInstructions()
+            val opened = model.editableInstructions()
             val editing = opened.copy(value = opened.value.copy(instruction = "Unsaved edit"))
             model.edit(editing)
 
@@ -580,15 +608,12 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
             val start = testScheduler.currentTime
             service.catalogRead = {
                 catalogAttempts += testScheduler.currentTime - start
-                if (catalogAttempts.size <= 3) throw ApiFailure.Network(IOException("Offline"))
+                if (catalogAttempts.size <= 3) throw networkError()
                 listOf(service.summary)
             }
-            model.foregroundChanged(false)
-            model.foregroundChanged(true)
-            runCurrent()
+            reforeground(model)
 
-            advanceTimeBy(5_999)
-            runCurrent()
+            advance(5_999)
             assertEquals(listOf(0L, 3_000L), catalogAttempts)
             assertEquals(listOf(service.summary), model.state.value.catalog)
             assertNull(model.state.value.catalogFailure)
@@ -596,18 +621,14 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
             assertEquals(editing, model.state.value.editor)
             assertEquals(2, service.detailReads)
 
-            advanceTimeBy(1)
-            runCurrent()
+            advance(1)
             assertTrue(model.state.value.catalogFailure is WorkflowReadFailure.Failed)
             assertEquals(listOf(service.summary), model.state.value.catalog)
             assertEquals(editing, model.state.value.editor)
-            advanceTimeBy(60_000)
-            runCurrent()
+            advance(60_000)
             assertEquals(listOf(0L, 3_000L, 6_000L), catalogAttempts)
 
-            model.foregroundChanged(false)
-            model.foregroundChanged(true)
-            runCurrent()
+            reforeground(model)
             assertEquals(listOf(0L, 3_000L, 6_000L, 66_000L), catalogAttempts)
             assertNull(model.state.value.catalogFailure)
             assertEquals(3, service.detailReads)
@@ -615,14 +636,13 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun leavingTheDirectoryCancelsScheduledReadRetries() = check { service, model ->
-        service.catalogRead = { throw ApiFailure.Http(503, null, null, null) }
+        service.catalogRead = { throw httpError(503) }
         model.visibilityChanged(true)
         runCurrent()
         assertEquals(1, service.catalogReads)
 
         model.visibilityChanged(false)
-        advanceTimeBy(6_000)
-        runCurrent()
+        advance(6_000)
         assertEquals(1, service.catalogReads)
 
         service.catalogRead = { listOf(service.summary) }
@@ -641,9 +661,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         service.catalogRead = { listOf(latestSummary) }
         service.rulesRead = { listOf(WorkspaceWorkflowAutomationsItem(latestSummary, active)) }
 
-        model.select(service.summary.id)
-        model.visibilityChanged(true)
-        runCurrent()
+        openWorkflow(model, service.summary.id)
         assertNull(model.state.value.detail)
         assertEquals(listOf(latestSummary), model.state.value.catalog)
         assertEquals(listOf(active), model.state.value.rules?.get(service.summary.id))
@@ -692,9 +710,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         advanceTimeBy(600_000)
         val refreshedDetail = CompletableDeferred<WorkflowDetail>()
         service.detailRead = { refreshedDetail.await() }
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
         assertEquals(listOf(paused), model.state.value.rules?.get(service.summary.id))
         assertEquals(listOf(paused), model.state.value.detail?.automations)
 
@@ -712,9 +728,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         val catalog = CompletableDeferred<List<WorkflowSummary>>()
         service.catalogRead = { catalog.await() }
         advanceTimeBy(600_000)
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
 
         val published =
             service.summary.copy(
@@ -755,11 +769,9 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         val catalog = CompletableDeferred<List<WorkflowSummary>>()
         service.catalogRead = { catalog.await() }
         advanceTimeBy(600_000)
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
 
-        service.detailRead = { throw ApiFailure.Http(404, null, null, null) }
+        service.detailRead = { throw httpError(404) }
         model.select(service.summary.id)
         runCurrent()
         assertEquals(WorkflowReadFailure.Unavailable, model.state.value.detailFailure)
@@ -789,7 +801,7 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(emptyList<WorkflowSummary>(), model.state.value.catalog)
         assertEquals(1, service.detailReads)
 
-        service.detailRead = { throw ApiFailure.Http(404, null, null, null) }
+        service.detailRead = { throw httpError(404) }
         model.select(service.summary.id)
         assertNull(model.state.value.detail)
         runCurrent()
@@ -811,18 +823,13 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
                 listOf(service.summary)
             }
             service.connectionsRead = { connections.await() }
-            model.select(service.summary.id)
-            model.visibilityChanged(true)
-            runCurrent()
+            openWorkflow(model, service.summary.id)
             assertNotNull(model.state.value.detail)
             assertNull(model.state.value.catalog)
 
             holdCatalog = false
-            val opened = checkNotNull(model.state.value.detail).editableInstructions()
-            val edited = opened.copy(value = opened.value.copy(instruction = "Confirmed"))
-            model.edit(edited)
-            model.save(edited)
-            runCurrent()
+            val opened = model.editableInstructions()
+            editAndSave(model, opened.copy(value = opened.value.copy(instruction = "Confirmed")))
 
             assertEquals("Confirmed", model.state.value.detail?.instruction)
             assertEquals(listOf(service.summary), model.state.value.catalog)
@@ -835,10 +842,8 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun instructionSaveUsesTheCurrentEditor() = check { service, model ->
-        model.select(service.summary.id)
-        model.visibilityChanged(true)
-        runCurrent()
-        val opened = checkNotNull(model.state.value.detail).editableInstructions()
+        openWorkflow(model, service.summary.id)
+        val opened = model.editableInstructions()
         val previous = opened.copy(value = opened.value.copy(instruction = "Older edit"))
         val current = opened.copy(value = opened.value.copy(instruction = "Current edit"))
         model.edit(previous)
@@ -857,24 +862,20 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
     @Test
     fun workflowRefreshFillsAPristineEditorAndSavesDifferencesFromTheLatestFields() =
         check { service, model ->
-            model.select(service.summary.id)
-            model.visibilityChanged(true)
-            runCurrent()
-            model.edit(checkNotNull(model.state.value.detail).editableInstructions())
+            openWorkflow(model, service.summary.id)
+            model.edit(model.editableInstructions())
             val session = model.state.value.editing as WorkflowEditSession.Instructions
             val summary = service.summary.copy(displayName = "New name")
             service.catalogRead = { listOf(summary) }
             val latestDetail = CompletableDeferred<WorkflowDetail>()
             service.detailRead = { latestDetail.await() }
-            model.foregroundChanged(false)
-            model.foregroundChanged(true)
-            runCurrent()
+            reforeground(model)
 
             val pristine = model.state.value.editor as WorkflowEdit.Instructions
             assertSame(session, model.state.value.editing)
             assertEquals("New name", pristine.value.title)
             assertFalse(pristine.canSave)
-            val selection = androidx.compose.ui.text.TextRange(2, 5)
+            val selection = TextRange(2, 5)
             session.purpose.edit {
                 replace(0, length, "My purpose")
                 this.selection = selection
@@ -910,19 +911,15 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
         service.catalogRead = {
             listOf(service.summary.copy(displayName = service.detail.displayName))
         }
-        model.select(service.summary.id)
-        model.visibilityChanged(true)
-        runCurrent()
-        model.edit(checkNotNull(model.state.value.detail).editableInstructions())
+        openWorkflow(model, service.summary.id)
+        model.edit(model.editableInstructions())
 
         val editing = model.state.value.editing as WorkflowEditSession.Instructions
         val instructions = "Review the final launch assets."
         editing.instruction.edit { replace(0, length, instructions) }
         val confirmedTitle = "Release review from another device"
         service.detail = service.detail.copy(displayName = confirmedTitle)
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
 
         val draft = model.state.value.editor as WorkflowEdit.Instructions
         assertEquals(confirmedTitle, draft.original.title)
@@ -938,16 +935,12 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun workflowEditFromThePreviousFrameUsesTheLatestConfirmedValue() = check { service, model ->
-        model.select(service.summary.id)
-        model.visibilityChanged(true)
-        runCurrent()
-        val opened = checkNotNull(model.state.value.detail).editableInstructions()
+        openWorkflow(model, service.summary.id)
+        val opened = model.editableInstructions()
         val rendered = opened.copy(value = opened.value.copy(instruction = "Local edit"))
         model.edit(rendered)
         service.detail = service.detail.copy(instruction = "Updated elsewhere")
-        model.foregroundChanged(false)
-        model.foregroundChanged(true)
-        runCurrent()
+        reforeground(model)
 
         val refreshed = model.state.value.editor as WorkflowEdit.Instructions
         assertEquals("Updated elsewhere", refreshed.original.instruction)
@@ -962,15 +955,10 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun aConfirmedSaveRefreshesTheDetailCacheAge() = check { service, model ->
-        model.select(service.summary.id)
-        model.visibilityChanged(true)
-        runCurrent()
+        openWorkflow(model, service.summary.id)
         advanceTimeBy(590_000)
-        val opened = checkNotNull(model.state.value.detail).editableInstructions()
-        val edited = opened.copy(value = opened.value.copy(instruction = "Confirmed"))
-        model.edit(edited)
-        model.save(edited)
-        runCurrent()
+        val opened = model.editableInstructions()
+        editAndSave(model, opened.copy(value = opened.value.copy(instruction = "Confirmed")))
         assertEquals(1, service.detailReads)
 
         model.visibilityChanged(false)
@@ -986,13 +974,9 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun uncertainCreationIgnoresAnotherSaveFromTheSameEditor() = check { service, model ->
-        model.select(service.summary.id)
-        model.visibilityChanged(true)
-        runCurrent()
+        openWorkflow(model, service.summary.id)
         val editor = WorkflowEdit.Rule(id = null, original = RuleFields(timezone = "UTC"))
-        model.edit(editor)
-        model.save(editor)
-        runCurrent()
+        editAndSave(model, editor)
 
         assertEquals(WorkflowWriteFailure.UncertainCreate, model.state.value.issue?.failure)
         assertEquals(editor, model.state.value.editor)
@@ -1007,7 +991,7 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun savingEventRulesRecordsSavedRuleIdOnCreateAndUpdate() = check { service, model ->
-        val created =
+        fun gmailRule(subject: String) =
             WorkflowAutomationVariant3(
                 id = "gmail-created",
                 ownerUserId = service.summary.ownerUserId,
@@ -1028,24 +1012,13 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
                             WorkflowAutomationVariant3EventConfigMatch(
                                 subject =
                                     WorkflowAutomationVariant3EventConfigMatchSubject(
-                                        contains = "Release",
+                                        contains = subject,
                                     ),
                             ),
                     ),
             )
-        val updated =
-            created.copy(
-                eventConfig =
-                    created.eventConfig.copy(
-                        match =
-                            WorkflowAutomationVariant3EventConfigMatch(
-                                subject =
-                                    WorkflowAutomationVariant3EventConfigMatchSubject(
-                                        contains = "Launch",
-                                    ),
-                            ),
-                    ),
-            )
+        val created = gmailRule("Release")
+        val updated = gmailRule("Launch")
         service.connectionsRead = { setOf("gmail") }
         service.createRule = { _, _ -> created }
         service.updateRule = { id, _ ->
@@ -1053,11 +1026,10 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
             updated
         }
 
-        model.select(service.summary.id, WorkflowTab.Automations)
-        model.visibilityChanged(true)
-        runCurrent()
+        openWorkflow(model, service.summary.id, WorkflowTab.Automations)
 
-        val createDraft =
+        editAndSave(
+            model,
             WorkflowEdit.Rule(
                 id = null,
                 original =
@@ -1066,21 +1038,14 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
                         timezone = "UTC",
                         subject = "Release",
                     ),
-            )
-        model.edit(createDraft)
-        model.save(createDraft)
-        runCurrent()
-
+            ),
+        )
         assertEquals(created.id, model.state.value.savedRuleId)
         model.ruleSaveFocusRestored(created.id)
         assertNull(model.state.value.savedRuleId)
 
         val opened = checkNotNull(created.editableRule("UTC"))
-        val updateDraft = opened.copy(value = opened.value.copy(subject = "Launch"))
-        model.edit(updateDraft)
-        model.save(updateDraft)
-        runCurrent()
-
+        editAndSave(model, opened.copy(value = opened.value.copy(subject = "Launch")))
         assertEquals(created.id, model.state.value.savedRuleId)
         model.ruleSaveFocusRestored(created.id)
         assertNull(model.state.value.savedRuleId)
@@ -1094,8 +1059,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         model: WorkflowModel,
         rule: WorkflowAutomationVariant1 = service.weeklyRule(),
     ): WorkflowAutomationVariant1 {
-        service.detail = service.detail.copy(automations = listOf(rule))
-        service.rulesRead = { listOf(WorkspaceWorkflowAutomationsItem(service.summary, rule)) }
+        service.setSingleRule(rule)
         model.visibilityChanged(true)
         runCurrent()
         model.select(service.summary.id, WorkflowTab.Automations)
@@ -1120,7 +1084,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
         model.toggle(active)
         runCurrent()
 
-        val paused = active.copy(enabled = false, nextRunAt = null)
+        val paused = active.paused()
         receipt.complete(paused)
         runCurrent()
         assertEquals(listOf(active.id to false), service.toggleRequests)
@@ -1132,10 +1096,10 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
     @Test
     fun lostToggleReceiptChecksTheSameRuleBeforePublishingSuccess() = check { service, model ->
         val active = openRule(service, model)
-        val paused = active.copy(enabled = false, nextRunAt = null)
+        val paused = active.paused()
         val readback = CompletableDeferred<WorkflowDetail>()
         service.detailRead = { readback.await() }
-        service.toggle = { _, _ -> throw ApiFailure.Network(IOException("Lost response")) }
+        service.toggle = { _, _ -> throw networkError("Lost response") }
 
         model.toggle(active)
         runCurrent()
@@ -1167,7 +1131,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             model.toggle(active)
             runCurrent()
             model.select(null)
-            receipt.completeExceptionally(ApiFailure.Network(IOException("Lost response")))
+            receipt.completeExceptionally(networkError("Lost response"))
             runCurrent()
 
             service.detailRead = { readback.await() }
@@ -1177,7 +1141,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             runCurrent()
             assertEquals(listOf(active.id to false), service.toggleRequests)
 
-            val paused = active.copy(enabled = false, nextRunAt = null)
+            val paused = active.paused()
             readback.complete(service.detail.copy(automations = listOf(paused)))
             runCurrent()
             assertEquals(listOf(paused), model.state.value.detail?.automations)
@@ -1185,14 +1149,9 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
 
     @Test
     fun savingAnEditToTheRuleClearsItsPreviousToggleFailure() = check { service, model ->
-        val schedule =
-            WorkflowAutomationVariant1ScheduleVariant1(
-                WorkflowAutomationVariant1ScheduleVariant1Type.CRON,
-                "0 9 * * 1-5",
-                "UTC",
-            )
+        val schedule = cronSchedule()
         val active = openRule(service, model, service.weeklyRule().copy(schedule = schedule))
-        service.toggle = { _, _ -> throw ApiFailure.Network(IOException("Lost response")) }
+        service.toggle = { _, _ -> throw networkError("Lost response") }
         model.toggle(active)
         runCurrent()
         assertEquals(WorkflowTogglePhase.Failed, model.state.value.toggles[active.id]?.phase)
@@ -1205,9 +1164,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertEquals(changed.value.updateRequest(), request)
             confirmed
         }
-        model.edit(changed)
-        model.save(changed)
-        runCurrent()
+        editAndSave(model, changed)
 
         assertEquals(listOf(confirmed), model.state.value.detail?.automations)
         assertNull(model.state.value.editor)
@@ -1217,12 +1174,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
     @Test
     fun editingAnExistingRuleFollowsConfirmedFieldsWithoutReplacingAnEdit() =
         check { service, model ->
-            val schedule =
-                WorkflowAutomationVariant1ScheduleVariant1(
-                    WorkflowAutomationVariant1ScheduleVariant1Type.CRON,
-                    "0 9 * * 1-5",
-                    "UTC",
-                )
+            val schedule = cronSchedule()
             val rule = openRule(service, model, service.weeklyRule().copy(schedule = schedule))
             model.edit(checkNotNull(rule.editableRule("UTC")))
             val editing = model.state.value.editing as WorkflowEditSession.Rule
@@ -1231,16 +1183,11 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 it.copy(value = it.value.copy(weeklyDays = weeklyDays, monthDay = 31))
             }
             assertFalse(editing.draft.canSave)
-            fun update(next: WorkflowAutomationVariant1) {
-                service.detail = service.detail.copy(automations = listOf(next))
-                service.rulesRead = {
-                    listOf(WorkspaceWorkflowAutomationsItem(service.summary, next))
-                }
-                model.foregroundChanged(false)
-                model.foregroundChanged(true)
-                runCurrent()
+            fun update(cron: String) {
+                service.setSingleRule(rule.copy(schedule = schedule.copy(cronExpression = cron)))
+                reforeground(model)
             }
-            update(rule.copy(schedule = schedule.copy(cronExpression = "30 9 * * 1-5")))
+            update("30 9 * * 1-5")
             val pristine = model.state.value.editor as WorkflowEdit.Rule
             assertEquals("09:30", pristine.value.time)
             assertEquals(weeklyDays, pristine.value.weeklyDays)
@@ -1248,17 +1195,17 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertFalse(pristine.canSave)
             val local = pristine.value.copy(time = "10:00")
             model.edit(pristine.copy(value = local))
-            update(rule.copy(schedule = schedule.copy(cronExpression = "15 9 * * 1-5")))
+            update("15 9 * * 1-5")
             val draft = model.state.value.editor as WorkflowEdit.Rule
             assertEquals(local, draft.value)
             assertEquals("09:15", draft.original.time)
             assertTrue(draft.canSave)
-            update(rule.copy(schedule = schedule.copy(cronExpression = "0 10 * * 1-5")))
+            update("0 10 * * 1-5")
             val matching = model.state.value.editor as WorkflowEdit.Rule
             assertEquals(local, matching.value)
             assertFalse(matching.canSave)
 
-            update(rule.copy(schedule = schedule.copy(cronExpression = "0 10 29 * *")))
+            update("0 10 29 * *")
             val monthly = model.state.value.editor as WorkflowEdit.Rule
             assertEquals(RuleFrequency.Monthly, monthly.value.frequency)
             assertEquals(29, monthly.value.monthDay)
@@ -1270,13 +1217,12 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
     fun unavailableReadbackKeepsTheActionUnconfirmedUntilAReadSettlesIt() =
         check { service, model ->
             val active = openRule(service, model)
-            service.toggle = { _, _ -> throw ApiFailure.Network(IOException("Lost response")) }
+            service.toggle = { _, _ -> throw networkError("Lost response") }
             val originalReads = service.detailReads
-            service.detailRead = { throw ApiFailure.Network(IOException("Read unavailable")) }
+            service.detailRead = { throw networkError("Read unavailable") }
 
             model.toggle(active)
-            advanceTimeBy(6_000)
-            runCurrent()
+            advance(6_000)
             assertEquals(originalReads + 3, service.detailReads)
             assertEquals(
                 WorkflowToggle(false, WorkflowTogglePhase.Unconfirmed),
@@ -1288,14 +1234,12 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertEquals(listOf(active.id to false), service.toggleRequests)
 
             service.detailRead = { service.detail }
-            model.foregroundChanged(false)
-            model.foregroundChanged(true)
-            runCurrent()
+            reforeground(model)
             assertEquals(
                 WorkflowToggle(false, WorkflowTogglePhase.Failed),
                 model.state.value.toggles[active.id],
             )
-            val paused = active.copy(enabled = false, nextRunAt = null)
+            val paused = active.paused()
             service.toggle = { _, _ -> paused }
             model.toggle(active)
             runCurrent()
@@ -1308,13 +1252,13 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
     fun toggleRetriesUnexecuted429AndConnectionFailureAndStopsWhenLeavingWorkflow() =
         check { service, model ->
             val active = openRule(service, model)
-            val paused = active.copy(enabled = false, nextRunAt = null)
+            val paused = active.paused()
             val attemptTimes = mutableListOf<Long>()
             val started = testScheduler.currentTime
             service.toggle = { _, _ ->
                 attemptTimes += testScheduler.currentTime - started
                 when (attemptTimes.size) {
-                    1 -> throw ApiFailure.Http(429, null, null, 2L)
+                    1 -> throw httpError(429, retryAfter = 2L)
                     2 -> throw ApiFailure.Network(ConnectException("Offline"))
                     else -> paused
                 }
@@ -1327,14 +1271,11 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
                 WorkflowTogglePhase.Submitting,
                 model.state.value.toggles[active.id]?.phase,
             )
-            advanceTimeBy(1_999)
-            runCurrent()
+            advance(1_999)
             assertEquals(listOf(0L), attemptTimes)
-            advanceTimeBy(1)
-            runCurrent()
+            advance(1)
             assertEquals(listOf(0L, 2_000L), attemptTimes)
-            advanceTimeBy(3_000)
-            runCurrent()
+            advance(3_000)
 
             assertEquals(listOf(0L, 2_000L, 5_000L), attemptTimes)
             assertEquals(listOf(paused), model.state.value.detail?.automations)
@@ -1350,7 +1291,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             }
             service.toggle = { _, _ ->
                 secondAttempts++
-                throw ApiFailure.Http(429, null, null, 60L)
+                throw httpError(429, retryAfter = 60L)
             }
             model.toggle(paused)
             runCurrent()
@@ -1360,13 +1301,11 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             runCurrent()
             assertFalse(model.state.value.writing)
             assertTrue(model.state.value.toggles.isEmpty())
-            advanceTimeBy(2_000)
-            runCurrent()
+            advance(2_000)
             model.select(service.summary.id, WorkflowTab.Automations)
             runCurrent()
             assertFalse(model.state.value.writing)
-            advanceTimeBy(60_000)
-            runCurrent()
+            advance(60_000)
             assertEquals(1, secondAttempts)
             assertFalse(model.state.value.writing)
             assertTrue(model.state.value.toggles.isEmpty())
@@ -1377,7 +1316,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             var closedAttempts = 0
             service.toggle = { _, _ ->
                 closedAttempts++
-                throw ApiFailure.Http(429, null, null, 60L)
+                throw httpError(429, retryAfter = 60L)
             }
             model.toggle(paused)
             runCurrent()
@@ -1394,8 +1333,7 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             runCurrent()
             assertEquals(catalogReadsBeforeSearch + 1, service.catalogReads)
             model.searchVisibilityChanged(false)
-            advanceTimeBy(60_000)
-            runCurrent()
+            advance(60_000)
             assertEquals(1, closedAttempts)
             model.visibilityChanged(true)
             runCurrent()

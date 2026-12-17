@@ -24,21 +24,30 @@ import {
   type ConnectorCatalogRelationshipRule,
 } from "./relationship-error";
 
+import { CATALOG_V5, catalogV5Schema, prepareCatalogV5 } from "./v5";
+
+import { readCatalogEntry, type CatalogValidationView } from "../entry-columns";
+
 const ACTIVE_POINTER_MAX_BYTES = 16 * 1024;
 
-const connectorCatalogActivePointerSchema = object({
-  catalogVersion: connectorCatalogVersionSchema,
-  catalogKey: artifactKeySchema,
-  catalogDigest: digestSchema,
-})
-  .strict()
-  .refine((pointer) => {
-    return (
-      pointer.catalogKey ===
-      `connectors/v${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}/releases/${pointer.catalogVersion}/catalog.json`
-    );
-  }, "Catalog key must match its supported generation and release version");
-
+function pointerFor(generation: number) {
+  return object({
+    catalogVersion: connectorCatalogVersionSchema,
+    catalogKey: artifactKeySchema,
+    catalogDigest: digestSchema,
+  })
+    .strict()
+    .refine((pointer) => {
+      return (
+        pointer.catalogKey ===
+        `connectors/v${generation}/releases/${pointer.catalogVersion}/catalog.json`
+      );
+    }, "Catalog key must match its supported generation and release version");
+}
+const connectorCatalogActivePointerSchema = pointerFor(
+  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
+);
+const v5Pointer = pointerFor(CATALOG_V5);
 export type ConnectorCatalogActivePointer = zInfer<
   typeof connectorCatalogActivePointerSchema
 >;
@@ -53,6 +62,7 @@ export interface ConnectorCatalogIdentity {
 export interface ValidatedConnectorCatalogCandidate {
   readonly identity: ConnectorCatalogIdentity;
   readonly artifact: ConnectorCatalogArtifact;
+  readonly entries: ReturnType<typeof prepareCatalogV4>["connectors"];
   readonly rawBytes: Buffer;
 }
 
@@ -155,10 +165,19 @@ function assertSupportedArtifactSchema(value: unknown): void {
   }
 }
 
+export function prepareCatalogV4(artifact: ConnectorCatalogArtifact) {
+  return {
+    ...artifact,
+    connectors: artifact.connectors.map((entry) => {
+      return readCatalogEntry(entry);
+    }),
+  };
+}
+
 function parseAndValidateCatalog(args: {
   readonly bytes: Uint8Array;
   readonly catalogVersion: string;
-}): ConnectorCatalogArtifact {
+}) {
   const json = decodedJson(args.bytes);
   assertSupportedArtifactSchema(json);
   const artifact = parseStrict<ConnectorCatalogArtifact>(
@@ -169,6 +188,12 @@ function parseAndValidateCatalog(args: {
   if (artifact.catalogVersion !== args.catalogVersion) {
     fail("invalid-reference");
   }
+  const prepared = prepareCatalogV4(artifact);
+  validateRelationships(prepared);
+  return { artifact, entries: prepared.connectors };
+}
+
+function validateRelationships(artifact: CatalogValidationView) {
   const publicProjection = attempt(() => {
     validateConnectorCatalogPublicProjection(artifact);
   });
@@ -186,20 +211,20 @@ function parseAndValidateCatalog(args: {
         : undefined,
     );
   }
-  return artifact;
 }
 
 export const CONNECTOR_CATALOG_ACTIVE_MAX_BYTES = ACTIVE_POINTER_MAX_BYTES;
 
 export function parseConnectorCatalogActivePointer(
   bytes: Uint8Array,
+  generation: 4 | 5 = SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
 ): ConnectorCatalogActivePointer {
   if (bytes.length > ACTIVE_POINTER_MAX_BYTES) {
     fail("object-too-large");
   }
   return parseStrict(
     decodedJson(bytes),
-    connectorCatalogActivePointerSchema,
+    generation === CATALOG_V5 ? v5Pointer : connectorCatalogActivePointerSchema,
     "invalid-pointer",
   );
 }
@@ -240,7 +265,7 @@ export function validateConnectorCatalogCandidateBytes(args: {
   if (rawBytes.length > CONNECTOR_CATALOG_MAX_RAW_BYTES)
     fail("object-too-large");
   assertDigest(rawBytes, args.pointer.catalogDigest);
-  const artifact = parseAndValidateCatalog({
+  const { artifact, entries } = parseAndValidateCatalog({
     bytes: rawBytes,
     catalogVersion: args.pointer.catalogVersion,
   });
@@ -252,6 +277,29 @@ export function validateConnectorCatalogCandidateBytes(args: {
       catalogDigest: args.pointer.catalogDigest,
     },
     artifact,
+    entries,
     rawBytes,
   };
+}
+
+/** Check the published bytes before deriving immutable execution entries. */
+export function validateCatalogV5Candidate(args: {
+  readonly pointer: ConnectorCatalogActivePointer;
+  readonly rawBytes: Uint8Array;
+}) {
+  const { pointer, rawBytes } = args;
+  parseStrict(pointer, v5Pointer, "invalid-pointer");
+  if (rawBytes.length > CONNECTOR_CATALOG_MAX_RAW_BYTES)
+    fail("object-too-large");
+  assertDigest(rawBytes, pointer.catalogDigest);
+  const artifact = parseStrict(
+    decodedJson(rawBytes),
+    catalogV5Schema,
+    "invalid-artifact",
+  );
+  if (artifact.catalogVersion !== pointer.catalogVersion)
+    fail("invalid-reference");
+  const prepared = prepareCatalogV5(artifact);
+  validateRelationships(prepared);
+  return { entries: prepared.connectors, pointer };
 }

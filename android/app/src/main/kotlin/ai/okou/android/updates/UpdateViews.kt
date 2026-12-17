@@ -9,6 +9,7 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.AndroidUpdatesRelease
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entrySpacing
@@ -159,7 +160,7 @@ internal fun updateToolbarAction(
                     else R.string.updates_download_failed,
                 ),
                 openDetails,
-                icon = R.drawable.ic_download,
+                icon = MediaR.drawable.ic_download,
                 opensDetails = true,
             )
         state.canDownload -> {
@@ -167,7 +168,7 @@ internal fun updateToolbarAction(
             UpdateToolbarAction(
                 stringResource(R.string.updates_download),
                 { download(release) },
-                icon = R.drawable.ic_download,
+                icon = MediaR.drawable.ic_download,
             )
         }
         else ->

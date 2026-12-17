@@ -158,6 +158,18 @@ def _validate_api_entry(firewall_name: str, api: dict, validated_rules: set[str]
             f'catalog cache firewall "{firewall_name}" api auth is invalid'
         )
 
+    if "mcpEndpoint" in api:
+        endpoint = api["mcpEndpoint"]
+        if (
+            not isinstance(endpoint, str)
+            or endpoint.partition("?")[0] != raw_base
+            or "#" in endpoint
+            or not api.get("auth", {}).get("headers", {}).get("Authorization")
+        ):
+            raise BuiltinFirewallCatalogCacheError(
+                f'catalog cache firewall "{firewall_name}" has invalid MCP binding'
+            )
+
     host_policy = api.get("hostPolicy")
     builtin_host_policy.validate_host_policy_shape_for_cache(
         firewall_name=firewall_name,

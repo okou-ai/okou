@@ -722,14 +722,17 @@ internal class OkouNavDisplayTest {
                 Snapshot.sendApplyNotifications()
             }
             compose.mainClock.advanceTimeBy(32)
-            assertEquals(
-                unclippedPageBounds("nav-container").left.value,
+            val rewindContainerLeft = unclippedPageBounds("nav-container").left.value
+            val rewindPage0Left =
                 compose
                     .onNodeWithTag("nav-page-0", useUnmergedTree = true)
                     .getUnclippedBoundsInRoot()
                     .left
-                    .value,
-                0.5f,
+                    .value
+            assertTrue(
+                "Expected rewinding underlay to remain parallaxed left of $rewindContainerLeft " +
+                    "within 10%, saw $rewindPage0Left",
+                (rewindContainerLeft - rewindPage0Left) in 1f..30.5f,
             )
 
             // Non-predictive Push mid-rewind must clear drag-tracking state even before settling.
@@ -757,10 +760,28 @@ internal class OkouNavDisplayTest {
             }
 
             // Advance well into page 1's return while keeping page 1 unsettled (page 2 still
-            // mounted in transition), then perform a programmatic non-drag Pop 1 -> 0; it must use
-            // standard slide-over easing rather than the stale predictive pop with linear seek.
+            // mounted in transition), confirm page 1 cleared its stale predictive drag offset in
+            // RectManager, then perform a programmatic non-drag Pop 1 -> 0; it must use standard
+            // slide-over easing rather than the stale predictive pop with linear seek.
             compose.mainClock.advanceTimeBy(176)
             compose.onNodeWithTag("nav-page-2", useUnmergedTree = true).assertExists()
+            val containerLeft = unclippedPageBounds("nav-container").left
+            val returnedPage1Left = unclippedPageBounds("nav-page-1").left
+            val returnedPage1BoundsLeft =
+                with(compose.density) { pageBounds("nav-page-1").left.toDp() }
+            assertEquals(
+                "Expected active page 1 unclipped left to return to $containerLeft after rewind " +
+                    "interruption",
+                containerLeft.value,
+                returnedPage1Left.value,
+                0.5f,
+            )
+            assertEquals(
+                "Expected active page 1 unclipped left to match boundsInRoot left",
+                returnedPage1BoundsLeft.value,
+                returnedPage1Left.value,
+                0.5f,
+            )
             compose.runOnIdle {
                 backStack = listOf(0)
                 Snapshot.sendApplyNotifications()
@@ -768,25 +789,31 @@ internal class OkouNavDisplayTest {
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                 compose.onAllNodesWithTag("nav-page-0").fetchSemanticsNodes().isNotEmpty()
             }
-            compose.mainClock.advanceTimeBy(32)
+            // Page 0 stayed mounted since the interrupted rewind so advanceTimeUntil returns on
+            // frame 0; 48ms advances past the SeekableTransitionState start frame to 32ms of
+            // animation play time, where OkouMotion.Standard accelerates past 25% width (~26.8%)
+            // while linear seek would be at 12.8%.
+            compose.mainClock.advanceTimeBy(48)
             compose.onNodeWithTag("nav-page-0").assertIsDisplayed()
-            compose.onNodeWithTag("nav-page-1", useUnmergedTree = true).assertExists()
-            val containerLeft = unclippedPageBounds("nav-container").left
-            val page1Left =
-                compose
-                    .onNodeWithTag("nav-page-1", useUnmergedTree = true)
-                    .getUnclippedBoundsInRoot()
-                    .left
+            val page1Node = compose.onNodeWithTag("nav-page-1", useUnmergedTree = true)
+            page1Node.assertExists()
+            val page1Left = page1Node.getUnclippedBoundsInRoot().left
+            val page1BoundsLeft =
+                with(compose.density) { page1Node.fetchSemanticsNode().boundsInRoot.left.toDp() }
+            assertEquals(
+                "Expected exiting page 1 unclipped left to match boundsInRoot left",
+                page1BoundsLeft.value,
+                page1Left.value,
+                0.5f,
+            )
             assertTrue(
-                "Expected standard slide-over pop to accelerate past 25% width at 32ms, " +
+                "Expected standard slide-over pop to accelerate past 25% width, " +
                     "saw ${page1Left - containerLeft}",
                 (page1Left - containerLeft) > containerWidth * 0.25f,
             )
-            // Page 0 remained mounted during the mid-rewind push (1 -> 2), so AnimatedContent's
-            // push exit parallaxed it left; popping back to page 0 reverses smoothly to rest.
             val page0Left = unclippedPageBounds("nav-page-0").left
             assertTrue(
-                "Expected mid-push parallaxed page 0 to return from left of $containerLeft, " +
+                "Expected returning underlay page 0 to parallax from left of $containerLeft, " +
                     "saw $page0Left",
                 page0Left < containerLeft,
             )
@@ -800,6 +827,11 @@ internal class OkouNavDisplayTest {
             assertTrue(
                 "Expected dimmed red underlay revealed at left edge, saw $leftEdge",
                 leftEdge.red in 0.75f..0.99f && leftEdge.blue < 0.05f,
+            )
+            val revealedQuarter = frame[(frame.width * 0.2f).toInt(), frame.height / 2]
+            assertTrue(
+                "Expected dimmed red underlay revealed past 20% width, saw $revealedQuarter",
+                revealedQuarter.red in 0.75f..0.99f && revealedQuarter.blue < 0.05f,
             )
         } finally {
             compose.mainClock.autoAdvance = true
@@ -874,8 +906,8 @@ internal class OkouNavDisplayTest {
             return frame[(frame.width * xFraction).toInt(), frame.height / 2]
         }
 
-        // During the edge drag, the foreground remains opaque while the stationary red underlay
-        // appears under a subtle darkening scrim on the left.
+        // During the edge drag, the foreground remains opaque while the 10%-parallaxed red
+        // underlay appears under a subtle darkening scrim on the left.
         drag(progress = 0.5f)
         val draggedLeft = unclippedPageBounds("nav-page-1").left
         val draggedUnderlayLeft =
@@ -885,10 +917,10 @@ internal class OkouNavDisplayTest {
                 .left
         assertEquals(initial.left.value + containerWidth.value * 0.5f, draggedLeft.value, 2f)
         assertEquals(
-            "Expected underlay to stay stationary at ${initial.left}",
-            initial.left.value,
+            "Expected underlay to parallax left by 5% at 0.5 progress",
+            initial.left.value - containerWidth.value * 0.05f,
             draggedUnderlayLeft.value,
-            0.5f,
+            2f,
         )
         val revealedLeft = pixelAt(0.02f)
         assertTrue(
@@ -898,7 +930,7 @@ internal class OkouNavDisplayTest {
         assertEquals(Color.Blue, pixelAt(0.75f))
 
         // On commit, the opaque top page continues sliding right from its release offset while the
-        // stationary underlay lifts its scrim.
+        // underlay finishes parallaxing back to rest and lifts its scrim.
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle {

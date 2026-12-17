@@ -20,7 +20,7 @@
 //!    recursively populated only by the helper's workload leaf.
 //! 3. Open the runtime parent and every protected runtime directory, require them to share a mount,
 //!    and record their identities before deletion.
-//! 4. Remove the managed Codex and Antigravity login files without following symlinks.
+//! 4. Remove the managed login files and the consumed Run result without following symlinks.
 //! 5. Measure rootfs capacity, recursively remove every unprotected direct child of the runtime
 //!    parent, revalidate each protected identity, and measure capacity again.
 //! 6. Inspect home and, only below its byte/inode reserve, reclaim the fixed disposable package
@@ -293,9 +293,14 @@ fn prepare(
     if retention == RuntimeRetention::TerminalCache {
         protected.clear();
     }
-    remove_managed_auth_file(&managed_codex_home_path(), CODEX_AUTH_FILENAME)
+    remove_managed_file(
+        &crate::complete::completion_dir(),
+        guest_contracts::deferred_completion::RESULT_FILE,
+    )
+    .map_err(ReusePreparationError::Cleanup)?;
+    remove_managed_file(&managed_codex_home_path(), CODEX_AUTH_FILENAME)
         .map_err(ReusePreparationError::Cleanup)?;
-    remove_managed_auth_file(
+    remove_managed_file(
         &antigravity_config_dir(home_path()),
         ANTIGRAVITY_CREDENTIAL_FILE,
     )
@@ -342,7 +347,7 @@ fn prepare(
             )));
         }
     }
-    let home = prepare_home_capacity(&mut false)?;
+    let (home, home_cleanup_attempted) = prepare_home_capacity(current_name)?;
     let after = rootfs_capacity().map_err(ReusePreparationError::Inspection)?;
     Ok(
         guest_contracts::home_cache_history::TerminalHomeCachePreparationReport {
@@ -350,6 +355,7 @@ fn prepare(
                 before,
                 after,
                 home,
+                home_cleanup_attempted,
                 removed_entries,
             },
         },
@@ -357,16 +363,44 @@ fn prepare(
 }
 
 fn prepare_home_capacity(
-    reclaimed: &mut bool,
-) -> Result<FilesystemCapacity, ReusePreparationError> {
+    run_id: &OsStr,
+) -> Result<(FilesystemCapacity, bool), ReusePreparationError> {
+    use guest_contracts::disk_cleanup::DiskCleanupFilesystem;
+    use guest_contracts::runtime_paths::{
+        PrivateFileReplacementTarget, read_private_bounded, replace_private_atomic_ephemeral,
+    };
+
     let home = home_capacity().map_err(ReusePreparationError::Inspection)?;
-    if home.home_rejection_reason().is_none() || *reclaimed {
-        return Ok(home);
+    if home.home_rejection_reason().is_none() {
+        return Ok((home, false));
     }
-    *reclaimed = true;
-    crate::disk_cleanup::recover(guest_contracts::disk_cleanup::DiskCleanupFilesystem::Home)
+    // Idle and terminal helpers share one Run marker. Guest boot mounts
+    // devtmpfs at /dev. Its root is private to privileged writers and needs
+    // no free blocks or inodes on either rootfs or Home.
+    let marker = crate::disk_cleanup::filesystem_root(DiskCleanupFilesystem::Rootfs)
+        .join("dev/.okou-home-cleanup/attempt");
+    if read_private_bounded(&marker, 255)
+        .map_err(ReusePreparationError::Inspection)?
+        .as_deref()
+        == Some(run_id.as_bytes())
+    {
+        return Ok((home, false));
+    }
+    replace_private_atomic_ephemeral(
+        &marker,
+        run_id.as_bytes(),
+        PrivateFileReplacementTarget::PrivateFileOrMissing,
+    )
+    .map_err(ReusePreparationError::Cleanup)?;
+    let report = crate::disk_cleanup::recover(DiskCleanupFilesystem::Home)
         .map_err(ReusePreparationError::Cleanup)?;
-    home_capacity().map_err(ReusePreparationError::Inspection)
+    Ok((
+        FilesystemCapacity {
+            available_bytes: report.available_bytes_after,
+            available_inodes: report.available_inodes_after,
+        },
+        true,
+    ))
 }
 
 fn cache_runtime_parent() -> PathBuf {
@@ -381,7 +415,7 @@ fn cache_runtime_parent() -> PathBuf {
     )
 }
 
-fn remove_managed_auth_file(parent_path: &Path, filename: &str) -> io::Result<()> {
+fn remove_managed_file(parent_path: &Path, filename: &str) -> io::Result<()> {
     let parent = match Dir::open_absolute(parent_path) {
         Ok(directory) => directory,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -389,30 +423,30 @@ fn remove_managed_auth_file(parent_path: &Path, filename: &str) -> io::Result<()
             return Err(io::Error::new(
                 error.kind(),
                 format!(
-                    "cannot open managed auth directory {}: {error}",
+                    "cannot open managed private directory {}: {error}",
                     parent_path.display()
                 ),
             ));
         }
     };
-    let auth_name = OsStr::new(filename);
-    let auth_file = match parent.open_child_file(auth_name) {
+    let name = OsStr::new(filename);
+    let file = match parent.open_child_file(name) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
             return Err(io::Error::new(
                 error.kind(),
-                format!("cannot open managed auth file {filename}: {error}"),
+                format!("cannot open managed private file {filename}: {error}"),
             ));
         }
     };
-    if !auth_file.metadata()?.is_file() {
+    if !file.metadata()?.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("managed auth entry {filename} is not a regular file"),
+            format!("managed private entry {filename} is not a regular file"),
         ));
     }
-    parent.unlink_child_file(auth_name)
+    parent.unlink_child_file(name)
 }
 
 fn managed_codex_home_path() -> PathBuf {
@@ -817,7 +851,7 @@ fn rootfs_capacity() -> io::Result<FilesystemCapacity> {
     })
 }
 
-fn home_capacity() -> io::Result<FilesystemCapacity> {
+pub(crate) fn home_capacity() -> io::Result<FilesystemCapacity> {
     let home = Dir::open_absolute(&home_path())?;
     let (available_bytes, available_inodes) = home.available_capacity()?;
     Ok(FilesystemCapacity {

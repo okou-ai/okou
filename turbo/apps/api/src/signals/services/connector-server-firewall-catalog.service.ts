@@ -1,3 +1,7 @@
+import {
+  onlyServiceRoutes,
+  type CatalogMcp,
+} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { isDeepStrictEqual } from "node:util";
 
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
@@ -15,7 +19,7 @@ import {
   type FirewallPolicyValue,
 } from "@okouai/connectors/firewall-types";
 
-import type { ConnectorCatalogArtifactConnector } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { HttpFirewall } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   connectorCatalogFirewallConfig,
   deriveConnectorCatalogFirewallBaseUrls,
@@ -26,6 +30,7 @@ import {
 
 import { singleton } from "../../lib/singleton";
 import type { ExternalCatalogIdentity } from "./connector-catalog-view";
+import type { ConnectorCatalogExecutionConnector } from "./connector-catalog-columns";
 
 export const DEFAULT_FIREWALL_SECRET_PLACEHOLDER =
   "c0ffee5afe10ca1c0ffee5afe10ca1c0ffee5afe";
@@ -33,21 +38,17 @@ export const DEFAULT_FIREWALL_SECRET_PLACEHOLDER =
 type AcceptedFirewallConfig = NonNullable<
   ReturnType<typeof connectorCatalogFirewallConfig>
 >;
-type AcceptedGeneratedFirewall = Extract<
-  ConnectorCatalogArtifactConnector["firewall"],
-  { readonly kind: "generated" }
->;
-
 interface AcceptedServerFirewall {
   readonly connectorSlug: ConnectorSlug;
   readonly label: string;
   readonly billable: boolean;
   readonly firewall: AcceptedFirewallConfig;
-  readonly defaultAllowed: AcceptedGeneratedFirewall["defaultAllowed"];
-  readonly defaultUnknownPolicy: AcceptedGeneratedFirewall["defaultUnknownPolicy"];
+  readonly defaultAllowed: HttpFirewall["defaultAllowed"];
+  readonly defaultUnknownPolicy: HttpFirewall["defaultUnknownPolicy"];
 }
 
 export interface ConnectorServerFirewallPermissionIndex {
+  readonly services: CatalogMcp["servers"];
   readonly connectorSlug: ConnectorSlug;
   readonly label: string;
   readonly permissionNames: ReadonlySet<string>;
@@ -112,12 +113,14 @@ export interface ConnectorServerFirewallCatalog extends ConnectorServerFirewallS
 
 /** Server firewall facts never need skills, auth methods, or display copy. */
 type ConnectorServerFirewallSource = Pick<
-  ConnectorCatalogArtifactConnector,
+  ConnectorCatalogExecutionConnector,
   "slug" | "label" | "mcp" | "firewall"
 >;
 
 interface AcceptedConnectorServerFirewallEntry {
-  readonly connector: ConnectorServerFirewallSource;
+  readonly connector: ConnectorServerFirewallSource & {
+    readonly firewall: HttpFirewall;
+  };
   readonly runtimeMethods: () => readonly ConnectorAuthMethodRuntimeConfig[];
   readonly catalogDerivations:
     Map<ConnectorSlug, ConnectorFirewallDerivations> | undefined;
@@ -194,6 +197,7 @@ function sortedStringRecord(
 
 function acceptedPermissionIndex(
   firewall: AcceptedServerFirewall,
+  services: CatalogMcp["servers"],
 ): ConnectorServerFirewallPermissionIndex {
   const derivedPermissions = deriveConnectorCatalogFirewallPermissions(
     firewall.firewall.apis,
@@ -217,6 +221,7 @@ function acceptedPermissionIndex(
   }
   const permissionNameSet = new Set(permissionNames);
   return {
+    services,
     connectorSlug: firewall.connectorSlug,
     label: firewall.label,
     permissionNames: permissionNameSet,
@@ -380,6 +385,12 @@ function acceptedRoutingMetadata(args: {
   };
 }
 
+function hasServerFirewall(
+  connector: ConnectorServerFirewallSource,
+): connector is AcceptedConnectorServerFirewallEntry["connector"] {
+  return connector.firewall.kind === "http";
+}
+
 function acceptedEntries(args: {
   readonly connectors: readonly ConnectorServerFirewallSource[];
   readonly catalogIdentity: ExternalCatalogIdentity | undefined;
@@ -396,7 +407,7 @@ function acceptedEntries(args: {
     ? firewallDerivationsForCatalog(args.catalogIdentity)
     : undefined;
   for (const connector of args.connectors) {
-    if (connector.firewall.kind === "none") {
+    if (!hasServerFirewall(connector)) {
       continue;
     }
     if (entries.has(connector.slug)) {
@@ -430,7 +441,7 @@ function acceptedEntryFirewall(
   }
   const connector = entry.connector;
   const firewall = connectorCatalogFirewallConfig(connector);
-  if (firewall === null || connector.firewall.kind === "none") {
+  if (firewall === null) {
     throw new Error(
       `Accepted connector server firewall is missing: ${connector.slug}`,
     );
@@ -486,7 +497,10 @@ function acceptedEntryPermissionIndex(
   const shared = sharedFirewallDerivations(entry);
   const permissionIndex =
     shared?.permissionIndex ??
-    acceptedPermissionIndex(acceptedEntryFirewall(entry));
+    acceptedPermissionIndex(
+      acceptedEntryFirewall(entry),
+      entry.connector.mcp?.servers ?? [],
+    );
   entry.permissionIndex = permissionIndex;
   if (shared) {
     shared.permissionIndex = permissionIndex;
@@ -562,7 +576,7 @@ export function createAcceptedConnectorServerFirewallCatalogFromConnectors(args:
       return entries.has(connectorSlug);
     },
     isMcp: (connectorSlug) => {
-      return entries.get(connectorSlug)?.connector.mcp !== undefined;
+      return onlyServiceRoutes(entries.get(connectorSlug)?.connector.mcp);
     },
     getRuntimeFirewall: (connectorSlug) => {
       const entry = entries.get(connectorSlug);

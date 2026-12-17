@@ -75,6 +75,32 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(parsed?.payload).toEqual(GOOGLE_GMAIL_PAYLOAD);
   });
 
+  it("only allows the member confirmation marker on action links", () => {
+    const payload = {
+      ...GOOGLE_GMAIL_PAYLOAD,
+      confirmation: "member" as const,
+    };
+    expect(mcpElicitationPayloadSchema.safeParse(payload).success).toBe(false);
+    const url = new URL(
+      buildElicitationActionUrl({
+        origin: "https://app.okou.ai",
+        requestId: REQUEST_ID,
+        threadId: THREAD_ID,
+        payload,
+      }),
+    );
+    expect(parseElicitationActionUrlParts(url, url.href)?.payload).toEqual(
+      payload,
+    );
+    url.searchParams.set(
+      "payload",
+      encodeBase64UrlUtf8(
+        JSON.stringify({ ...payload, confirmation: "other" }),
+      ),
+    );
+    expect(parseElicitationActionUrlParts(url, url.href)).toBeNull();
+  });
+
   it("rejects tampered, oversized, extra-query, and hash-bearing URLs", () => {
     const valid = buildElicitationActionUrl({
       origin: "https://app.okou.ai",

@@ -1,3 +1,4 @@
+import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { builtInGenerationContract } from "@okouai/api-contracts/contracts/built-in-generation";
 import {
   chatSearchContract,
@@ -7,6 +8,7 @@ import {
   chatThreadsContract,
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { connectorPermissionsContract } from "@okouai/api-contracts/contracts/connector-permissions";
 import { builtinConnectorManualGrantContract } from "@okouai/api-contracts/contracts/connectors";
 import {
   cronBrowserReconcileContract,
@@ -26,9 +28,16 @@ import {
   cronSnapshotChatEventsContract,
 } from "@okouai/api-contracts/contracts/cron";
 import { imageIoGenerateContract } from "@okouai/api-contracts/contracts/image-io-generate";
+import { MCP_ELICITATION_MAX_INVOCATION_BYTES } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import { morningBriefPreferenceContract } from "@okouai/api-contracts/contracts/morning-brief-preference";
 import { onboardingCompleteContract } from "@okouai/api-contracts/contracts/onboarding";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
+import { runConnectorAccountsContract } from "@okouai/api-contracts/contracts/run-connector-accounts";
+import {
+  runnersBuiltinFirewallCatalogContract,
+  runnersConnectorRuntimeSyncContract,
+} from "@okouai/api-contracts/contracts/runners";
 import { usageRecordContract } from "@okouai/api-contracts/contracts/usage-record";
 import {
   runWebhookContract,
@@ -37,6 +46,10 @@ import {
   webhookEventsContract,
   webhookSessionOutputContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import {
+  MCP_ELICITATION_MAX_MESSAGE_LENGTH,
+  parseElicitationActionUrlParts,
+} from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   AUTO_RUN_PROVIDER,
@@ -79,11 +92,13 @@ import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-cat
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { createDeferredPromise, joinAll } from "../../utils";
+import { auditEventsRoutes } from "../audit-events";
 import { billingStatusRoutes } from "../billing-status";
 import { builtInGenerationRoutes } from "../built-in-generation";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
 import { connectorCatalogRoutes } from "../connector-catalog";
+import { connectorPermissionsRoutes } from "../connector-permissions";
 import { builtinConnectorsRoutes } from "../connectors";
 import { cronBrowserReconcileRoutes } from "../cron-browser-reconcile";
 import { cronCheckMailBouncesRoutes } from "../cron-check-mail-bounces";
@@ -102,6 +117,9 @@ import { cronSnapshotChatEventsRoutes } from "../cron-snapshot-chat-events";
 import { imageIoGenerateRoutes } from "../image-io-generate";
 import { morningBriefPreferenceRoutes } from "../morning-brief-preference";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
+import { orgReadRoutes } from "../org-read";
+import { runConnectorAccountRoutes } from "../run-connector-accounts";
+import { runnersRoutes } from "../runners";
 import { usageRecordRoutes } from "../usage-record";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -112,16 +130,24 @@ import { webhooksClerkRoutes } from "../webhooks-clerk";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
-import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
+import {
+  createConnectorBddApi,
+  manualHttpCustomConnectorCreateBody,
+  mockGmailConnectorOAuth,
+} from "./helpers/api-bdd-connectors";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
+import { createWorkflowsBddApi } from "./helpers/api-bdd-workflows";
 import { MINUTE, START } from "./helpers/browser-fixture";
 import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
 import { createCatalogPublicationFixture } from "./helpers/catalog-publication-fixture";
 import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  executionEnvironment,
+} from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createImageResponseFixture } from "./helpers/image-response-fixture";
@@ -155,6 +181,8 @@ import {
 } from "./helpers/stripe-invoice-grants";
 import { createThreadSharingFixture } from "./helpers/thread-sharing-fixture";
 import { createUsageCompactionFixture } from "./helpers/usage-compaction-fixture";
+import { workspaceCatalog } from "./helpers/workspace-catalog";
+import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
 
 // Count collected tests so each parameter row uses one slot.
 function enforceGlobalCaseLimit({ task }: TestContext) {
@@ -655,69 +683,6 @@ describe("connector catalog v4 preparation", () => {
   const { headers, useCatalogR2Http } =
     createCatalogPublicationFixture(context);
 
-  it("cron-connector-catalog-v4-013 retires replaced generations and restarts retention when a release is restored", async () => {
-    // This operator changes the shared catalog pointer and retires its entries.
-    const app = await setupApp({
-      context,
-      routes: [...cronConnectorCatalogRoutes, ...connectorCatalogRoutes],
-      isolatePg: true,
-    });
-    const cron = app(cronConnectorCatalogContract);
-    const storage = useCatalogR2Http();
-    const auth = { headers: { authorization: `Bearer ${env("CRON_SECRET")}` } };
-    const hour = 60 * 60 * 1000;
-    const start = now();
-    async function publish(catalogVersion: string) {
-      storage.registerRelease({
-        ...API_TEST_CONNECTOR_CATALOG,
-        catalogVersion,
-        connectors: API_TEST_CONNECTOR_CATALOG.connectors.filter(({ slug }) => {
-          return slug === "figma" || slug === "reap";
-        }),
-      });
-      expect((await accept(cron.sync(auth), [200])).body.outcome).toBe(
-        "accepted",
-      );
-      await flushWaitUntilForTest();
-    }
-    async function prune() {
-      return (await accept(cron.prune(auth), [200])).body;
-    }
-    const first = `20261205-${randomUUID().slice(0, 8)}`;
-    const second = `20261206-${randomUUID().slice(0, 8)}`;
-    mockNow(start);
-    await publish(first);
-    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
-    mockNow(start + hour);
-    await accept(cron.prune({ headers }), [401]);
-
-    await publish(second);
-    expect((await prune()).versions).toBe(0);
-    mockNow(start + 23 * hour);
-    expect((await prune()).versions).toBe(0);
-    await publish(first);
-    await publish(second);
-    expect((await prune()).versions).toBe(0);
-    mockNow(start + 24 * hour);
-    expect((await prune()).versions).toBe(0);
-    mockNow(start + 46 * hour);
-    await expect(prune()).resolves.toStrictEqual({ versions: 1, entries: 2 });
-    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
-
-    // Restoring a pruned generation must rebuild it from the release.
-    await publish(first);
-    createRouteMocks(context).clerk.session(
-      `user_${randomUUID()}`,
-      `org_${randomUUID()}`,
-    );
-    const catalog = app(connectorCatalogContract);
-    const restored = await accept(
-      catalog.get({ headers, params: { connectorSlug: "figma" } }),
-      [200],
-    );
-    expect(restored.body.connector.slug).toBe("figma");
-  });
-
   it(
     "cron-connector-catalog-v4-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -842,11 +807,16 @@ describe("connector catalog v4 preparation", () => {
         },
       ]);
       expect(catalogStorage.readUploadedSnapshot(initialDigest)).toMatchObject({
+        schemaVersion: 4,
         hash: initialDigest,
         absentSlugs: ["runtime"],
         entries: [
           {
-            entry: { slug: "figma", skillSourceVersionId: null },
+            entry: {
+              slug: "figma",
+              firewall: { kind: "generated" },
+              skillSourceVersionId: null,
+            },
             skillPublication: { bundle: null, sourceVersionId: null },
           },
         ],
@@ -1290,6 +1260,1789 @@ describe("connector catalog v4 preparation", () => {
       );
     },
   );
+});
+
+describe("Connector tool catalog promotion", () => {
+  const context = testContext();
+  const { headers, target, prepareWorkspace, startTools } =
+    createWorkspaceToolsFixture(context);
+  type ToolRun = Awaited<ReturnType<typeof startTools>>;
+
+  async function prepareLegacyAccounts() {
+    const workspace = await prepareWorkspace();
+    const connectors = createConnectorBddApi(context);
+    await connectors.requestManualGrant(
+      workspace.actor,
+      "jira",
+      "api-token",
+      {
+        apiToken: "jira-token",
+        domain: "acme.atlassian.net",
+        email: "jira@example.test",
+      },
+      { statuses: [200] },
+    );
+    await connectors.requestManualGrant(
+      workspace.actor,
+      "figma",
+      "api-token",
+      {
+        accessToken: "figma-token",
+      },
+      { statuses: [200] },
+    );
+    return workspace;
+  }
+
+  async function checkAccountIsolation(
+    workspace: Awaited<ReturnType<typeof prepareWorkspace>>,
+  ) {
+    // The new catalog no longer accepts this account's region. The other
+    // accounts predate its required field names.
+    const run = await startTools(workspace, {
+      mixedConnectors: true,
+      datadogDomain: "us5.datadoghq.com",
+    });
+    const { execution } = run;
+    const invalid = ["jira", "figma", "datadog"];
+    for (const slug of invalid) {
+      expect(execution.connectorRuntimeTargets).not.toContainEqual(
+        expect.objectContaining({ connectorSlug: slug }),
+      );
+      expect(execution.firewalls).not.toContainEqual(
+        expect.objectContaining({ name: slug }),
+      );
+      expect(execution.networkPolicies?.[slug]).toBeUndefined();
+      expect(Object.values(execution.secretConnectorMap ?? {})).not.toContain(
+        slug,
+      );
+    }
+    for (const key of [
+      "DATADOG_TOKEN",
+      "DATADOG_DOMAIN",
+      "JIRA_API_TOKEN",
+      "JIRA_DOMAIN",
+      "JIRA_EMAIL",
+      "FIGMA_TOKEN",
+    ]) {
+      expect(executionEnvironment(execution)).not.toHaveProperty(key);
+      expect(execution.vars?.[key]).toBeUndefined();
+      expect(execution.secretConnectorMetadataMap?.[key]).toBeUndefined();
+    }
+    expect(run.connectors).not.toContainEqual(
+      expect.objectContaining({ slug: "datadog", runtimeAvailable: true }),
+    );
+    const results = await workspace.owner.run(() => {
+      return createRunsApi(context).syncConnectorRuntime(run.runId, {
+        targets: [...invalid, "gmail"].map((connectorSlug) => {
+          return { kind: "builtin" as const, connectorSlug };
+        }),
+      });
+    });
+    expect(
+      results.map((item) => {
+        return item.state;
+      }),
+    ).toStrictEqual(["absent", "absent", "absent", "available"]);
+    await run.firewallGmail(undefined, [200]);
+    await createWebhookCallbackApi(context).requestAgentComplete(
+      { runId: run.runId, exitCode: 0, completion: { storageOutputs: [] } },
+      { authorization: "Bearer " + execution.sandboxToken },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    const outcome = await workspace.owner.run(() => {
+      return workspace.fixture.api.readThreadRunOutcome(
+        run.actor,
+        run.threadId,
+        run.runId,
+      );
+    });
+    expect(outcome.status).toBe("completed");
+  }
+
+  // Exercise restoration on the same v4 generation used for tool promotion.
+  async function restorePrunedBaseline(
+    setup: ReturnType<typeof workspaceCatalog>,
+  ) {
+    const cron = setupApp({ context, routes: cronConnectorCatalogRoutes })(
+      cronConnectorCatalogContract,
+    );
+    const auth = { headers: { authorization: `Bearer ${env("CRON_SECRET")}` } };
+    const hour = 60 * 60 * 1000;
+    const start = now() - 46 * hour;
+    async function sync() {
+      expect((await setup.sync()).body.outcome).toBe("accepted");
+      await flushWaitUntilForTest();
+    }
+    async function prune() {
+      return (await accept(cron.prune(auth), [200])).body;
+    }
+
+    mockNow(start);
+    await sync();
+    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
+    mockNow(start + hour);
+    await accept(cron.prune({ headers }), [401]);
+
+    setup.publishNewBaseline();
+    await sync();
+    expect((await prune()).versions).toBe(0);
+    mockNow(start + 23 * hour);
+    expect((await prune()).versions).toBe(0);
+    setup.restoreBaseline();
+    await sync();
+    setup.publishNewBaseline();
+    await sync();
+    expect((await prune()).versions).toBe(0);
+    mockNow(start + 24 * hour);
+    expect((await prune()).versions).toBe(0);
+    mockNow(start + 46 * hour);
+    await expect(prune()).resolves.toStrictEqual({
+      versions: 1,
+      entries: setup.baselineSize,
+    });
+    await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
+
+    // Restoring a pruned generation must rebuild it from the release.
+    setup.restoreBaseline();
+    await sync();
+    clearMockNow();
+  }
+
+  it("cron-connector-catalog-v4-013 restores a pruned baseline, switches all workspaces in one promotion and keeps approvals scoped to each member and connector", async () => {
+    const grants = (
+      await setupApp({
+        context,
+        routes: connectorPermissionsRoutes,
+        isolatePg: true,
+      })
+    )(connectorPermissionsContract);
+    const actor = {
+      ...createBddApi(context).user(),
+      orgId: "org_" + randomUUID(),
+    };
+    mockGmailConnectorOAuth();
+    await createWorkflowsBddApi(context).connectConnector(actor, "gmail");
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    const second = { ...createBddApi(context).user(), orgId: actor.orgId };
+    mockGmailConnectorOAuth({ subject: "other", email: "other@example.test" });
+    await createWorkflowsBddApi(context).connectConnector(second, "gmail");
+    const sessions = createRouteMocks(context).clerk;
+    const legacyAccounts = await prepareLegacyAccounts();
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    const setup = workspaceCatalog(context);
+    const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
+      connectorCatalogContract,
+    );
+    const read = async () => {
+      return (await accept(grants.get({ headers, query: target }), [200])).body;
+    };
+    await restorePrunedBaseline(setup);
+    const restored = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(restored.body.connector.slug).toBe("gmail");
+    const legacy = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [
+            { permission: "trash_message", action: "allow", expiresIn: "7d" },
+            { permission: "create_filter", action: "allow" },
+            { permission: "messages.read", action: "allow" },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(legacy.body.grants).toHaveLength(3);
+    // All Runs must use the same promotion, including workspaces with
+    // HTTP grants whose names match the new tools.
+    const mixed = await prepareWorkspace();
+    const legacyOwner = await prepareWorkspace({ legacyGrant: true });
+    const team = await prepareWorkspace({ tier: "team" });
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    const release = async () => {
+      return (await accept(catalog.release({ headers }), [200])).body.catalog;
+    };
+    await accept(setup.promote({ catalogHash: setup.baselineHash }), [409]);
+    // Preparation must preserve HTTP rules and direct MCP auth exactly.
+    await accept(
+      setup.promote({ catalogHash: setup.publishChangedHttpPolicy() }),
+      [409],
+    );
+    await accept(
+      setup.promote({ catalogHash: setup.publishChangedServiceAuth() }),
+      [409],
+    );
+    setup.restoreCandidate();
+    setup.corruptCandidate();
+    await accept(setup.promote(), [409]);
+    setup.restoreCandidate();
+    // A failed Skill receipt leaves prepared v5 entries invisible to readers.
+    setup.corruptBundleReceipt();
+    await accept(setup.promote(), [409]);
+    await expect(release()).resolves.toMatchObject({
+      schemaVersion: 4,
+      catalogDigest: setup.baselineHash,
+    });
+    setup.restoreCandidate();
+    // A v4 sync racing the download must win over a stale promotion.
+    const candidate = setup.holdCandidate();
+    const pending = setup.promote();
+    await candidate.started;
+    const baselineHash = setup.publishNewBaseline();
+    const synced = await setup.sync().finally(candidate.release);
+    await accept(pending, [409]);
+    expect(synced.body.outcome).toBe("accepted");
+    await expect(release()).resolves.toMatchObject({
+      schemaVersion: 4,
+      catalogDigest: baselineHash,
+    });
+    expect((await read()).grants).toStrictEqual(legacy.body.grants);
+
+    expect(
+      (await accept(setup.promote({ baselineHash }), [200])).body,
+    ).toStrictEqual({
+      success: true,
+    });
+    await expect(release()).resolves.toMatchObject({
+      schemaVersion: 5,
+      catalogDigest: setup.catalogHash,
+    });
+    // A cold API must warm the serving snapshot even while both pointers exist.
+    mockOptionalEnv("VERCEL_REGION", "iad1");
+    const builtinFirewalls = setupApp({ context, routes: runnersRoutes })(
+      runnersBuiltinFirewallCatalogContract,
+    );
+    const catalogResponse = await accept(
+      builtinFirewalls.get({
+        headers: {
+          authorization: "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
+        },
+      }),
+      [200],
+    );
+    await flushWaitUntilForTest();
+    expect(setup.snapshotReads).toStrictEqual([
+      "connectors/v5/run-snapshots/v1/" + setup.catalogHash + ".json.gz",
+    ]);
+    const { firewalls } = catalogResponse.body;
+    expect(firewalls.gmail?.apis).toMatchObject([
+      { mcpEndpoint: "https://gmailmcp.googleapis.com/mcp/v1" },
+    ]);
+    expect(
+      firewalls.notion?.apis.map(({ mcpEndpoint }) => {
+        return mcpEndpoint;
+      }),
+    ).toStrictEqual([
+      undefined,
+      undefined,
+      "https://mcp.notion.com/comments",
+      undefined,
+      "https://mcp.notion.com/mcp",
+      undefined,
+    ]);
+    expect(setup.runSnapshot()).toMatchObject({
+      schemaVersion: 5,
+      entries: expect.arrayContaining([
+        {
+          entry: expect.objectContaining({
+            slug: "gmail",
+            mcp: expect.objectContaining({
+              servers: [
+                expect.objectContaining({
+                  id: "gmail",
+                  toolPermissions: expect.objectContaining({
+                    search_threads: "allow",
+                    trash_message: "deny",
+                  }),
+                }),
+              ],
+            }),
+            firewall: expect.objectContaining({ kind: "http" }),
+          }),
+          skillPublication: expect.any(Object),
+        },
+      ]),
+    });
+    const preview = await accept(
+      catalog.permissions({
+        headers,
+        params: { connectorSlug: "google-drive" },
+      }),
+      [200],
+    );
+    expect(preview.body.permissions).toMatchObject({
+      supportsUnknownEndpoints: false,
+    });
+    const calendar = await accept(
+      catalog.permissions({
+        headers,
+        params: { connectorSlug: "google-calendar" },
+      }),
+      [200],
+    );
+    expect(calendar.body.permissions.permissions).toMatchObject([
+      { name: "events.read" },
+    ]);
+    // A name keeps its grant when its catalog route changes.
+    expect((await read()).grants).toStrictEqual(legacy.body.grants);
+    const beforeReset = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(beforeReset.body.connector.permissionSummary.permissionCount).toBe(
+      4,
+    );
+    // An editor on another device can still be saving a personal rule when
+    // the member restores defaults and keeps only one exception.
+    await Promise.all([
+      accept(
+        grants.apply({
+          headers,
+          body: {
+            target,
+            mode: "replace",
+            grants: [{ permission: "messages.read", action: "deny" }],
+          },
+        }),
+        [200],
+      ),
+      accept(
+        grants.apply({
+          headers,
+          body: {
+            target,
+            mode: "patch",
+            grants: [
+              { permission: "create_filter", action: "allow", expiresIn: "1h" },
+            ],
+          },
+        }),
+        [200, 400],
+      ),
+    ]);
+    expect((await read()).grants).toStrictEqual([
+      { permission: "messages.read", action: "deny", expiresAt: null },
+    ]);
+    await accept(
+      grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
+      [200],
+    );
+    expect((await read()).grants).toStrictEqual([]);
+    sessions.session(second.userId, second.orgId, second.orgRole);
+    expect((await read()).grants).toStrictEqual([]);
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    const detail = await accept(
+      catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    const status = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(status.body.connector.permissionSummary).toStrictEqual({
+      hasPermissions: true,
+      permissionCount: 2,
+      hasCategories: true,
+      hasDefaultPolicyOverrides: true,
+    });
+    expect(status.body.connector.mcp?.endpoint).toBe(
+      "https://gmailmcp.googleapis.com/mcp/v1",
+    );
+    const listing = await accept(catalog.list({ headers }), [200]);
+    const bySlug = new Map(
+      listing.body.connectors.map((entry) => {
+        return [entry.slug, entry];
+      }),
+    );
+    expect(bySlug.get("google-drive")?.permissionSummary.permissionCount).toBe(
+      2,
+    );
+    expect(bySlug.get("google-drive")?.mcp).toBeUndefined();
+    expect(bySlug.get("automatic-mcp-query")?.mcp).toStrictEqual({
+      transport: "streamable-http",
+      endpoint:
+        "https://automatic-mcp.example.test/server?login&tag=one&tag=two&empty=&encoded=a%20b&literal=a+b&slash=%2f",
+    });
+    expect(detail.body.permissions.categories).toStrictEqual({
+      categories: { search_threads: "Mail", trash_message: "Other" },
+      displayOrder: ["Mail", "Other"],
+    });
+    expect(detail.body.permissions).toMatchObject({
+      supportsUnknownEndpoints: false,
+    });
+    expect(
+      detail.body.permissions.permissions
+        .map((p) => {
+          return p.name;
+        })
+        .sort(),
+    ).toStrictEqual(["search_threads", "trash_message"]);
+    const changedAt = now();
+    mockNow(changedAt);
+    const change = {
+      target,
+      mode: "patch" as const,
+      grants: [
+        {
+          permission: "trash_message",
+          action: "allow" as const,
+        },
+      ],
+    };
+    // A catalog preset cannot make a blocked delivery action grantable.
+    for (const permission of [
+      "not_discovered",
+      "create_filter",
+      "send_message",
+      "reply",
+      "forward",
+    ]) {
+      await accept(
+        grants.apply({
+          headers,
+          body: {
+            ...change,
+            grants: [...change.grants, { permission, action: "allow" }],
+          },
+        }),
+        [400],
+      );
+    }
+    expect((await read()).grants).toStrictEqual([]);
+    const saved = await accept(
+      grants.apply({
+        headers,
+        body: {
+          ...change,
+          grants: [
+            { permission: "trash_message", action: "allow", expiresIn: "1h" },
+          ],
+        },
+      }),
+      [200],
+    );
+    expect(saved.body.grants).toStrictEqual([
+      {
+        permission: "trash_message",
+        action: "allow",
+        expiresAt: new Date(changedAt + 3_600_000).toISOString(),
+      },
+    ]);
+    // Same semantics as HTTP: a repeated patch preserves the original deadline.
+    mockNow(changedAt + 1000);
+    expect(
+      (await accept(grants.apply({ headers, body: change }), [200])).body,
+    ).toStrictEqual(saved.body);
+    sessions.session(second.userId, second.orgId, second.orgRole);
+    expect((await read()).grants).toStrictEqual([]);
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    await accept(setup.promote({ baselineHash }), [409]);
+    expect((await read()).grants).toStrictEqual(saved.body.grants);
+    // An override for a current preset must not count as an extra personal tool.
+    const updated = await accept(
+      catalog.get({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(updated.body.connector.permissionSummary.permissionCount).toBe(2);
+    mockNow(changedAt + 3_600_000);
+    expect((await read()).grants).toStrictEqual([]);
+
+    // A new durationless allow has the same meaning as in the HTTP editor.
+    const permanent = await accept(
+      grants.apply({ headers, body: change }),
+      [200],
+    );
+    expect(permanent.body.grants).toStrictEqual([
+      { permission: "trash_message", action: "allow", expiresAt: null },
+    ]);
+    expect(
+      (await accept(grants.apply({ headers, body: change }), [200])).body,
+    ).toStrictEqual(permanent.body);
+
+    clearMockNow();
+    const mixedRun = await startTools(mixed, { mixedConnectors: true });
+    await checkRegionalFirewall(mixedRun);
+    await checkMixedConnectors(mixedRun);
+    clearMockNow();
+    await checkCredentialRenewal(await startTools(legacyOwner), setup);
+    clearMockNow();
+    await checkTeamApprovals(await startTools(team));
+    clearMockNow();
+    await checkAccountIsolation(legacyAccounts);
+
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    expect((await read()).grants).toStrictEqual(permanent.body.grants);
+  });
+
+  async function checkRegionalFirewall(run: ToolRun) {
+    const host = { authorization: "Bearer " + run.execution.firewallToken };
+    const firewall = createFirewallApi(context);
+    const datadog = run.connectors.find((item) => {
+      return item.slug === "datadog";
+    });
+    const domain = run.execution.vars?.DATADOG_DOMAIN;
+    if (!datadog || !domain) {
+      throw new Error("Missing regional account");
+    }
+    const regional = {
+      authHeaders: {
+        Authorization: "Bearer " + secretTemplate("DATADOG_TOKEN"),
+      },
+      secretConnectorMap: run.execution.secretConnectorMap ?? undefined,
+      secretConnectorMetadataMap:
+        run.execution.secretConnectorMetadataMap ?? undefined,
+      matchedFirewall: {
+        name: datadog.slug,
+        connectorSlug: datadog.slug,
+        sourceId: datadog.connectionId,
+        apiId: "api-0",
+        base: "https://api.us3.datadoghq.com",
+        routingVariables: { DATADOG_DOMAIN: domain },
+      },
+    };
+    const regionalAuth = await firewall.requestFirewallAuth(
+      host,
+      regional,
+      [200],
+    );
+    expect(regionalAuth.body).toMatchObject({
+      headers: { Authorization: "Bearer bdd-datadog-access-token" },
+    });
+    for (const mismatch of [
+      { base: "https://api.us5.datadoghq.com" },
+      { routingVariables: {} },
+      { base: datadog.endpoint },
+    ]) {
+      await firewall.requestFirewallAuth(
+        host,
+        {
+          ...regional,
+          matchedFirewall: { ...regional.matchedFirewall, ...mismatch },
+        },
+        [424],
+      );
+    }
+  }
+
+  // Concurrent callbacks and a lost write response must not repeat a tool call.
+  async function checkMixedConnectors(run: ToolRun) {
+    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
+      connectorPermissionsContract,
+    );
+    const {
+      api,
+      agent,
+      invoke,
+      answer,
+      saveAnswer,
+      resume,
+      threadId,
+      connectors,
+    } = run;
+    const call = {
+      ...invoke,
+      action: "call" as const,
+      arguments: { id: "original" },
+    };
+    await accept(
+      api.tools({
+        headers: agent,
+        body: { ...call, toolName: "send_message" },
+      }),
+      [404],
+    );
+    await accept(
+      api.tools({
+        headers: agent,
+        body: { ...call, arguments: { action: { forward: "blocked" } } },
+      }),
+      [404],
+    );
+    const preset = await accept(
+      api.tools({
+        headers: agent,
+        body: { ...call, toolName: "trash_message" },
+      }),
+      [200],
+    );
+    expect(preset.body).toMatchObject({ kind: "approval", source: "okou" });
+    expect(run.execution.networkPolicies?.gmail?.mcpTools).toStrictEqual({
+      "https://gmailmcp.googleapis.com/mcp/v1": ["search_threads"],
+    });
+    const local = await accept(
+      api.tools({ headers: agent, body: call }),
+      [200],
+    );
+    expect(local.body).toMatchObject({
+      kind: "approval",
+      source: "okou",
+      verifyToolOn: "gmail",
+    });
+    if (local.body.kind !== "approval") {
+      throw new Error("Expected member authorization");
+    }
+    // Changing a v5-only connector must leave the pending Gmail form valid.
+    const notion = connectors.find((item) => {
+      return item.slug === "notion";
+    });
+    if (!notion) {
+      throw new Error("Expected a v5-only tool connector");
+    }
+    const account = { slug: notion.slug, connectionId: notion.connectionId };
+    const direct = await accept(api.list({ headers: agent }), [200]);
+    expect(direct.body.connectors).toStrictEqual(
+      expect.arrayContaining(
+        ["notes", "tasks"].map((id) => {
+          return expect.objectContaining({
+            ...account,
+            server: id,
+            endpoint: "https://mcp.notion.com/" + id,
+          });
+        }),
+      ),
+    );
+    const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
+      connectorCatalogContract,
+    );
+    const {
+      body: { permissions },
+    } = await accept(
+      catalog.permissions({ headers, params: { connectorSlug: notion.slug } }),
+      [200],
+    );
+    expect(
+      permissions.permissions
+        .map(({ name }) => {
+          return name;
+        })
+        .sort(),
+    ).toStrictEqual(["read_comment", "read_content", "read_page"]);
+    expect(permissions.permissionCount).toBe(3);
+    expect(permissions.supportsUnknownEndpoints).toBeUndefined();
+    const runner = setupApp({ context, routes: runnersRoutes })(
+      runnersConnectorRuntimeSyncContract,
+    );
+    const syncTools = async (selected: {
+      slug: string;
+      connectionId: string;
+    }) => {
+      const response = await accept(
+        runner.sync({
+          headers: {
+            authorization:
+              "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
+          },
+          params: { runId: run.runId },
+          body: {
+            targets: [
+              {
+                kind: "builtin",
+                connectorSlug: selected.slug,
+                sourceId: selected.connectionId,
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      return response.body.results;
+    };
+    await expect(syncTools(account)).resolves.toMatchObject([
+      {
+        state: "available",
+        networkPolicy: {
+          deny: expect.arrayContaining(["read_page"]),
+          mcpTools: {
+            "https://mcp.notion.com/mcp": [],
+            "https://mcp.notion.com/comments": ["read_comment"],
+          },
+        },
+      },
+    ]);
+    await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...account,
+          connectionId: invoke.connectionId,
+          action: "call",
+          server: "pages",
+          toolName: "read_page",
+          arguments: {},
+        },
+      }),
+      [404],
+    );
+    expect(direct.body.connectors).toContainEqual(
+      expect.objectContaining({
+        ...account,
+        server: "comments",
+        toolPermissions: {
+          presets: ["read_comment", "read_page"],
+          allowed: ["read_comment"],
+        },
+      }),
+    );
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target: notion.target,
+          mode: "patch",
+          grants: [
+            { permission: "read_content", action: "deny" },
+            { permission: "read_comment", action: "deny" },
+            { permission: "__unknown__", action: "deny" },
+          ],
+        },
+      }),
+      [200],
+    );
+    const ambiguous = {
+      ...account,
+      action: "call" as const,
+      toolName: "read_page",
+      arguments: {},
+    };
+    await accept(api.tools({ headers: agent, body: ambiguous }), [409]);
+    await accept(
+      api.tools({ headers: agent, body: { ...ambiguous, toolName: "find" } }),
+      [409],
+    );
+    await accept(
+      api.tools({ headers: agent, body: { ...ambiguous, server: "missing" } }),
+      [404],
+    );
+    const readPage = { ...ambiguous, server: "pages" };
+    const pending = await accept(
+      api.tools({ headers: agent, body: readPage }),
+      [200],
+    );
+    if (pending.body.kind !== "approval" || pending.body.source !== "okou") {
+      throw new Error("Expected a member approval for read_page");
+    }
+    // The shared HTTP rule must refresh even before Chat resumes the tool.
+    context.mocks.ably.batchPublish.mockClear();
+    const callback = await saveAnswer(pending.body.requestId, {
+      duration: "always",
+    });
+    expect(callback.message).toContain(
+      `okou mcp call --elicitation-id ${pending.body.requestId} -- builtin:notion read_page`,
+    );
+    expect(context.mocks.ably.batchPublish).toHaveBeenCalledExactlyOnceWith({
+      channels: [`runner-group:${run.runnerGroup}`],
+      messages: [
+        {
+          name: "connector-runtime-sync",
+          data: JSON.stringify({ runId: run.runId, target: notion.target }),
+          encoding: "json",
+        },
+      ],
+    });
+    await expect(syncTools(account)).resolves.toMatchObject([
+      {
+        state: "available",
+        networkPolicy: {
+          allow: expect.arrayContaining(["read_page"]),
+          deny: expect.arrayContaining(["read_content"]),
+          mcpTools: {
+            "https://mcp.notion.com/mcp": ["read_page"],
+            "https://mcp.notion.com/comments": ["read_page"],
+          },
+        },
+      },
+    ]);
+    const auth = await createFirewallApi(context).requestFirewallAuth(
+      { authorization: "Bearer " + run.execution.firewallToken },
+      {
+        authHeaders: {
+          Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
+        },
+        secretConnectorMap: { NOTION_TOKEN: "notion" },
+        secretConnectorMetadataMap: {
+          NOTION_TOKEN: {
+            sourceType: "connector",
+            sourceId: notion.connectionId,
+          },
+        },
+      },
+      [200],
+    );
+    expect(auth.body).toMatchObject({
+      headers: { Authorization: "Bearer notion-access-token" },
+    });
+    // Each direct transport resolves the selected account without relying
+    // on a global environment alias supplied by the HTTP client.
+    for (const [index, id] of ["notes", "tasks"].entries()) {
+      const directAuth = await createFirewallApi(context).requestFirewallAuth(
+        { authorization: "Bearer " + run.execution.firewallToken },
+        {
+          authHeaders: {
+            Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
+          },
+          matchedFirewall: {
+            name: notion.slug,
+            connectorSlug: notion.slug,
+            sourceId: notion.connectionId,
+            apiId: "api-" + (index + 2),
+            base: "https://mcp.notion.com/" + id,
+            routingVariables: {},
+          },
+        },
+        [200],
+      );
+      expect(directAuth.body).toMatchObject({
+        headers: { Authorization: "Bearer notion-access-token" },
+      });
+    }
+    const otherRoute = await accept(
+      api.tools({ headers: agent, body: { ...readPage, server: "comments" } }),
+      [200],
+    );
+    expect(otherRoute.body).toMatchObject({
+      kind: "ready",
+      server: "comments",
+    });
+    const endpoint = "https://mcp.notion.com/comments";
+    const authRequest = {
+      authHeaders: { Authorization: "Token " + secretTemplate("NOTION_TOKEN") },
+      matchedFirewall: {
+        name: notion.slug,
+        connectorSlug: notion.slug,
+        sourceId: notion.connectionId,
+        base: endpoint,
+        apiId: "api-2",
+        routingVariables: {},
+      },
+    };
+    const host = { authorization: "Bearer " + run.execution.firewallToken };
+    const firewall = createFirewallApi(context);
+    await firewall.requestFirewallAuth(host, authRequest, [424]);
+    const admission = await firewall.requestFirewallAuth(
+      host,
+      {
+        ...authRequest,
+        mcpRequest: { endpoint },
+      },
+      [200],
+    );
+    expect(admission.body).toMatchObject({
+      mcpAdmitted: true,
+      headers: { Authorization: "Token notion-access-token" },
+    });
+    await firewall.requestFirewallAuth(
+      host,
+      { ...authRequest, mcpRequest: { endpoint: endpoint + "?redirect" } },
+      [403],
+    );
+    const updated = await accept(api.list({ headers: agent }), [200]);
+    expect(updated.body.connectors).toContainEqual(
+      expect.objectContaining({
+        ...account,
+        server: "pages",
+        toolPermissions: { presets: ["read_page"], allowed: ["read_page"] },
+      }),
+    );
+    const page = await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...account,
+          action: "resume",
+          toolName: "read_page",
+          requestId: pending.body.requestId,
+        },
+      }),
+      [200],
+    );
+    expect(page.body).toMatchObject({
+      kind: "ready",
+      server: "pages",
+      arguments: {},
+    });
+
+    // The shared name grants both routes, but a provider answer can resume
+    // only on the server that requested it.
+    const request = await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...account,
+          action: "confirm",
+          server: "pages",
+          toolName: "read_page",
+          arguments: {},
+          prompt: {
+            key: "choice",
+            payload: {
+              v: 1,
+              message: "Read the page?",
+              requestedSchema: {
+                type: "object",
+                properties: {
+                  approval_choice: {
+                    type: "string",
+                    enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                  },
+                },
+                required: ["approval_choice"],
+              },
+            },
+          },
+        },
+      }),
+      [200],
+    );
+    if (request.body.kind !== "approval") {
+      throw new Error("Missing provider confirmation");
+    }
+    const confirmationId = request.body.requestId;
+    const approvedContent = { approval_choice: "ALLOW_ONCE" };
+    await saveAnswer(confirmationId, approvedContent);
+    const operation = {
+      confirmation: {
+        name: "read_page",
+        arguments: {},
+        confirmationId,
+        inputResponses: {
+          choice: { action: "accept", content: approvedContent },
+        },
+      },
+    };
+    await firewall.requestFirewallAuth(
+      host,
+      { ...authRequest, mcpRequest: { endpoint, ...operation } },
+      [403],
+    );
+    const pages = "https://mcp.notion.com/mcp";
+    await firewall.requestFirewallAuth(
+      host,
+      {
+        authHeaders: {
+          Authorization: "Bearer " + secretTemplate("NOTION_TOKEN"),
+        },
+        matchedFirewall: {
+          ...authRequest.matchedFirewall,
+          base: pages,
+          apiId: "api-4",
+        },
+        mcpRequest: { endpoint: pages, ...operation },
+      },
+      [200],
+    );
+
+    const query = { threadId, requestId: local.body.requestId };
+    await accept(api.toolForm({ headers: agent, query }), [403]);
+    // The Run cannot answer a member confirmation via direct MCP continuation.
+    await accept(
+      api.consumeElicitation({
+        headers: agent,
+        body: {
+          requestId: query.requestId,
+          binding: {
+            connectionId: invoke.connectionId,
+            connectorTarget: target,
+            endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+            toolName: invoke.toolName,
+            protocolEra: "modern",
+          },
+          answer: { action: "accept", content: { duration: "always" } },
+        },
+      }),
+      [404],
+    );
+    await accept(
+      api.toolForm({ headers, query: { ...query, threadId: randomUUID() } }),
+      [404],
+    );
+    await accept(
+      api.tools({
+        headers: agent,
+        body: { ...invoke, action: "resume", requestId: query.requestId },
+      }),
+      [409],
+    );
+    const ready = await accept(
+      answer(local.body.requestId, { duration: "1h" }),
+      [200],
+    );
+    expect(ready.body).toMatchObject({
+      kind: "ready",
+      server: "gmail",
+      arguments: call.arguments,
+    });
+    const permitted = await run.firewallGmail(undefined, [200]);
+    expect(permitted.body).toMatchObject({
+      mcpAdmitted: true,
+      headers: { Authorization: "Bearer gmail-access-token" },
+    });
+    const provider = await accept(run.confirm(call.arguments), [200]);
+    expect(provider.body).toMatchObject({
+      kind: "approval",
+      source: "provider",
+    });
+    await accept(api.toolForm({ headers, query }), [404]);
+    await accept(resume(local.body.requestId), [409]);
+    if (provider.body.kind !== "approval") {
+      throw new Error("Expected Google confirmation");
+    }
+    expect(
+      (
+        await accept(
+          answer(provider.body.requestId, { approval_choice: "DENY_ONCE" }),
+          [200],
+        )
+      ).body.kind,
+    ).toBe("refused");
+    await accept(resume(provider.body.requestId), [409]);
+    const next = await accept(run.confirm(call.arguments), [200]);
+    if (next.body.kind !== "approval" || next.body.source !== "provider") {
+      throw new Error("Expected Google confirmation");
+    }
+    const { requestId } = next.body;
+    // A free-text value that starts with "deny_" is not a refusal.
+    const content = { approval_choice: "ALLOW_ONCE", label: "deny_list" };
+    await saveAnswer(requestId, content);
+    await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...invoke,
+          toolName: "search_threads",
+          action: "resume",
+          requestId,
+        },
+      }),
+      [409],
+    );
+    const resumed = await accept(resume(requestId), [200]);
+    expect(resumed.body).toMatchObject({
+      kind: "ready",
+      server: "gmail",
+      arguments: call.arguments,
+      replay: {
+        key: "decision",
+        state: "provider-state",
+        answer: { action: "accept", content },
+      },
+    });
+    const continuation = {
+      arguments: call.arguments,
+      inputResponses: { decision: { action: "accept", content } },
+      requestState: "provider-state",
+    };
+    // Only one of two identical requests can consume a member's provider answer.
+    const send = () => {
+      return run.firewallGmail(
+        { ...continuation, confirmationId: requestId },
+        [200, 403],
+      );
+    };
+    const results = await Promise.all([send(), send()]);
+    expect(
+      results
+        .map((r) => {
+          return r.status;
+        })
+        .sort(),
+    ).toStrictEqual([200, 403]);
+    await accept(
+      api.toolForm({ headers, query: { threadId, requestId } }),
+      [404],
+    );
+    await accept(resume(requestId), [409]);
+    const another = await accept(run.confirm(call.arguments), [200]);
+    if (another.body.kind !== "approval") {
+      throw new Error("Expected a provider prompt");
+    }
+    await saveAnswer(another.body.requestId, content);
+    await run.firewallGmail(
+      {
+        ...continuation,
+        confirmationId: another.body.requestId,
+        arguments: { id: "changed" },
+      },
+      [403],
+    );
+    await run.firewallGmail(
+      { ...continuation, confirmationId: another.body.requestId },
+      [200],
+    );
+
+    const { body } = await accept(
+      grants.get({ headers, query: target }),
+      [200],
+    );
+    expect(body.grants).toMatchObject([
+      { permission: "create_filter", action: "allow" },
+    ]);
+    const grantedAgain = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [
+            { permission: "search_threads", action: "deny" },
+            { permission: "create_filter", action: "allow", expiresIn: "7d" },
+          ],
+        },
+      }),
+      [200],
+    );
+    const deadline = grantedAgain.body.grants[0]?.expiresAt;
+    if (!deadline) {
+      throw new Error("Expected a grant deadline");
+    }
+    const retained = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [{ permission: "create_filter", action: "allow" }],
+        },
+      }),
+      [200],
+    );
+    expect(retained.body.grants).toStrictEqual(grantedAgain.body.grants);
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const history = await accept(
+      audit.list({ headers, query: { action: "permission.changed" } }),
+      [200],
+    );
+    expect(
+      history.body.events.flatMap(({ details }) => {
+        return (
+          details.permissions?.filter((grant) => {
+            return grant.expiresAt === deadline;
+          }) ?? []
+        );
+      }),
+    ).toStrictEqual([
+      { permission: "create_filter", action: "allow", expiresAt: deadline },
+    ]);
+    mockNow(Date.parse(deadline) - 1);
+    const gmail = "https://gmailmcp.googleapis.com/mcp/v1";
+    await expect(syncTools(invoke)).resolves.toMatchObject([
+      {
+        state: "available",
+        nextSyncAt: deadline,
+        networkPolicy: { mcpTools: { [gmail]: ["create_filter"] } },
+      },
+    ]);
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual(grantedAgain.body.grants);
+    mockNow(Date.parse(deadline));
+    await expect(syncTools(invoke)).resolves.toMatchObject([
+      {
+        state: "available",
+        networkPolicy: { mcpTools: { [gmail]: [] } },
+      },
+    ]);
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual([
+      { permission: "create_filter", action: "deny", expiresAt: null },
+      { permission: "search_threads", action: "deny", expiresAt: null },
+    ]);
+    const saved = await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "replace",
+          grants: [],
+        },
+      }),
+      [200],
+    );
+    expect(saved.body.grants).toStrictEqual([]);
+    const afterReset = await accept(
+      catalog.permissions({ headers, params: { connectorSlug: "gmail" } }),
+      [200],
+    );
+    expect(
+      afterReset.body.permissions.permissions.map(({ name }) => {
+        return name;
+      }),
+    ).not.toContain("create_filter");
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [{ permission: "create_filter", action: "allow" }],
+        },
+      }),
+      [400],
+    );
+    expect(
+      (await accept(grants.get({ headers, query: notion.target }), [200])).body
+        .grants,
+    ).toHaveLength(4);
+    clearMockNow();
+    const restored = await accept(
+      grants.apply({
+        headers,
+        body: { target: notion.target, mode: "replace", grants: [] },
+      }),
+      [200],
+    );
+    expect(restored.body.grants).toStrictEqual([]);
+    await expect(syncTools(account)).resolves.toMatchObject([
+      {
+        state: "available",
+        networkPolicy: {
+          deny: expect.arrayContaining(["read_page"]),
+          mcpTools: {
+            "https://mcp.notion.com/mcp": [],
+            "https://mcp.notion.com/comments": ["read_comment"],
+          },
+        },
+      },
+    ]);
+    const again = await accept(
+      api.tools({ headers: agent, body: readPage }),
+      [200],
+    );
+    expect(again.body).toMatchObject({ kind: "approval", source: "okou" });
+  }
+
+  async function checkCredentialRenewal(
+    run: ToolRun,
+    setup: ReturnType<typeof workspaceCatalog>,
+  ) {
+    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
+      connectorPermissionsContract,
+    );
+    const { api, agent, invoke, answer, saveAnswer, resume, execution, runId } =
+      run;
+    expect(execution.connectorRuntimeTargets).toContainEqual(
+      expect.objectContaining(target),
+    );
+    const gmailEndpoint = "https://gmailmcp.googleapis.com/mcp/v1";
+    const initial = ["create_filter", "search_threads"];
+    expect(execution.networkPolicies?.gmail).toMatchObject({
+      unknownPolicy: "allow",
+      deny: [],
+      mcpTools: { [gmailEndpoint]: initial },
+    });
+    const sync = setupApp({ context, routes: runnersRoutes })(
+      runnersConnectorRuntimeSyncContract,
+    );
+    const checkGmailPolicy = async (allowed: string[]) => {
+      const response = await accept(
+        sync.sync({
+          headers: {
+            authorization:
+              "Bearer vm0_official_" + env("OFFICIAL_RUNNER_SECRET"),
+          },
+          params: { runId },
+          body: { targets: [{ ...target, sourceId: invoke.connectionId }] },
+        }),
+        [200],
+      );
+      expect(response.body.results).toMatchObject([
+        {
+          target,
+          state: "available",
+          networkPolicy: { mcpTools: { [gmailEndpoint]: allowed } },
+        },
+      ]);
+    };
+    await checkGmailPolicy(initial);
+    await createFirewallApi(context).requestFirewallAuth(
+      { authorization: "Bearer " + execution.firewallToken },
+      {
+        authHeaders: {
+          Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+        },
+        secretConnectorMap: { GMAIL_TOKEN: "gmail" },
+        secretConnectorMetadataMap: {
+          GMAIL_TOKEN: {
+            sourceType: "connector",
+            sourceId: invoke.connectionId,
+          },
+        },
+      },
+      [424],
+    );
+    const prior = await accept(grants.get({ headers, query: target }), [200]);
+    expect(prior.body.grants).toHaveLength(3);
+    const listed = await accept(api.list({ headers: agent }), [200]);
+    expect(listed.body.connectors).toContainEqual(
+      expect.objectContaining({
+        slug: invoke.slug,
+        server: "gmail",
+        toolPermissions: expect.objectContaining({ allowed: initial }),
+      }),
+    );
+    await accept(
+      grants.apply({ headers, body: { target, mode: "replace", grants: [] } }),
+      [200],
+    );
+    const refreshes: string[] = [];
+    server.use(
+      http.post("https://oauth2.googleapis.com/token", async ({ request }) => {
+        const fields = new URLSearchParams(await request.text());
+        refreshes.push(fields.get("refresh_token") ?? "");
+        return HttpResponse.json({
+          access_token: "gmail-access-token",
+          token_type: "Bearer",
+          scope: "https://www.googleapis.com/auth/gmail.modify",
+          expires_in: 3600,
+        });
+      }),
+    );
+    mockNow(now() + 3_580_000);
+    const call = {
+      ...invoke,
+      action: "call" as const,
+      arguments: { id: "original" },
+    };
+    const local = await accept(
+      api.tools({ headers: agent, body: call }),
+      [200],
+    );
+    if (local.body.kind !== "approval") {
+      throw new Error("Expected local approval");
+    }
+    expect(refreshes).toStrictEqual([]);
+    // The approval takes effect immediately, even if Chat has not resumed.
+    await saveAnswer(local.body.requestId, { duration: "always" });
+    await checkGmailPolicy(initial);
+    const auth = await run.firewallGmail(undefined, [200]);
+    expect(auth.body).toMatchObject({
+      mcpAdmitted: true,
+      headers: { Authorization: "Bearer gmail-access-token" },
+    });
+    expect(refreshes).toStrictEqual(["gmail-refresh-token"]);
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual([
+      { permission: invoke.toolName, action: "allow", expiresAt: null },
+    ]);
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "replace",
+          grants: [],
+        },
+      }),
+      [200],
+    );
+    await checkGmailPolicy(["search_threads"]);
+    // Consuming an older approval cannot override a later reset.
+    await accept(resume(local.body.requestId), [409]);
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual([]);
+    const fresh = await accept(
+      api.tools({ headers: agent, body: call }),
+      [200],
+    );
+    if (fresh.body.kind !== "approval" || fresh.body.source !== "okou") {
+      throw new Error("Expected a member approval");
+    }
+    const resumed = await accept(
+      answer(fresh.body.requestId, { duration: "always" }),
+      [200],
+    );
+    expect(resumed.body).toMatchObject({
+      kind: "ready",
+      server: "gmail",
+      arguments: call.arguments,
+    });
+    await checkGmailPolicy(initial);
+    await run.firewallGmail(undefined, [200]);
+    expect((await setup.sync()).body.outcome).toBe("unchanged");
+    const inventory = await accept(api.list({ headers: agent }), [200]);
+    expect(inventory.body.connectors).toContainEqual(
+      expect.objectContaining({
+        slug: "gmail",
+        connectionId: invoke.connectionId,
+      }),
+    );
+  }
+
+  async function checkTeamApprovals(run: ToolRun) {
+    const question = "x".repeat(MCP_ELICITATION_MAX_MESSAGE_LENGTH);
+    const { api, actor, threadId, invoke, agent, answer, resume } = run;
+    const permissions = setupApp({ context, routes: connectorCatalogRoutes })(
+      connectorCatalogContract,
+    );
+    const detail = async () => {
+      const response = await accept(
+        permissions.permissions({
+          headers,
+          params: { connectorSlug: "gmail" },
+        }),
+        [200],
+      );
+      return response.body.permissions;
+    };
+    // Personal permissions are scoped to this member.
+    expect(
+      (await detail()).permissions
+        .map((tool) => {
+          return tool.name;
+        })
+        .sort(),
+    ).toStrictEqual(["search_threads", "trash_message"]);
+    const search = {
+      ...invoke,
+      action: "call" as const,
+      toolName: "search_threads",
+      arguments: { id: "x".repeat(MCP_ELICITATION_MAX_INVOCATION_BYTES - 512) },
+    };
+    expect(Buffer.byteLength(JSON.stringify(search))).toBeLessThan(
+      MCP_ELICITATION_MAX_INVOCATION_BYTES,
+    );
+    await accept(api.tools({ headers: agent, body: search }), [400]);
+    const budget = MCP_ELICITATION_MAX_INVOCATION_BYTES / 2;
+    const id = "x".repeat(
+      budget - Buffer.byteLength(JSON.stringify({ id: "" })),
+    );
+    // The request can fit while the account binding and one-time token do not.
+    const limit = MCP_ELICITATION_MAX_INVOCATION_BYTES;
+    const oversized = await accept(
+      run.confirm({ id }, search.toolName, question, limit - 1),
+      [400],
+    );
+    expect(oversized.body.error.message).toContain("256 KiB");
+    const atLimit = await accept(
+      run.confirm({ id }, search.toolName, question, limit - 2048),
+      [200],
+    );
+    if (
+      atLimit.body.kind !== "approval" ||
+      atLimit.body.source !== "provider"
+    ) {
+      throw new Error("Expected Google confirmation");
+    }
+    const questionForm = await accept(
+      api.toolForm({
+        headers,
+        query: { threadId, requestId: atLimit.body.requestId },
+      }),
+      [200],
+    );
+    expect(questionForm.body.payload).toMatchObject({
+      message: question,
+      toolContext: expect.stringContaining("gmail · search_threads · "),
+    });
+    if (!("token" in questionForm.body)) {
+      throw new Error("Expected a pending provider confirmation");
+    }
+    // An oversized answer cannot consume the form. A shorter one still works below.
+    const tooLarge = await accept(
+      api.answerToolForm({
+        headers,
+        body: {
+          threadId,
+          requestId: atLimit.body.requestId,
+          token: questionForm.body.token,
+          answer: {
+            action: "accept",
+            content: {
+              approval_choice: "ALLOW_ONCE",
+              label: "字".repeat(2000),
+            },
+          },
+        },
+      }),
+      [400],
+    );
+    expect(tooLarge.body.error.message).toContain("256 KiB");
+    const result = await accept(
+      api.tools({
+        headers: agent,
+        body: {
+          ...invoke,
+          action: "call",
+          arguments: { id: "review" },
+        },
+      }),
+      [200],
+    );
+    if (result.body.kind !== "approval") {
+      throw new Error("Expected a permission request");
+    }
+    const query = { threadId, requestId: result.body.requestId };
+    for (const { requestId, actionUrl } of [atLimit.body, result.body]) {
+      const parsed = parseElicitationActionUrlParts(
+        new URL(actionUrl),
+        actionUrl,
+      );
+      expect(parsed).toMatchObject({ requestId, threadId });
+      expect(parsed?.payload).toStrictEqual({
+        v: 1,
+        confirmation: "member",
+        message: "Review this connector request in Okou.",
+        requestedSchema: { type: "object", properties: {} },
+      });
+    }
+    const form = await accept(api.toolForm({ headers, query }), [200]);
+    if (!("token" in form.body)) {
+      throw new Error("Expected an unanswered tool request");
+    }
+    expect(form.body.source).toBe("okou");
+    const body = { ...query, token: form.body.token };
+    const approval = {
+      ...body,
+      answer: { action: "accept" as const, content: { duration: "always" } },
+    };
+    // Both the member session and the matching one-time token are required.
+    await accept(api.answerToolForm({ headers: agent, body: approval }), [403]);
+    await accept(
+      api.answerToolForm({
+        headers,
+        body: { ...approval, token: randomUUID() },
+      }),
+      [404],
+    );
+    const org = setupApp({ context, routes: orgReadRoutes })(orgContract);
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      "org:admin",
+    );
+    await accept(
+      org.setReverification({ headers, body: { enabled: true } }),
+      [200],
+    );
+    const blocked = await accept(
+      api.answerToolForm({ headers, body: approval }),
+      [403],
+    );
+    expect(blocked.body.error.code).toBe("REVERIFICATION_REQUIRED");
+    // The provider's question needs a member session but grants no access and skips reverification.
+    await run.saveAnswer(atLimit.body.requestId, {
+      approval_choice: "ALLOW_ONCE",
+    });
+    const declined = await accept(
+      api.answerToolForm({
+        headers,
+        body: { ...body, answer: { action: "decline" } },
+      }),
+      [200],
+    );
+    expect(declined.body.refused).toBeTruthy();
+    await accept(api.toolForm({ headers: agent, query }), [403]);
+    const reopened = await accept(api.toolForm({ headers, query }), [200]);
+    expect(reopened.body).toStrictEqual({
+      payload: form.body.payload,
+      callback: declined.body,
+    });
+    const resumed = await accept(
+      api.tools({
+        headers: agent,
+        body: { ...invoke, action: "resume", requestId: query.requestId },
+      }),
+      [200],
+    );
+    expect(resumed.body.kind).toBe("refused");
+
+    // A new request after verification can create a member-only permission.
+    context.mocks.clerk.authenticateRequest.mockResolvedValue({
+      isAuthenticated: true,
+      toAuth: () => {
+        return {
+          userId: actor.userId,
+          orgId: actor.orgId,
+          orgRole: "org:admin",
+          has: ({ reverification }: { reverification: string }) => {
+            return reverification === "strict";
+          },
+        };
+      },
+    });
+    const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
+      connectorPermissionsContract,
+    );
+    const call = {
+      ...invoke,
+      action: "call" as const,
+      arguments: { id: "member" },
+    };
+    const request = async () => {
+      const { body } = await accept(
+        api.tools({ headers: agent, body: call }),
+        [200],
+      );
+      if (body.kind !== "approval" || body.source !== "okou") {
+        throw new Error("Expected member approval");
+      }
+      const query = { threadId, requestId: body.requestId };
+      const form = await accept(api.toolForm({ headers, query }), [200]);
+      if (!("token" in form.body)) {
+        throw new Error("Expected an unanswered form");
+      }
+      const { token } = form.body;
+      const submit = (duration: string) => {
+        return api.answerToolForm({
+          headers,
+          body: {
+            ...query,
+            token,
+            answer: { action: "accept", content: { duration } },
+          },
+        });
+      };
+      return { submit, requestId: body.requestId };
+    };
+    const local = await request();
+    const earlierAccount = await request();
+    expect(
+      (await accept(grants.get({ headers, query: target }), [200])).body.grants,
+    ).toStrictEqual([]);
+    const at = now();
+    mockNow(at);
+    // Two submissions race. Only the accepted answer may set the duration.
+    const results = await Promise.all([
+      local.submit("1h"),
+      local.submit("24h"),
+    ]);
+    const winner = results.findIndex((result) => {
+      return result.status === 200;
+    });
+    expect(winner).toBeGreaterThanOrEqual(0);
+    expect([404, 409]).toContain(results[1 - winner]?.status);
+    const audit = setupApp({ context, routes: auditEventsRoutes })(
+      auditEventsContract,
+    );
+    const log = await accept(
+      audit.list({ headers, query: { action: "verification.checked" } }),
+      [200],
+    );
+    const decisions = log.body.events.map(({ details, outcome }) => {
+      return [details.operation, outcome];
+    });
+    expect(decisions).toContainEqual(["connectorPermissions", "denied"]);
+    expect(decisions).toContainEqual(["connectorPermissions", "success"]);
+    const expiresAt = new Date(
+      at + (winner === 0 ? 1 : 24) * 3_600_000,
+    ).toISOString();
+    const ready = await accept(resume(local.requestId), [200]);
+    expect(ready.body.kind).toBe("ready");
+    const provider = await accept(run.confirm({ id: "review" }), [200]);
+    if (
+      provider.body.kind !== "approval" ||
+      provider.body.source !== "provider"
+    ) {
+      throw new Error("Expected a Google confirmation");
+    }
+    const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
+      runConnectorAccountsContract,
+    );
+    const readRules = async () => {
+      const response = await accept(
+        inventory.list({ headers: agent, query: {} }),
+        [200],
+      );
+      return response.body.permissionGrants;
+    };
+    const saved = await accept(grants.get({ headers, query: target }), [200]);
+    expect(saved.body.grants).toStrictEqual([
+      {
+        permission: invoke.toolName,
+        action: "allow",
+        expiresAt,
+      },
+    ]);
+    const inventoryBefore = await readRules();
+    expect(inventoryBefore).toStrictEqual([
+      {
+        target,
+        permission: invoke.toolName,
+        action: "allow",
+        expiresAt,
+      },
+    ]);
+    const summaryCount = async () => {
+      const response = await accept(
+        permissions.get({ headers, params: { connectorSlug: "gmail" } }),
+        [200],
+      );
+      return response.body.connector.permissionSummary.permissionCount;
+    };
+    const personal = await detail();
+    await expect(summaryCount()).resolves.toBe(3);
+    const listing = await accept(permissions.list({ headers }), [200]);
+    expect(
+      listing.body.connectors.find((entry) => {
+        return entry.slug === "gmail";
+      })?.permissionSummary.permissionCount,
+    ).toBe(3);
+    expect(
+      personal.permissions
+        .map((tool) => {
+          return tool.name;
+        })
+        .sort(),
+    ).toStrictEqual(["create_filter", "search_threads", "trash_message"]);
+    expect(personal.categories?.categories[invoke.toolName]).toBe("Other");
+
+    // Turning off Team verification must not share the grant or the pending form.
+    await accept(
+      org.setReverification({ headers, body: { enabled: false } }),
+      [200],
+    );
+    const second = { ...createBddApi(context).user(), orgId: actor.orgId };
+    const workflows = createWorkflowsBddApi(context);
+    mockGmailConnectorOAuth({
+      subject: "another-member",
+      email: "other@example.test",
+    });
+    await workflows.connectConnector(second, "gmail");
+    const sessions = createRouteMocks(context).clerk;
+    sessions.session(second.userId, second.orgId, second.orgRole);
+    const other = await detail();
+    await expect(summaryCount()).resolves.toBe(2);
+    expect(other.permissions).not.toContainEqual(
+      expect.objectContaining({ name: invoke.toolName }),
+    );
+    expect(other.categories?.categories).not.toHaveProperty(invoke.toolName);
+    await accept(
+      api.toolForm({
+        headers,
+        query: { threadId, requestId: provider.body.requestId },
+      }),
+      [404],
+    );
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    // An additional account shares grants but cannot reuse an earlier approval.
+    mockGmailConnectorOAuth({
+      subject: "additional",
+      email: "additional@example.test",
+    });
+    await workflows.connectConnector(actor, "gmail");
+    sessions.session(actor.userId, actor.orgId, actor.orgRole);
+    await accept(earlierAccount.submit("always"), [409]);
+    await expect(readRules()).resolves.toStrictEqual(inventoryBefore);
+    await accept(
+      answer(provider.body.requestId, { approval_choice: "ALLOW_ONCE" }),
+      [409],
+    );
+  }
 });
 
 describe("GET /api/cron/refresh-codex-tokens", () => {

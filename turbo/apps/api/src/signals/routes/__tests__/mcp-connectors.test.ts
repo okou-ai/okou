@@ -446,29 +446,24 @@ describe("MCP form continuations", () => {
     async () => {
       const envSetup = prepareMcpRunEnv();
       const { actor } = envSetup;
-      const endpoint = "https://continuation-mcp.example.test/mcp";
-      async function connectMcp() {
-        const connector = await connectors.createCustomConnector(
-          actor,
-          manualMcpBody({ displayName: "Continuation MCP", endpoint }),
-        );
-        return connectors.setCustomConnectorValues(
-          actor,
-          connector.id,
-          [{ key: "secret", kind: "secret", value: "mcp-test-secret" }],
-          { intent: "add", displayName: "Original account" },
-        );
-      }
-
       const [first, account] = await Promise.all([
         envSetup.startRun(),
-        connectMcp(),
+        connectors.requestManualGrant(
+          actor,
+          "manual-mcp",
+          "api-token",
+          { apiKey: "mcp-test-secret" },
+          { statuses: [200] },
+        ),
       ]);
+      if (account.status !== 200) {
+        throw new Error("Expected a direct MCP connection");
+      }
       const requestId = randomUUID();
       const binding = {
-        connectorTarget: { kind: "custom", customConnectorId: account.id },
-        endpoint,
-        connectionId: account.connectionId,
+        connectorTarget: { kind: "builtin", connectorSlug: "manual-mcp" },
+        endpoint: "https://manual-mcp.example.test/server",
+        connectionId: account.body.connectionId,
         protocolEra: "modern",
         toolName: "search",
       } as const;
@@ -485,20 +480,19 @@ describe("MCP form continuations", () => {
         },
       };
       const expiringRequestId = randomUUID();
-      await Promise.all(
-        [requestId, expiringRequestId].map((id) => {
-          return accept(
-            mcpApi.createElicitation({
-              headers: bearerHeaders(first.okouToken),
-              body: { requestId: id, invocation },
-            }),
-            [201],
-          );
-        }),
-      );
+      const createForm = (id: string) => {
+        return accept(
+          mcpApi.createElicitation({
+            headers: bearerHeaders(first.okouToken),
+            body: { requestId: id, invocation },
+          }),
+          [201],
+        );
+      };
       const [other] = await Promise.all([
         envSetup.startRun(),
-        envSetup.cancelAndAcknowledge(first),
+        createForm(requestId),
+        createForm(expiringRequestId),
       ]);
 
       const body = {
@@ -506,9 +500,16 @@ describe("MCP form continuations", () => {
         binding,
         answer: { action: "accept", content: { approved: true } },
       } as const;
-      const second = await envSetup.startRun({ threadId: first.threadId });
-      const headers = bearerHeaders(second.okouToken);
       await Promise.all([
+        envSetup.cancelAndAcknowledge(first),
+        // A direct MCP request never exposes a member approval token.
+        accept(
+          mcpApi.toolForm({
+            headers: signInRunActor(actor),
+            query: { threadId: first.threadId, requestId },
+          }),
+          [404],
+        ),
         accept(
           mcpApi.consumeElicitation({
             headers: bearerHeaders(other.okouToken),
@@ -516,6 +517,11 @@ describe("MCP form continuations", () => {
           }),
           [404],
         ),
+      ]);
+      const second = await envSetup.startRun({ threadId: first.threadId });
+      const headers = bearerHeaders(second.okouToken);
+      // No failed validation may consume the form before the valid requests race.
+      await Promise.all([
         accept(
           mcpApi.consumeElicitation({
             headers,

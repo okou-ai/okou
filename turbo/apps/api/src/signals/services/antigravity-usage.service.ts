@@ -143,8 +143,8 @@ const WEEKLY_TEXT_PATTERN =
   /(?:^|[-_\s])(?:7\s*d(?:ays?)?|week(?:ly)?|seven[\s_-]*day)(?:$|[-_\s])/;
 
 const tierSchema = object({
-  id: string().optional(),
-  name: string().optional(),
+  id: string().nullish(),
+  name: string().nullish(),
 }).nullish();
 
 const loadCodeAssistSchema = object({
@@ -154,6 +154,7 @@ const loadCodeAssistSchema = object({
   ]).nullish(),
   currentTier: tierSchema,
   paidTier: tierSchema,
+  ineligibleTiers: array(zUnknown()).nullish(),
 });
 
 // Matches google/internal/cloud/code/v1internal/quota_summary.proto.
@@ -189,12 +190,17 @@ interface CandidateBucket {
   readonly resetAt: Date | null;
 }
 
-interface AntigravitySubscriptionMetadata {
-  readonly planType?: string | null;
-  readonly subscriptionResetPeriod?: string | null;
-  readonly subscriptionNextResetAt?: Date | null;
-  readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
-}
+type AntigravitySubscriptionMetadata =
+  | {
+      readonly ineligible: true;
+    }
+  | {
+      readonly ineligible?: never;
+      readonly planType?: string | null;
+      readonly subscriptionResetPeriod?: string | null;
+      readonly subscriptionNextResetAt?: Date | null;
+      readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
+    };
 
 async function postCloudCode(
   args: {
@@ -231,6 +237,27 @@ function projectId(response: LoadCodeAssistResponse): string | undefined {
   const project = response.cloudaicompanionProject;
   const id = typeof project === "string" ? project : project?.id;
   return id?.trim() || undefined;
+}
+
+function hasActiveTier(tier: LoadCodeAssistResponse["currentTier"]): boolean {
+  return Boolean(tier?.id?.trim() || tier?.name?.trim());
+}
+
+/**
+ * Matches `agy` loadCodeAssist eligibility gating for read-only usage queries:
+ * any ineligibleTiers entry rejects the account, and accounts with neither
+ * currentTier nor paidTier are not onboarded (read-only checks never call
+ * onboardUser).
+ */
+function isAntigravityAccountEligible(
+  response: LoadCodeAssistResponse,
+): boolean {
+  if ((response.ineligibleTiers?.length ?? 0) > 0) {
+    return false;
+  }
+  return (
+    hasActiveTier(response.currentTier) || hasActiveTier(response.paidTier)
+  );
 }
 
 /** Short plan label for the Settings badge, from the paid or current tier. */
@@ -412,6 +439,9 @@ export function parseAntigravityLoadCodeAssistJson(
   if (!parsed.success) {
     return { ok: false };
   }
+  if (!isAntigravityAccountEligible(parsed.data)) {
+    return { ok: true, planType: null };
+  }
   return {
     ok: true,
     planType: planTypeFromTiers(parsed.data),
@@ -461,6 +491,9 @@ export async function fetchAntigravitySubscriptionMetadata(
   signal.throwIfAborted();
   if (!loaded.success) {
     throw new Error("Google AI loadCodeAssist response shape unrecognized");
+  }
+  if (!isAntigravityAccountEligible(loaded.data)) {
+    return { ineligible: true };
   }
   const project = projectId(loaded.data);
   const quotaSummary = await postCloudCode(

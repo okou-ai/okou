@@ -121,9 +121,27 @@ through background refresh.
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workspace artifacts                         | Current loaded authorized results in directory order. All and Files can mix documents and file-kind photos, videos, or PDFs. Images includes only the directory's Image kind. Continue the same query. |
 | Conversation resources and workspace search | Current artifact results, preserving order. Search stays within that result set.                                                                                                                |
-| Okou reply                                  | Visible inline images and artifact previews in that reply's body order, including earlier replies in their own groups. Ordinary links and images with outer links retain link navigation.       |
+| Okou reply                                  | Inline media, previewable artifact links (including table cells) and cards in reading order, followed by the displayed cards from earlier progress messages.                              |
 | User message                                | Same attached previewable media and files in reading order, with the same sequence before and after acceptance.                                                                                 |
 | Draft and Markdown reader                   | Use readable draft image addition order, or clickable images within one document.                                                                                                               |
+
+Opening any of these reply items starts at its page. Use the reply on
+screen at the time of the tap, even if the next update turns a paragraph
+into a table or a new reply moves the card below it. A later tap uses
+the updated reply. Repeated links and cards for the same artifact share
+its first position. Use the label of the tapped occurrence for the preview
+description. Preserve intentional repeated inline media tiles in reading
+order with their own descriptions.
+Back returns to the control that opened the preview. If a new reply in
+the same turn moved the card below the reply, focus it there without
+expanding the earlier messages. Match the same file even when the earlier
+card links to a different position in it. If the card disappeared, focus
+the reply.
+For a text link, reveal its message and focus the same link even if a
+card moved out of the paragraph or the time format changed while the
+preview was open.
+Expanded earlier messages each have their own sequence. Ordinary links
+and images with active outer links keep their link navigation.
 
 Use the viewer's 64dp small app bar with Back and appropriate end
 actions. Center the browsing scope in the bar, even for one item. Keep
@@ -674,6 +692,9 @@ cancelling system UI restores item, zoom, scroll and focus.
 ## Acceptance scenarios
 
 - Open a single reply image and browse a reply with mixed media and cards.
+  Check a table of video links followed by an image and a file. Swipe from
+  the image to the last clip and back. Open that clip from its appended
+  card and its table cell, checking for the same neighbors and no duplicate.
   Verify `Reply content` throughout. Open staged images, then open them
   from a sent message. Check for `Unsent images` and `Message attachments`
   respectively. At 320dp and 200% font scale, check that long labels

@@ -193,10 +193,11 @@ def validate(directory, source, capture, *, eof=False):
                         "retainedRuntimeDir": parent + "/retained"}, "foreign runtime request")
     if allow:
         report = decode(files["helper-stdout.bin"])
-        fields(report, "before after removedEntries")
+        fields(report, "before after home homeCleanupAttempted removedEntries")
+        require(type(report["homeCleanupAttempted"]) is bool, "invalid Home cleanup flag")
         require(integer(report["removedEntries"]) == 1 and files["helper-stderr.bin"] == b"",
                 "helper cleanup failed")
-        for key in ("before", "after"):
+        for key in ("before", "after", "home"):
             fields(report[key], "availableBytes availableInodes")
             for value in report[key].values():
                 integer(value)

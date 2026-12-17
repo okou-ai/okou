@@ -41,6 +41,7 @@ internal data class McpElicitationPayload(
     val title: String?,
     val message: String,
     val schema: McpElicitationSchema,
+    val requiresMemberConfirmation: Boolean,
 )
 
 internal data class McpElicitationSchema(
@@ -156,7 +157,13 @@ private fun requireBoundedJsonDepth(json: String) {
 }
 
 private fun parsePayload(payload: JsonObject): McpElicitationPayload {
-    require(payload.keys.all { it in setOf("v", "source", "title", "message", "requestedSchema") })
+    require(
+        payload.keys.all {
+            it in setOf("v", "source", "title", "message", "requestedSchema", "confirmation")
+        },
+    )
+    val confirmation = payload["confirmation"]?.stringValue()
+    require(confirmation == null || confirmation == "member")
     require(payload["v"].numberValue() == 1.0)
     val message = payload["message"].stringValue().trimElicitation()
     require(message.length in 1..2000)
@@ -165,6 +172,7 @@ private fun parsePayload(payload: JsonObject): McpElicitationPayload {
         payload.optionalText("title", 128),
         message,
         parseSchema(payload["requestedSchema"].objectValue()),
+        requiresMemberConfirmation = confirmation == "member",
     )
 }
 

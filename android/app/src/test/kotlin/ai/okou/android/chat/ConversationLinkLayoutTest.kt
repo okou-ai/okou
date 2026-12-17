@@ -52,7 +52,8 @@ class ConversationLinkLayoutTest {
                     ),
                 ),
             )
-        assertTrue(message.replyPreviewPages(interactiveLinks = true, showCode = false).isEmpty())
+        val markdown = ReplyMarkdown(message.blocks, interactiveLinks = true)
+        assertTrue(markdown.previewPages(message.id, message.id) { true }.isEmpty())
         val mailOnly =
             ConversationLinkActions(
                 open = { _, _ -> error("The outer web link cannot open") },
@@ -60,12 +61,7 @@ class ConversationLinkLayoutTest {
                 restored = {},
                 canOpenNonMail = false,
             )
-        val pages =
-            message.replyPreviewPages(
-                interactiveLinks = true,
-                showCode = false,
-                canOpenLink = mailOnly::canOpen,
-            )
+        val pages = markdown.previewPages(message.id, message.id, mailOnly::canOpen)
         assertEquals(listOf(image), pages.map { it.second.source })
     }
 

@@ -1264,4 +1264,256 @@ describe("Google AI subscription usage", () => {
     expect(loadHeaders).toHaveLength(7);
     expect(quotaHeaders).toHaveLength(4);
   });
+
+  it("skips quota summary and backs off for 60 minutes when loadCodeAssist reports ineligibleTiers", async () => {
+    const baseTimeMs = Date.UTC(2030, 8, 1, 10, 0, 0);
+    mockNow(baseTimeMs);
+    mockGoogle({
+      tier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      groups: [],
+    });
+
+    let loadCalls = 0;
+    let quotaCalls = 0;
+    let loadBody: Record<string, unknown> = {
+      cloudaicompanionProject: "agy-project-ineligible",
+      currentTier: { id: "standard-tier", name: "Standard" },
+      paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      ineligibleTiers: [
+        {
+          reasonCode: "INELIGIBLE_ACCOUNT",
+          reasonMessage: "Your account is not eligible for this service.",
+        },
+      ],
+    };
+    let remainingFraction = 0.8;
+
+    server.use(
+      http.post(LOAD_CODE_ASSIST, () => {
+        loadCalls += 1;
+        return HttpResponse.json(loadBody);
+      }),
+      http.post(RETRIEVE_USER_QUOTA_SUMMARY, () => {
+        quotaCalls += 1;
+        return HttpResponse.json({
+          groups: [
+            {
+              displayName: "Gemini",
+              buckets: [
+                {
+                  bucketId: "gemini-5h-primary",
+                  window: "5h",
+                  remainingFraction,
+                  resetTime: inHours(4),
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+
+    // Connect-time ineligible response skips retrieveUserQuotaSummary and arms 60m backoff.
+    await connectGoogleAccount();
+    expect(loadCalls).toBe(1);
+    expect(quotaCalls).toBe(0);
+
+    mockNow(baseTimeMs + AUTH_RETRY_AFTER_MS - 1000);
+    const [thirdParty, provider] = await Promise.all([
+      accept(
+        thirdPartySubscriptionsClient.list({ headers: authHeaders() }),
+        [200],
+      ),
+      listGoogleAccount(),
+    ]);
+    if (!provider) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    const unavailable = {
+      id: provider.id,
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    };
+    expect(provider).toMatchObject(unavailable);
+    expect(thirdParty.body.subscriptions).toContainEqual(
+      expect.objectContaining(unavailable),
+    );
+    expect(loadCalls).toBe(1);
+    expect(quotaCalls).toBe(0);
+
+    // Explicit refresh=true bypasses backoff, skips quota summary again, and re-arms 60m cooldown.
+    const forcedAt = baseTimeMs + 10 * 60_000;
+    mockNow(forcedAt);
+    const forced = await accept(
+      providersListClient.list({
+        headers: authHeaders(),
+        query: { refresh: "true" },
+      }),
+      [200],
+    );
+    expect(forced.body.modelProviders).toContainEqual(
+      expect.objectContaining(unavailable),
+    );
+    expect(loadCalls).toBe(2);
+    expect(quotaCalls).toBe(0);
+
+    mockNow(forcedAt + AUTH_RETRY_AFTER_MS - 1000);
+    await expect(listGoogleAccount()).resolves.toMatchObject(unavailable);
+    expect(loadCalls).toBe(2);
+    expect(quotaCalls).toBe(0);
+
+    // Detail probe bypasses cooldown and recovers once loadCodeAssist has empty ineligibleTiers.
+    loadBody = {
+      cloudaicompanionProject: "agy-project-ineligible",
+      currentTier: { id: "standard-tier", name: "Standard" },
+      paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      ineligibleTiers: [],
+    };
+    const detail = await accept(
+      subscriptionsClient.get({
+        headers: authHeaders(),
+        params: { id: provider.id },
+      }),
+      [200],
+    );
+    expect(detail.body).toMatchObject({
+      id: provider.id,
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 80 } },
+    });
+    expect(loadCalls).toBe(3);
+    expect(quotaCalls).toBe(1);
+
+    // Runtime transition back to ineligible skips quota summary, backs off 60m, and auto-recovers after expiry.
+    const staleAt = forcedAt + AUTH_RETRY_AFTER_MS - 1000 + 6 * 60_000;
+    mockNow(staleAt);
+    loadBody = {
+      cloudaicompanionProject: "agy-project-ineligible",
+      currentTier: { id: "free-tier", name: "Free" },
+      ineligibleTiers: [{}],
+    };
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: provider.id,
+      needsReconnect: false,
+      planType: "pro",
+      subscriptionUsage: null,
+    });
+    expect(loadCalls).toBe(4);
+    expect(quotaCalls).toBe(1);
+
+    mockNow(staleAt + AUTH_RETRY_AFTER_MS - 1000);
+    await listGoogleAccount();
+    expect(loadCalls).toBe(4);
+    expect(quotaCalls).toBe(1);
+
+    mockNow(staleAt + AUTH_RETRY_AFTER_MS);
+    loadBody = {
+      cloudaicompanionProject: "agy-project-ineligible",
+      currentTier: { id: "standard-tier", name: "Standard" },
+      paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
+      ineligibleTiers: [],
+    };
+    remainingFraction = 0.55;
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: provider.id,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { remainingPercent: 55 } },
+    });
+    expect(loadCalls).toBe(5);
+    expect(quotaCalls).toBe(2);
+  });
+
+  it("skips quota summary and backs off when loadCodeAssist returns an un-onboarded payload without an active tier", async () => {
+    const baseTimeMs = Date.UTC(2030, 8, 2, 10, 0, 0);
+    mockNow(baseTimeMs);
+    mockGoogle({
+      tier: { id: "free-tier", name: "Free" },
+      groups: [],
+    });
+
+    let loadCalls = 0;
+    const quotaBodies: unknown[] = [];
+    let loadBody: Record<string, unknown> = {
+      allowedTiers: [{ id: "free-tier", isDefault: true }],
+    };
+
+    server.use(
+      http.post(LOAD_CODE_ASSIST, () => {
+        loadCalls += 1;
+        return HttpResponse.json(loadBody);
+      }),
+      http.post(RETRIEVE_USER_QUOTA_SUMMARY, async ({ request }) => {
+        quotaBodies.push(await request.json());
+        return HttpResponse.json({
+          groups: [
+            {
+              displayName: "Gemini",
+              buckets: [
+                {
+                  bucketId: "gemini-5h-primary",
+                  window: "5h",
+                  remainingFraction: 0.7,
+                  resetTime: inHours(4),
+                },
+              ],
+            },
+          ],
+        });
+      }),
+    );
+
+    await connectGoogleAccount();
+    expect(loadCalls).toBe(1);
+    expect(quotaBodies).toHaveLength(0);
+
+    mockNow(baseTimeMs + 5 * 60_000);
+    const unonboarded = await listGoogleAccount();
+    if (!unonboarded) {
+      throw new Error("Expected the connected Antigravity account");
+    }
+    expect(unonboarded).toMatchObject({
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    expect(loadCalls).toBe(1);
+    expect(quotaBodies).toHaveLength(0);
+
+    // After 60m cooldown, an empty {} loadCodeAssist response also skips quota summary and re-arms backoff.
+    const retryAt = baseTimeMs + AUTH_RETRY_AFTER_MS;
+    mockNow(retryAt);
+    loadBody = {};
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: unonboarded.id,
+      needsReconnect: false,
+      planType: null,
+      subscriptionUsage: null,
+    });
+    expect(loadCalls).toBe(2);
+    expect(quotaBodies).toHaveLength(0);
+
+    mockNow(retryAt + 5 * 60_000);
+    await listGoogleAccount();
+    expect(loadCalls).toBe(2);
+    expect(quotaBodies).toHaveLength(0);
+
+    // Reconnecting after onboarding with an active tier (even without cloudaicompanionProject) recovers immediately.
+    loadBody = {
+      currentTier: { id: "free-tier", name: "Free" },
+    };
+    await completeGoogleSignIn(unonboarded.id);
+    expect(loadCalls).toBe(3);
+    expect(quotaBodies).toStrictEqual([{}]);
+
+    await expect(listGoogleAccount()).resolves.toMatchObject({
+      id: unonboarded.id,
+      needsReconnect: false,
+      planType: "free",
+      subscriptionUsage: { fiveHour: { remainingPercent: 70 } },
+    });
+  });
 });

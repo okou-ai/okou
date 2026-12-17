@@ -15,6 +15,7 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.core.media.R as MediaR
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -289,7 +290,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
 
         installChatReplyFixture(
             reply =
-                "Gallery:\n\n![First clip](/artifacts/$ref1)\n\n![Middle chart](/artifacts/$imgRef)\n\n![Second clip](/artifacts/$ref2)",
+                "Gallery:\n\n![First clip](/artifacts/$ref1)\n\n![Middle chart](/artifacts/$imgRef)\n\n" +
+                    "| Recording |\n| --- |\n| [Second clip](/artifacts/$ref2) |",
             extraHandler = { request ->
                 when (request.requestUrl?.encodedPath) {
                     "/api/artifact-references/$ref1" ->
@@ -318,7 +320,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
             compose
                 .onAllNodesWithTag("inline_video_play_badge", useUnmergedTree = true)
                 .fetchSemanticsNodes()
-                .size == 2
+                .size == 1
         }
         compose.onNodeWithContentDescription("First clip").performClick()
         compose.waitUntil(10_000) { compose.runOnIdle { players.current?.isPlaying == true } }
@@ -781,9 +783,9 @@ class ArtifactMediaNarrowLargeFontTest {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val players = FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)
         app.mediaPlayerFactory = players.factory()
-        val pauseLabel = app.getString(R.string.artifact_pause)
-        val playLabel = app.getString(R.string.artifact_play)
-        val sliderLabel = app.getString(R.string.artifact_play_media)
+        val pauseLabel = app.getString(MediaR.string.artifact_pause)
+        val playLabel = app.getString(MediaR.string.artifact_play)
+        val sliderLabel = app.getString(MediaR.string.artifact_play_media)
         val item = ArtifactItem("vid-1", "Long walkthrough", ArtifactKind.Video, null)
         val media =
             ArtifactContent.Media(

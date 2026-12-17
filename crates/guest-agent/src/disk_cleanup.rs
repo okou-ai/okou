@@ -146,7 +146,7 @@ fn open_cleanup_dir(root: &Dir, components: &[&str]) -> io::Result<Option<Dir>> 
     Ok(Some(current))
 }
 
-fn filesystem_root(filesystem: DiskCleanupFilesystem) -> PathBuf {
+pub(crate) fn filesystem_root(filesystem: DiskCleanupFilesystem) -> PathBuf {
     #[cfg(debug_assertions)]
     if let Some(root) = std::env::var_os("OKOU_TEST_DISK_CLEANUP_ROOT") {
         return match filesystem {

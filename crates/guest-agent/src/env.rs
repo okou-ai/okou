@@ -217,6 +217,7 @@ pub struct GuestConfigRaw {
     pub run_id: String,
     pub api_url: String,
     pub api_token: String,
+    pub defer_on_home_pressure: bool,
     pub sandbox_id: String,
     pub sandbox_startup_path: String,
     pub resume_session_id: String,
@@ -290,6 +291,9 @@ impl GuestConfigRaw {
             run_id: env_or_empty(guest_contracts::env::RUN_ID_ENV),
             api_url,
             api_token: env_or_empty(guest_contracts::env::CANONICAL_API_TOKEN_ENV),
+            defer_on_home_pressure: env_or_empty(
+                guest_contracts::deferred_completion::HOME_COMPLETION_ENV,
+            ) == "1",
             sandbox_id: env_or_empty(guest_contracts::env::CANONICAL_SANDBOX_ID_ENV),
             sandbox_startup_path: env_or_empty(
                 guest_contracts::env::CANONICAL_SANDBOX_STARTUP_PATH_ENV,
@@ -360,6 +364,8 @@ pub struct GuestConfig {
     /// [`guest_contracts::env::CANONICAL_API_TOKEN_ENV`]. An empty token
     /// disables backend API configuration in the guest-agent HTTP client.
     pub api_token: String,
+    /// The supervising Runner consumes a deferred completion on Home pressure.
+    pub defer_on_home_pressure: bool,
     /// Runner-assigned sandbox identifier from
     /// [`guest_contracts::env::CANONICAL_SANDBOX_ID_ENV`]. It is included in
     /// completion and user-cancellation reports.
@@ -563,6 +569,7 @@ impl GuestConfig {
             run_id: raw.run_id,
             api_url: raw.api_url,
             api_token: raw.api_token,
+            defer_on_home_pressure: raw.defer_on_home_pressure,
             sandbox_id: raw.sandbox_id,
             sandbox_startup_path: if raw.sandbox_startup_path.is_empty() {
                 None

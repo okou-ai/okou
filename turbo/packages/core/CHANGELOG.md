@@ -17,6 +17,22 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.988.1](https://github.com/okou-ai/okou/compare/core-v8.988.0...core-v8.988.1) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.63.0
+
+## [8.988.0](https://github.com/okou-ai/okou/compare/core-v8.987.1...core-v8.988.0) (2026-12-17)
+
+
+### Features
+
+* **core:** register internal google oauth remediation switch ([#57284](https://github.com/okou-ai/okou/issues/57284)) ([290a196](https://github.com/okou-ai/okou/commit/290a196c325a8b8424208028e549984047cc05d5))
+
 ## [8.987.1](https://github.com/okou-ai/okou/compare/core-v8.987.0...core-v8.987.1) (2026-12-17)
 
 

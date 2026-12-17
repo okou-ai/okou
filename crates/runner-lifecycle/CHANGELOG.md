@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.31...runner-lifecycle-v0.21.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
 ## [0.20.31](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.20.30...runner-lifecycle-v0.20.31) (2026-12-17)
 
 

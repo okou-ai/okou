@@ -67,6 +67,7 @@ import managed_openrouter
 import managed_upload
 import managed_upload_runtime
 import matching
+import mcp_firewall
 import mitmproxy_compat
 import model_websocket_usage
 import platform_api
@@ -798,6 +799,7 @@ def _requestheaders_after_authority(
                 not firewall_auth_config.uses_aws_sigv4(
                     bounded_classification.firewall_allow.api_entry.get("auth", {})
                 )
+                and bounded_classification.firewall_allow.api_entry.get("mcpEndpoint") is None
                 and bounded_classification.firewall_allow.name != data_router.OWNER
                 and bounded_classification.firewall_allow.api_entry.get("networkIntent") is None
             )
@@ -856,6 +858,30 @@ def _requestheaders_after_authority(
         return None
 
     _prebind_requestheaders_upstream_destination(flow, classification)
+    if (
+        classification.kind == "firewall_allow"
+        and "mcpEndpoint" in classification.firewall_allow.api_entry
+    ):
+        # Tool admission needs the complete message, even for header-only credentials.
+        flow.request.stream = False
+        body_check = request_body_admission.check_request_headers(
+            flow,
+            request_end_stream=request_end_stream,
+            max_body_bytes=mcp_firewall.MAX_REQUEST_BYTES,
+            method_allows_missing_content_length=flow.request.method in ("GET", "DELETE"),
+        )
+        if body_check.kind != "ok":
+            _reject_buffered_allowed_request_body(
+                flow,
+                classification=classification,
+                body_check=body_check,
+                error="invalid_mcp_framing",
+                message="MCP request body cannot be inspected",
+                max_body_bytes=mcp_firewall.MAX_REQUEST_BYTES,
+            )
+        else:
+            _restore_request_headers_probe_metadata(flow, metadata_snapshot)
+        return None
     if (
         classification.kind == "firewall_allow"
         and classification.firewall_allow.name == data_router.OWNER

@@ -24,6 +24,7 @@ import ai.okou.android.artifacts.PdfViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.jsonResponse
 import android.net.Uri
 import android.os.Looper
@@ -383,7 +384,7 @@ internal class PdfEntrySurfacesTest {
                 model.resume()
             }
             compose.waitUntilExactlyOneExists(
-                hasText(compose.activity.getString(R.string.artifact_access_denied)),
+                hasText(compose.activity.getString(MediaR.string.artifact_access_denied)),
                 5_000,
             )
             assertEquals(

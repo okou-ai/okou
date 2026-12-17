@@ -321,7 +321,7 @@ class ConnectorModel(
         viewModelScope.launch {
             permissionInvalidations.collect {
                 if (it != ConnectorPermissionInvalidation.EditorSaved && authorized()) {
-                    invalidatePermissionGrants()
+                    invalidatePermissions()
                 }
             }
         }
@@ -768,10 +768,10 @@ class ConnectorModel(
         }
     }
 
-    private fun refreshPermissions() {
+    private fun refreshPermissions(forceCatalog: Boolean = false) {
         if (!permissionsRequested || !canLoad()) return
         val slug = mutableState.value.slug ?: return
-        refreshPermissionCatalog(slug)
+        refreshPermissionCatalog(slug, force = forceCatalog)
         refreshPermissionGrants(slug)
     }
 
@@ -889,21 +889,25 @@ class ConnectorModel(
         }
     }
 
-    private fun invalidatePermissionGrants() {
+    private fun invalidatePermissions() {
+        // A member's grants can add personal tools to the catalog or remove them on reset.
         recentServices.retainEntries { _, snapshot ->
-            val cleared = snapshot.value.copy(permissionGrants = ConnectorRead())
-            freshestMemorySnapshotMark(
-                    cleared.detail.confirmedAt,
-                    cleared.accounts.confirmedAt,
-                    cleared.permissions.confirmedAt,
+            val cleared =
+                snapshot.value.copy(
+                    permissions = ConnectorRead(),
+                    permissionGrants = ConnectorRead(),
                 )
+            freshestMemorySnapshotMark(cleared.detail.confirmedAt, cleared.accounts.confirmedAt)
                 ?.let { TimedMemorySnapshot(cleared, it) }
         }
         mutableState.update {
-            it.copy(permissionGrants = it.permissionGrants.copy(confirmedAt = null))
+            it.copy(
+                permissions = it.permissions.copy(confirmedAt = null),
+                permissionGrants = it.permissionGrants.copy(confirmedAt = null),
+            )
         }
         permissionGrantsInvalidated = true
-        mutableState.value.slug?.let(::refreshPermissionGrants)
+        refreshPermissions(forceCatalog = true)
     }
 
     private fun forgetPermissionGrants(slug: String, callerJob: Job? = null) {
@@ -1064,6 +1068,7 @@ class ConnectorModel(
                         putRecentService(slug, it.copy(permissionGrants = ConnectorRead()))
                     }
                 }
+                refreshCatalog = plan.replace
                 onPermissionsSaved()
             } catch (cancelled: CancellationException) {
                 throw cancelled
