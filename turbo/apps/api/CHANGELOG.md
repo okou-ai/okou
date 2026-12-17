@@ -11,6 +11,30 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.70.0](https://github.com/okou-ai/okou/compare/api-v3.69.0...api-v3.70.0) (2026-12-17)
+
+
+### Features
+
+* add subscription account name visibility toggle ([#57340](https://github.com/okou-ai/okou/issues/57340)) ([c8f9e1b](https://github.com/okou-ai/okou/commit/c8f9e1bc602f8982fa36400b1ea715a2dd6d103c))
+* **api:** extend the team reverification window to 60 minutes ([#57374](https://github.com/okou-ai/okou/issues/57374)) ([eebcc4b](https://github.com/okou-ai/okou/commit/eebcc4b7b5b9f09252176f234941d305987675ea))
+* support inline chat forms and Codex async questions ([#57375](https://github.com/okou-ai/okou/issues/57375)) ([446062e](https://github.com/okou-ai/okou/commit/446062e5fd806d69d3f023373cf49eb481b25ef2))
+
+
+### Bug Fixes
+
+* clarify connector permission approval guidance in prompt and cli ([#57337](https://github.com/okou-ai/okou/issues/57337)) ([7075909](https://github.com/okou-ai/okou/commit/7075909598b36d56be9755ad5c005712f3f11f9c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.66.0
+    * @okouai/core bumped to 8.991.0
+    * @okouai/db bumped to 3.35.0
+    * @okouai/pi-agent-runtime bumped to 1.58.2
+
 ## [3.69.0](https://github.com/okou-ai/okou/compare/api-v3.68.0...api-v3.69.0) (2026-12-17)
 
 

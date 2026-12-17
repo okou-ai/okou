@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.46.0...guest-contracts-v0.46.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **runner:** defer and classify antigravity local firewall auth failures ([#57352](https://github.com/okou-ai/okou/issues/57352)) ([1b1022b](https://github.com/okou-ai/okou/commit/1b1022bdd1de3e666a2534cb338b2df6838158ec))
+
 ## [0.46.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.45.4...guest-contracts-v0.46.0) (2026-12-17)
 
 

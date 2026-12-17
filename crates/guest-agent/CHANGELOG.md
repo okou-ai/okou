@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.136.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.135.1...guest-agent-v0.136.0) (2026-12-17)
+
+
+### Features
+
+* support inline chat forms and Codex async questions ([#57375](https://github.com/okou-ai/okou/issues/57375)) ([446062e](https://github.com/okou-ai/okou/commit/446062e5fd806d69d3f023373cf49eb481b25ef2))
+
+
+### Bug Fixes
+
+* **runner:** defer and classify antigravity local firewall auth failures ([#57352](https://github.com/okou-ai/okou/issues/57352)) ([1b1022b](https://github.com/okou-ai/okou/commit/1b1022bdd1de3e666a2534cb338b2df6838158ec))
+
 ## [0.135.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.135.0...guest-agent-v0.135.1) (2026-12-17)
 
 

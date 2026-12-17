@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.163.0](https://github.com/okou-ai/okou/compare/android-v0.162.3...android-v0.163.0) (2026-12-17)
+
+
+### Features
+
+* add subscription account name visibility toggle ([#57340](https://github.com/okou-ai/okou/issues/57340)) ([c8f9e1b](https://github.com/okou-ai/okou/commit/c8f9e1bc602f8982fa36400b1ea715a2dd6d103c))
+
 ## [0.162.3](https://github.com/okou-ai/okou/compare/android-v0.162.2...android-v0.162.3) (2026-12-17)
 
 

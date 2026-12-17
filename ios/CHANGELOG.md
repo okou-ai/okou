@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.107.0](https://github.com/okou-ai/okou/compare/ios-v0.106.1...ios-v0.107.0) (2026-12-17)
+
+
+### Features
+
+* add subscription account name visibility toggle ([#57340](https://github.com/okou-ai/okou/issues/57340)) ([c8f9e1b](https://github.com/okou-ai/okou/commit/c8f9e1bc602f8982fa36400b1ea715a2dd6d103c))
+* **presentation:** add 7 cmf material presentation templates ([#57344](https://github.com/okou-ai/okou/issues/57344)) ([a8d5665](https://github.com/okou-ai/okou/commit/a8d56650ed4c2cad41fec5e606757b0f875f8170))
+
 ## [0.106.1](https://github.com/okou-ai/okou/compare/ios-v0.106.0...ios-v0.106.1) (2026-12-17)
 
 
