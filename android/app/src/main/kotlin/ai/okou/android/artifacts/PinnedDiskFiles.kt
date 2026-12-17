@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.imageVersion
 import coil3.disk.DiskCache
 import java.io.Closeable
 import java.io.File

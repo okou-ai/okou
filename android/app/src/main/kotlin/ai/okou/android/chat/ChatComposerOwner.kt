@@ -1531,6 +1531,7 @@ internal class ChatComposerOwner(
                     recovering =
                         recovery?.let { mutable.value.recovering + it } ?: mutable.value.recovering,
                     recoveryFailures = mutable.value.recoveryFailures - key,
+                    recoveryResetNewerMessage = mutable.value.recoveryResetNewerMessage - key,
                 )
         }
     }
@@ -1863,8 +1864,40 @@ internal class ChatComposerOwner(
                     }
                     if (reset && attempt.outcome == ResetSubscriptionResultOutcome.NOCREDIT)
                         return@launch
-                    val current = recovery.validate(selected, generation)
+                    val confirmedReset =
+                        attempt.reset != null &&
+                            attempt.outcome != null &&
+                            attempt.outcome != ResetSubscriptionResultOutcome.NOCREDIT
+                    if (confirmedReset && mutable.value.entry(target).pending != null) {
+                        markRecoveryResetNewerMessage(op.key, selected)
+                        return@launch
+                    }
+                    val current =
+                        try {
+                            recovery.validate(selected, generation)
+                        } catch (_: RecoverySupersededByNewerMessage) {
+                            if (confirmedReset) {
+                                markRecoveryResetNewerMessage(op.key, selected)
+                                return@launch
+                            }
+                            throw RecoveryUnavailable()
+                        } catch (unavailable: RecoveryUnavailable) {
+                            if (confirmedReset && recovery.hasNewerMessage(selected)) {
+                                requireCurrent(op)
+                                markRecoveryResetNewerMessage(op.key, selected)
+                                return@launch
+                            }
+                            throw unavailable
+                        }
                     requireCurrent(op)
+                    if (
+                        confirmedReset &&
+                            (current.hasQueuedMessage ||
+                                mutable.value.entry(target).pending != null)
+                    ) {
+                        markRecoveryResetNewerMessage(op.key, selected)
+                        return@launch
+                    }
                     if (
                         !current.canSend ||
                             mutable.value.entry(target).pending != null ||
@@ -2640,6 +2673,15 @@ internal class ChatComposerOwner(
                 ?.map { attachmentFile(it.key) } ?: pending.attachmentFiles.values
         if (files.isEmpty()) return
         localScope.launch(Dispatchers.IO) { files.forEach { it.delete() } }
+    }
+
+    private fun markRecoveryResetNewerMessage(key: String, selection: RecoverySelection) {
+        val state = mutable.value
+        mutable.value =
+            state.copy(
+                recoveryFailures = state.recoveryFailures - key,
+                recoveryResetNewerMessage = state.recoveryResetNewerMessage + (key to selection),
+            )
     }
 
     private fun report(connection: Connection, error: Exception) {

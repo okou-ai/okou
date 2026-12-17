@@ -90,7 +90,7 @@ describe("Android generated consumption CLI", () => {
     },
   );
 
-  it.each(["test", "sharedTest", "src"])(
+  it.each(["test", "sharedTest", "testFixtures", "src"])(
     "checks production packages named %s instead of confusing them with test source sets or module roots",
     async (name) => {
       await put(
@@ -124,6 +124,14 @@ describe("Android generated consumption CLI", () => {
     );
     await put(
       "android/core/api/src/sharedTest/kotlin/ApiFixture.kt",
+      'val path = "/api/fixture"',
+    );
+    await put(
+      "android/core/api/src/testFixtures/kotlin/ApiFixture.kt",
+      'val path = "/api/fixture"',
+    );
+    await put(
+      "android/feature/connectors/src/testFixtures/kotlin/ConnectorApiFixture.kt",
       'val path = "/api/fixture"',
     );
     await put(

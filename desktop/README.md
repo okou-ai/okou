@@ -60,7 +60,7 @@ process below.
 
 ### Error diagnostics
 
-Host heartbeat failures upload a correlated episode to the Desktop Sentry project.
+Host state synchronization failures upload a correlated episode to the Desktop Sentry project.
 The first retryable failed attempt emits an info event; recovery, stopping the host,
 or rejection of its authority emits an info summary with the same `episodeId`.
 Transient HTTP 408/429/5xx, ordinary network failures (including TLS connection
@@ -72,9 +72,9 @@ that threshold, even if it ultimately recovers. Further retries do not repeat
 the error. System suspension does not count toward this threshold, and the
 threshold does not establish lease loss or command impact. Server-side errors
 remain independently reported by the API.
-Filter by `heartbeatOutcome` (`failed`, `recovered`, `stopped`, or
-`authority_rejected`) or `heartbeatEpisodeId` and inspect `contexts.heartbeat`.
-Normal heartbeats do not emit events, and the SDK's automatic heartbeat
+Filter by `hostRequestOutcome` (`failed`, `recovered`, `stopped`, or
+`authority_rejected`) or `hostRequestEpisodeId` and inspect `contexts.hostRequest`.
+Successful state updates outside a failure episode do not emit events. The SDK's automatic state update
 `HTTPClientError` is suppressed to avoid duplicate reports. Automatic HTTP error
 capture for other routes is unchanged.
 
@@ -101,7 +101,7 @@ timings, and `operation.budgetScope` identifies the expired `operation` or
 The full operation (including token reads and a forced refresh), each token-read
 phase, and each wire request report `durationMs`, `awakeElapsedMs`, and
 `systemSuspendedMs` from continuous and suspending clocks. Operation timing starts
-when the API call begins, excluding heartbeat interval/backoff waits, and ends
+when the API call begins, excluding retry delays, and ends
 on success or failure before its snapshot is read. An inner cancellation after a
 total deadline is not evidence of a user cancellation. A native HTTP timeout observed
 with the total budget exhausted records the owning budget scope even if the total
@@ -198,9 +198,7 @@ The Crates workflow regenerates the bindings and fails when the committed output
 drifts, so a contract change that touches a bound schema must ship its regenerated
 Swift and compile against the app. String enums render as `RawRepresentable`
 structs with constants for the known values, so an unknown wire value decodes with
-its raw string instead of failing. Request bodies, command results, and the realtime
-token stay `JSONValue`: the native helper and Ably author or consume them, not the
-app.
+its raw string instead of failing. The app passes rendezvous credentials to the bundled Node as `JSONValue`.
 
 ## Existing installations
 
@@ -234,9 +232,10 @@ Unsigned development and CI apps keep production updates disabled.
 
 Stopping, changing workspace, signing out, quitting, and installing updates close
 command admission and drain claimed work before retiring the host connection. Native
-input is never replayed after a timeout. Background updates also wait until the
-host has been idle for 30 minutes. Required upgrades bypass that grace while
-still waiting for claimed commands, completion reports, and host cleanup.
+input is never replayed after a timeout. Ordinary releases require a local check or an
+explicit remote request from the owner. Remote installs wait for active
+sessions to finish. Required upgrades start automatically and wait for
+claimed commands, completion reports, and host cleanup.
 
 The current admission floor is owned by
 [the API policy](../turbo/apps/api/src/lib/desktop-compatibility.json).
@@ -282,7 +281,7 @@ UUID-matched symbols; rebuilding an old commit does not establish that match.
 ## Session authentication
 
 Native Desktop uses the Clerk SDK's current session token for registration,
-heartbeats, command claims, completion, and stop. The API binds each host to the
+rendezvous credentials, state synchronization, and stop. The API binds each host to the
 verified user, organization, Clerk session ID, and connection generation. A JWT
 refresh preserves that connection; a different session requires registration.
 The host ID and generation are ordinary identifiers, not bearer credentials.

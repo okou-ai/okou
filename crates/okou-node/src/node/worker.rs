@@ -146,13 +146,6 @@ impl Worker {
         }))
     }
 
-    pub(crate) async fn while_alive<T>(&self, candidate: impl Future<Output = T>) -> Option<T> {
-        tokio::select! {
-            _ = self.mux.closed() => None,
-            worker = candidate => Some(worker),
-        }
-    }
-
     pub(super) async fn serve<S>(
         &self,
         mut io: S,
@@ -364,28 +357,6 @@ mod tests {
         let (res, response) = tokio::join!(serve, exchange);
         res.unwrap();
         response
-    }
-
-    #[tokio::test]
-    async fn lost_worker_interrupts_stalled_release_check() {
-        let (local, remote) = UnixStream::pair().unwrap();
-        let worker = Worker {
-            version: NODE_VERSION.to_owned(),
-            mux: MuxClient::new(local, CAPACITY),
-        };
-        let stalled = async move {
-            drop(remote);
-            std::future::pending().await
-        };
-        assert!(
-            timeout(
-                std::time::Duration::from_secs(2),
-                worker.while_alive::<()>(stalled)
-            )
-            .await
-            .unwrap()
-            .is_none()
-        );
     }
 
     #[tokio::test]

@@ -98,8 +98,7 @@ async fn count_only_routine_collection_stops_at_the_independent_entry_cap_below_
         struct PhysicalMetadata<'a> {
             image_generation: &'a str,
             current_image: metadata::HomeImageFileIdentity,
-            logical_image_size_bytes: u64,
-            last_used_at: &'static str,
+            last_completed_at: &'static str,
         }
 
         std::fs::DirBuilder::new()
@@ -130,8 +129,7 @@ async fn count_only_routine_collection_stops_at_the_independent_entry_cap_below_
             let physical = PhysicalMetadata {
                 image_generation: &generation,
                 current_image: identity,
-                logical_image_size_bytes: SIZE,
-                last_used_at: "2026-10-09T09:00:00Z",
+                last_completed_at: "2026-10-09T09:00:00Z",
             };
             metadata_bytes.clear();
             serde_json::to_writer(&mut metadata_bytes, &physical).unwrap();
@@ -539,9 +537,9 @@ async fn pressure_never_evicts_a_more_recently_used_victim() {
     let cache = f.cache.clone().with_pressure_turn_test_gate(gate.clone());
     let worker = tokio::spawn(async move { cache.probe_home_cache_pressure().await });
     gate.wait_entered(Duration::from_secs(5)).await;
-    // A prior observation loses last-use authority before its try-entry step.
+    // A prior observation loses completion-time authority before its try-entry step.
     let mut newer = f.metadata("home").await;
-    newer.last_used_at = "2026-10-10T09:00:00Z".into();
+    newer.last_completed_at = "2026-10-10T09:00:00Z".into();
     let entry = runner_host::lock::acquire(f.cache.entry_lock_path(&f.key("home")))
         .await
         .unwrap();
@@ -555,7 +553,10 @@ async fn pressure_never_evicts_a_more_recently_used_victim() {
     worker.await.unwrap().unwrap();
     f.cache.drain_pressure_reclamation().await;
     assert!(f.image("home", &previous).exists());
-    assert_eq!(f.metadata("home").await.last_used_at, newer.last_used_at);
+    assert_eq!(
+        f.metadata("home").await.last_completed_at,
+        newer.last_completed_at
+    );
 }
 
 #[tokio::test]

@@ -162,7 +162,6 @@ impl Fixture {
                 &self.cache.entry_paths(&self.key(reuse)).metadata(),
                 PROFILE,
                 reuse,
-                CWD,
                 SIZE,
             )
             .await

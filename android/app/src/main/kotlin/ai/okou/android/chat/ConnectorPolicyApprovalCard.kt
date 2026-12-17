@@ -11,7 +11,9 @@ import ai.okou.android.chat.ConnectorConversationAction.Policy
 import ai.okou.android.connectors.ConnectorMark
 import ai.okou.android.connectors.ConnectorPolicyMenuRow
 import ai.okou.android.connectors.CustomConnectorMark
+import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -61,6 +63,7 @@ internal fun ConnectorPolicyApprovalCard(
                 val name = entry?.branding?.label ?: action.connector.takeUnless { action.custom }
                 if (name != null) {
                     Row(
+                        Modifier.padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
@@ -72,7 +75,7 @@ internal fun ConnectorPolicyApprovalCard(
                                 size = 24.dp,
                             )
                         } else {
-                            entry?.branding?.icon?.let { ConnectorMark(it, 24.dp) }
+                            ConnectorMark(entry?.branding?.icon, 24.dp)
                         }
                         Text(name, style = MaterialTheme.typography.bodyMedium)
                     }
@@ -85,7 +88,7 @@ internal fun ConnectorPolicyApprovalCard(
                     }
                     if (member.reconnectRequired) {
                         ConversationActionNote(
-                            stringResource(R.string.connector_needs_auth),
+                            stringResource(ConnectorsR.string.connector_needs_auth),
                             error = true,
                             announced = true,
                         )
@@ -203,7 +206,7 @@ internal fun PermissionReviewSheet(
         stringResource(
             if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
         )
-    val savingLabel = stringResource(R.string.settings_saving)
+    val savingLabel = stringResource(UiR.string.settings_saving)
     val status =
         when {
             busy -> null
@@ -233,7 +236,8 @@ internal fun PermissionReviewSheet(
                 OkouFormActions(
                     cancelLabel =
                         stringResource(
-                            if (canConfirm) UiR.string.settings_cancel else R.string.updates_close,
+                            if (canConfirm) UiR.string.settings_cancel
+                            else UiR.string.updates_close,
                         ),
                     confirmLabel =
                         when {

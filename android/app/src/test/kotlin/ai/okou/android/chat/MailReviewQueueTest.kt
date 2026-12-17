@@ -95,8 +95,10 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
                 }
             }
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = true)
-            compose.waitUntilAtLeastOneExists(hasText("Couldn’t load"), 10_000)
-            compose.onNodeWithText("Couldn’t load").assertTextColor(colors.onSurfaceVariant)
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t load this mail batch."), 10_000)
+            compose
+                .onNodeWithText("Couldn’t load this mail batch.")
+                .assertTextColor(colors.onSurfaceVariant)
         } finally {
             compose.runOnIdle { fixture.close() }
         }
@@ -107,12 +109,12 @@ class MailReviewQueueTest : MailReviewPanelFixture() {
         val fixture = Fixture(batchEnabled = true, batchFailure = ApiFailure.IncompatibleResponse())
         try {
             content(fixture)
-            val card = hasTestTag("mail-review-card") and hasText("Couldn’t load")
+            val card = hasTestTag("mail-review-card") and hasText("Couldn’t load this mail batch.")
             compose.waitUntilAtLeastOneExists(card, 10_000)
             compose.onNode(card).performClick()
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
-                .onNode(inPanel and hasText("Couldn’t load"))
+                .onNode(inPanel and hasText("Couldn’t load this mail batch."))
                 .assertIsDisplayed()
                 .assertTextColor(colors.onSurfaceVariant)
         } finally {

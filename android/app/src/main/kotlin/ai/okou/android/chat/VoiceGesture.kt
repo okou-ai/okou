@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,17 +43,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,6 +67,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -82,7 +91,7 @@ import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 
 internal data class VoiceTargets(val text: Offset, val send: Offset, val radius: Float) {
-    fun onScreen(popup: Offset) = copy(text = text + popup, send = send + popup)
+    fun translated(offset: Offset) = copy(text = text + offset, send = send + offset)
 
     fun hit(position: Offset) =
         when {
@@ -125,83 +134,124 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
 }
 
 @Composable
-internal fun VoiceMicButton(
+internal fun ComposerActionButton(
     capture: () -> VoiceCapture?,
-    request: (Boolean) -> Unit,
+    request: ((Boolean) -> Unit)?,
     enabled: Boolean,
+    onSend: () -> Unit,
     modifier: Modifier = Modifier,
-    visible: Boolean = true,
 ) {
+    val showMic = request != null
+    val target = if (showMic) 1f else 0f
+    val progress =
+        if (rememberReducedMotion()) null
+        else
+            animateFloatAsState(
+                target,
+                tween(OkouMotion.Short4, easing = OkouMotion.Standard),
+                label = "Composer microphone",
+            )
+    var anchor by remember { mutableStateOf(Offset.Unspecified) }
+    VoiceOverlay(capture()?.takeIf { showMic && it.holding }, anchor)
+    val label = stringResource(if (showMic) R.string.voice_record else R.string.composer_send)
+    val colors = MaterialTheme.colorScheme
+    // Retire the old press and semantics immediately. Only the glyphs share the transition.
+    key(showMic) {
+        FilledIconButton(
+            onClick = { if (request == null) onSend() else request(false) },
+            enabled = enabled,
+            shape = CircleShape,
+            modifier =
+                modifier
+                    .semantics { contentDescription = label }
+                    .voiceGesture(capture, request, enabled) { anchor = it },
+            colors =
+                IconButtonDefaults.filledIconButtonColors(
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
+                    disabledContainerColor = colors.surfaceVariant,
+                    disabledContentColor = colors.onSurfaceVariant,
+                ),
+        ) {
+            // A graphics layer on each icon would expose child semantics and separate the
+            // Android accessibility label from the clickable button.
+            val mic = painterResource(R.drawable.ic_mic)
+            val send = painterResource(R.drawable.ic_arrow_upward)
+            val tint = ColorFilter.tint(LocalContentColor.current)
+            Canvas(Modifier.size(24.dp)) {
+                val fraction = progress?.value ?: target
+                fun glyph(painter: Painter, diameter: Float, alpha: Float) {
+                    if (alpha == 0f) return
+                    val side = diameter * (.75f + .25f * alpha)
+                    val inset = (size.width - side) / 2f
+                    translate(inset, inset) {
+                        with(painter) { draw(Size(side, side), alpha, tint) }
+                    }
+                }
+                glyph(mic, size.width, fraction)
+                glyph(send, 20.dp.toPx(), 1f - fraction)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.voiceGesture(
+    capture: () -> VoiceCapture?,
+    request: ((Boolean) -> Unit)?,
+    enabled: Boolean,
+    onHold: (Offset) -> Unit,
+): Modifier {
+    if (request == null) return this
     var corner by remember { mutableStateOf(Offset.Zero) }
-    var center by remember { mutableStateOf(Offset.Zero) }
-    VoiceOverlay(capture()?.takeIf { visible && it.holding }, center)
-    if (!visible) return
     val haptic = LocalHapticFeedback.current
     val latestRequest by rememberUpdatedState(request)
     val currentCapture by rememberUpdatedState(capture)
-    val label = stringResource(R.string.voice_record)
-    FilledIconButton(
-        onClick = { request(false) },
-        enabled = enabled,
-        shape = CircleShape,
-        modifier =
-            modifier
-                .semantics { contentDescription = label }
-                .onGloballyPositioned {
-                    corner = it.positionOnScreen()
-                    center = corner + Offset(it.size.width / 2f, it.size.height / 2f)
+    return onGloballyPositioned { corner = it.positionOnScreen() }
+        .pointerInput(enabled) {
+            if (!enabled) return@pointerInput
+            awaitEachGesture {
+                // Start on Main after the icon button has seen this down. Starting on
+                // Initial would feed its consumed down back to the long-press detector.
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val start = corner + down.position
+                awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
+                latestRequest(true)
+                val session = currentCapture()?.takeIf { it.holding }
+                if (session != null) {
+                    // The IME moves this button. Freeze the visual anchor, but keep
+                    // translating local pointer events with the live corner.
+                    onHold(corner + Offset(size.width / 2f, size.height / 2f))
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
-                .pointerInput(enabled) {
-                    if (!enabled) return@pointerInput
-                    awaitEachGesture {
-                        // Start on Main after the icon button has seen this down. Starting on
-                        // Initial would feed its consumed down back to the long-press detector.
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val start = corner + down.position
-                        awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-                        latestRequest(true)
-                        val session = currentCapture()?.takeIf { it.holding }
-                        if (session != null)
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val pointer =
-                                    event.changes.firstOrNull { it.id == down.id } ?: break
-                                val cancelled = pointer.isConsumed || event.changes.size != 1
-                                pointer.consume()
-                                if (cancelled) break
-                                if (session != null && session === currentCapture()) {
-                                    val position = corner + pointer.position
-                                    val hit =
-                                        if (
-                                            (position - start).getDistance() <=
-                                                viewConfiguration.touchSlop
-                                        )
-                                            VoiceAction.Draft
-                                        else session.targets?.hit(position) ?: VoiceAction.Draft
-                                    if (hit != session.action) {
-                                        session.action = hit
-                                        haptic.performHapticFeedback(
-                                            HapticFeedbackType.TextHandleMove,
-                                        )
-                                    }
-                                    if (!pointer.pressed) session.finish(hit)
-                                }
-                                if (!pointer.pressed) break
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pointer = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val cancelled = pointer.isConsumed || event.changes.size != 1
+                        pointer.consume()
+                        if (cancelled) break
+                        if (session != null && session === currentCapture()) {
+                            val position = corner + pointer.position
+                            val hit =
+                                if ((position - start).getDistance() <= viewConfiguration.touchSlop)
+                                    VoiceAction.Draft
+                                else session.targets?.hit(position) ?: VoiceAction.Draft
+                            if (hit != session.action) {
+                                session.action = hit
+                                haptic.performHapticFeedback(
+                                    HapticFeedbackType.TextHandleMove,
+                                )
                             }
-                        } finally {
-                            session?.finish()
+                            if (!pointer.pressed) session.finish(hit)
                         }
+                        if (!pointer.pressed) break
                     }
-                },
-    ) {
-        Icon(
-            painterResource(R.drawable.ic_mic),
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-        )
-    }
+                } finally {
+                    session?.finish()
+                }
+            }
+        }
 }
 
 private object VoiceWindowPosition : PopupPositionProvider {
@@ -215,23 +265,14 @@ private object VoiceWindowPosition : PopupPositionProvider {
 
 @Composable
 internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
-    val capture = retainLivePageContent(held != null, held) ?: return
     val reduced = rememberReducedMotion()
+    // Only an animated exit needs the previous recording.
+    val capture = if (reduced) held else retainLivePageContent(held != null, held)
+    if (capture == null) return
     val opacity = remember { Animatable(0f) }
     val visible by remember { derivedStateOf { opacity.value > 0f } }
-    if (held == null && (!visible || reduced)) return
-    LaunchedEffect(held, reduced) {
-        val target = if (held == null) 0f else 1f
-        if (reduced) opacity.snapTo(target)
-        else
-            opacity.animateTo(
-                target,
-                tween(
-                    OkouMotion.Short3,
-                    easing = if (held == null) OkouMotion.Exit else OkouMotion.Enter,
-                ),
-            )
-    }
+    if (held == null && !visible) return
+    val keyboard = LocalSoftwareKeyboardController.current
     // Keep input focus and the gesture stream on the original mic through the entire hold.
     Popup(
         popupPositionProvider = VoiceWindowPosition,
@@ -258,11 +299,35 @@ internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
                 },
         ) {
             if (!popup.isSpecified || !micOnScreen.isSpecified) return@BoxWithConstraints
+            LaunchedEffect(held, reduced) {
+                val target = if (held == null) 0f else 1f
+                try {
+                    if (reduced) opacity.snapTo(target)
+                    else
+                        opacity.animateTo(
+                            target,
+                            tween(
+                                OkouMotion.Short3,
+                                easing = if (held == null) OkouMotion.Exit else OkouMotion.Enter,
+                            ),
+                        )
+                    // Let the opaque popup cover the composer before the IME moves it.
+                    if (held != null) withFrameNanos {}
+                } finally {
+                    // A quick release can cancel the entrance before the last frame.
+                    if (held != null) keyboard?.hide()
+                }
+            }
             val origin = micOnScreen - popup
             val density = LocalDensity.current
             val size = IntSize(constraints.maxWidth, constraints.maxHeight)
-            val targets = voiceTargets(origin, size, density.density)
-            SideEffect { capture.targets = targets.onScreen(popup) }
+            // The popup can resize and shift as the keyboard closes.
+            val screenTargets =
+                remember(capture) {
+                    voiceTargets(origin, size, density.density).translated(popup)
+                }
+            SideEffect { capture.targets = screenTargets }
+            val targets = screenTargets.translated(-popup)
             val available = with(density) { (targets.send.y - targets.radius).toDp() }
             val compact = available < 244.dp * density.fontScale
             val beside = available < 96.dp

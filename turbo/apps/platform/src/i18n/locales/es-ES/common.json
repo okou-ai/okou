@@ -1348,7 +1348,8 @@
       "homeCard": {
         "completeDescription": "Okou traerá aquí lo siguiente cuando haya algo que merezca tu tiempo.",
         "completeTitle": "Todo al día",
-        "feedback": "Acciones de sugerencia"
+        "feedback": "Acciones de sugerencia",
+        "reflection": "Descubre cómo te ve Okou"
       },
       "label": "Sugerencias",
       "later": "Más tarde",
@@ -5240,7 +5241,6 @@
     "alwaysAllowed": "Siempre permitido",
     "approval": "Acceso a un dispositivo remoto",
     "approvalReason": "Motivo del acceso",
-    "approvalReasonFull": "Ver todo",
     "approvalTitle": "¿Permitir el acceso a {{device}}?",
     "approved": "Acceso al dispositivo concedido",
     "ask": "Preguntar siempre",
@@ -5260,12 +5260,9 @@
     "devicePermissions": "Permisos del dispositivo",
     "empty": "Aún no hay dispositivos remotos.",
     "extendAccess": "Ampliar acceso",
-    "fair": "Regular",
-    "fast": "Buena",
     "find": "Buscar dispositivos",
     "ios": "iOS",
     "lastSeen": "Última conexión {{time}}",
-    "latencyHelp": "Tiempo de ida y vuelta entre este equipo y el servicio de mensajes de Okou. Cuanto menor, mejor.",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "No se pudieron cargar los dispositivos remotos.",
@@ -5304,7 +5301,6 @@
     "shareDevice": "Compartir equipo",
     "sharedWithMe": "Compartido conmigo",
     "sharingHelp": "Los miembros pueden ver y controlar el escritorio. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
-    "slow": "Latencia alta",
     "specificMembers": "Miembros específicos",
     "stopAndAsk": "Detener y preguntar la próxima vez",
     "stopForwarding": "Revocar permiso de reenvío",
@@ -6061,13 +6057,14 @@
         "computerDays": "{{days}} días",
         "computerDescription": "Se aplica a todos los ordenadores, incluidos los compartidos. Reducir el límite también acorta los accesos vigentes.",
         "computerLimit": "Duración máxima del acceso a ordenadores",
+        "computerUpgradeDescription": "Limita el tiempo de acceso a todos los equipos, incluidos los compartidos.",
         "description": "Tras 10 minutos, los miembros deben volver a verificar su identidad antes de conceder acceso o abrir un terminal o escritorio remoto.",
         "limitFailed": "No se ha podido guardar el límite de acceso.",
         "noLimit": "Sin límite",
         "sectionTitle": "Seguridad",
         "title": "Verificación para acciones sensibles",
         "upgrade": "Mejorar a Team",
-        "upgradeDescription": "Mejora a Team para exigir la verificación de identidad en acciones sensibles."
+        "upgradeDescription": "Pide a los miembros que verifiquen su identidad antes de conceder acceso o abrir una terminal o un escritorio remoto."
       },
       "toasts": {
         "deleted": "Espacio de trabajo eliminado",

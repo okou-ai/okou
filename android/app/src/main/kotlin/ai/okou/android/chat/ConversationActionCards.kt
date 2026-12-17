@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel

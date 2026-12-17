@@ -283,40 +283,6 @@ internal class WorkspacePagePredictiveBackTest {
             compose.mainClock.advanceTimeBy(300)
             assertEquals(Color.Red, pixel(0.5f))
             compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
-
-            // Rendered EDGE_NONE with non-zero progress (e.g. Android 16 3-button Back hold) also
-            // skips predictive drag and runs standard pop on release.
-            compose.mainClock.autoAdvance = true
-            navigate(1)
-            compose.mainClock.autoAdvance = false
-            compose.runOnIdle {
-                back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE))
-                back.backProgressed(
-                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_NONE, progress = 0.5f),
-                )
-                Snapshot.sendApplyNotifications()
-            }
-            repeat(3) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-            }
-            compose.onNodeWithTag("page-0", useUnmergedTree = true).assertDoesNotExist()
-            assertEquals(Color.Blue, pixel(0.02f))
-
-            compose.runOnIdle {
-                back.backCompleted()
-                Snapshot.sendApplyNotifications()
-            }
-            awaitLivePage(0)
-            compose.mainClock.advanceTimeBy(32)
-            val heldEdgeFree = pixel(0.02f)
-            assertTrue(
-                "Expected held EDGE_NONE release to use standard pop, saw $heldEdgeFree",
-                heldEdgeFree.green > 0.5f || heldEdgeFree.blue > 0.5f,
-            )
-            compose.mainClock.advanceTimeBy(300)
-            assertEquals(Color.Red, pixel(0.5f))
-            compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
         } finally {
             compose.mainClock.autoAdvance = true
         }

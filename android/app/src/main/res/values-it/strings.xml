@@ -38,7 +38,6 @@
     <string name="auth_create_workspace">Crea spazio di lavoro</string>
     <string name="auth_create_workspace_pending">Creazione dello spazio di lavoro</string>
     <string name="auth_create_workspace_failed">Impossibile creare uno spazio di lavoro.</string>
-    <string name="browser_unavailable">Impossibile aprire il browser</string>
     <string name="mail_app_unavailable">Impossibile aprire un’app di posta</string>
     <string name="preference_color_theme">Tema colore</string>
     <string name="preference_language">Lingua</string>
@@ -71,7 +70,6 @@
     <string name="instructions_draft_clear_failed">Impossibile eliminare la bozza locale.</string>
     <string name="instructions_save_rejected">Impossibile salvare. Le modifiche sono conservate.</string>
     <string name="instructions_invalid">Il testo contiene un carattere non supportato.</string>
-    <string name="instructions_save">Salva</string>
     <string name="instructions_discard">Scarta modifiche</string>
     <string name="composer_new">Nuova chat</string>
     <string name="composer_new_project">Nuova chat in questo Progetto</string>
@@ -114,7 +112,6 @@
     <string name="updates_check_in_progress">Verifica in corso…</string>
     <string name="updates_version">Nuova versione: %1$s</string>
     <string name="updates_open_settings">Apri Impostazioni</string>
-    <string name="updates_close">Chiudi</string>
     <string name="updates_error_check">Impossibile cercare aggiornamenti.</string>
     <string name="updates_error_download">Il download non è terminato.</string>
     <string name="updates_error_integrity">Impossibile verificare il pacchetto.</string>
@@ -125,7 +122,6 @@
     <string name="updates_unavailable">Non è ancora disponibile un aggiornamento adatto.</string>
     <string name="updates_android_unsupported">Aggiorna Android a una versione più recente e controlla di nuovo.</string>
     <string name="settings_account">Account</string>
-    <string name="settings_saving">Salvataggio…</string>
     <string name="settings_sign_out_title">Disconnettersi?</string>
     <string name="settings_sign_out_body">Per usare di nuovo Okou su questo dispositivo, accedi di nuovo. Le bozze restano associate a questo account.</string>
     <string name="updates_waiting_to_install">In attesa di installazione</string>
@@ -143,8 +139,6 @@
         <item quantity="one">Prima dell’invio verrà rimosso %1$d allegato dalla bozza:</item>
         <item quantity="other">Prima dell’invio verranno rimossi %1$d allegati dalla bozza:</item>
     </plurals>
-    <string name="push_channel_chat_runs_name">Aggiornamenti chat</string>
-    <string name="push_channel_chat_runs_description">Risposte completate e non riuscite</string>
     <string name="conversation_action_unavailable_title">Azione non disponibile</string>
     <string name="conversation_action_unavailable_description">Questa azione non appartiene a questa chat o non è più valida.</string>
     <string name="chat_remote_access">Accesso a un dispositivo remoto</string>
@@ -160,7 +154,7 @@
     <string name="conversation_action_checking">Verifica della richiesta…</string>
     <string name="conversation_action_check_failed">Impossibile verificare questa richiesta.</string>
     <string name="chat_remote_approving">Concessione dell’accesso…</string>
-    <string name="chat_remote_approval_failed">Impossibile raggiungere Okou.</string>
+    <string name="chat_remote_approval_failed">Impossibile consentire l’accesso.</string>
     <string name="chat_remote_allowed">Accesso consentito</string>
     <string name="conversation_action_access_sending_followup">Accesso consentito. Invio del messaggio di seguito…</string>
     <string name="conversation_action_access_followup_failed">Accesso consentito. Impossibile inviare il messaggio di seguito.</string>
@@ -168,7 +162,6 @@
     <string name="chat_followup_rejected">Messaggio di seguito rifiutato</string>
     <string name="chat_followup_revoked">Messaggio di seguito ritirato</string>
     <string name="conversation_action_cancelled">Richiesta annullata</string>
-    <string name="access_expired">Accesso scaduto</string>
     <string name="conversation_browser_session_title">Browser cloud</string>
     <string name="conversation_browser_session_live">Attivo</string>
     <string name="conversation_browser_session_stopped">Arrestato</string>
@@ -186,6 +179,8 @@
     <string name="banking_connect_start_failed">Impossibile avviare la connessione bancaria. Riprova.</string>
     <string name="banking_revoke_failed">Impossibile revocare l’accesso bancario. Riprova.</string>
     <string name="banking_read_failed">Impossibile caricare l’accesso bancario.</string>
+    <string name="banking_connecting">Avvio della connessione bancaria…</string>
+    <string name="banking_revoking">Revoca dell’accesso bancario…</string>
     <string name="banking_pending">In attesa della connessione bancaria…</string>
     <string name="banking_connect_failed">Connessione bancaria non riuscita. Ricollega la banca.</string>
     <string name="banking_repair_needed">La connessione bancaria richiede una riparazione.</string>
@@ -223,7 +218,6 @@
     <string name="browser_input_preflight_failed">Impossibile controllare il sito. Riprova.</string>
     <string name="browser_input_files_failed">Impossibile usare questi file. Controlla i limiti o selezionali di nuovo.</string>
     <string name="browser_input_fields_changed">Alcuni campi del sito sono cambiati. Rivedi i dati prima di applicarli.</string>
-    <string name="browser_input_required_label">%1$s (obbligatorio)</string>
     <string name="browser_input_field_invalid">Inserisci un valore conforme ai requisiti del sito.</string>
     <string name="browser_input_show_password">Mostra password</string>
     <string name="browser_input_hide_password">Nascondi password</string>

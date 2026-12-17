@@ -258,7 +258,8 @@ internal class ChatRowMutationOwner(
 
     private fun Exception.rejectsEdit(action: ChatRowAction): Boolean =
         when (this) {
-            is ApiFailure.Unauthenticated -> true
+            is ApiFailure.Unauthenticated,
+            is ApiFailure.UpdateRequired -> true
             is ApiFailure.Http ->
                 when (status) {
                     // Validation, authorization, target lookup, and rate limiting precede the

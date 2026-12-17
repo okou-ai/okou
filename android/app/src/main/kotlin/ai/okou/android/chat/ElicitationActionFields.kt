@@ -1,9 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormFieldSupport
+import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouFormInputStyle
+import ai.okou.android.rememberReducedMotion
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,13 +53,19 @@ internal fun ElicitationActionField(
 ) {
     val title = field.title ?: key
     val label =
-        if (required) stringResource(R.string.browser_input_required_label, title) else title
+        if (required) stringResource(UiR.string.browser_input_required_label, title) else title
     val issueText = issue?.let { elicitationIssueText(it) }
     val kind = field.kind
     val outlinedChoice =
         kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
+    val inlineSupport = text == null && !outlinedChoice
+    val inlineIssue = issueText.takeIf { inlineSupport }
+    val reducedMotion = rememberReducedMotion()
+    val supportMotion =
+        if (inlineSupport && !reducedMotion) Modifier.animateContentSize(OkouMotion.ContentSize)
+        else Modifier
     Column(
-        modifier.semantics { if (text == null && !outlinedChoice) issueText?.let { error(it) } },
+        modifier.then(supportMotion).semantics { inlineIssue?.let { error(it) } },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (kind) {
@@ -125,8 +135,8 @@ internal fun ElicitationActionField(
             BrowserClearButton(enabled) { change(null) }
         }
         field.description?.let { ConversationActionText(it) }
-        if (issueText != null && text == null && !outlinedChoice) {
-            OkouFormFieldSupport(issueText, MaterialTheme.colorScheme.error)
+        if (inlineIssue != null) {
+            OkouFormFieldSupport(inlineIssue, MaterialTheme.colorScheme.error)
         }
     }
 }

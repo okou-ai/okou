@@ -1,5 +1,45 @@
 # Changelog
 
+## [0.273.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.13...runner-rs-v0.273.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** preinstall yq, sqlite3, and xmllint in sandbox rootfs ([#57198](https://github.com/okou-ai/okou/issues/57198)) ([fc78404](https://github.com/okou-ai/okou/commit/fc784043aeffdba04c4cffebdae884a0cac3a030))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.272.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.12...runner-rs-v0.272.13) (2026-12-17)
+
+
+### Refactoring
+
+* **runner:** write slim home cache metadata and remove legacy fields ([#57187](https://github.com/okou-ai/okou/issues/57187)) ([53f404f](https://github.com/okou-ai/okou/commit/53f404fc454206459bf229baf82df50e751d35d9))
+* **subscription-usage:** clean up retired ephemeral-task and feature-switch leftovers ([#57179](https://github.com/okou-ai/okou/issues/57179)) ([ccb11ee](https://github.com/okou-ai/okou/commit/ccb11eeaf235356525f8e2b851a26e48690098fc))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.272.12](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.11...runner-rs-v0.272.12) (2026-12-16)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.272.11](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.10...runner-rs-v0.272.11) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.272.10](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.9...runner-rs-v0.272.10) (2026-12-16)
 
 

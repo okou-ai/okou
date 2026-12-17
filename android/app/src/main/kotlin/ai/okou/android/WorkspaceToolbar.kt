@@ -144,10 +144,12 @@ internal fun WorkspaceToolbarActions(
         }
     }
 
-    val menuContent =
-        @Composable {
-            if (activeMenu != null) {
-                val items = buildList {
+    val menuContent: @Composable (Boolean) -> Unit = { expanded ->
+        val openMenu = expanded && activeMenu != null
+        val items =
+            if (!openMenu) emptyList()
+            else
+                buildList {
                     if (activeMenu == WorkspaceMenuPage.Overflow) {
                         if (hasUpdate && showFilter) {
                             add(
@@ -213,19 +215,19 @@ internal fun WorkspaceToolbarActions(
                         )
                     }
                 }
-                WorkspaceMenu(
-                    items,
-                    close = ::closeMenu,
-                    filter = activeMenu == WorkspaceMenuPage.Filter,
-                ) {
-                    if (hasUpdate && activeMenu == WorkspaceMenuPage.Filter) {
-                        menu = WorkspaceMenuPage.Overflow
-                    } else {
-                        closeMenu()
-                    }
-                }
+        WorkspaceMenu(
+            expanded = openMenu,
+            items = items,
+            close = ::closeMenu,
+            filter = activeMenu == WorkspaceMenuPage.Filter,
+        ) {
+            if (hasUpdate && activeMenu == WorkspaceMenuPage.Filter) {
+                menu = WorkspaceMenuPage.Overflow
+            } else {
+                closeMenu()
             }
         }
+    }
     if (update == null) {
         if (showFilter) {
             Box {
@@ -250,7 +252,7 @@ internal fun WorkspaceToolbarActions(
                         )
                     }
                 }
-                if (activeMenu == WorkspaceMenuPage.Filter) menuContent()
+                menuContent(activeMenu == WorkspaceMenuPage.Filter)
             }
         }
     } else {
@@ -271,12 +273,12 @@ internal fun WorkspaceToolbarActions(
                     },
                 ) {
                     Icon(
-                        painterResource(R.drawable.ic_more_horiz),
-                        stringResource(R.string.chat_more_actions),
+                        painterResource(UiR.drawable.okou_ic_more_horiz),
+                        stringResource(UiR.string.chat_more_actions),
                     )
                 }
             }
-            menuContent()
+            menuContent(activeMenu != null)
         }
     } else {
         WithButtonFocusOutline(colors.onSurface) {

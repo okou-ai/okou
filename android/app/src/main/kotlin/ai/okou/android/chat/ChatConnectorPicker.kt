@@ -34,7 +34,9 @@ import ai.okou.android.connectors.label
 import ai.okou.android.connectors.needsAttention
 import ai.okou.android.connectors.notice
 import ai.okou.android.connectors.rememberShownPolicyFailures
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.paneReadError
@@ -491,8 +493,9 @@ internal fun ChatConnectorOptionsButton(
         when {
             showingWorkflow -> stringResource(R.string.composer_workflow_title)
             showingModel -> stringResource(R.string.chat_options_model)
-            showingAccounts -> summary?.entry?.name ?: stringResource(R.string.connector_title)
-            showingOverview -> stringResource(R.string.connector_title)
+            showingAccounts ->
+                summary?.entry?.name ?: stringResource(ConnectorsR.string.connector_title)
+            showingOverview -> stringResource(ConnectorsR.string.connector_title)
             else -> stringResource(R.string.chat_options_title)
         }
     val currentSheetPage =
@@ -718,7 +721,7 @@ internal fun ChatConnectorOptionsButton(
                         val label = modelPicker?.takeIf { it.selectionKnown }?.label()
                         val status =
                             if (catalogUnavailable)
-                                stringResource(R.string.chat_list_first_load_failed)
+                                stringResource(UiR.string.chat_list_first_load_failed)
                             else null
                         ConnectorOptionRow(
                             stringResource(R.string.chat_options_model),
@@ -739,7 +742,7 @@ internal fun ChatConnectorOptionsButton(
                     }
                     if (showConnectors)
                         ConnectorOptionRow(
-                            stringResource(R.string.connector_title),
+                            stringResource(ConnectorsR.string.connector_title),
                             onClick = {
                                 options?.showOverview(opening = true)
                                 presentation =
@@ -760,8 +763,8 @@ internal fun ChatConnectorOptionsButton(
                     overviewData == null ->
                         ChatConnectorReadPlaceholder(
                             coldFailureFor(entryPage),
-                            R.string.connector_load_failed,
-                            failureTitle = R.string.connector_load_failed_title,
+                            ConnectorsR.string.connector_load_failed,
+                            failureTitle = ConnectorsR.string.connector_load_failed_title,
                         ) {
                             if (rememberContentReadSkeleton(overview?.startedAt)) {
                                 ConnectorDirectorySkeleton(
@@ -773,7 +776,7 @@ internal fun ChatConnectorOptionsButton(
                         }
                     overviewData.isEmpty() ->
                         ContentEmpty(
-                            R.string.connector_empty_connected,
+                            ConnectorsR.string.connector_empty_connected,
                             currentSettingsSheetBodyHeight(),
                             illustrationLayout = ContentIllustrationLayout.Panel,
                         )
@@ -837,19 +840,19 @@ internal fun ChatConnectorOptionsButton(
                 if (pageRows == null || pageSummary == null) {
                     ChatConnectorReadPlaceholder(
                         pageColdFailure,
-                        R.string.connector_accounts_failed,
+                        ConnectorsR.string.connector_accounts_failed,
                     ) {
                         ConnectorSkeleton(
-                            stringResource(R.string.connector_loading_accounts),
+                            stringResource(ConnectorsR.string.connector_loading_accounts),
                             rows = 2,
                             visible = rememberContentReadSkeleton(pageReading?.startedAt),
                         )
                     }
                 } else {
                     val serviceSlug = pageSummary.entry.slug
-                    ConnectorOptionFeedback(R.string.connector_access_scope)
+                    ConnectorOptionFeedback(ConnectorsR.string.connector_access_scope)
                     if (pageRows.isEmpty())
-                        ConnectorOptionFeedback(R.string.connector_empty_connected)
+                        ConnectorOptionFeedback(ConnectorsR.string.connector_empty_connected)
                     val policies = pageDetail.policies
                     Column {
                         for (row in pageRows) {
@@ -869,7 +872,7 @@ internal fun ChatConnectorOptionsButton(
                                             Modifier.focusRequester(accountFocus)
                                         else Modifier,
                                     onPolicy = {
-                                        options?.savePolicy(target, serviceSlug, id, it)
+                                        options?.savePolicy(target.key, serviceSlug, id, it)
                                     },
                                     onRepair = {
                                         openDirectory(ConnectorAccountTarget(serviceSlug, id))
@@ -901,7 +904,7 @@ internal fun ChatConnectorOptionsButton(
                                     .then(returnFocus)
                                     .testTag("chat-connector-permissions"),
                         ) {
-                            Text(stringResource(R.string.connector_permissions))
+                            Text(stringResource(ConnectorsR.string.connector_permissions))
                         }
                     }
                 }
@@ -970,7 +973,7 @@ internal fun ChatConnectorOptionsButton(
 private fun ChatConnectorReadPlaceholder(
     failure: ConnectorReadFailure?,
     @StringRes unavailable: Int,
-    @StringRes failureTitle: Int = R.string.chat_list_first_load_failed,
+    @StringRes failureTitle: Int = UiR.string.chat_list_first_load_failed,
     skeleton: @Composable () -> Unit,
 ) {
     Box(Modifier.fillMaxWidth().heightIn(min = 160.dp), propagateMinConstraints = true) {

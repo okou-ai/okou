@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.DefaultModelPreferenceServiceTier
 import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UserModels
 import ai.okou.android.auth.WorkspaceSession
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.state.SettingsDestination
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -118,7 +119,7 @@ class DefaultModelSettingTest {
                 }
                 row.assertIsNotEnabled().assertHasNoClickAction()
                 finishCatalogRead.complete(Unit)
-                val failure = compose.activity.getString(R.string.chat_list_first_load_failed)
+                val failure = compose.activity.getString(UiR.string.chat_list_first_load_failed)
                 compose.waitUntil(5_000) {
                     compose.onAllNodes(hasText(failure)).fetchSemanticsNodes().isNotEmpty()
                 }

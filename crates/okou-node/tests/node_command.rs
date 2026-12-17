@@ -157,7 +157,7 @@ fn stdin_wakes_start_tunnels_that_end_with_revocation_and_with_the_parent() {
         + 600;
     let wake = |pipe: &str| {
         json!({
-            "type": "pipeWake",
+            "type": "devPipeWake",
             "payload": {
                 "pipeId": pipe.repeat(43),
                 "sub": "org_1:user_1",

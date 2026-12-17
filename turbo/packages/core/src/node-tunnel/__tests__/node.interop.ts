@@ -240,7 +240,7 @@ describe("Rust node ↔ TypeScript client", () => {
       relayUrl: pipes.url,
     };
     node.control({
-      type: "pipeWake",
+      type: "devPipeWake",
       payload: { ...pipe, mode: "tunnel", hostSig: pipeToken() },
     });
     return openRelayTunnel({
@@ -457,7 +457,7 @@ describe("Rust node ↔ TypeScript client", () => {
       return event;
     };
     expect(await next()).toMatch(/^data: .*"cpuIdle":/);
-    node.control({ type: "agentAccessRevoked" });
+    node.control({ type: "devAgentAccessRevoked" });
     await agent.closed;
     expect(await next()).toMatch(/^(data: |: keepalive)/);
     owner.close();
@@ -739,7 +739,7 @@ describe("Rust node ↔ TypeScript client", () => {
       clientSig: pipeToken(),
     };
     node.control({
-      type: "pipeWake",
+      type: "devPipeWake",
       payload: {
         pipeId,
         sub: grant.sub,
@@ -803,7 +803,7 @@ describe("Rust node ↔ TypeScript client", () => {
         nodeId: NODE_ID,
       };
       node.control({
-        type: "pipeWake",
+        type: "devPipeWake",
         payload: {
           ...pipe,
           mode: "tunnel",
@@ -924,7 +924,7 @@ describe("Rust node ↔ TypeScript client", () => {
       nodeId: NODE_ID,
     };
     node.control({
-      type: "pipeWake",
+      type: "devPipeWake",
       payload: {
         ...pipe,
         mode: "tunnel",
@@ -1030,7 +1030,7 @@ describe("Rust node ↔ TypeScript client", () => {
         code: "ticket_invalid",
       });
       node.control({
-        type: "pipeWake",
+        type: "devPipeWake",
         payload: { ...grant, hostSig: pipeToken(), mode: "tunnel" },
       });
       const session = await openRelayTunnel({

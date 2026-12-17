@@ -197,6 +197,7 @@ readonly DATA_ROUTER_RESPONSE_ID_PATH=.github/rollback-floors/data-router-respon
 readonly DESKTOP_MANIFEST_R2_READER_PATH=.github/rollback-floors/desktop-manifest-r2-reader
 readonly DATA_ROUTER_STATELESS_MCP_API_PATH=.github/rollback-floors/data-router-stateless-mcp-api
 readonly HOME_CACHE_CAPACITY_READER_PATH=.github/rollback-floors/home-cache-capacity-reader
+readonly HOME_CACHE_SLIM_METADATA_READER_PATH=.github/rollback-floors/home-cache-slim-metadata-reader
 readonly WORKFLOW_ATTACHMENTS_DIRECT_PATH=.github/rollback-floors/workflow-attachments-direct
 readonly WORKFLOW_PUBLICATION_BRIDGE_RETIREMENT_PATH=turbo/packages/db/src/migrations/1538_retire_workflow_publication_bridge.sql
 readonly STORAGE_DEBUG_CONTRACTS_PATH=.github/rollback-floors/storage-debug-contracts
@@ -1517,6 +1518,19 @@ if ! git merge-base --is-ancestor "$decoded_storage_capacity_reader_commit" orig
   fail "Decoded storage capacity reader rollback floor is not on main."
 fi
 
+# Slim 8-field Home cache metadata.json files survive Runner rollback on host
+# disk. Pre-#57162 Runners reject them under strict 18-field decoding; read
+# main's floor before provider access, then check the resolved Runner tag below.
+if ! home_cache_slim_metadata_reader_commit=$(git show "origin/main:${HOME_CACHE_SLIM_METADATA_READER_PATH}"); then
+  fail "Cannot read the home cache slim metadata reader rollback floor from main."
+fi
+if [[ ! "$home_cache_slim_metadata_reader_commit" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid home cache slim metadata reader rollback floor."
+fi
+if ! git merge-base --is-ancestor "$home_cache_slim_metadata_reader_commit" origin/main; then
+  fail "Home cache slim metadata reader rollback floor is not on main."
+fi
+
 # Router generates billing request IDs after removing its legacy header input.
 # #43113 records the response ID in MITM; earlier Runner artifacts would retain
 # their locally generated ID and lose the billing association after rollback.
@@ -2073,6 +2087,9 @@ fi
 
 if ! git merge-base --is-ancestor "$decoded_storage_capacity_reader_commit" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates the decoded storage capacity reader: ${decoded_storage_capacity_reader_commit}."
+fi
+if ! git merge-base --is-ancestor "$home_cache_slim_metadata_reader_commit" "$runner_tag_commit"; then
+  fail "Runner release ${runner_tag} predates the home cache slim metadata reader: ${home_cache_slim_metadata_reader_commit}."
 fi
 if ! git merge-base --is-ancestor "$workflow_attachments_direct_commit" "$runner_tag_commit"; then
   fail "Runner release ${runner_tag} predates verified Workflow attachment delivery: ${workflow_attachments_direct_commit}."

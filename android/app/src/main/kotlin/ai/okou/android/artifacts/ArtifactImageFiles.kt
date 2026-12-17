@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.OkouApplication
 import ai.okou.android.api.SignedTransferClient
+import ai.okou.android.api.imageVersion
 import ai.okou.android.auth.scopeHash
 import android.content.Context
 import android.graphics.Bitmap
@@ -29,23 +30,6 @@ import okhttp3.HttpUrl
 private const val UPLOADED_PREVIEW_EDGE = 720
 private const val UPLOADED_VIDEO_POSTER_EDGE = 960
 private const val UPLOADED_VIDEO_POSTER_JPEG_QUALITY = 88
-
-internal fun HttpUrl.withoutImageSignature(): HttpUrl =
-    if ("X-Amz-Signature" in queryParameterNames)
-        newBuilder()
-            .removeAllQueryParameters("X-Amz-Algorithm")
-            .removeAllQueryParameters("X-Amz-Credential")
-            .removeAllQueryParameters("X-Amz-Date")
-            .removeAllQueryParameters("X-Amz-Expires")
-            .removeAllQueryParameters("X-Amz-Security-Token")
-            .removeAllQueryParameters("X-Amz-Signature")
-            .removeAllQueryParameters("X-Amz-SignedHeaders")
-            .build()
-    else this
-
-/** Immutable file/delivery identity, independent of a storage grant's signature. */
-internal fun imageVersion(identity: String, url: HttpUrl): String =
-    scopeHash(listOf(identity, url.withoutImageSignature().toString()))
 
 /** Immutable cache key for locally uploaded chat attachment image bytes. */
 internal fun uploadedAttachmentImageKey(fileId: String): String =

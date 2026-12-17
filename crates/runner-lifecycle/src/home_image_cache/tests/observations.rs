@@ -32,7 +32,10 @@ async fn publication_observations_follow_synced_commit_and_replaced_generation_r
         publication[1].image_generation.as_deref(),
         Some(new.image_generation.as_str())
     );
-    assert_eq!(publication[1].allocated_bytes, Some(new.allocated_bytes));
+    let new_allocated = std::os::unix::fs::MetadataExt::blocks(
+        &std::fs::metadata(f.image("thread", &new)).unwrap(),
+    ) * 512;
+    assert_eq!(publication[1].allocated_bytes, Some(new_allocated));
     assert_eq!(
         publication[1].run_id.map(|run| run.to_string()),
         Some(new.image_generation)

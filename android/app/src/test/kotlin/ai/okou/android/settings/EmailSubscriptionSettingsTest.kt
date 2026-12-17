@@ -14,7 +14,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -85,39 +84,6 @@ class EmailSubscriptionSettingsTest {
             assertEquals(listOf(true), fixture.emailWrites)
             assertEquals(2, fixture.emailReads.get())
             assertTrue(notices.isEmpty())
-        }
-    }
-
-    @Test
-    fun throttledToggleUsesTheServerDelayBeforeResending() = runTest {
-        ChatListApiFixture().use { api ->
-            val attempts = mutableListOf<Long>()
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = initial
-
-                    override suspend fun updateEmailSubscription(
-                        subscribed: Boolean,
-                    ): EmailSubscriptionUpdate {
-                        attempts += testScheduler.currentTime
-                        if (attempts.size == 1) throw ApiFailure.Http(429, null, null, 1L)
-                        return EmailSubscriptionUpdate(subscribed)
-                    }
-                }
-            val model = model(api, service)
-            model.visible(true)
-            runCurrent()
-            model.subscribe(true)
-            runCurrent()
-            assertTrue(model.state.value.canChange)
-            advanceTimeBy(999L)
-            runCurrent()
-            assertEquals(listOf(0L), attempts)
-            assertEquals(initial, model.state.value.read.value)
-            advanceTimeBy(1L)
-            runCurrent()
-            assertEquals(listOf(0L, 1_000L), attempts)
-            assertEquals(initial.copy(subscribed = true), model.state.value.read.value)
         }
     }
 
@@ -321,45 +287,6 @@ class EmailSubscriptionSettingsTest {
     }
 
     @Test
-    fun toggleBackDuringRetryBackoffCancelsPendingRetryWithoutExtraWrite() = runTest {
-        ChatListApiFixture().use { api ->
-            val writes = mutableListOf<Boolean>()
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription() = initial
-
-                    override suspend fun updateEmailSubscription(
-                        subscribed: Boolean,
-                    ): EmailSubscriptionUpdate {
-                        writes += subscribed
-                        throw ApiFailure.Http(429, null, null, 5L)
-                    }
-                }
-            val model = model(api, service)
-            model.setPanelOpen(true)
-            model.visible(true)
-            runCurrent()
-
-            model.subscribe(true)
-            runCurrent()
-            assertEquals(listOf(true), writes)
-
-            advanceTimeBy(100L)
-            model.subscribe(false)
-            runCurrent()
-            assertNull(model.state.value.desired)
-            assertEquals(false, model.state.value.checked)
-            assertNull(model.state.value.saveFailure)
-
-            advanceTimeBy(10_000L)
-            runCurrent()
-            assertEquals(listOf(true), writes)
-            assertNull(model.state.value.saveFailure)
-            assertTrue(notices.isEmpty())
-        }
-    }
-
-    @Test
     fun ambiguousToggleRollsBackAndReportsFailureOnceWhereTheUserIs() = runTest {
         ChatListApiFixture().use { api ->
             var release = CompletableDeferred<Unit>()
@@ -545,40 +472,6 @@ class EmailSubscriptionSettingsTest {
             assertNull(model.state.value.read.refreshFailure)
             assertNull(model.state.value.checked)
             assertNull(cache.loadEmail(otherWorkspace))
-        }
-    }
-
-    @Test
-    fun readHonorsRetryAfterAndStopsWhenTheOwnerRetiresDuringBackoff() = runTest {
-        ChatListApiFixture().use { api ->
-            val reads = mutableListOf<Long>()
-            val service =
-                object : WorkspaceSession by api.service {
-                    override suspend fun emailSubscription(): EmailSubscription {
-                        reads += currentTime
-                        throw ApiFailure.Http(429, null, null, 1)
-                    }
-                }
-            var authorized = true
-            val model = model(api, service, authorized = { authorized })
-            model.visible(true)
-            runCurrent()
-            assertEquals(listOf(0L), reads)
-
-            advanceTimeBy(999)
-            runCurrent()
-            assertEquals(listOf(0L), reads)
-            advanceTimeBy(1)
-            runCurrent()
-            assertEquals(listOf(0L, 1_000L), reads)
-
-            authorized = false
-            advanceTimeBy(1_000)
-            runCurrent()
-            assertEquals(listOf(0L, 1_000L), reads)
-            val settled = model.state.value.read
-            assertNull(settled.initialReadStartedAt)
-            assertFalse(settled.unavailable)
         }
     }
 

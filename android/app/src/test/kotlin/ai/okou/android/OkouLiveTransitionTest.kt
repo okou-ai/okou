@@ -70,6 +70,7 @@ import ai.okou.android.chat.MailDraftModel
 import ai.okou.android.chat.MailDraftService
 import ai.okou.android.chat.MailReviewCard
 import ai.okou.android.chat.MailReviewLink
+import ai.okou.android.chat.ModalLocalFileViewerDialog
 import ai.okou.android.chat.ObserveMailSwitches
 import ai.okou.android.chat.SearchMessageHit
 import ai.okou.android.chat.SearchRead
@@ -290,19 +291,12 @@ internal class OkouLiveTransitionTest {
                         wide = true,
                         expanded = true,
                         setExpanded = {},
-                        onBack = {},
                         toolbar = { _, _ -> },
                         content = { modifier -> Box(modifier.testTag("expanded_inline_body")) },
                     )
-                    ImageViewerSurface(
-                        wide = false,
-                        expanded = false,
-                        setExpanded = {},
-                        onBack = {},
-                        overlayStart = 0.dp,
-                        toolbar = { _, _ -> },
-                        content = { modifier -> Box(modifier.testTag("draft_modal_body")) },
-                    )
+                    ModalLocalFileViewerDialog(onBack = {}) {
+                        Box(Modifier.testTag("draft_modal_body"))
+                    }
                     ComposerSuggestionPopup(
                         anchor = IntRect(0, 120, 200, 160),
                         heightLimit = 100,

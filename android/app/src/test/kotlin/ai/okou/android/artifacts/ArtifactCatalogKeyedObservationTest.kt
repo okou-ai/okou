@@ -1950,9 +1950,7 @@ class ArtifactCatalogKeyedObservationTest {
                         assertTrue(cachedStates.last()?.content is ArtifactContent.Image)
 
                         releaseCachedSave.countDown()
-                        model.saveResult.first {
-                            it == (cachedId to ArtifactSaveResult.Denied)
-                        }
+                        model.saveResult.first { it == null }
                         runCurrent()
 
                         assertNull(cachedStates.last())
@@ -2408,6 +2406,9 @@ class ArtifactCatalogKeyedObservationTest {
                     model.resume()
                     model.observePreview("art-personal").first {
                         it?.content is ArtifactContent.Text && it.problem == null
+                    }
+                    model.observeCatalog(queryA).first {
+                        it.page != null && it.reading == null && it.failedRead == null
                     }
 
                     // 4. Direct Denied survives same-slot reselect, chat unavailability, and

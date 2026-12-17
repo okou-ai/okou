@@ -96,7 +96,6 @@ export const restoreChatLayoutScroll$ = command(
     await Promise.all(
       Array.from(threads, async (thread) => {
         if (thread) {
-          set(thread.runActivity.syncLayout$);
           await set(thread.restoreScrollPositionForLayout$, signal);
         }
       }),

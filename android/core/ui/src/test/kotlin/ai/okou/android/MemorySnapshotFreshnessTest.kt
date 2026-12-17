@@ -2,14 +2,11 @@ package ai.okou.android
 
 import android.os.SystemClock
 import java.time.Duration
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -99,18 +96,5 @@ class MemorySnapshotFreshnessTest {
         assertEquals(setOf("d"), cache.keys)
         assertNotNull(cache.remove("d"))
         assertTrue(cache.keys.isEmpty())
-    }
-
-    @Test
-    fun markContentReadStartProducesDistinctMarksOnTheSameClockTick() {
-        val clock = TestTimeSource()
-        val first = markContentReadStart(clock)
-        val second = markContentReadStart(clock)
-
-        assertNotSame(first, second)
-        assertNotEquals(first, second)
-        clock += 250.milliseconds
-        assertEquals(250.milliseconds, first.elapsedNow())
-        assertEquals(250.milliseconds, second.elapsedNow())
     }
 }

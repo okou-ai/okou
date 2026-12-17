@@ -98,8 +98,9 @@ trailing action or reduce the text width. Record voice also appears in
 Chat Options so the user can add to a draft without clearing it.
 
 Ask for microphone permission only after an explicit action. A tap starts
-inline recording. Stop keeps a draft and To text inserts an editable
-transcript. After granting permission for a hold, require a fresh press.
+inline recording without changing keyboard visibility. Stop keeps a draft
+and To text inserts an editable transcript. After granting permission
+for a hold, require a fresh press.
 Show a link to app settings after denial. Both modes use a foreground-only
 60-second limit on Android capture only. Show elapsed and maximum
 seconds together (08 / 60 s),
@@ -107,10 +108,13 @@ with the error color in the final ten seconds. Use tabular digits and reserve
 the localized timer width in both modes so the waveform and controls stay
 in place as seconds change. Use actual microphone levels.
 
-A system long press opens a full-window recording surface. Keep the mic at
-the touch origin. Place two large circular targets within a thumb sweep,
-To text towards the centre and Send above. When a landscape keyboard leaves
-too little space above the mic, place both targets towards the centre.
+When a system long press starts recording, open the full-window recording
+surface. Hide the keyboard once the surface covers the composer. Keep the
+mic at its original screen position and both targets still while the
+keyboard retracts. Leave the keyboard closed on draft or direct send.
+Place two large circular targets within a thumb sweep, To text towards the
+centre and Send above. When a landscape keyboard leaves too little space
+above the mic, place both targets towards the centre.
 Keep the mic touch area neutral. Match hit testing to the actual on-screen
 circles even when system bars inset the overlay. Highlight and provide haptic
 feedback on crossing without moving either target. Show the current release
@@ -119,7 +123,7 @@ action outside the finger. There is no lock or cancel bubble.
 | Event | Result |
 | --- | --- |
 | Release over Send | Privately upload the original clip and request the normal send once while this unchanged composer remains active. |
-| Release over To text | Dictate into the original selection. Never dispatch the transcript. |
+| Release over To text | Restore editor focus and the keyboard. Dictate into the original selection and place the caret after the transcript. Never dispatch the transcript. |
 | Other release, Stop, Back, interruption or 60 seconds | Keep a voice draft. The limit takes priority even over a highlighted target. |
 | No speech, quota, failure or an edit during dictation | Keep the recording and the current editor text. |
 
@@ -164,9 +168,16 @@ Ordinary text edits keep their normal layout behavior.
 Fade the hold surface in and out over 150ms. Interpolate the target
 colors over 150ms without moving the circles. Change the release action
 and provide haptic feedback immediately on crossing. Fade the new hint,
-mic or Send action, playback icon and upload status in their existing
-bounds over 150ms. Keep elapsed seconds and microphone samples live.
-Use static progress and apply the final state immediately at zero scale.
+playback icon and upload status in their existing bounds over 150ms.
+Keep elapsed seconds and microphone samples live.
+
+Crossfade the mic and Send glyphs over 200ms with standard easing. Scale
+the outgoing glyph from 100% to 75% and the incoming glyph from 75% to
+100%. Reverse from the current frame on rapid edits. Keep the circle and
+hit area steady. Only the current action accepts input and has an
+accessibility label. At zero animation scale, apply all final states
+immediately and use static progress. Re-enabling animations must leave
+a dismissed recording surface closed.
 
 ## Draft persistence
 
@@ -528,7 +539,12 @@ roles and 2dp focus outline for keyboard highlight, and default ripple.
 Status copy uses 12/16sp supporting tone and 8dp side / 12dp vertical
 padding. Use `Loading workflows`, `No workflows available`, `No matching workflows`, or
 `Workflows are temporarily unavailable` as applicable. Retry boundedly and continue matching
-usable data. Open, close and update the candidates in place. Suppress read jump
+usable data. Open and close with the shared
+[composer suggestion popup motion](../shared/components.md#in-place-motion)
+(150ms bottom-anchored 6dp lift, 96%–100% scale, and fade, settling directly at
+zero animation scale and dropping immediately on pause), updating query results
+and `/` ↔ `@` switches in place while keeping the editor focused and retaining
+the exiting rows non-interactively through dismissal. Suppress read jump
 while candidates are open and give Snackbar precedence. Closing preserves text
 and reading position.
 
@@ -595,10 +611,17 @@ filename, metadata, shared Material 3 playback controls, and Save and Share
 actions).
 Locally staged Text, Markdown, JSON, CSV, TSV, and log documents up to 256 KiB
 open the shared full-screen document reader (centered up to 768dp with 20dp
-phone / 32dp wide-detail horizontal insets, rendered Markdown or selectable
-plain text, and Save and Share actions).
+phone / 32dp wide-detail horizontal insets, rendered Markdown, native CSV/TSV
+tables, 2-space formatted syntax-highlighted JSON, or selectable plain text,
+and Save and Share actions).
 Restored server-only draft attachments route through the uploaded artifact
 preview.
+Previewable staged draft attachments in workspace composers (existing chats,
+New Chat, and For You) open in the shared full-screen / detail-pane preview
+route with standard/image transitions, predictive back, an interactive wide
+list pane, and in-place expand/collapse; previewable draft attachments inside
+the modal [reply fork](#reply-forks) sheet open full-window over that sheet
+without an expand toggle.
 Unpreviewable ephemeral local files (such as `.zip`, unknown binaries, text
 files above 256 KiB, or unavailable local files without an uploaded reference)
 remain in the [adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)

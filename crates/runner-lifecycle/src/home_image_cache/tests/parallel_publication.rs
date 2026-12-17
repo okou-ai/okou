@@ -258,32 +258,57 @@ async fn required_retry_resumes_moved_candidate_and_uncertain_metadata_phases() 
 
 #[tokio::test]
 async fn required_retry_rejects_changed_metadata_after_rename() {
-    let f = Fixture::new().await;
-    let old = f.commit("retry", b"old", "2026-10-16T10:00:00Z").await;
-    let owned = context(&f, "retry").await;
-    f.cache.inner.publication_fault.store(
-        PublicationFault::AfterMetadataRename as usize,
-        std::sync::atomic::Ordering::SeqCst,
-    );
-    assert!(owned.promote().await.is_err());
+    #[derive(Clone, Copy)]
+    enum TamperMode {
+        ValidStorageFingerprints,
+        CorruptStorageFingerprints,
+        InjectedUnknownField,
+    }
 
-    let path = f.cache.entry_paths(&f.key("retry")).metadata();
-    let mut metadata = f.cache.read_metadata_file(&path).await.unwrap();
-    assert_eq!(metadata.image_generation, owned.publication_generation());
-    metadata.storage_fingerprints.artifacts.insert(
-        "/home/user/artifact".into(),
-        StorageFingerprint::new("artifact", "v1"),
-    );
-    // Rewrite in place so the retained metadata inode still matches.
-    let changed = serde_json::to_vec(&metadata).unwrap();
-    tokio::fs::write(&path, &changed).await.unwrap();
+    for mode in [
+        TamperMode::ValidStorageFingerprints,
+        TamperMode::CorruptStorageFingerprints,
+        TamperMode::InjectedUnknownField,
+    ] {
+        let f = Fixture::new().await;
+        let old = f.commit("retry", b"old", "2026-10-16T10:00:00Z").await;
+        let owned = context(&f, "retry").await;
+        f.cache.inner.publication_fault.store(
+            PublicationFault::AfterMetadataRename as usize,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+        assert!(owned.promote().await.is_err());
 
-    assert!(matches!(
-        owned.promote().await,
-        Err(LifecycleError::Internal(message)) if message == "uncertain publication commit changed"
-    ));
-    assert_eq!(tokio::fs::read(&path).await.unwrap(), changed);
-    assert!(f.image("retry", &old).exists());
+        let path = f.cache.entry_paths(&f.key("retry")).metadata();
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&tokio::fs::read(&path).await.unwrap()).unwrap();
+        assert_eq!(
+            raw["imageGeneration"],
+            serde_json::json!(owned.publication_generation())
+        );
+        match mode {
+            TamperMode::ValidStorageFingerprints => {
+                raw["storageFingerprints"]["artifacts"]["/home/user/artifact"] =
+                    serde_json::to_value(StorageFingerprint::new("artifact", "v1")).unwrap();
+            }
+            TamperMode::CorruptStorageFingerprints => {
+                raw["storageFingerprints"] = serde_json::json!("corrupted");
+            }
+            TamperMode::InjectedUnknownField => {
+                raw["unexpectedField"] = serde_json::json!("tampered");
+            }
+        }
+        // Rewrite in place so the retained metadata inode still matches.
+        let changed = serde_json::to_vec(&raw).unwrap();
+        tokio::fs::write(&path, &changed).await.unwrap();
+
+        assert!(matches!(
+            owned.promote().await,
+            Err(LifecycleError::Internal(message)) if message == "uncertain publication commit changed"
+        ));
+        assert_eq!(tokio::fs::read(&path).await.unwrap(), changed);
+        assert!(f.image("retry", &old).exists());
+    }
 }
 
 #[tokio::test]

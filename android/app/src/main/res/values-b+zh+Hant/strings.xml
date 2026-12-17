@@ -38,7 +38,6 @@
     <string name="auth_create_workspace">建立工作區</string>
     <string name="auth_create_workspace_pending">正在建立工作區</string>
     <string name="auth_create_workspace_failed">暫時無法建立工作區。</string>
-    <string name="browser_unavailable">無法開啟瀏覽器</string>
     <string name="mail_app_unavailable">無法開啟電子郵件應用程式</string>
     <string name="preference_color_theme">配色主題</string>
     <string name="preference_language">語言</string>
@@ -71,7 +70,6 @@
     <string name="instructions_draft_clear_failed">無法清除本機草稿。</string>
     <string name="instructions_save_rejected">未能儲存，變更已保留。</string>
     <string name="instructions_invalid">文字含有不支援的字元。</string>
-    <string name="instructions_save">儲存</string>
     <string name="instructions_discard">捨棄變更</string>
     <string name="composer_new">新對話</string>
     <string name="composer_new_project">在此專案中新建對話</string>
@@ -114,7 +112,6 @@
     <string name="updates_check_in_progress">檢查中</string>
     <string name="updates_version">新版本 %1$s</string>
     <string name="updates_open_settings">前往設定</string>
-    <string name="updates_close">關閉</string>
     <string name="updates_error_check">暫時無法檢查更新。</string>
     <string name="updates_error_download">下載未完成。</string>
     <string name="updates_error_integrity">無法驗證安裝包。</string>
@@ -125,7 +122,6 @@
     <string name="updates_unavailable">暫未找到適用的更新。</string>
     <string name="updates_android_unsupported">需較新版本的 Android。更新系統後再檢查。</string>
     <string name="settings_account">帳戶</string>
-    <string name="settings_saving">正在儲存…</string>
     <string name="settings_sign_out_title">登出？</string>
     <string name="settings_sign_out_body">在這部裝置上繼續使用 Okou 時需要重新登入。草稿會保留在目前的帳戶下。</string>
     <string name="updates_waiting_to_install">等待安裝</string>
@@ -141,8 +137,6 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">繼續傳送會從這次草稿移除以下 %1$d 個附件：</item>
     </plurals>
-    <string name="push_channel_chat_runs_name">對話更新</string>
-    <string name="push_channel_chat_runs_description">已完成與失敗的智能體回覆</string>
     <string name="conversation_action_unavailable_title">操作不可用</string>
     <string name="conversation_action_unavailable_description">這個操作不屬於當前對話，或者已經失效。</string>
     <string name="chat_remote_access">遠端裝置存取</string>
@@ -158,7 +152,7 @@
     <string name="conversation_action_checking">正在檢查請求…</string>
     <string name="conversation_action_check_failed">無法檢查此請求。</string>
     <string name="chat_remote_approving">正在授權…</string>
-    <string name="chat_remote_approval_failed">無法連線至 Okou。</string>
+    <string name="chat_remote_approval_failed">無法允許存取。</string>
     <string name="chat_remote_allowed">已授權存取</string>
     <string name="conversation_action_access_sending_followup">已授權存取。正在傳送後續訊息…</string>
     <string name="conversation_action_access_followup_failed">已授權存取。無法傳送後續訊息。</string>
@@ -166,7 +160,6 @@
     <string name="chat_followup_rejected">後續訊息已遭拒絕</string>
     <string name="chat_followup_revoked">後續訊息已撤回</string>
     <string name="conversation_action_cancelled">已取消請求</string>
-    <string name="access_expired">存取權限已過期</string>
     <string name="conversation_browser_session_title">雲端瀏覽器</string>
     <string name="conversation_browser_session_live">執行中</string>
     <string name="conversation_browser_session_stopped">已停止</string>
@@ -184,6 +177,8 @@
     <string name="banking_connect_start_failed">無法開始銀行連接。請重試。</string>
     <string name="banking_revoke_failed">無法撤銷銀行存取權限。請重試。</string>
     <string name="banking_read_failed">無法載入銀行存取權限。</string>
+    <string name="banking_connecting">正在開始銀行連接…</string>
+    <string name="banking_revoking">正在撤銷銀行存取權限…</string>
     <string name="banking_pending">正在等待銀行連接…</string>
     <string name="banking_connect_failed">銀行連接失敗。請重新連接以繼續。</string>
     <string name="banking_repair_needed">銀行連接需要修復。</string>
@@ -221,7 +216,6 @@
     <string name="browser_input_preflight_failed">無法檢查網站。請重試。</string>
     <string name="browser_input_files_failed">無法使用這些檔案。請檢查檔案限制或重新選擇。</string>
     <string name="browser_input_fields_changed">網站上的部分欄位已變更。請核對填寫的內容，再套用輸入。</string>
-    <string name="browser_input_required_label">%1$s（必填）</string>
     <string name="browser_input_field_invalid">請輸入符合網站要求的值。</string>
     <string name="browser_input_show_password">顯示密碼</string>
     <string name="browser_input_hide_password">隱藏密碼</string>

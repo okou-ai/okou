@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -231,6 +232,9 @@ internal fun rememberLocalPreviewExport(
     val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     var sharingKey by remember { mutableStateOf<String?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
+    LaunchedEffect(feedbackKey) {
+        if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
+    }
 
     val currentActionFailures by rememberUpdatedState(actionFailures)
     val currentCopyResult by rememberUpdatedState(copyResultState)
@@ -240,7 +244,7 @@ internal fun rememberLocalPreviewExport(
 
     fun reportFailure(@StringRes message: Int) {
         currentCopyResult.value = null
-        if (saveResult?.second == ArtifactSaveResult.Saved) saveResult = null
+        if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
         currentActionFailures.add(FeedbackReceipt(message))
     }
 
@@ -252,6 +256,7 @@ internal fun rememberLocalPreviewExport(
             onWriteStarted = { saveResult = null },
             onOutcome = { key, outcome ->
                 if (currentShouldPublishSaveResult(key, outcome)) {
+                    if (outcome.toSaveFailureMessageRes() != null) currentCopyResult.value = null
                     saveResult = key to outcome
                 }
             },
@@ -265,7 +270,7 @@ internal fun rememberLocalPreviewExport(
         failure = actionFailures.firstOrNull(),
         dismissFailure = { actionFailures.remove(it) },
         saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
-        dismissSaved = { consumed -> if (saveResult === consumed) saveResult = null },
+        dismissSaveResult = { consumed -> if (saveResult === consumed) saveResult = null },
         copyResult = copyResultState.value,
         dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
     )

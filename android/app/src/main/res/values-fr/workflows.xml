@@ -14,9 +14,6 @@
     <string name="workflow_creation_prompt">Aidez-moi à créer un workflow privé. Utilisez la compétence workflow-setup. Demandez-moi quelle tâche je veux répéter et présentez-moi les instructions pour validation avant de les enregistrer. Créez une automatisation uniquement si je vous le demande.</string>
     <string name="workflow_daily">Tous les jours</string>
     <string name="workflow_daily_schedule">Tous les jours à %1$s</string>
-    <string name="workflow_discard">Ignorer</string>
-    <string name="workflow_discard_title">Ignorer les modifications non enregistrées\u202F?</string>
-    <string name="workflow_discard_detail">Les modifications non enregistrées de « %1$s » sur cet appareil seront ignorées.</string>
     <string name="workflow_draft_unavailable">Impossible d’ouvrir le brouillon du nouveau chat. Votre brouillon actuel est conservé.</string>
     <string name="workflow_edit">Modifier</string>
     <string name="workflow_edit_automation">Modifier l’automatisation</string>

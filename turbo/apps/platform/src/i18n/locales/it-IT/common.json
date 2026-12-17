@@ -1348,7 +1348,8 @@
       "homeCard": {
         "completeDescription": "Okou porterà qui la prossima cosa quando ci sarà qualcosa che merita il tuo tempo.",
         "completeTitle": "Tutto fatto",
-        "feedback": "Azioni del suggerimento"
+        "feedback": "Azioni del suggerimento",
+        "reflection": "Scopri come ti vede Okou"
       },
       "label": "Suggerimenti",
       "later": "Più tardi",
@@ -5240,7 +5241,6 @@
     "alwaysAllowed": "Sempre consentito",
     "approval": "Accesso a un dispositivo remoto",
     "approvalReason": "Motivo dell’accesso",
-    "approvalReasonFull": "Testo completo",
     "approvalTitle": "Consentire l’accesso a {{device}}?",
     "approved": "Accesso al dispositivo concesso",
     "ask": "Chiedi ogni volta",
@@ -5260,12 +5260,9 @@
     "devicePermissions": "Autorizzazioni del dispositivo",
     "empty": "Nessun dispositivo remoto.",
     "extendAccess": "Estendi accesso",
-    "fair": "Discreto",
-    "fast": "Buono",
     "find": "Cerca dispositivi",
     "ios": "iOS",
     "lastSeen": "Ultimo accesso {{time}}",
-    "latencyHelp": "Tempo di andata e ritorno tra questo computer e il servizio di messaggistica di Okou. Più è basso, meglio è.",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Impossibile caricare i dispositivi remoti.",
@@ -5304,7 +5301,6 @@
     "shareDevice": "Condividi computer",
     "sharedWithMe": "Condiviso con me",
     "sharingHelp": "I membri possono visualizzare e controllare il desktop. I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo computer. Solo tu gestisci la condivisione. I membri possono aprire una shell locale e vedere, controllare o chiudere i terminali esistenti. La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
-    "slow": "Latenza alta",
     "specificMembers": "Membri specifici",
     "stopAndAsk": "Interrompi e chiedi la prossima volta",
     "stopForwarding": "Revoca il permesso di inoltro",
@@ -6061,13 +6057,14 @@
         "computerDays": "{{days}} giorni",
         "computerDescription": "Si applica a tutti i computer, compresi quelli condivisi. Ridurre il limite accorcia anche gli accessi in corso.",
         "computerLimit": "Durata massima dell’accesso ai computer",
+        "computerUpgradeDescription": "Imposta la durata massima di accesso a tutti i computer, inclusi quelli condivisi.",
         "description": "Dopo 10 minuti, i membri devono verificare di nuovo la propria identità prima di concedere accesso o aprire un terminale o un desktop remoto.",
         "limitFailed": "Impossibile salvare il limite di accesso.",
         "noLimit": "Nessun limite",
         "sectionTitle": "Sicurezza",
         "title": "Verifica per le operazioni sensibili",
         "upgrade": "Passa a Team",
-        "upgradeDescription": "Passa a Team per richiedere la verifica dell’identità per le operazioni sensibili."
+        "upgradeDescription": "Chiedi ai membri di verificare la propria identità prima di concedere accesso o aprire un terminale o un desktop remoto."
       },
       "toasts": {
         "deleted": "Area di lavoro eliminata",

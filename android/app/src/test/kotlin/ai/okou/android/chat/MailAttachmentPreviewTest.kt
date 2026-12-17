@@ -314,7 +314,10 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 5_000)
 
             compose.onNodeWithText("metrics.csv").performScrollTo().performClick()
-            compose.waitUntilExactlyOneExists(hasText("name,score\nokou,100"), 5_000)
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_csv_table"), 5_000)
+            compose.onNodeWithText("name").assertIsDisplayed()
+            compose.onNodeWithText("okou").assertIsDisplayed()
+            compose.onNodeWithText("100").assertIsDisplayed()
             compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             compose.onNode(viewerToolbarBack).performClick()
             compose.waitUntilDoesNotExist(hasTestTag("artifact_image_toolbar"), 5_000)

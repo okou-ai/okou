@@ -51,7 +51,6 @@ pub struct NodeState {
 
 pub struct NodeContext {
     pub kind: NodeKind,
-    pub(super) activity: Arc<tokio::sync::RwLock<()>>,
     worker: RwLock<Option<Arc<super::worker::Worker>>>,
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
@@ -96,7 +95,6 @@ impl NodeContext {
         let shutdown = CancellationToken::new();
         Arc::new(Self {
             kind: options.kind,
-            activity: Default::default(),
             worker: RwLock::default(),
             desktop_version: options.desktop_version,
             keys: options.keys,
@@ -150,13 +148,6 @@ impl NodeContext {
         self.state().node_id
     }
 
-    // Exclude new wakes between observing idle and stopping the service.
-    pub(crate) fn reserve_restart(&self) -> Option<tokio::sync::RwLockWriteGuard<'_, ()>> {
-        let guard = self.activity.try_write().ok()?;
-        (!self.has_active_sessions() && self.terminals.is_empty() && super::exec_job::idle())
-            .then_some(guard)
-    }
-
     pub fn set_worker(&self, worker: Option<Arc<super::worker::Worker>>) {
         *self.worker.write().unwrap_or_else(|e| e.into_inner()) = worker;
     }
@@ -188,7 +179,7 @@ impl NodeContext {
         }
     }
 
-    /// Why a cancelled session token ended: node shutdown or Ably `accessRevoked`.
+    /// Why a cancelled session token ended: node shutdown or rendezvous `accessRevoked`.
     pub fn cancel_reason(&self) -> &'static str {
         if self.shutdown.is_cancelled() {
             "shutdown"

@@ -1332,7 +1332,8 @@
       "homeCard": {
         "completeDescription": "有值得你花时间的事时，Okou 会把下一件带到这里。",
         "completeTitle": "全部处理完了",
-        "feedback": "建议操作"
+        "feedback": "建议操作",
+        "reflection": "看看 Okou 眼中的你"
       },
       "label": "建议",
       "later": "晚点再看",
@@ -5149,7 +5150,6 @@
     "alwaysAllowed": "始终允许",
     "approval": "远程设备访问",
     "approvalReason": "访问原因",
-    "approvalReasonFull": "全文",
     "approvalTitle": "允许访问 {{device}} 吗？",
     "approved": "已授权",
     "ask": "每次先问我",
@@ -5169,12 +5169,9 @@
     "devicePermissions": "设备权限",
     "empty": "暂无远程设备。",
     "extendAccess": "延长授权",
-    "fair": "一般",
-    "fast": "流畅",
     "find": "搜索设备",
     "ios": "iOS",
     "lastSeen": "上次在线 {{time}}",
-    "latencyHelp": "这台电脑与 Okou 消息服务之间的往返时间，数值越小越快。",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "无法加载远程设备。",
@@ -5213,7 +5210,6 @@
     "shareDevice": "分享电脑",
     "sharedWithMe": "分享给我的",
     "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
-    "slow": "延迟高",
     "specificMembers": "指定成员",
     "stopAndAsk": "停止访问，以后每次先问我",
     "stopForwarding": "撤销端口转发权限",
@@ -5965,13 +5961,14 @@
         "computerDays": "{{days}} 天",
         "computerDescription": "适用于工作区内的所有电脑，包括共享电脑。缩短上限后，现有授权的剩余时间也会受限。",
         "computerLimit": "电脑最长授权时间",
+        "computerUpgradeDescription": "统一设置工作区内所有电脑的授权时长上限，包括共享电脑。",
         "description": "授权、打开终端或远程桌面时，若距上次验证已满 10 分钟，成员需要重新验证身份。",
         "limitFailed": "无法保存电脑授权时间上限。",
         "noLimit": "不限制",
         "sectionTitle": "安全",
         "title": "敏感操作二次验证",
         "upgrade": "升级到 Team",
-        "upgradeDescription": "升级到 Team 后，可要求成员在执行敏感操作前再次验证身份。"
+        "upgradeDescription": "可要求成员在授权、打开终端或远程桌面前再次验证身份。"
       },
       "toasts": {
         "deleted": "工作区已删除",

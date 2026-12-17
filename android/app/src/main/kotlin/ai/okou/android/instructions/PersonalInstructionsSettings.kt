@@ -446,8 +446,8 @@ private fun InstructionsActions(
     actionsEnabled: Boolean,
 ) {
     val saving = state.phase == InstructionsPhase.Saving
-    val saveLabel = stringResource(R.string.instructions_save)
-    val savingLabel = stringResource(R.string.settings_saving)
+    val saveLabel = stringResource(UiR.string.instructions_save)
+    val savingLabel = stringResource(UiR.string.settings_saving)
     OkouFormActions(
         cancelLabel = stringResource(UiR.string.settings_cancel),
         confirmLabel = if (saving) savingLabel else saveLabel,

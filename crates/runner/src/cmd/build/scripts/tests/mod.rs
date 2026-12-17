@@ -615,6 +615,71 @@ fn template_installs_and_verifies_python_command() {
 }
 
 #[test]
+fn template_installs_and_verifies_pinned_yq_for_each_guest_architecture() {
+    let yq_version = shell_quoted_var(TEMPLATE_BUILD_SCRIPT, "YQ_VERSION")
+        .expect("build-template.sh should declare YQ_VERSION");
+    assert!(
+        is_numeric_semver(yq_version),
+        "build-template.sh should pin YQ_VERSION to an exact numeric semver so template \
+             cache inputs are deterministic"
+    );
+    assert!(
+        !template_build_installs_apt_package("yq"),
+        "build-template.sh must not install Ubuntu's incompatible kislyuk/yq APT package"
+    );
+    assert!(
+        TEMPLATE_BUILD_SCRIPT.contains("asset=yq_linux_amd64")
+            && TEMPLATE_BUILD_SCRIPT.contains("asset=yq_linux_arm64"),
+        "build-template.sh should map amd64 and arm64 guest architectures to mikefarah/yq release assets"
+    );
+    assert!(
+        TEMPLATE_BUILD_SCRIPT.contains(
+            r#"https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/${asset}"#
+        ),
+        "build-template.sh should download the pinned official mikefarah/yq release binary"
+    );
+    assert!(
+        TEMPLATE_BUILD_SCRIPT.contains(r#"echo "$digest  $work_dir/yq" | sha256sum -c -"#),
+        "build-template.sh should verify the pinned SHA-256 digest before installing yq"
+    );
+    assert!(
+        TEMPLATE_BUILD_SCRIPT.contains(r#"install -m 0755 "$work_dir/yq" /usr/local/bin/yq"#),
+        "build-template.sh should install yq into /usr/local/bin/yq"
+    );
+    assert!(
+        TEMPLATE_BUILD_SCRIPT.contains(
+            r#"test "$(/usr/local/bin/yq --version)" = "yq (https://github.com/mikefarah/yq/) version v${YQ_VERSION}""#
+        ),
+        "build-template.sh should execute the installed yq binary and verify its exact version"
+    );
+    assert!(
+        VERIFY_SCRIPT.contains(r#"check_required_executable "/usr/local/bin/yq" "yq""#),
+        "verify-rootfs.sh should verify yq is present in sandbox images"
+    );
+}
+
+#[test]
+fn template_installs_and_verifies_sqlite3_and_xmllint() {
+    for package in ["sqlite3", "libxml2-utils"] {
+        assert!(
+            template_build_installs_apt_package(package),
+            "build-template.sh should install {package} into sandbox templates"
+        );
+    }
+
+    for (path, name) in [
+        ("/usr/bin/sqlite3", "sqlite3"),
+        ("/usr/bin/xmllint", "xmllint"),
+    ] {
+        let check = format!(r#"check_required_executable "{path}" "{name}""#);
+        assert!(
+            VERIFY_SCRIPT.contains(&check),
+            "verify-rootfs.sh should verify {name} is present in sandbox images"
+        );
+    }
+}
+
+#[test]
 fn template_installs_and_verifies_presentation_renderers() {
     for package in ["libreoffice-impress", "poppler-utils"] {
         assert!(

@@ -1,3 +1,4 @@
+import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed } from "ccstate";
 import { accept } from "../lib/accept.ts";
@@ -20,25 +21,6 @@ export const computerReleases$ = computed(async (get) => {
   );
   return result.body;
 });
-
-export function hasComputerUpdate(
-  version: string,
-  latest: string | null | undefined,
-) {
-  const stable = /^\d+\.\d+\.\d+$/u;
-  if (!latest || !stable.test(version) || !stable.test(latest)) {
-    return false;
-  }
-  const installed = version.split(".").map(Number);
-  const available = latest.split(".").map(Number);
-  for (const [index, part] of installed.entries()) {
-    const next = available[index];
-    if (next !== undefined && next !== part) {
-      return next > part;
-    }
-  }
-  return false;
-}
 
 export const updateComputer$ = command(
   async (

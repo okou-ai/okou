@@ -63,6 +63,7 @@ export function orgPlanEntitlementValues(
     planRank: limits.planRank,
     computerLimit: limits.computerLimit,
     reverificationAllowed: limits.reverificationAllowed,
+    computerAccessLimitAllowed: limits.computerAccessLimitAllowed,
     source: args.source,
     status: args.status ?? "active",
     baseConcurrencyLimit: limits.baseConcurrencyLimit,
@@ -160,6 +161,7 @@ const DEFAULT_ENTITLEMENT_VALUE_COLUMNS = sql`
   plan_key, plan_rank, source, status, base_concurrency_limit,
   can_buy_concurrency, can_buy_credits, show_usage_pack, auto_recharge_allowed,
   restricted_built_in_models, workflow_webhook_trigger_allowed, computer_limit, reverification_allowed,
+  computer_access_limit_allowed,
   audio_lifetime_limit, audio_daily_rate_limit, audio_daily_duration_seconds,
   stripe_subscription_id, stripe_price_id, current_period_start,
   current_period_end, cancel_at, expires_at, source_metadata, updated_at
@@ -178,6 +180,7 @@ function defaultOrgPlanEntitlementValueRows(orgId: string): SQL[] {
       ${values.restrictedBuiltInModels}::boolean,
       ${values.workflowWebhookTriggerAllowed}::boolean,
       ${values.computerLimit}::integer, ${values.reverificationAllowed}::boolean,
+      ${values.computerAccessLimitAllowed}::boolean,
       ${values.audioLifetimeLimit}::integer, ${values.audioDailyRateLimit}::integer,
       ${values.audioDailyDurationSeconds}::integer, ${values.stripeSubscriptionId},
       ${values.stripePriceId},

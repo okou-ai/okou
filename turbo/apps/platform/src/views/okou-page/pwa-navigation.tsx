@@ -9,6 +9,7 @@ import {
   Plug,
   User,
 } from "lucide-react";
+import { EmbeddedGuide } from "./embedded-guide.tsx";
 import { cn } from "@okouai/ui";
 import { activeRoute$ } from "../../signals/active-route.ts";
 import { isChatRoute } from "../../signals/okou-page/nav.ts";
@@ -168,10 +169,7 @@ export function PwaBottomNavigation() {
       aria-label={t(($) => {
         return $.appShell.pwaNavigation.navigation;
       })}
-      className={cn(
-        computers ? "grid-cols-5" : "grid-cols-4",
-        "grid shrink-0 gap-1 border-t border-border/50 bg-background px-2 pt-1 pb-safe [view-transition-name:pwa-tab-bar] [[data-keyboard-open=true]_&]:hidden",
-      )}
+      className="grid grid-flow-col auto-cols-fr shrink-0 gap-1 border-t border-border/50 bg-background px-2 pt-1 pb-safe [view-transition-name:pwa-tab-bar] [[data-keyboard-open=true]_&]:hidden"
     >
       {tabs.map(({ pathname, label, Icon, filledPath, active, unread }) => {
         return (
@@ -204,6 +202,7 @@ export function PwaBottomNavigation() {
           </Link>
         );
       })}
+      <EmbeddedGuide />
     </nav>
   );
 }

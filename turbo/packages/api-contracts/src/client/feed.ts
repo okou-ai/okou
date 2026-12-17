@@ -5,6 +5,18 @@ import type { feedContract as OriginalFeedContract } from "../contracts/feed";
 import type { ClientDescriptor } from "./types";
 
 export const feedContract: ClientDescriptor<typeof OriginalFeedContract> = {
+  reflection: {
+    method: "GET",
+    path: "/api/feed/reflection",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+      409: true,
+    },
+  },
   sources: {
     method: "GET",
     path: "/api/feed/sources",

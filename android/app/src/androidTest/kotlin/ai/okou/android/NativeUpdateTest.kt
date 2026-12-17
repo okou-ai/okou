@@ -113,7 +113,7 @@ class NativeUpdateTest {
             find(text(R.string.updates_preparing))
             instrumentation.setInTouchMode(false)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_TAB))
-            device.awaitKeyboardFocus(text(R.string.updates_close))
+            device.awaitKeyboardFocus(text(UiR.string.updates_close))
 
             // Exercise the paused, still visible window without another Activity covering it.
             activity.onActivity {
@@ -128,7 +128,7 @@ class NativeUpdateTest {
                 )
             }
             assertNoWaitAction(find(waiting))
-            device.awaitKeyboardFocus(text(R.string.updates_close))
+            device.awaitKeyboardFocus(text(UiR.string.updates_close))
             captureUpdate(device, "details-waiting-to-install")
             assertTrue(device.pressDPadCenter())
             val toolbar =
@@ -521,7 +521,8 @@ class NativeUpdateTest {
                     .descStartsWith(app.getString(R.string.auth_switch_workspace))
             val filterAction = By.pkg(app.packageName).desc(app.getString(R.string.chat_filter))
             val settingsAction = By.pkg(app.packageName).desc(app.getString(R.string.settings))
-            val moreAction = By.pkg(app.packageName).desc(app.getString(R.string.chat_more_actions))
+            val moreAction =
+                By.pkg(app.packageName).desc(app.getString(UiR.string.chat_more_actions))
             assertGap(8, searchBounds.left - button(avatar).visibleBounds.right)
             assertGap(8, button(filterAction).visibleBounds.left - searchBounds.right)
             assertGap(
@@ -534,7 +535,7 @@ class NativeUpdateTest {
             val updateTarget = app.getString(R.string.updates_version, "99.0.0")
             val installedVersion =
                 app.getString(R.string.updates_installed, app.installedVersion.name)
-            val close = By.pkg(app.packageName).text(app.getString(R.string.updates_close))
+            val close = By.pkg(app.packageName).text(app.getString(UiR.string.updates_close))
             fun detailsBounds() =
                 checkNotNull(text(installedVersion)).visibleBounds to button(close).visibleBounds
             fun closeDetails() {
@@ -701,7 +702,7 @@ class NativeUpdateTest {
             captureState("details-compatible-check-failed")
             instrumentation.runOnMainSync { owner.check() }
             assertTrue(device.wait(Until.gone(checkError), 10_000))
-            click(R.string.updates_close)
+            click(UiR.string.updates_close)
             assertTrue(device.wait(Until.gone(close), 10_000))
 
             val updateAction = app.getString(R.string.updates_download)
@@ -774,7 +775,7 @@ class NativeUpdateTest {
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             awaitMenuFocus(filter)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
-            val moreLabel = app.getString(R.string.chat_more_actions)
+            val moreLabel = app.getString(UiR.string.chat_more_actions)
             device.awaitKeyboardFocus(By.pkg(app.packageName).desc(moreLabel))
             assertTrue(device.wait(Until.gone(By.pkg(app.packageName).text(filter)), 10_000))
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_DPAD_LEFT))
@@ -820,7 +821,7 @@ class NativeUpdateTest {
             val progressLabel = app.getString(R.string.updates_downloading, percent)
             assertNotNull(text(progressLabel))
             captureState("details-progress")
-            click(R.string.updates_close)
+            click(UiR.string.updates_close)
             assertTrue(owner.state.value.transfer is UpdateTransfer.Downloading)
 
             val progress = button(By.pkg(app.packageName).desc(progressLabel))
@@ -830,7 +831,7 @@ class NativeUpdateTest {
             captureState("toolbar-progress")
             progress.click()
             assertNotNull(text(updateTarget))
-            click(R.string.updates_close)
+            click(UiR.string.updates_close)
 
             openOverflow()
             click(R.string.settings)
@@ -942,7 +943,7 @@ class NativeUpdateTest {
             }
             click(R.string.updates_retry_download)
             assertNotNull(text(progressLabel))
-            click(R.string.updates_close)
+            click(UiR.string.updates_close)
 
             button(search).click()
             val searchQuery = "fixture query"

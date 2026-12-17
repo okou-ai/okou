@@ -1336,7 +1336,8 @@
       "homeCard": {
         "completeDescription": "Okou bringt das Nächste hierher, sobald etwas deine Zeit wert ist.",
         "completeTitle": "Alles erledigt",
-        "feedback": "Vorschlagsaktionen"
+        "feedback": "Vorschlagsaktionen",
+        "reflection": "So sieht dich Okou"
       },
       "label": "Vorschläge",
       "later": "Später",
@@ -5180,7 +5181,6 @@
     "alwaysAllowed": "Immer erlaubt",
     "approval": "Zugriff auf ein Remote-Gerät",
     "approvalReason": "Grund für den Zugriff",
-    "approvalReasonFull": "Volltext",
     "approvalTitle": "Zugriff auf {{device}} erlauben?",
     "approved": "Gerätezugriff gewährt",
     "ask": "Jedes Mal fragen",
@@ -5200,12 +5200,9 @@
     "devicePermissions": "Geräteberechtigungen",
     "empty": "Noch keine Remote-Geräte.",
     "extendAccess": "Zugriff verlängern",
-    "fair": "Mittel",
-    "fast": "Gut",
     "find": "Geräte suchen",
     "ios": "iOS",
     "lastSeen": "Zuletzt gesehen {{time}}",
-    "latencyHelp": "Hin- und Rückweg zwischen diesem Computer und dem Nachrichtendienst von Okou. Je kürzer, desto besser.",
     "latencyMs": "{{ms}} ms",
     "linux": "Linux",
     "loadFailed": "Remote-Geräte konnten nicht geladen werden.",
@@ -5244,7 +5241,6 @@
     "shareDevice": "Computer teilen",
     "sharedWithMe": "Mit mir geteilt",
     "sharingHelp": "Mitglieder können den Desktop sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
-    "slow": "Hohe Latenz",
     "specificMembers": "Bestimmte Mitglieder",
     "stopAndAsk": "Beenden und nächstes Mal fragen",
     "stopForwarding": "Portweiterleitung widerrufen",
@@ -5997,13 +5993,14 @@
         "computerDays": "{{days}} Tage",
         "computerDescription": "Gilt für alle Computer, auch für gemeinsam genutzte. Eine kürzere Frist begrenzt auch bestehende Zugriffe.",
         "computerLimit": "Maximale Zugriffsdauer für Computer",
+        "computerUpgradeDescription": "Lege fest, wie lange Mitglieder Zugriff auf Computer gewähren können. Das gilt auch für gemeinsam genutzte Computer.",
         "description": "Nach 10 Minuten müssen Mitglieder ihre Identität erneut bestätigen, bevor sie Zugriff gewähren oder ein Terminal oder einen Remotedesktop öffnen.",
         "limitFailed": "Die Zugriffsdauer konnte nicht gespeichert werden.",
         "noLimit": "Unbegrenzt",
         "sectionTitle": "Sicherheit",
         "title": "Identität bei sensiblen Aktionen prüfen",
         "upgrade": "Auf Team upgraden",
-        "upgradeDescription": "Mit Team können Sie die Identitätsprüfung für sensible Aktionen verpflichtend machen."
+        "upgradeDescription": "Mitglieder müssen ihre Identität erneut bestätigen, bevor sie Zugriff gewähren oder ein Terminal oder einen Remotedesktop öffnen."
       },
       "toasts": {
         "deleted": "Arbeitsbereich gelöscht",

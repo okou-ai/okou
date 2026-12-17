@@ -269,21 +269,32 @@ private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedS
                         index++
                         null
                     }
-                    char == '"' || char == '\'' || char == '`' && grammar.backticks -> {
+                    char == '"' ||
+                        (char == '\'' && grammar != CodeGrammar.Json) ||
+                        char == '`' && grammar.backticks -> {
                         val triple =
                             grammar.tripleQuotes &&
                                 next == char &&
                                 text.getOrNull(index + 2) == char
                         index = text.quotedCodeEnd(index, char, triple)
-                        string
+                        if (grammar == CodeGrammar.Json && text.afterSpaces(index) == ':') {
+                            keyword
+                        } else {
+                            string
+                        }
                     }
-                    char.isDigit() || (grammar == CodeGrammar.Css && char == '#') -> {
+                    (grammar == CodeGrammar.Json && char == '-' && next?.isDigit() == true) ||
+                        char.isDigit() ||
+                        (grammar == CodeGrammar.Css && char == '#') -> {
                         index++
                         while (
                             index < text.length &&
                                 (text[index].isLetterOrDigit() ||
                                     text[index] == '_' ||
-                                    text[index] == '.')
+                                    text[index] == '.' ||
+                                    (grammar == CodeGrammar.Json &&
+                                        (text[index] == '-' || text[index] == '+') &&
+                                        (text[index - 1] == 'e' || text[index - 1] == 'E')))
                         ) index++
                         number
                     }

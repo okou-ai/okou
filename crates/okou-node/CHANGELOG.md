@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.27.1](https://github.com/okou-ai/okou/compare/okou-node-v1.27.0...okou-node-v1.27.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+## [1.27.0](https://github.com/okou-ai/okou/compare/okou-node-v1.26.0...okou-node-v1.27.0) (2026-12-16)
+
+
+### Features
+
+* **remote:** update owned computers on request and automate only required upgrades ([#57155](https://github.com/okou-ai/okou/issues/57155)) ([ad3d776](https://github.com/okou-ai/okou/commit/ad3d77677f84009d8ddf94e8c3394b03875dc924))
+
 ## [1.26.0](https://github.com/okou-ai/okou/compare/okou-node-v1.25.0...okou-node-v1.26.0) (2026-12-16)
 
 

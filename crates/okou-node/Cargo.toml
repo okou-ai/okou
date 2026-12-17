@@ -1,6 +1,6 @@
 [package]
 name = "okou-node"
-version = "1.26.0"
+version = "1.27.1"
 edition.workspace = true
 
 [[bin]]
@@ -11,7 +11,6 @@ path = "src/main.rs"
 nix = { workspace = true, features = ["term", "fs", "user"] }
 vt100.workspace = true
 sysinfo = { workspace = true }
-ably-subscriber = { workspace = true }
 aws-lc-rs = { workspace = true, features = ["aws-lc-sys"] }
 base64 = { workspace = true, features = ["alloc"] }
 bytes = { workspace = true, features = ["std"] }

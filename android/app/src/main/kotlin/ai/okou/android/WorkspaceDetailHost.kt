@@ -19,7 +19,10 @@ internal fun workspaceDetailContent(
         enabled = animate,
         contentKey = WorkspaceDetailRoute::key,
         onBack = onBack,
-        pauseOnDrag = backStack.last().page is WorkspaceDetailPage.InlineArtifact,
+        pauseOnDrag =
+            backStack.last().page.let {
+                it is WorkspaceDetailPage.InlineArtifact || it is WorkspaceDetailPage.DraftPreview
+            },
         transition = ::workspaceDetailTransition,
     ) { entry ->
         Column(

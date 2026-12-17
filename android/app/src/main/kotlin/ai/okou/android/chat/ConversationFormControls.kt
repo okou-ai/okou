@@ -3,7 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedSelectionField
-import ai.okou.android.SettingsTrigger
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.keyboardReadingScroll
@@ -123,10 +123,15 @@ internal fun ConversationFormSelect(
     items: @Composable (close: () -> Unit) -> List<WorkspaceMenuItem>,
 ) {
     Box {
-        SettingsTrigger(
+        SettingsMenuTrigger(
             enabled = enabled,
-            content = { close ->
-                WorkspaceMenu(items = items(close), close = close, showSelectedOnOpen = true)
+            menu = { expanded, close ->
+                WorkspaceMenu(
+                    expanded = expanded,
+                    items = if (expanded) items(close) else emptyList(),
+                    close = close,
+                    showSelectedOnOpen = true,
+                )
             },
         ) { trigger, open ->
             OkouOutlinedSelectionField(

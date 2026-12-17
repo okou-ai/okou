@@ -1,6 +1,7 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
@@ -29,7 +30,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -1019,6 +1024,127 @@ internal class ArtifactPdfViewerTest {
             BundleCompat.getSparseParcelableArray(it, "android:views", Parcelable::class.java)
         }
         assertNull(views?.get(pdfView.id))
+    }
+
+    @Test
+    fun externalLinkErrorRoutesThroughChromeOnFeedbackWhenProvided() {
+        val pdfFile = temporary.newFile("links-callback.pdf").apply { writeText("%PDF-links") }
+        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
+        val opener = PdfDocumentOpener { _, _, _ -> handle.document }
+        val notices = mutableListOf<CopyFeedbackNotice>()
+        val launcher = PdfExternalLinkLauncher { _, _ -> false }
+
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalPdfDocumentOpener provides opener,
+                LocalPdfExternalLinkLauncher provides launcher,
+            ) {
+                OkouTheme {
+                    PdfViewerPage(
+                        source = ViewerMediaSource.Local(LocalFileState.Ready(pdfFile)),
+                        description = "Callback Links PDF",
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                        chrome = ViewerPageChrome(onFeedback = { notices.add(it) }),
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+        val pdfView =
+            checkNotNull(compose.runOnIdle { findPdfView(compose.activity.window.decorView) })
+        val listener = checkNotNull(compose.runOnIdle { readLinkClickListener(pdfView) })
+
+        assertTrue(
+            compose.runOnIdle {
+                listener.onLinkClicked(
+                    androidx.pdf.content.ExternalLink(Uri.parse("javascript:alert(1)")),
+                )
+            },
+        )
+        compose.waitForIdle()
+        assertEquals(1, notices.size)
+        assertTrue(notices.last().isError)
+        assertEquals("Couldn’t open this link.", compose.activity.getString(notices.last().message))
+        compose.onNodeWithText("Open link?").assertDoesNotExist()
+
+        assertTrue(
+            compose.runOnIdle {
+                listener.onLinkClicked(
+                    androidx.pdf.content.ExternalLink(Uri.parse("mailto:support@example.com")),
+                )
+            },
+        )
+        compose.waitUntilExactlyOneExists(hasText("support@example.com"), 5_000)
+        compose.onNodeWithText("Open").performClick()
+        compose.waitForIdle()
+        assertEquals(2, notices.size)
+        assertTrue(notices.last().isError)
+        assertEquals(
+            "Couldn’t open an email app.",
+            compose.activity.getString(notices.last().message),
+        )
+    }
+
+    @Test
+    fun missingProblemShowsSourceUnavailableAndLockedCardAnnouncesPolitely() {
+        val item = ArtifactItem("pdf-missing", "Missing.pdf", ArtifactKind.Pdf, null)
+        val lockedFile = temporary.newFile("locked-polite.pdf").apply { writeText("%PDF-locked") }
+        val opener = PdfDocumentOpener { _, _, _ -> throw PdfPasswordException("Locked") }
+        val sourceState =
+            mutableStateOf<ViewerMediaSource>(
+                ViewerMediaSource.Artifact(
+                    ArtifactPreviewState(
+                        id = item.id,
+                        item = item,
+                        problem = ArtifactProblem.Missing,
+                    ),
+                    model = null,
+                ),
+            )
+        val interactiveState = mutableStateOf(true)
+
+        attachRobolectricDisplay(compose.activity)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactiveState.value,
+                LocalPdfDocumentOpener provides opener,
+                LocalPdfPasswordUnlockSupported provides true,
+            ) {
+                OkouTheme {
+                    PdfViewerPage(
+                        source = sourceState.value,
+                        description = item.title,
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                    )
+                }
+            }
+        }
+
+        compose.waitUntilExactlyOneExists(hasText("Source unavailable"), 5_000)
+        compose.onNodeWithText("Retry").assertDoesNotExist()
+
+        compose.runOnIdle {
+            sourceState.value = ViewerMediaSource.Local(LocalFileState.Ready(lockedFile))
+        }
+        compose.waitUntilExactlyOneExists(hasText("Password required"), 5_000)
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitUntilExactlyOneExists(hasText("This PDF is password-protected"), 5_000)
+        compose
+            .onNodeWithText("This PDF is password-protected")
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+            )
+
+        compose.runOnIdle { interactiveState.value = false }
+        compose.waitForIdle()
+        compose
+            .onNodeWithText("This PDF is password-protected")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
 
     private fun findPdfView(view: View): PdfView? {

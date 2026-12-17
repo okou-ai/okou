@@ -1169,4 +1169,126 @@ class BankingActionCardTest : BankingActionCardFixture() {
             }
         }
     }
+
+    @Test
+    fun settledSummarySheetUsesCloseUntilEditingRestoresCancel() {
+        BankingApiFixture().use { api ->
+            api.status = bankingStatusFixture(granted = true)
+            val store = ViewModelStore()
+            val inSheet = hasAnyAncestor(isDialog())
+            try {
+                render(api, store)
+                compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                compose.onNodeWithText("Continue").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 5_000)
+                compose.onNodeWithText("Manage").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Change") and inSheet, 5_000)
+                compose.onNode(hasText("Close") and inSheet).assertIsDisplayed()
+                compose.onNode(hasText("Cancel") and inSheet).assertDoesNotExist()
+
+                compose.onNode(hasText("Change") and inSheet).performClick()
+                compose.onNode(hasText("Allow access") and inSheet).assertIsDisplayed()
+                compose.onNode(hasText("Cancel") and inSheet).assertIsDisplayed()
+                compose.onNode(hasText("Close") and inSheet).assertDoesNotExist()
+                compose.onNode(hasText("Cancel") and inSheet).performClick()
+                compose.waitUntil(5_000) {
+                    compose.onAllNodesWithText("Allow access").fetchSemanticsNodes().isEmpty()
+                }
+            } finally {
+                compose.runOnIdle { store.clear() }
+            }
+        }
+    }
+
+    @Test
+    fun connectAndRevokeShowProgressAndInlineContinueRetainsKeyboardFocus() {
+        val instrumentation =
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            BankingApiFixture().use { api ->
+                val connectEntered = CountDownLatch(1)
+                val releaseConnect = CountDownLatch(1)
+                api.status = bankingStatusFixture(connected = false)
+                api.beforeWrite = {
+                    connectEntered.countDown()
+                    assertTrue(releaseConnect.await(5, TimeUnit.SECONDS))
+                }
+                val store = ViewModelStore()
+                try {
+                    render(api, store)
+                    compose.waitUntilAtLeastOneExists(hasText("Connect bank"), 5_000)
+                    val connect = compose.onNodeWithText("Connect bank")
+                    connect.performSemanticsAction(SemanticsActions.RequestFocus) {
+                        assertTrue(it())
+                    }
+                    connect.assertIsFocused().performClick()
+                    assertTrue(connectEntered.await(5, TimeUnit.SECONDS))
+                    compose.waitUntilAtLeastOneExists(hasText("Starting bank connection…"), 5_000)
+                    connect.assertIsNotEnabled().assertIsFocused()
+                } finally {
+                    releaseConnect.countDown()
+                    compose.runOnIdle { store.clear() }
+                }
+            }
+
+            compose.activityRule.scenario.recreate()
+            BankingApiFixture().use { api ->
+                val revokeEntered = CountDownLatch(1)
+                val releaseRevoke = CountDownLatch(1)
+                api.status = bankingStatusFixture(granted = true)
+                api.beforeWrite = {
+                    revokeEntered.countDown()
+                    assertTrue(releaseRevoke.await(5, TimeUnit.SECONDS))
+                }
+                val store = ViewModelStore()
+                val inSheet = hasAnyAncestor(isDialog())
+                try {
+                    render(api, store)
+                    compose.waitUntilAtLeastOneExists(hasText("Manage"), 5_000)
+                    compose.onNodeWithText("Manage").performClick()
+                    compose.onNode(hasText("Revoke") and inSheet).performClick()
+                    compose.onAllNodesWithText("Revoke").onLast().performClick()
+                    assertTrue(revokeEntered.await(5, TimeUnit.SECONDS))
+                    compose.waitUntilAtLeastOneExists(
+                        hasText("Revoking banking access…") and inSheet,
+                        5_000,
+                    )
+                } finally {
+                    releaseRevoke.countDown()
+                    compose.runOnIdle { store.clear() }
+                }
+            }
+
+            compose.activityRule.scenario.recreate()
+            BankingApiFixture().use { api ->
+                val sendEntered = CountDownLatch(1)
+                val releaseSend = CountDownLatch(1)
+                api.status = bankingStatusFixture(granted = true)
+                api.composer.beforeSendReturn = {
+                    sendEntered.countDown()
+                    assertTrue(releaseSend.await(5, TimeUnit.SECONDS))
+                }
+                val store = ViewModelStore()
+                try {
+                    render(api, store)
+                    compose.waitUntilAtLeastOneExists(hasText("Continue"), 5_000)
+                    val continueButton = compose.onNodeWithText("Continue")
+                    continueButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                        assertTrue(it())
+                    }
+                    continueButton.assertIsFocused().performClick()
+                    assertTrue(sendEntered.await(5, TimeUnit.SECONDS))
+                    compose.waitUntilAtLeastOneExists(hasText("Sending…"), 5_000)
+                    compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+                } finally {
+                    releaseSend.countDown()
+                    compose.runOnIdle { store.clear() }
+                }
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
 }

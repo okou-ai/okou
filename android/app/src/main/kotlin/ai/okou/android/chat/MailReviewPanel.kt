@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsRow
@@ -41,7 +43,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.triStateToggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -118,7 +119,7 @@ internal fun MailBatchCapabilityPanel(model: MailDraftModel, id: String, dismiss
         onDismiss = dismiss,
         showBack = true,
     ) {
-        if (capability.failed) MailReviewNotice(R.string.chat_list_first_load_failed)
+        if (capability.failed) MailReviewNotice(R.string.mail_review_batch_read_failed)
         else
             ConversationActionSkeleton(
                 id,
@@ -348,7 +349,7 @@ internal fun MailReviewCard(
                     )
                 } else if (batchLink != null) {
                     Text(
-                        stringResource(R.string.chat_list_first_load_failed),
+                        stringResource(R.string.mail_review_batch_read_failed),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -504,6 +505,7 @@ internal fun MailReviewPanel(
     val members = batch?.drafts.orEmpty()
     val memberById = remember(members) { members.associateBy { it.mailDraftId } }
     val allState = model.state.collectAsStateWithLifecycle()
+    val checkingIds by model.checking.collectAsStateWithLifecycle()
     val memberEntries by
         remember(allState, memberById) {
             derivedStateOf(structuralEqualityPolicy()) {
@@ -611,7 +613,7 @@ internal fun MailReviewPanel(
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    val cannotOpenBrowser = stringResource(R.string.browser_unavailable)
+    val cannotOpenBrowser = stringResource(UiR.string.browser_unavailable)
     val cannotOpenMail = stringResource(R.string.mail_app_unavailable)
     val cannotOpenDialer = stringResource(R.string.mail_review_dialer_unavailable)
     val openLink: (String) -> Unit = { url ->
@@ -644,20 +646,32 @@ internal fun MailReviewPanel(
         when {
             id != null && draft != null && draftStatusAllowsWrite && entry.showWriteActions -> {
                 {
+                    val deleting = entry.writing == MailDraftModel.Write.Delete
+                    val sending = entry.writing == MailDraftModel.Write.Send
+                    val deleteLabel = stringResource(R.string.mail_review_delete)
+                    val deletingLabel = stringResource(R.string.mail_review_deleting)
+                    val sendLabel = stringResource(R.string.composer_send)
+                    val sendingLabel = stringResource(R.string.mail_review_sending)
                     FlowRow(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        TextButton(
+                        OkouActionButton(
+                            label = if (deleting) deletingLabel else deleteLabel,
                             onClick = { model.openDeleteConfirmation(id, draft) },
                             enabled = entry.canDelete,
-                        ) {
-                            Text(stringResource(R.string.mail_review_delete))
-                        }
-                        Button(onClick = { model.send(id, draft) }, enabled = entry.canSend) {
-                            Text(stringResource(R.string.composer_send))
-                        }
+                            treatment = OkouActionTreatment.Text,
+                            layoutLabels = listOf(deleteLabel, deletingLabel),
+                            retainDisabledFocus = deleting,
+                        )
+                        OkouActionButton(
+                            label = if (sending) sendingLabel else sendLabel,
+                            onClick = { model.send(id, draft) },
+                            enabled = entry.canSend,
+                            layoutLabels = listOf(sendLabel, sendingLabel),
+                            retainDisabledFocus = sending,
+                        )
                     }
                 }
             }
@@ -714,10 +728,6 @@ internal fun MailReviewPanel(
                                         )
                                     },
                                     enabled = canAct,
-                                    colors =
-                                        ButtonDefaults.textButtonColors(
-                                            contentColor = colors.error,
-                                        ),
                                 ) {
                                     Text(stringResource(R.string.mail_review_discard))
                                 }
@@ -787,11 +797,13 @@ internal fun MailReviewPanel(
                     pageInteractive,
                     if (detailId in ids) entries[detailId] else Entry(unavailable = true),
                 )
+            val pageChecking = retainLivePageContent(pageInteractive, detailId in checkingIds)
             MailDraftDetails(
                 model,
                 detailId,
                 pageEntry,
                 pageMember,
+                checking = pageChecking,
                 showBounces = switches.bounceEnabled,
                 reconnect = { model.openReconnect(detailId, it) },
                 reconnectEnabled =
@@ -1055,7 +1067,7 @@ internal fun MailReviewPanel(
             } else if (batchEntry?.failed == true) {
                 MailReviewNotice(
                     if (batchEntry.unavailable) R.string.conversation_action_unavailable_title
-                    else R.string.chat_list_first_load_failed,
+                    else R.string.mail_review_batch_read_failed,
                 )
             } else {
                 ConversationActionSkeleton(
@@ -1210,6 +1222,7 @@ private fun MailDraftDetails(
     id: String,
     entry: Entry?,
     member: MailDraftBatchDraftsItem?,
+    checking: Boolean,
     showBounces: Boolean,
     reconnect: (MailDraft) -> Unit,
     reconnectEnabled: Boolean,
@@ -1249,9 +1262,16 @@ private fun MailDraftDetails(
         MailReviewNotice(R.string.mail_review_queued_detail)
     }
     if (unconfirmed || (!unavailable && effectiveStatus?.isInFlight == true)) {
-        TextButton(onClick = { model.refresh(id) }) {
-            Text(stringResource(R.string.mail_review_check_status))
-        }
+        val checkLabel = stringResource(R.string.mail_review_check_status)
+        val checkingLabel = stringResource(R.string.chat_project_checking)
+        OkouActionButton(
+            label = if (checking) checkingLabel else checkLabel,
+            onClick = { model.checkStatus(id) },
+            enabled = !checking,
+            treatment = OkouActionTreatment.Text,
+            layoutLabels = listOf(checkLabel, checkingLabel),
+            retainDisabledFocus = true,
+        )
     }
     if (entry == null && effectiveStatus != MailDraftStatus.DELETED) {
         ConversationActionSkeleton(

@@ -5,6 +5,7 @@ import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadNotice
 import ai.okou.android.R
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.paneReadError
 import ai.okou.android.rememberPaneReadFeedback
 import androidx.annotation.StringRes
@@ -31,7 +32,7 @@ internal fun WorkflowReadFailure?.notice(
 
 internal fun WorkflowState.connectionReadNotice() =
     connectionsFailure.notice(
-        if (connections == null) R.string.connector_accounts_failed
+        if (connections == null) ConnectorsR.string.connector_accounts_failed
         else R.string.workflow_refresh_failed,
     )
 

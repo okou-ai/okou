@@ -44,11 +44,11 @@ describe("isFeatureEnabled", () => {
   it.each([
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.PiDelegation,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.WorkflowRecap,
+    FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.NewTemplate,
     FeatureSwitchKey.RunEstimate,
@@ -295,7 +295,11 @@ describe("getFeatureSwitchMetadata", () => {
     const metadata = getFeatureSwitchMetadata();
 
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
+    expect(metadata[FeatureSwitchKey.PiDelegation].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
+    expect(metadata[FeatureSwitchKey.ComputerAccessLimit].rolloutStage).toBe(
+      "released",
+    );
   });
 });
 

@@ -37,7 +37,6 @@ interface SingleSecretFirewallProviderConfig {
 }
 
 export const ANTIGRAVITY_FIREWALL_SECRET = "ANTIGRAVITY_ACCESS_TOKEN";
-export const ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION = "antigravity:quota-summary";
 const antigravityAuth = {
   headers: {
     Authorization: `Bearer \${{ secrets.${ANTIGRAVITY_FIREWALL_SECRET} }}`,
@@ -46,10 +45,6 @@ const antigravityAuth = {
 const antigravityCloudCodePermission = {
   name: "antigravity:cloud-code",
   description: "Use the Antigravity bootstrap and model API.",
-} as const;
-const antigravityQuotaSummaryPermission = {
-  name: ANTIGRAVITY_QUOTA_SUMMARY_PERMISSION,
-  description: "Read the Antigravity account's subscription quota summary.",
 } as const;
 const antigravityCloudCodeExtendedPermission = {
   name: "antigravity:cloud-code-extended",
@@ -151,14 +146,11 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
               "POST /v1internal:loadCodeAssist",
               "POST /v1internal:fetchAvailableModels",
               "POST /v1internal:fetchUserInfo",
+              "POST /v1internal:retrieveUserQuotaSummary",
               // Pure inference endpoints.
               "POST /v1internal:generateContent",
               "POST /v1internal:streamGenerateContent",
             ],
-          },
-          {
-            ...antigravityQuotaSummaryPermission,
-            rules: ["POST /v1internal:retrieveUserQuotaSummary"],
           },
           {
             ...antigravityCloudCodeExtendedPermission,
@@ -210,7 +202,6 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
     defaultPolicies: {
       unknownPolicy: "deny",
       deny: [
-        antigravityQuotaSummaryPermission.name,
         antigravityCloudCodeExtendedPermission.name,
         antigravityAiCodeShadowPermission.name,
       ],

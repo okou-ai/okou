@@ -3,48 +3,7 @@ import {
   chatThreadsContract,
   chatThreadSnapshotArchiveSchema,
 } from "../contracts/chat-threads";
-import { projectsContract } from "../contracts/projects";
-import type { KotlinRouteBinding, KotlinTypeBinding } from "./bindings";
-
-/** Compile/read proofs only: these routes are not installed Android consumers. */
-export const kotlinFixtureRoutes = [
-  {
-    name: "chatSnapshot",
-    response: "ChatSnapshot",
-    route: chatThreadsContract.snapshot,
-  },
-  {
-    name: "chatEvents",
-    response: "ChatEvents",
-    route: chatThreadsContract.events,
-  },
-  {
-    name: "indicators",
-    response: "Indicators",
-    route: chatThreadsContract.indicators,
-  },
-  { name: "projects", response: "Projects", route: projectsContract.list },
-] satisfies readonly KotlinRouteBinding[];
-
-export const kotlinFixtureTypes: readonly KotlinTypeBinding[] = [
-  ...kotlinFixtureRoutes.map(({ response, route }) => {
-    return {
-      name: response,
-      schema: route.responses[200]!,
-      direction: "output" as const,
-    };
-  }),
-  {
-    name: "ChatArchive",
-    schema: chatThreadSnapshotArchiveSchema,
-    direction: "input",
-  },
-  {
-    name: "IndicatorMap",
-    schema: chatThreadsContract.indicators.responses[200].shape.threads,
-    direction: "output",
-  },
-];
+import { projectSnapshotArchiveSchema } from "../contracts/projects";
 
 const threadId = "11111111-1111-4111-8111-111111111111";
 const projectId = "33333333-3333-4333-8333-333333333333";
@@ -104,7 +63,7 @@ export function kotlinFixtureJson(): string {
           threads: { [threadId]: "unread" },
           unreadAt: { [threadId]: date },
         }),
-        projects: wire(projectsContract.list.responses[200], {
+        projectArchive: wire(projectSnapshotArchiveSchema, {
           projects: [
             {
               id: projectId,
@@ -113,6 +72,8 @@ export function kotlinFixtureJson(): string {
               updatedAt: date,
             },
           ],
+          latestEventId: eventId,
+          latestSeqId: 17,
         }),
         archive: wire(chatThreadSnapshotArchiveSchema, {
           chatThreads: [

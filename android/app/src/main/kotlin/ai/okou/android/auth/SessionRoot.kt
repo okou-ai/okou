@@ -26,6 +26,7 @@ import ai.okou.android.chat.LocalConversationMathRenderer
 import ai.okou.android.chat.RaTeXMathRenderer
 import ai.okou.android.chat.WorkspaceRealtimeLifecycle
 import ai.okou.android.chat.rememberChatCameraCapture
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
 import ai.okou.android.entrySpacing
@@ -637,7 +638,7 @@ private fun WorkspaceSettingsContent(
         }
     if (!hasPageContent && !waitingForSettings) {
         ContentReadFailure(
-            R.string.chat_list_first_load_failed,
+            UiR.string.chat_list_first_load_failed,
             Modifier.fillMaxWidth().heightIn(min = viewportHeight),
         )
         return
@@ -855,7 +856,7 @@ private fun WorkspaceSettingsContent(
 private fun workspacePreparationMessage(state: SessionUiState): Int? =
     when {
         !state.working -> null
-        state.stage == SessionStage.Unavailable -> R.string.chat_list_first_load_failed
+        state.stage == SessionStage.Unavailable -> UiR.string.chat_list_first_load_failed
         else -> R.string.auth_preparing_workspace
     }
 

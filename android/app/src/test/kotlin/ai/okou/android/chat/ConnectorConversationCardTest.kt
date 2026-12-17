@@ -16,6 +16,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
@@ -33,6 +34,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -49,6 +51,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -58,6 +61,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -478,6 +482,31 @@ class ConnectorConversationCardTest {
             }
             compose.waitUntilAtLeastOneExists(allow, 5_000)
             compose.onNodeWithText(scope).assertIsDisplayed()
+
+            val titleBounds =
+                compose.onNodeWithText("Approve connector account").getUnclippedBoundsInRoot()
+            val nameBounds = compose.onNodeWithText("Google Calendar").getUnclippedBoundsInRoot()
+            assertTrue(
+                "Builtin MemberApproval should reserve a 24dp ConnectorMark plus 8dp gap",
+                abs((nameBounds.left - titleBounds.left - 32.dp).value) <= 1f,
+            )
+            assertTrue(
+                "Builtin MemberApproval branding row should include 4dp top padding",
+                nameBounds.top >= titleBounds.bottom + 4.dp,
+            )
+
+            fixture.rejectPolicyReadStatus = 400
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Couldn’t check this request."), 5_000)
+            compose.onNode(allow).assertIsDisplayed().assertIsNotEnabled()
+
+            fixture.rejectPolicyReadStatus = null
+            compose.runOnIdle {
+                check(changes.tryEmit(ChatChanges(connectorSlugs = setOf(CONNECTOR_CALENDAR))))
+            }
+            compose.waitUntilAtLeastOneExists(allow and isEnabled(), 5_000)
 
             val transcript = memberApprovalTranscript(requestId)
             compose.runOnIdle {
@@ -969,6 +998,12 @@ class ConnectorConversationCardTest {
                         .onSurfaceVariant,
                 )
             compose.onNodeWithText("Allow").assertIsNotEnabled()
+            compose
+                .onNode(
+                    hasText("Review") and hasAnyAncestor(hasTestTag("connector-conversation-card")),
+                )
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
             compose
                 .onNodeWithText("Access duration")
                 .assertIsNotEnabled()

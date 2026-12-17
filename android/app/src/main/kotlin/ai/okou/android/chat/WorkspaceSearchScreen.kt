@@ -23,7 +23,9 @@ import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
 import ai.okou.android.connectors.ConnectorDirectoryStatus
 import ai.okou.android.contentFade
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
+import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberDestinationResumed
@@ -894,7 +896,7 @@ private fun SearchResults(
                 )
                 addGroup(
                     WorkspaceSearchType.Connectors,
-                    R.string.connector_title,
+                    ConnectorsR.string.connector_title,
                     connectors.filter { SearchItem.Connector(it) !in topMatches },
                     grouped,
                     more = topMatches.any { it is SearchItem.Connector },
@@ -983,7 +985,7 @@ private fun SearchResults(
     val showProgress = (hasResults || showEmpty) && (showDelayedFeedback || showListRetryProgress)
     val failureLabel =
         if (chatRefreshFailed && showChats && !grouped) R.string.chat_search_chats_failed
-        else R.string.chat_list_first_load_failed
+        else UiR.string.chat_list_first_load_failed
     val accessFailure =
         R.string.chat_search_messages_failed.takeIf {
             type == WorkspaceSearchType.Messages && messageRead == SearchRead.AccessLost
@@ -1506,7 +1508,7 @@ private fun SearchEmpty(
         when (type) {
             WorkspaceSearchType.Chats -> R.string.chat_search_empty
             WorkspaceSearchType.Messages -> R.string.chat_search_no_messages
-            else -> R.string.chat_search_no_results
+            else -> UiR.string.chat_search_no_results
         }
     ContentEmpty(
         emptyLabel,
@@ -1520,12 +1522,12 @@ private fun SearchEmpty(
 internal val WorkspaceSearchType.label: Int
     get() =
         when (this) {
-            WorkspaceSearchType.All -> R.string.chat_search_all
+            WorkspaceSearchType.All -> UiR.string.chat_search_all
             WorkspaceSearchType.Chats -> R.string.chat_list_title
             WorkspaceSearchType.Messages -> R.string.chat_search_messages
             WorkspaceSearchType.Artifacts -> R.string.chat_search_artifacts
             WorkspaceSearchType.Workflows -> R.string.chat_search_workflows
-            WorkspaceSearchType.Connectors -> R.string.connector_title
+            WorkspaceSearchType.Connectors -> ConnectorsR.string.connector_title
         }
 
 @get:StringRes

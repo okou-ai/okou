@@ -18,14 +18,17 @@ import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.shareLinkScopeLabel
+import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -191,7 +194,14 @@ internal fun ArtifactOverflowMenu(
                 links?.refresh?.invoke()
                 expanded = true
             },
-            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
+            modifier =
+                Modifier.focusRequester(focus)
+                    .onFocusChanged { focused = it.isFocused }
+                    .updateFocusOutline(
+                        CircleShape,
+                        MaterialTheme.colorScheme.onSurface,
+                        keyboardOnly = true,
+                    ),
         ) {
             Icon(
                 painterResource(R.drawable.ic_more_vert),
@@ -199,9 +209,11 @@ internal fun ArtifactOverflowMenu(
                 Modifier.size(24.dp),
             )
         }
-        if (expanded) {
-            val items = previewItems + (links?.menuItems() ?: emptyList())
-            WorkspaceMenu(
+        val items =
+            if (!expanded) emptyList() else previewItems + (links?.menuItems() ?: emptyList())
+        WorkspaceMenu(
+            expanded = expanded,
+            items =
                 items.map { item ->
                     item.copy(
                         onClick = {
@@ -210,9 +222,8 @@ internal fun ArtifactOverflowMenu(
                         },
                     )
                 },
-                close = { expanded = false },
-            )
-        }
+            close = { expanded = false },
+        )
     }
 }
 
@@ -251,7 +262,7 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
             ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
             ArtifactLinkPhase.Unavailable -> R.string.artifact_link_unavailable
             ArtifactLinkPhase.ReadFailed -> R.string.artifact_link_load_failed
-            else -> R.string.settings_saving
+            else -> UiR.string.settings_saving
         }
     return buildList {
         if (openWebsiteLink != null)
@@ -287,13 +298,13 @@ private fun ArtifactLinkPanel(
     val manage = panel == LinkPanel.Manage
     val privateLink = usable?.audience == ArtifactAudience.PRIVATE
     val normalAction =
-        if (manage) R.string.instructions_save
+        if (manage) UiR.string.instructions_save
         else if (privateLink) R.string.artifact_copy_link else R.string.artifact_share_link
     val action =
         when (state.phase) {
             ArtifactLinkPhase.Unavailable -> null
             ArtifactLinkPhase.Loading -> R.string.artifact_link_loading
-            ArtifactLinkPhase.Saving -> R.string.settings_saving
+            ArtifactLinkPhase.Saving -> UiR.string.settings_saving
             else -> normalAction
         }
     val shareTitle = usable?.accessLabel()
@@ -364,7 +375,7 @@ private fun ArtifactLinkPanel(
                 action = action,
                 actionLabels =
                     listOf(R.string.artifact_link_loading) +
-                        if (manage) listOf(R.string.instructions_save, R.string.settings_saving)
+                        if (manage) listOf(UiR.string.instructions_save, UiR.string.settings_saving)
                         else listOf(R.string.artifact_copy_link, R.string.artifact_share_link),
                 enabled = if (manage) state.canSave else usable != null && !copying,
                 pending = state.busy || state.phase == ArtifactLinkPhase.Loading || copying,

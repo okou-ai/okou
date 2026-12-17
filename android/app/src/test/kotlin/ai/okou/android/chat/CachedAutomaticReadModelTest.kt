@@ -16,6 +16,7 @@ import ai.okou.android.historyEventWire
 import java.net.ConnectException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -134,6 +135,29 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
         override suspend fun markUnread(threadId: String) = markExplicitlyUnread()
     }
 
+    private data class CachedVisit(
+        val visit: ConversationReadSession,
+        val state: ConversationUiState,
+        val confirmation: HistoryConfirmation,
+    )
+
+    private suspend fun TestScope.openCachedProjectVisit(
+        model: ChatListModel,
+        createdAt: String = CHAT_DATE,
+        beforeOpen: () -> Unit = {},
+    ): CachedVisit {
+        model.refresh()
+        advanceUntilIdle()
+        model.cache.saveHistory(cachedCheckpoint(createdAt = createdAt), 100L)
+        beforeOpen()
+        val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
+        model.history.open(chat)
+        val visit =
+            checkNotNull(model.history.beginVisit(chat.id, model.history.uiState.value.generation))
+        val cachedState = model.history.uiState.first { it.cachedConfirmation != null }
+        return CachedVisit(visit, cachedState, checkNotNull(cachedState.cachedConfirmation))
+    }
+
     @Test
     fun upToDateCachedTranscriptMarksUnreadImmediatelyAndDeduplicatesNetworkSync() = runTest {
         val syncGate = CompletableDeferred<Unit>()
@@ -148,22 +172,12 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                 }
             }
         withCatchUpModel(service) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            model.cache.saveHistory(cachedCheckpoint(), 100L)
-            assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
-
-            val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-            model.history.open(chat)
-            val visit =
-                checkNotNull(
-                    model.history.beginVisit(chat.id, model.history.uiState.value.generation),
-                )
-            val cachedState = model.history.uiState.first { it.cachedConfirmation != null }
+            val (visit, cachedState, cachedConfirmation) =
+                openCachedProjectVisit(model) {
+                    assertTrue(model.uiState.value.isUnread(CHAT_IN_PROJECT))
+                }
             assertEquals(ChatListSource.Cache, cachedState.source)
             assertNull(cachedState.confirmation)
-
-            val cachedConfirmation = checkNotNull(cachedState.cachedConfirmation)
             assertTrue(
                 model.uiState.value.canConfirmCachedRead(
                     CHAT_IN_PROJECT,
@@ -206,22 +220,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                     }
                 }
             withCatchUpModel(service) { model ->
-                model.refresh()
-                advanceUntilIdle()
-                model.cache.saveHistory(cachedCheckpoint(), 100L)
-
-                val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-                model.history.open(chat)
-                val visit =
-                    checkNotNull(
-                        model.history.beginVisit(chat.id, model.history.uiState.value.generation),
-                    )
-                val cached =
-                    checkNotNull(
-                        model.history.uiState
-                            .first { it.cachedConfirmation != null }
-                            .cachedConfirmation,
-                    )
+                val (visit, _, cached) = openCachedProjectVisit(model)
                 visit.confirmDisplayed(cached)
                 runCurrent()
                 assertEquals(1, submissions)
@@ -259,22 +258,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                 }
             }
         withCatchUpModel(service) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            model.cache.saveHistory(cachedCheckpoint(createdAt = CHAT_DATE), 100L)
-
-            val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-            model.history.open(chat)
-            val visit =
-                checkNotNull(
-                    model.history.beginVisit(chat.id, model.history.uiState.value.generation),
-                )
-            val staleCached =
-                checkNotNull(
-                    model.history.uiState
-                        .first { it.cachedConfirmation != null }
-                        .cachedConfirmation,
-                )
+            val (visit, _, staleCached) = openCachedProjectVisit(model, createdAt = CHAT_DATE)
             assertFalse(
                 model.uiState.value.canConfirmCachedRead(CHAT_IN_PROJECT, staleCached.readBoundary),
             )
@@ -304,22 +288,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                 }
             }
         withCatchUpModel(readService) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            model.cache.saveHistory(cachedCheckpoint(), 100L)
-
-            val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-            model.history.open(chat)
-            val visit =
-                checkNotNull(
-                    model.history.beginVisit(chat.id, model.history.uiState.value.generation),
-                )
-            val cached =
-                checkNotNull(
-                    model.history.uiState
-                        .first { it.cachedConfirmation != null }
-                        .cachedConfirmation,
-                )
+            val (visit, _, cached) = openCachedProjectVisit(model)
             assertFalse(
                 model.uiState.value.canConfirmCachedRead(CHAT_IN_PROJECT, cached.readBoundary),
             )
@@ -348,24 +317,11 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                 }
             }
         withCatchUpModel(manualService) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            model.cache.saveHistory(cachedCheckpoint(), 100L)
-            assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkUnread))
-            runCurrent()
-
-            val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-            model.history.open(chat)
-            val visit =
-                checkNotNull(
-                    model.history.beginVisit(chat.id, model.history.uiState.value.generation),
-                )
-            val cached =
-                checkNotNull(
-                    model.history.uiState
-                        .first { it.cachedConfirmation != null }
-                        .cachedConfirmation,
-                )
+            val (visit, _, cached) =
+                openCachedProjectVisit(model) {
+                    assertTrue(model.performRowAction(CHAT_IN_PROJECT, ChatRowAction.MarkUnread))
+                    runCurrent()
+                }
             assertFalse(
                 model.uiState.value.canConfirmCachedRead(CHAT_IN_PROJECT, cached.readBoundary),
             )
@@ -392,22 +348,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                 }
             }
         withCatchUpModel(service) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            model.cache.saveHistory(cachedCheckpoint(), 100L)
-
-            val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-            model.history.open(chat)
-            val visit =
-                checkNotNull(
-                    model.history.beginVisit(chat.id, model.history.uiState.value.generation),
-                )
-            val cached =
-                checkNotNull(
-                    model.history.uiState
-                        .first { it.cachedConfirmation != null }
-                        .cachedConfirmation,
-                )
+            val (visit, _, cached) = openCachedProjectVisit(model)
             visit.confirmDisplayed(cached)
             visit.readState.first { it == HistoryReadState.Failed }
             runCurrent()
@@ -459,22 +400,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                 }
             }
         withCatchUpModel(service) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            model.cache.saveHistory(cachedCheckpoint(), 100L)
-
-            val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-            model.history.open(chat)
-            val visit =
-                checkNotNull(
-                    model.history.beginVisit(chat.id, model.history.uiState.value.generation),
-                )
-            val cached =
-                checkNotNull(
-                    model.history.uiState
-                        .first { it.cachedConfirmation != null }
-                        .cachedConfirmation,
-                )
+            val (visit, _, cached) = openCachedProjectVisit(model)
             visit.confirmDisplayed(cached)
             runCurrent()
             assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))
@@ -511,22 +437,7 @@ internal class CachedAutomaticReadModelTest : ChatListModelTestFixture() {
                 mark = { missingReceipt.await() }
             }
         withCatchUpModel(missingService) { model ->
-            model.refresh()
-            advanceUntilIdle()
-            model.cache.saveHistory(cachedCheckpoint(), 100L)
-
-            val chat = model.uiState.value.threads.single { it.id == CHAT_IN_PROJECT }
-            model.history.open(chat)
-            val visit =
-                checkNotNull(
-                    model.history.beginVisit(chat.id, model.history.uiState.value.generation),
-                )
-            val cached =
-                checkNotNull(
-                    model.history.uiState
-                        .first { it.cachedConfirmation != null }
-                        .cachedConfirmation,
-                )
+            val (visit, _, cached) = openCachedProjectVisit(model)
             visit.confirmDisplayed(cached)
             runCurrent()
             assertFalse(model.uiState.value.isUnread(CHAT_IN_PROJECT))

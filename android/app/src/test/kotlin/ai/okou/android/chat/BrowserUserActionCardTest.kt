@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.BrowserUserActionResponseState
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.ColorScheme
@@ -30,6 +31,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
@@ -108,8 +110,10 @@ class BrowserUserActionCardTest {
             compose.onNodeWithContentDescription("Show password").performClick()
             compose.onNodeWithContentDescription("Hide password").assertIsDisplayed()
             compose.runOnIdle { visible.value = true }
-            compose.onNodeWithText("Cancel").performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Enter input"), 5_000)
+            compose
+                .onNode(hasText("Cancel") and hasAnyAncestor(hasTestTag("browser-input-sheet")))
+                .performClick()
+            compose.waitUntilAtLeastOneExists(hasText("Enter input") and isEnabled(), 5_000)
             compose.onNodeWithText("Enter input").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Site password (required)"), 5_000)
             compose.onNodeWithContentDescription("Show password").assertIsDisplayed()
@@ -816,6 +820,98 @@ class BrowserUserActionCardTest {
             compose.waitForIdle()
             compose.onNodeWithText("Final required field (required)").assertIsDisplayed()
             compose.onNodeWithText(message).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun openingSheetKeepsCardButtonsDisabledAndUpdatesCheckboxValidationAtZeroMotion() {
+        val resolver = compose.activity.contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val savedScale = Settings.Global.getString(resolver, setting)
+        try {
+            Settings.Global.putFloat(resolver, setting, 0f)
+            BrowserUserActionFixture().use { api ->
+                api.response =
+                    browserInputResponse(
+                        fields =
+                            listOf(
+                                browserInputField(
+                                    "agreement",
+                                    FieldKind.CHECKBOX,
+                                    InputType.CHECKBOX,
+                                    label = "I agree",
+                                ) {
+                                    it.copy(checked = false)
+                                },
+                            ),
+                    )
+                render(api) { BrowserUserActionCard(browserInputRequest) }
+                compose.waitUntilAtLeastOneExists(hasText("Enter input") and isEnabled(), 5_000)
+                val card = compose.onNodeWithTag("browser-user-action-card")
+                val inCard = hasAnyAncestor(hasTestTag("browser-user-action-card"))
+                val inSheet = hasAnyAncestor(hasTestTag("browser-input-sheet"))
+                val initialHeight = card.getUnclippedBoundsInRoot().run { bottom - top }
+
+                compose.onNodeWithText("Enter input").performClick()
+                compose.waitUntilAtLeastOneExists(hasText("I agree (required)"), 5_000)
+                assertEquals(initialHeight, card.getUnclippedBoundsInRoot().run { bottom - top })
+                compose
+                    .onNode(hasText("Enter input") and inCard)
+                    .assertIsDisplayed()
+                    .assertIsNotEnabled()
+                compose
+                    .onNode(hasText("Cancel") and inCard)
+                    .assertIsDisplayed()
+                    .assertIsNotEnabled()
+
+                val message = "Enter a value that matches the website requirements."
+                compose.onNodeWithText("Apply input").performClick()
+                compose.onNodeWithText(message).assertIsDisplayed()
+                compose.onNodeWithText("I agree (required)").performClick().assertIsOn()
+                compose.onNodeWithText(message).assertDoesNotExist()
+
+                compose.onNode(hasText("Cancel") and inSheet).performClick()
+                compose.waitUntilAtLeastOneExists(hasText("Enter input") and isEnabled(), 5_000)
+                compose.onNode(hasText("Cancel") and inCard).assertIsEnabled()
+            }
+        } finally {
+            Settings.Global.putString(resolver, setting, savedScale)
+        }
+    }
+
+    @Test
+    fun checkStatusSwapsToCheckingAndRetainsKeyboardFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val checkEntered = CountDownLatch(1)
+        val releaseCheck = CountDownLatch(1)
+        try {
+            compose.activityRule.scenario.recreate()
+            BrowserUserActionFixture().use { api ->
+                api.response = browserInputResponse(state = BrowserUserActionResponseState.APPLYING)
+                render(api) { BrowserUserActionCard(browserInputRequest) }
+                compose.waitUntilAtLeastOneExists(hasText("Check status") and isEnabled(), 5_000)
+                val checkButton = compose.onNodeWithText("Check status")
+                checkButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                    assertTrue(it())
+                }
+                checkButton.assertIsFocused()
+                api.beforeRead = {
+                    checkEntered.countDown()
+                    assertTrue(releaseCheck.await(5, TimeUnit.SECONDS))
+                }
+                checkButton.performClick()
+                assertTrue(checkEntered.await(5, TimeUnit.SECONDS))
+                compose.waitUntilAtLeastOneExists(hasText("Checking…"), 5_000)
+                compose.onNodeWithText("Checking…").assertIsNotEnabled().assertIsFocused()
+                api.response =
+                    browserInputResponse(state = BrowserUserActionResponseState.SUCCEEDED)
+                releaseCheck.countDown()
+                compose.waitUntilAtLeastOneExists(hasText("Continue") and isEnabled(), 5_000)
+            }
+        } finally {
+            releaseCheck.countDown()
+            instrumentation.resetInTouchMode()
         }
     }
 

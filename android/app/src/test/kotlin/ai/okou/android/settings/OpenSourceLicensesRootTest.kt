@@ -139,7 +139,7 @@ class OpenSourceLicensesRootTest {
                     .performScrollTo()
                     .performClick()
                 compose.waitUntilExactlyOneExists(
-                    hasText(compose.activity.getString(R.string.browser_unavailable)),
+                    hasText(compose.activity.getString(UiR.string.browser_unavailable)),
                     10_000,
                 )
             } finally {

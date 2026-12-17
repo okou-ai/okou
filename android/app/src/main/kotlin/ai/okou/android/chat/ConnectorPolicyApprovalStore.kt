@@ -7,9 +7,12 @@ import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.chat.ConnectorConversationAction.Policy
 import ai.okou.android.connectors.ConnectorBrandIcon
+import ai.okou.android.connectors.ConnectorMemberApprovalTarget
 import ai.okou.android.connectors.ConnectorPermissionGrant
+import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.MemberApprovalReview
+import ai.okou.android.connectors.PermissionDuration
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.CoroutineScope
@@ -271,9 +274,14 @@ internal class ConnectorPolicyApprovalStore(
                         if (entry.branding == null) {
                             coroutineScope {
                                 val branding = async { memberConnectorBranding(action) }
-                                Review.Member(actions.memberApproval(action), branding.await())
+                                Review.Member(
+                                    actions.memberApproval(action.target()),
+                                    branding.await(),
+                                )
                             }
-                        } else Review.Member(actions.memberApproval(action), entry.branding)
+                        } else {
+                            Review.Member(actions.memberApproval(action.target()), entry.branding)
+                        }
                     entry.copy(review = member)
                 }
                 is Permissions ->
@@ -397,7 +405,7 @@ internal class ConnectorPolicyApprovalStore(
             try {
                 when (action) {
                     is MemberApproval -> {
-                        actions.approve(action)
+                        actions.approve(action.target())
                         book.put(
                             id,
                             applying.copy(
@@ -541,4 +549,7 @@ internal class ConnectorPolicyApprovalStore(
             if (row.grant?.isActive(now) == false) row.copy(grant = null) else row
         }
     }
+
+    private fun MemberApproval.target() =
+        ConnectorMemberApprovalTarget(connector, custom, connectionId)
 }

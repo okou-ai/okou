@@ -36,12 +36,12 @@ import {
 } from "../../signals/remote-devices.ts";
 import { Link } from "../router/link.tsx";
 import { ChatConnectorMenu } from "./chat-connector-menu.tsx";
+import { ComputerIdentity, connectionIcons } from "./computer-identity.tsx";
+import { computers$ } from "../../signals/computer-signals.ts";
 import {
-  DeviceIdentity,
   OfflineNode,
   useDeviceHost,
   connectionKindLabel,
-  connectionIcons,
   deviceLink,
   directoryParams,
   RemoteDeviceLoadError,
@@ -64,16 +64,13 @@ export function NodeShortcut({
     return c.kind === "desktop";
   });
   const host = useDeviceHost(paired);
-  if (!paired) {
+  const computers = useLastResolved(computers$);
+  const computer = paired && computers?.get(paired.id);
+  if (!paired || !computer) {
     return null;
   }
   const identity = (
-    <DeviceIdentity
-      listRow
-      device={device}
-      paired={paired}
-      className="min-w-0 flex-1 py-2"
-    />
+    <ComputerIdentity computer={computer} className="min-w-0 flex-1 py-2" />
   );
   const offline = host?.status === "offline";
   const dashboard = (

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.25.16](https://github.com/okou-ai/okou/compare/runner-types-v0.25.15...runner-types-v0.25.16) (2026-12-16)
+
+
+### Refactoring
+
+* retire framework session compatibility and contract chat threads ([#57068](https://github.com/okou-ai/okou/issues/57068)) ([252daa7](https://github.com/okou-ai/okou/commit/252daa79035bc141df66a03a7bb932704fd27aeb))
+
 ## [0.25.15](https://github.com/okou-ai/okou/compare/runner-types-v0.25.14...runner-types-v0.25.15) (2026-12-16)
 
 

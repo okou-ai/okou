@@ -124,8 +124,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "app/src/main/kotlin/ai/okou/android/LocalActivityDates.kt",
                 "fun LegacyDates() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
             )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
+                "fun LegacyPolicy() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(6, len(findings))
+            self.assertEqual(7, len(findings))
             self.assertTrue(all("Lifecycle.State.RESUMED" in item for item in findings))
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
@@ -145,6 +150,16 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 root,
                 "core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt",
                 "fun Dates() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
+                "suspend fun Policy(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt",
+                "suspend fun Perms(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             )
             self.assertEqual([], MODULE.violations(root))
 
@@ -171,8 +186,23 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "fun P() { rememberAsyncImagePainter(null) }\n"
                 "fun S() { SubcomposeAsyncImage(model = null, contentDescription = null) }\n",
             )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt",
+                "fun LegacyIcon() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt",
+                "fun Icon() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt",
+                "fun CustomIcon() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(4, len(findings))
+            self.assertEqual(5, len(findings))
 
     def test_ignores_comments_strings_and_tests_but_strips_backticks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

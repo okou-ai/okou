@@ -849,30 +849,6 @@ fn install_script_help_works_when_piped_via_stdin() {
     assert!(stdout.contains("OKOU_NODE_REFS_URL"), "{stdout}");
 }
 
-#[test]
-fn service_update_preference_is_local_to_the_installation() {
-    let temp = tempfile::tempdir().unwrap();
-    let exe = temp.path().join("okou-node");
-    fs::copy(env!("CARGO_BIN_EXE_okou-node"), &exe).unwrap();
-    let run = |args: &[&str]| {
-        let output = Command::new(&exe)
-            .env("HOME", temp.path())
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
-    };
-    for (option, state) in [("--enable", "true"), ("--disable", "false")] {
-        run(&["update", option]);
-        assert!(
-            run(&["status"])
-                .lines()
-                .any(|line| line.starts_with("Auto update:") && line.ends_with(state))
-        );
-    }
-}
-
 #[tokio::test]
 async fn install_script_replaces_existing_binary_atomically_without_leaving_temp_files() {
     use std::io::Read;

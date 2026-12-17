@@ -1,6 +1,10 @@
 import { customConnectorsContract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { customConnector } from "./connector-page-test-helpers.ts";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  computerUseHostSchema,
+  computerUseHostsContract,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
@@ -16,7 +20,7 @@ import { mockRelayNode } from "../../../__tests__/node-tunnel-fixture.ts";
 import userEvent from "@testing-library/user-event";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import { screen, waitFor, within } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import {
   click,
   fill,
@@ -822,11 +826,8 @@ test("the original usage panel ignores subagents when disabled", async () => {
   expect(panel.queryByText("Subagents")).toBeNull();
 });
 
-test("wide chat shows the plan and files alongside independent thinking updates across resizes", async () => {
+test("the activity panel shows the plan and files beside the thinking summary", async () => {
   const run = crypto.randomUUID();
-  const width = vi
-    .spyOn(HTMLElement.prototype, "clientWidth", "get")
-    .mockReturnValue(1700);
   const stream = context.mocks.deferred<(frame: LiveRunDiagnostics) => void>();
   mockLiveDiagnostics(
     {
@@ -853,6 +854,12 @@ test("wide chat shows the plan and files alongside independent thinking updates 
         return {
           id,
           displayName,
+          sharing: {
+            scope:
+              id === computer
+                ? ("organization" as const)
+                : ("private" as const),
+          },
           ownerAccess: true,
           accessAllowed: false,
           accessExpiresAt: null,
@@ -876,7 +883,24 @@ test("wide chat shows the plan and files alongside independent thinking updates 
     ],
     activeRunIds: [run],
   });
-  let summary = "Checking launch dates";
+  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
+    return respond(200, {
+      hosts: [
+        computerUseHostSchema.parse({
+          id: computer,
+          displayName: "Build Mac",
+          status: "online",
+          lastSeenAt: "2026-08-01T10:00:00Z",
+          createdAt: "2026-08-01T10:00:00Z",
+          appVersion: "1.10.0",
+          osVersion: "macOS 15",
+          supportedCapabilities: [],
+          permissions: { accessibility: true, screenRecording: true },
+        }),
+      ],
+    });
+  });
+  const summary = "Checking launch dates";
   context.mocks.api(
     chatThreadActivitySummaryContract.summarize,
     ({ body, respond }) => {
@@ -951,26 +975,13 @@ test("wide chat shows the plan and files alongside independent thinking updates 
   await expect(screen.findByText("Slack")).resolves.toBeVisible();
   await user.unhover(slack);
   await rail.findByText("Build Mac");
+  await rail.findByText("Shared");
+  await rail.findByText("Online");
   expect(rail.queryByText("Other Mac")).toBeNull();
   expect(rail.queryByText("old.xlsx")).toBeNull();
   expect(rail.queryByText("Review source data")).toBeNull();
   send({ plan: { steps: [], truncated: false } });
   await rail.findByText("Review source data");
-  width.mockReturnValue(1100);
-  window.dispatchEvent(new Event("resize"));
-  await waitFor(() => {
-    expect(
-      screen.queryByRole("complementary", { name: "Run activity" }),
-    ).toBeNull();
-  });
-  expect(screen.getByText("Checking launch dates...")).toBeVisible();
-  width.mockReturnValue(1800);
-  window.dispatchEvent(new Event("resize"));
-  await screen.findByRole("complementary", { name: "Run activity" });
-  summary = "Matching launch records";
-  await expect(
-    screen.findByText("Matching launch records..."),
-  ).resolves.toBeVisible();
   service.completeRun();
   await waitFor(() => {
     expect(
@@ -981,7 +992,6 @@ test("wide chat shows the plan and files alongside independent thinking updates 
 
 test("hiding the tab cancels an in-flight activity connection before a first frame", async () => {
   const visibility = context.mocks.browser.visibilityState("visible");
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1700);
   const run = crypto.randomUUID();
   const started = context.mocks.deferred<AbortSignal>();
   const release = context.mocks.deferred<void>();
@@ -1023,7 +1033,6 @@ test("hiding the tab cancels an in-flight activity connection before a first fra
 test.each(["empty", "completed"])(
   "a queued prompt starts activity in the same %s thread when claimed",
   async (initial) => {
-    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1700);
     const prior = crypto.randomUUID();
     const events: MockChatEventInput[] =
       initial === "empty"

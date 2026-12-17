@@ -14,6 +14,7 @@ import { auditEventsRoutes } from "../audit-events";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { okouTokenFromExecution } from "./helpers/chat-events-fixture";
 import { publicChatActor } from "./helpers/public-chat-actor";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 
@@ -1140,7 +1141,62 @@ describe("Native Computer Use session authentication", () => {
   });
 
   it(
-    "inspects a node's audience and live status without granting access to the Run",
+    "keeps computer discovery available when the owner disables agent updates",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { owner, oauthHeaders } = standaloneOwner();
+      const id = await registerShareableNode(oauthHeaders);
+      const chat = await publicChatActor(context, {
+        actor: owner,
+        skipPersonalModel: true,
+      });
+      chat.ownsFeatureSwitches();
+      await updateFeatureSwitchesForUser(context, owner, {
+        [FeatureSwitchKey.RemoteComputerUpdates]: false,
+      });
+      await chat.requestSendEvent(
+        owner,
+        {
+          prompt: "Inspect my node",
+          model: null,
+          clientEventId: randomUUID(),
+        },
+        [201],
+      );
+      const execution = await createRunsApi(context).nextReceivedExecution(
+        chat.runnerGroup,
+      );
+      chat.rememberExecution(execution.runId, execution.sandboxToken);
+      const headers = {
+        authorization: "Bearer " + okouTokenFromExecution(execution),
+      };
+      const devices = setupApp({ context, routes: remoteDevicesRoutes })(
+        remoteDevicesContract,
+      );
+      signInDesktop(owner);
+      const { body } = await accept(
+        devices.listForRun({ headers, query: { inspect: id } }),
+        [200],
+      );
+      const inspected = body.devices.find((device) => {
+        return device.id === id;
+      });
+      expect(inspected).toMatchObject({ id, accessAllowed: false });
+      expect(inspected?.software).toBeUndefined();
+      await accept(devices.releases({ headers }), [403]);
+      await accept(
+        devices.update({
+          headers,
+          params: { deviceId: id },
+          body: { currentVersion: "1.12.0" },
+        }),
+        [403],
+      );
+    },
+  );
+
+  it(
+    "inspects and updates an owned Node without granting the Run access",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { owner, oauthHeaders } = standaloneOwner();
@@ -1208,6 +1264,20 @@ describe("Native Computer Use session authentication", () => {
         sharing,
         accessAllowed: false,
       });
+      await expect(read(id)).resolves.toMatchObject({
+        software: {
+          product: "node",
+          version: "1.12.0",
+          supportsRemoteUpdate: true,
+        },
+      });
+      const update = {
+        headers,
+        params: { deviceId: id },
+        body: { currentVersion: "1.12.0" },
+      };
+      await accept(devices.update(update), [202]);
+      await expect(read(id)).resolves.toMatchObject({ accessAllowed: false });
       context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
       await expect(read(id)).resolves.toMatchObject({
         id,
@@ -1221,6 +1291,7 @@ describe("Native Computer Use session authentication", () => {
       const unavailable = await read(id);
       expect(unavailable).toMatchObject({ sharing, accessAllowed: false });
       expect(unavailable?.status).toBeUndefined();
+      await accept(devices.update(update), [503]);
       const plain = await read();
       expect(plain?.sharing).toBeUndefined();
       expect(plain?.status).toBeUndefined();
