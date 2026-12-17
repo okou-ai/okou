@@ -230,9 +230,11 @@ async fn status_active_run_count(path: &std::path::Path) -> usize {
     let status: serde_json::Value = serde_json::from_str(&raw).unwrap();
     status["active_runs"].as_array().unwrap().len()
 }
+#[derive(Default)]
 struct CompletionAuthProvider {
-    auth_matches: Arc<AtomicBool>,
-    failure_reason: Arc<std::sync::Mutex<Option<RequestFailureReason>>>,
+    auth_matches: AtomicBool,
+    request: std::sync::Mutex<Option<CompleteRequest>>,
+    heartbeats: std::sync::Mutex<Vec<(RunId, tokio::time::Instant)>>,
 }
 
 #[async_trait]
@@ -243,6 +245,14 @@ impl JobProvider for CompletionAuthProvider {
         Some(self)
     }
 
+    async fn heartbeat_deferred_run(&self, run_id: RunId, _: &CompletionAuth) {
+        self.heartbeats
+            .lock()
+            .unwrap()
+            .push((run_id, tokio::time::Instant::now()));
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+
     async fn complete(&self, request: CompleteRequest, completion_auth: CompletionAuth) {
         self.auth_matches.store(
             completion_auth
@@ -250,7 +260,7 @@ impl JobProvider for CompletionAuthProvider {
                 .is_ok_and(|token| token == "completion-token"),
             Ordering::SeqCst,
         );
-        *self.failure_reason.lock().unwrap() = request.failure_reason;
+        *self.request.lock().unwrap() = Some(request);
     }
 
     async fn heartbeat(&self, _state: &HeartbeatState) -> runner_provider::ProviderResult<()> {
@@ -371,7 +381,12 @@ async fn assert_completion_order(timing: CompletionReportTiming, home: HomeStatu
         CompletionAuth::sandbox_token(run_id, "completion-token".to_owned()),
     );
     if matches!(home, HomeStatus::Deferred) {
-        payload.guest = Some(serde_json::from_value(serde_json::json!({"completion":{}})).unwrap());
+        payload.guest = Some(
+            serde_json::from_value(serde_json::json!({
+                "exitCode": 0, "outputs": {"completion":{}}
+            }))
+            .unwrap(),
+        );
     }
     let completion = payload.report_with_finalization(&provider, finalize);
     assert!(events.lock().unwrap().is_empty());
@@ -450,6 +465,71 @@ async fn home_recovery_finishes_before_api_completion_even_when_output_preparati
     let api = CompletionReportTiming::ConcurrentWithFinalization;
     assert_completion_order(api, HomeStatus::Deferred).await;
     assert_completion_order(api, HomeStatus::Full).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn slow_home_publication_refreshes_only_the_deferred_run_without_delaying_completion() {
+    use tokio::time::{Instant, sleep};
+    for (home, seconds) in [
+        (HomeStatus::Healthy, 130),
+        (HomeStatus::Deferred, 1),
+        (HomeStatus::Deferred, 130),
+        (HomeStatus::Full, 600),
+    ] {
+        let provider = CompletionAuthProvider::default();
+        let run_id = RunId::new_v4();
+        let full = matches!(home, HomeStatus::Full);
+        let mut payload = CompletionPayload::new(
+            run_id,
+            i32::from(full),
+            full.then_some(RequestFailureReason::GuestHomeFilesystemFull),
+            None,
+            SandboxId::new_v4(),
+            CompletionAuth::sandbox_token(run_id, "completion-token".to_owned()),
+        );
+        if matches!(home, HomeStatus::Deferred) {
+            payload.guest = Some(
+                serde_json::from_value(serde_json::json!({
+                    "exitCode": 0, "outputs": {"completion":{}}
+                }))
+                .unwrap(),
+            );
+        }
+        let started = Instant::now();
+        let (_, ready) = payload
+            .report_with_finalization(&provider, || async {
+                sleep(Duration::from_secs(seconds)).await;
+                assert!(provider.request.lock().unwrap().is_none());
+                Instant::now()
+            })
+            .await;
+        // At 130s a request is in flight. Neither that request nor a future
+        // timer tick should delay reporting or survive finalization.
+        assert_eq!(Instant::now(), ready);
+        assert!(provider.auth_matches.load(Ordering::SeqCst));
+        let beats = provider.heartbeats.into_inner().unwrap();
+        if matches!(home, HomeStatus::Healthy) || seconds == 1 {
+            assert!(beats.is_empty());
+            continue;
+        }
+        assert!(beats.iter().all(|(id, _)| *id == run_id));
+        let first = beats
+            .first()
+            .expect("a slow Home publication needs Run heartbeats");
+        assert!(first.1 - started < Duration::from_secs(20));
+        assert!(
+            beats
+                .windows(2)
+                .all(|pair| pair[1].1 - pair[0].1 < Duration::from_secs(60))
+        );
+        let last = beats.last().unwrap().1;
+        if full {
+            assert!(last - started < Duration::from_secs(300));
+            assert!(last - started > Duration::from_secs(240));
+        } else {
+            assert!(ready - last < Duration::from_secs(10));
+        }
+    }
 }
 
 #[tokio::test]
@@ -695,12 +775,7 @@ async fn finalization_ready_settles_active_status_and_budget() {
 
 #[tokio::test]
 async fn completion_payload_forwards_completion_auth() {
-    let auth_matches = Arc::new(AtomicBool::new(false));
-    let failure_reason = Arc::new(std::sync::Mutex::new(None));
-    let provider = CompletionAuthProvider {
-        auth_matches: Arc::clone(&auth_matches),
-        failure_reason: Arc::clone(&failure_reason),
-    };
+    let provider = CompletionAuthProvider::default();
     let run_id = RunId::new_v4();
     let sandbox_id = SandboxId::new_v4();
 
@@ -716,13 +791,52 @@ async fn completion_payload_forwards_completion_auth() {
     .await;
 
     assert!(
-        auth_matches.load(Ordering::SeqCst),
+        provider.auth_matches.load(Ordering::SeqCst),
         "completion payload auth must be forwarded to provider.complete"
     );
     assert_eq!(
-        *failure_reason.lock().unwrap(),
+        provider
+            .request
+            .into_inner()
+            .unwrap()
+            .unwrap()
+            .failure_reason,
         Some(RequestFailureReason::InputTooLarge)
     );
+}
+
+#[tokio::test]
+async fn deferred_completion_preserves_the_guest_result_when_host_diagnostics_disagree() {
+    use serde_json::json;
+    let run_id = RunId::new_v4();
+    let sandbox_id = SandboxId::new_v4();
+    // The diagnostic file could not be written, or post-job cleanup failed.
+    for terminal in [
+        json!({"exitCode": 42, "failureReason": "provider_rate_limited"}),
+        json!({"exitCode": 1}),
+        json!({"exitCode": 0}),
+    ] {
+        let provider = CompletionAuthProvider::default();
+        let mut payload = CompletionPayload::new(
+            run_id,
+            1,
+            Some(RequestFailureReason::Unknown),
+            Some("local cleanup failed".into()),
+            sandbox_id,
+            CompletionAuth::sandbox_token(run_id, "completion-token".to_string()),
+        );
+        let mut result = terminal.clone();
+        result["outputs"] = json!({"completion":{}, "lastEventSequence":9});
+        payload.guest = Some(serde_json::from_value(result).unwrap());
+        let _ = payload.report(&provider).await;
+        let request = provider.request.into_inner().unwrap().unwrap();
+        let mut expected = terminal;
+        expected["runId"] = json!(run_id);
+        expected["sandboxId"] = json!(sandbox_id);
+        expected["completion"] = json!({});
+        expected["lastEventSequence"] = json!(9);
+        assert_eq!(serde_json::to_value(request).unwrap(), expected);
+    }
 }
 
 #[tokio::test]

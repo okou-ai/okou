@@ -9,7 +9,7 @@ async fn home_recovery_only_delegates_completion_on_pressure_and_positive_acknow
     let outputs = complete::RequestCompletion {
         storage_outputs: None,
     };
-    let payload = CompletePayload {
+    let mut payload = CompletePayload {
         run_id: "current",
         exit_code: 0,
         failure_reason: None,
@@ -38,7 +38,19 @@ async fn home_recovery_only_delegates_completion_on_pressure_and_positive_acknow
         available_inodes: 0,
         ..healthy
     };
-    for (capacity, accepted) in [(full, true), (no_inodes, true), (full, false)] {
+    for (capacity, accepted, exit_code, reason) in [
+        (full, true, 0, None),
+        (
+            no_inodes,
+            true,
+            1,
+            Some(FailureReason::ProviderRateLimited.into()),
+        ),
+        (full, true, 1, None),
+        (full, false, 0, None),
+    ] {
+        payload.exit_code = exit_code;
+        payload.failure_reason = reason;
         let (guest, mut host) = tokio::net::UnixStream::pair().unwrap();
         let runner = async {
             let request = read_request(&mut host).await.unwrap();
@@ -47,7 +59,10 @@ async fn home_recovery_only_delegates_completion_on_pressure_and_positive_acknow
                 serde_json::from_str::<serde_json::Value>(request.params.get()).unwrap(),
                 json!({
                     "token":"token",
-                    "outputs":{"completion":{}, "lastEventSequence":11, "diagnostics":payload.diagnostics}
+                    "result": {
+                        "exitCode":exit_code, "failureReason":reason,
+                        "outputs":{"completion":{}, "lastEventSequence":11, "diagnostics":payload.diagnostics}
+                    }
                 })
             );
             ResponseWriter::new(host)

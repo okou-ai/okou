@@ -351,6 +351,29 @@ impl JobProvider for ApiProvider {
         CompletionReportTiming::ConcurrentWithFinalization
     }
 
+    async fn heartbeat_deferred_run(&self, run_id: RunId, auth: &CompletionAuth) {
+        let super::CompletionAuthKind::Sandbox {
+            run_id: assigned,
+            token,
+        } = &auth.kind
+        else {
+            return;
+        };
+        if *assigned != run_id {
+            return;
+        }
+        let response = self
+            .api
+            .http
+            .request_route(routes::webhooks::run::heartbeat::SEND, token)
+            .json(&serde_json::json!({ "runId": run_id }))
+            .send("deferred run heartbeat")
+            .await;
+        if !response.is_ok_and(|response| response.status().is_success()) {
+            warn!(%run_id, "deferred Run heartbeat failed");
+        }
+    }
+
     async fn complete(&self, mut request: CompleteRequest, completion_auth: CompletionAuth) {
         let run_id = request.run_id;
         let token = match completion_auth.into_sandbox_token(run_id) {

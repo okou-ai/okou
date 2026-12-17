@@ -1228,6 +1228,38 @@ async fn api_client_complete_serializes_sandbox_identity() {
 }
 
 #[tokio::test]
+async fn deferred_run_heartbeat_only_uses_the_assigned_sandbox_token() {
+    let server = MockServer::start_async().await;
+    let run_id = RunId::new_v4();
+    let valid = server
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path(routes::webhooks::run::heartbeat::SEND.path)
+                .header("authorization", "Bearer sandbox-token")
+                .json_body(serde_json::json!({ "runId": run_id }));
+            then.status(200);
+        })
+        .await;
+    let other = server
+        .mock_async(|when, then| {
+            when.any_request();
+            then.status(400);
+        })
+        .await;
+    let provider = api_provider_for_test(server.base_url(), CancellationToken::new());
+    let auth = CompletionAuth::sandbox_token(run_id, "sandbox-token".to_string());
+    provider
+        .heartbeat_deferred_run(run_id, &CompletionAuth::local())
+        .await;
+    provider
+        .heartbeat_deferred_run(RunId::new_v4(), &auth)
+        .await;
+    provider.heartbeat_deferred_run(run_id, &auth).await;
+    valid.assert_calls_async(1).await;
+    other.assert_calls_async(0).await;
+}
+
+#[tokio::test]
 async fn deferred_completion_reports_guest_outputs_and_falls_back_only_on_failure() {
     use serde_json::json;
     let run_id = RunId::new_v4();
@@ -1239,7 +1271,7 @@ async fn deferred_completion_reports_guest_outputs_and_falls_back_only_on_failur
         let provider = api_provider_for_test(server.url(), CancellationToken::new());
         let mut request = complete_request(run_id);
         request.sandbox_id = Some(sandbox_id);
-        request.guest = Some(Box::new(runner_types::types::GuestCompletion {
+        request.guest = Some(Box::new(runner_types::types::GuestOutputs {
             completion: serde_json::from_value(outputs.clone()).unwrap(),
             last_event_sequence: Some(42),
             diagnostics: Some(json!({"usage":{"input":7}})),

@@ -69,14 +69,22 @@ before recommending a physical-port change.
 
 When Home falls below its byte or inode reserve, the Guest agent can send
 `run.deferCompletion` on port 52001. The Runner checks the sandbox token
-against the active assignment and accepts one set of prepared output fields
-(`completion`, `lastEventSequence`, `diagnostics`) for a Run with a reuse key.
-The host supplies the Run ID, sandbox ID and terminal result. The Session
+against the active assignment and accepts one prepared result for a Run
+with a reuse key. The Guest supplies the exit code, optional failure reason,
+storage outputs, event sequence and diagnostics. Home exhaustion can prevent
+the Guest from writing diagnostics to disk, so the Runner preserves this
+result through cleanup and supplies only the Run and sandbox IDs. The Session
 files stay in the Guest.
 
 Only a `true` result and clean EOF within 500 ms transfer responsibility for
 the completion webhook. The Runner then reports after
 [Home finalization](home-history-restore-telemetry.md#terminal-publication).
+The Guest stops sending Run heartbeats before its final telemetry flush.
+If recovery still holds the report after five seconds, the Runner uses
+the assigned sandbox token to refresh the Run heartbeat every 30 seconds
+for up to ten attempts. This covers slow cross-device image publication.
+Finalization cancels any in-flight refresh and reports immediately. The
+refreshes never extend the ten-second Session migration deadline.
 If the RPC is unsupported, too large or unacknowledged, the Guest uses its
 ordinary webhook. A lost response can cause both sides to report. The API
 accepts a terminal transition once. The fallback preserves output delivery

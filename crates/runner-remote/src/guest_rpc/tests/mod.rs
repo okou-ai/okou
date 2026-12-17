@@ -221,20 +221,25 @@ async fn deferred_completion_accepts_only_the_current_assignment_once() {
         cancelled,
         lifecycle: CancellationToken::new(),
     };
-    let outputs = json!({"completion":{"storageOutputs":[{"name":"data","version":"v1"}]}, "lastEventSequence":7});
+    let result = json!({
+        "exitCode":1, "failureReason":"provider_rate_limited",
+        "outputs":{"completion":{"storageOutputs":[{"name":"data","version":"v1"}]}, "lastEventSequence":7}
+    });
+    let mut forged = result.clone();
+    forged["runId"] = json!("other");
     for (token, body, accepted) in [
-        ("expired-token", outputs.clone(), false),
+        ("expired-token", result.clone(), false),
+        ("current-token", forged, false),
+        ("current-token", result.clone(), true),
         (
             "current-token",
-            json!({"runId":"other","completion":{}}),
+            json!({"exitCode":0,"outputs":{"completion":{}}}),
             false,
         ),
-        ("current-token", outputs.clone(), true),
-        ("current-token", json!({"completion":{}}), false),
     ] {
         let mut guest = h.open("assigned-sandbox").await;
         let request = json!({"version":1,"method":"run.deferCompletion","remaining_ms":60000,
-            "params": {"token":token,"outputs":body}});
+            "params": {"token":token,"result":body}});
         send(&mut guest, request.to_string().as_bytes()).await;
         let response = frames(guest).await;
         if accepted {
@@ -244,7 +249,7 @@ async fn deferred_completion_accepts_only_the_current_assignment_once() {
         }
     }
     let captured = h.run.as_ref().unwrap().deferred_completion().unwrap();
-    assert_eq!(serde_json::to_value(captured).unwrap(), outputs);
+    assert_eq!(serde_json::to_value(captured).unwrap(), result);
     h.shutdown().await;
 }
 

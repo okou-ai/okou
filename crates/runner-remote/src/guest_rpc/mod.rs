@@ -115,7 +115,7 @@ struct RunServices {
 /// socket alone must not be able to replace the agent's completion.
 struct CompletionSlot {
     token: zeroize::Zeroizing<String>,
-    outputs: OnceLock<Box<GuestCompletion>>,
+    result: OnceLock<GuestCompletion>,
 }
 
 impl CompletionSlot {
@@ -126,7 +126,7 @@ impl CompletionSlot {
         }
         Some(Arc::new(Self {
             token: zeroize::Zeroizing::new(context.sandbox_token.clone()),
-            outputs: OnceLock::new(),
+            result: OnceLock::new(),
         }))
     }
 
@@ -135,13 +135,13 @@ impl CompletionSlot {
         #[serde(deny_unknown_fields)]
         struct Params<'a> {
             token: &'a str,
-            outputs: Box<GuestCompletion>,
+            result: GuestCompletion,
         }
         let Ok(params) = serde_json::from_str::<Params>(params) else {
             return false;
         };
         bool::from(self.token.as_bytes().ct_eq(params.token.as_bytes()))
-            && self.outputs.set(params.outputs).is_ok()
+            && self.result.set(params.result).is_ok()
     }
 }
 
@@ -480,8 +480,8 @@ pub struct Run {
 impl Run {
     /// The Guest waits for the acknowledgment before exiting. Only accept
     /// outputs from this attempt, never from an earlier VM assignment.
-    pub fn deferred_completion(&self) -> Option<Box<GuestCompletion>> {
-        self.completion.as_ref()?.outputs.get().cloned()
+    pub fn deferred_completion(&self) -> Option<GuestCompletion> {
+        self.completion.as_ref()?.result.get().cloned()
     }
 
     fn close(&self) {

@@ -238,7 +238,7 @@ impl BudgetOwnership {
 
 /// Data required for the provider completion call.
 pub struct CompletionPayload {
-    pub(crate) guest: Option<Box<runner_types::types::GuestCompletion>>,
+    pub(crate) guest: Option<runner_types::types::GuestCompletion>,
     run_id: RunId,
     exit_code: i32,
     failure_reason: Option<RequestFailureReason>,
@@ -343,9 +343,9 @@ impl CompletionPayload {
     {
         // API completion releases the thread. Finish recovery first, including
         // Home exhaustion that prevented the Guest from preparing outputs.
-        let timing = if self.guest.is_some()
-            || self.failure_reason == Some(RequestFailureReason::GuestHomeFilesystemFull)
-        {
+        let recovering = self.guest.is_some()
+            || self.failure_reason == Some(RequestFailureReason::GuestHomeFilesystemFull);
+        let timing = if recovering {
             CompletionReportTiming::AfterFinalization
         } else {
             provider.completion_report_timing()
@@ -355,10 +355,33 @@ impl CompletionPayload {
                 tokio::join!(self.report(provider), make_finalization())
             }
             CompletionReportTiming::AfterFinalization => {
-                let finalized = make_finalization().await;
+                let finalization = make_finalization();
+                tokio::pin!(finalization);
+                let finalized = tokio::select! {
+                    biased;
+                    ready = &mut finalization => ready,
+                    () = self.refresh_deferred_run(provider), if recovering => finalization.await,
+                };
                 let report = self.report(provider).await;
                 (report, finalized)
             }
+        }
+    }
+
+    async fn refresh_deferred_run(&self, provider: &dyn JobProvider) {
+        // The Guest stops heartbeating before its final telemetry flush.
+        // Leave fast finalizations alone, then cover the five-minute image
+        // copy window without keeping a stuck job alive indefinitely.
+        let mut ticks = tokio::time::interval_at(
+            tokio::time::Instant::now() + Duration::from_secs(5),
+            Duration::from_secs(30),
+        );
+        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        for _ in 0..10 {
+            ticks.tick().await;
+            provider
+                .heartbeat_deferred_run(self.run_id, &self.completion_auth)
+                .await;
         }
     }
 
@@ -372,6 +395,16 @@ impl CompletionPayload {
             sandbox_id,
             completion_auth,
         } = self;
+        // A full Home can prevent writing the failure diagnostic. Late host
+        // cleanup errors must not replace the outcome the Guest already handed off.
+        let (exit_code, failure_reason, guest) = match guest {
+            Some(result) => (
+                result.exit_code,
+                result.failure_reason,
+                Some(result.outputs),
+            ),
+            None => (exit_code, failure_reason, None),
+        };
         let provider_completion_started = Instant::now();
         provider
             .complete(

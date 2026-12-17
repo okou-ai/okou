@@ -1,6 +1,6 @@
 //! Guest-side `/webhooks/run/complete` caller.
 //!
-//! The guest sends native history metadata and published file versions to
+//! The guest sends its terminal result and published file versions to
 //! `/complete` after execution or recovery. The API saves those outputs and the
 //! terminal state together. Normally that happens before final telemetry.
 //! Under Home pressure, hand the prepared outputs to the assigned Runner
@@ -106,10 +106,14 @@ async fn defer_for_home_recovery<F: Future<Output = io::Result<tokio::net::UnixS
     }
     let params = serde_json::json!({
         "token": token,
-        "outputs": {
-            "completion": payload.completion,
-            "lastEventSequence": payload.last_event_sequence,
-            "diagnostics": payload.diagnostics,
+        "result": {
+            "exitCode": payload.exit_code,
+            "failureReason": payload.failure_reason,
+            "outputs": {
+                "completion": payload.completion,
+                "lastEventSequence": payload.last_event_sequence,
+                "diagnostics": payload.diagnostics,
+            },
         },
     });
     let handoff = runner_rpc_client::call("run.deferCompletion", params, connect);

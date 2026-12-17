@@ -231,6 +231,9 @@ pub trait JobProvider: Send + Sync {
     fn completion_report_timing(&self) -> CompletionReportTiming {
         CompletionReportTiming::AfterFinalization
     }
+    /// Refresh the active Run while the Runner holds its terminal report.
+    /// Local providers have no remote Run lease.
+    async fn heartbeat_deferred_run(&self, _run_id: RunId, _auth: &CompletionAuth) {}
     async fn complete(&self, request: CompleteRequest, completion_auth: CompletionAuth);
     /// Lifecycle callers retain heartbeat delivery through startup/drain ordering.
     async fn heartbeat(&self, state: &HeartbeatState) -> ProviderResult<()>;
