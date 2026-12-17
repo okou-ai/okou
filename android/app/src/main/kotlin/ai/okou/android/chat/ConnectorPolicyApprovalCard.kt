@@ -159,6 +159,7 @@ internal fun ConnectorPolicyApprovalCard(
             applied = R.string.chat_connector_saved,
             button = button,
             focusRequester = permissionsFocus?.requester,
+            appliesInline = action is MemberApproval,
         ) {
             if (phase == Phase.Applied && followup == FollowupState.Failed) {
                 model.retryFollowup(id)

@@ -30,6 +30,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isDisplayed
+import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -1060,6 +1061,98 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
             } finally {
                 releaseSend.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun sheetRepairAndConnectIsolatePendingFocusAndProgress() = withNonTouchMode {
+        val repairOnlyStatus =
+            bankingStatusFixture(repair = true).let { base ->
+                val connection = checkNotNull(base.connection)
+                base.copy(
+                    connection =
+                        connection.copy(
+                            accounts = connection.accounts.filter { it.repairRequired },
+                        ),
+                )
+            }
+
+        compose.activityRule.scenario.recreate()
+        val repairEntered = CountDownLatch(1)
+        val releaseRepair = CountDownLatch(1)
+        withBankingSession({ api ->
+            api.status = repairOnlyStatus
+            api.beforeWrite = {
+                repairEntered.countDown()
+                assertTrue(releaseRepair.await(5, TimeUnit.SECONDS))
+            }
+        }) { api, store ->
+            val inSheet = hasAnyAncestor(isDialog())
+            try {
+                render(api, store)
+                waitForText("Select accounts")
+                compose.onNodeWithText("Select accounts").performClick()
+                val repairButton = hasText("Repair") and hasClickAction() and inSheet
+                val connectButton = hasText("Connect bank") and hasClickAction() and inSheet
+                compose.waitUntilAtLeastOneExists(repairButton, 5_000)
+                compose.onNode(repairButton).performSemanticsAction(SemanticsActions.RequestFocus) {
+                    assertTrue(it())
+                }
+                compose.onNode(repairButton).assertIsFocused().performClick()
+                assertTrue(repairEntered.await(5, TimeUnit.SECONDS))
+
+                compose.waitUntilAtLeastOneExists(
+                    hasText("Starting bank connection…") and inSheet,
+                    5_000,
+                )
+                compose.onNode(repairButton).assertIsNotEnabled().assertIsFocused()
+                compose.onNode(connectButton).assertIsNotEnabled().assert(isNotFocusable())
+            } finally {
+                releaseRepair.countDown()
+            }
+        }
+
+        compose.activityRule.scenario.recreate()
+        val connectEntered = CountDownLatch(1)
+        val releaseConnect = CountDownLatch(1)
+        withBankingSession({ api ->
+            api.status = repairOnlyStatus
+            api.beforeWrite = {
+                connectEntered.countDown()
+                assertTrue(releaseConnect.await(5, TimeUnit.SECONDS))
+            }
+        }) { api, store ->
+            val inSheet = hasAnyAncestor(isDialog())
+            try {
+                render(api, store)
+                waitForText("Select accounts")
+                compose.onNodeWithText("Select accounts").performClick()
+                val repairButton = hasText("Repair") and hasClickAction() and inSheet
+                val connectButton = hasText("Connect bank") and hasClickAction() and inSheet
+                compose.waitUntilAtLeastOneExists(connectButton, 5_000)
+                compose.onNode(connectButton).performSemanticsAction(
+                    SemanticsActions.RequestFocus,
+                ) {
+                    assertTrue(it())
+                }
+                compose.onNode(connectButton).assertIsFocused().performClick()
+                assertTrue(connectEntered.await(5, TimeUnit.SECONDS))
+
+                val connectingButton =
+                    hasText("Starting bank connection…") and hasClickAction() and inSheet
+                compose.waitUntilAtLeastOneExists(connectingButton, 5_000)
+                compose.onNode(connectingButton).assertIsNotEnabled().assertIsFocused()
+                assertEquals(
+                    1,
+                    compose
+                        .onAllNodes(hasText("Starting bank connection…") and inSheet)
+                        .fetchSemanticsNodes()
+                        .size,
+                )
+                compose.onNode(repairButton).assertIsNotEnabled().assert(isNotFocusable())
+            } finally {
+                releaseConnect.countDown()
             }
         }
     }

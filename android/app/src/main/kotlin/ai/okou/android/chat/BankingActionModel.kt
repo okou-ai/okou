@@ -92,6 +92,7 @@ internal data class BankingState(
     val failed: Boolean = false,
     val disabled: Boolean = false,
     val activeWrite: BankingWrite? = null,
+    val activeConnectInstitutionId: String? = null,
     val failedWrite: BankingWrite? = null,
     val writeFailedCardId: String? = null,
     val editor: BankingEditor? = null,
@@ -420,13 +421,15 @@ internal constructor(
         }
     }
 
-    private fun begin(write: BankingWrite): Boolean {
+    private fun begin(write: BankingWrite, connectInstitutionId: String? = null): Boolean {
         val current = mutable.value
         if (current.busy || current.disabled || current.status == null) return false
         reads.cancel(Unit)
         mutable.update {
             it.copy(
                 activeWrite = write,
+                activeConnectInstitutionId =
+                    connectInstitutionId.takeIf { write == BankingWrite.Connect },
                 reading = false,
                 failedWrite = null,
                 writeFailedCardId = null,
@@ -436,7 +439,7 @@ internal constructor(
     }
 
     internal fun startConnect(key: BankingCardKey, institutionLoginId: String? = null) {
-        if (!begin(BankingWrite.Connect)) return
+        if (!begin(BankingWrite.Connect, institutionLoginId)) return
         scope.launch {
             var needsRefresh = false
             try {
@@ -579,7 +582,7 @@ internal constructor(
     }
 
     private fun finish(needsRefresh: Boolean) {
-        mutable.update { it.copy(activeWrite = null) }
+        mutable.update { it.copy(activeWrite = null, activeConnectInstitutionId = null) }
         if (!scope.isActive || mutable.value.disabled) return
         if (needsRefresh || reads.takePending(Unit)) refresh()
     }

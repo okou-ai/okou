@@ -260,6 +260,7 @@ internal fun ConnectorCardFooter(
     @StringRes button: Int?,
     enabled: Boolean = true,
     focusRequester: FocusRequester? = null,
+    appliesInline: Boolean = false,
     onClick: () -> Unit,
 ) {
     val retryFollowup = phase == Phase.Applied && followup == FollowupState.Failed
@@ -275,7 +276,8 @@ internal fun ConnectorCardFooter(
                         phase == Phase.Applying ||
                         phase == Phase.ApplyFailed ||
                         (phase == Phase.Reading || phase == Phase.ReadFailed) && hasDetails))
-    val applyingWithButton = phase == Phase.Applying && showButton
+    val applyingInline = phase == Phase.Applying && appliesInline
+    val applyingWithButton = applyingInline && showButton
     val status =
         followupStatusCopy(
             followup,
@@ -310,14 +312,15 @@ internal fun ConnectorCardFooter(
         val displayedLabel =
             when {
                 sendingFollowup -> sendingLabel
-                phase == Phase.Applying -> savingLabel
+                applyingInline -> savingLabel
                 else -> idleLabel
             }
         val layoutLabels =
-            if (actionLabel == R.string.conversation_action_continue) {
-                listOf(continueLabel, sendingLabel)
-            } else {
-                listOf(idleLabel, savingLabel, continueLabel, sendingLabel)
+            when {
+                actionLabel == R.string.conversation_action_continue ->
+                    listOf(continueLabel, sendingLabel)
+                appliesInline -> listOf(idleLabel, savingLabel, continueLabel, sendingLabel)
+                else -> emptyList()
             }
         ConversationActionButtons {
             OkouActionButton(
@@ -332,7 +335,7 @@ internal fun ConnectorCardFooter(
                             !sendingFollowup &&
                             enabled),
                 layoutLabels = layoutLabels,
-                retainDisabledFocus = phase == Phase.Applying || sendingFollowup,
+                retainDisabledFocus = applyingInline || sendingFollowup,
             )
         }
     }

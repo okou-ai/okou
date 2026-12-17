@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -96,6 +97,7 @@ class ConnectorCardFooterTest {
                         hasDetails = true,
                         applied = R.string.chat_connector_saved,
                         button = R.string.chat_connector_allow,
+                        appliesInline = true,
                         onClick = {},
                     )
                 }
@@ -116,6 +118,40 @@ class ConnectorCardFooterTest {
                 compose.onAllNodesWithText("Saving request…").fetchSemanticsNodes().size,
             )
             compose.onNodeWithText("Allow").assertDoesNotExist()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    @Test
+    fun sheetBackedFooterKeepsReviewButtonIdleAndShowsStatusNoteWhileApplying() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            var phase by mutableStateOf(ConnectorCardPhase.Ready)
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    ConnectorCardFooter(
+                        id = "footer-review-applying",
+                        phase = phase,
+                        followup = FollowupState.Idle,
+                        hasDetails = true,
+                        applied = R.string.chat_connector_saved,
+                        button = R.string.chat_connector_review,
+                        onClick = {},
+                    )
+                }
+            }
+
+            compose.runOnIdle { phase = ConnectorCardPhase.Applying }
+            compose.onNodeWithText("Saving request…").assertIsDisplayed()
+            compose.onNode(hasText("Saving request…") and hasClickAction()).assertDoesNotExist()
+            compose
+                .onNode(hasText("Review") and hasClickAction())
+                .assertIsDisplayed()
+                .assertIsNotEnabled()
+                .assert(isNotFocusable())
         } finally {
             instrumentation.resetInTouchMode()
         }

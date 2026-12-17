@@ -41,6 +41,9 @@ internal fun BankingAccessSheet(
     val healthyIds = state.healthyAccountIds
     val ids = draft.orEmpty().filterTo(linkedSetOf()) { it in healthyIds }
     val enabled = !state.busy && !state.disabled
+    val showsSheetConnectButton = showEditor && healthy.isEmpty()
+    val connectingGeneral =
+        state.activeWrite == BankingWrite.Connect && state.activeConnectInstitutionId == null
     SettingsSheet(
         title = stringResource(R.string.banking_title),
         onDismiss = dismiss,
@@ -58,6 +61,8 @@ internal fun BankingAccessSheet(
                         followup,
                         request,
                         includeGrantSummary = false,
+                        showConnectProgress =
+                            !(showsSheetConnectButton && state.activeConnectInstitutionId == null),
                         showRevokeProgress = activeGrant == null,
                     )
                 },
@@ -115,12 +120,15 @@ internal fun BankingAccessSheet(
                     ),
                 supportingContent = { Text(stringResource(R.string.banking_repair_needed)) },
                 trailingContent = {
+                    val repairing =
+                        state.activeWrite == BankingWrite.Connect &&
+                            state.activeConnectInstitutionId == institution.institutionLoginId
                     OkouActionButton(
                         label = stringResource(R.string.banking_repair),
                         onClick = { model.startConnect(key, institution.institutionLoginId) },
                         enabled = enabled,
                         treatment = OkouActionTreatment.Text,
-                        retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                        retainDisabledFocus = repairing,
                     )
                 },
             ) {
@@ -132,13 +140,16 @@ internal fun BankingAccessSheet(
         }
         if (showEditor) {
             if (healthy.isEmpty()) {
+                val connectLabel = stringResource(R.string.banking_connect)
+                val connectingLabel = stringResource(R.string.banking_connecting)
                 ConversationActionText(stringResource(R.string.banking_no_accounts))
                 OkouActionButton(
-                    label = stringResource(R.string.banking_connect),
+                    label = if (connectingGeneral) connectingLabel else connectLabel,
                     onClick = { model.startConnect(key) },
                     enabled = enabled,
                     treatment = OkouActionTreatment.Text,
-                    retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                    layoutLabels = listOf(connectLabel, connectingLabel),
+                    retainDisabledFocus = connectingGeneral,
                 )
             }
             for (account in healthy) key(account.id) {
