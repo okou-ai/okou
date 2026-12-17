@@ -95,6 +95,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
     enabled: false,
   },
+  [FeatureSwitchKey.ChatForms]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Let agents ask questions with inline forms in chat, including asynchronous Codex questions.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
     description:
