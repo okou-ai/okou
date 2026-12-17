@@ -36,6 +36,56 @@ test("markdown-content-001 a quoted instruction preserves its literal markup", a
   );
 });
 
+test("Markdown shows raw embeds as text and keeps surrounding formatting", async () => {
+  await read(
+    '<iframe></iframe>\n\n<strong srcdoc="draft">Summary</strong> <embed>',
+  );
+  const label = await screen.findByText("Summary", { selector: "strong" });
+  const reply = label.closest('[data-role="assistant"]')!;
+  expect(reply.querySelector("iframe, embed")).toBeNull();
+  expect(label).not.toHaveAttribute("srcdoc");
+  expect(reply).toHaveTextContent("<iframe> Summary <embed>");
+});
+
+test("Markdown keeps task boxes disabled and shows form controls as text", async () => {
+  await read(
+    [
+      "- [ ] Pending",
+      "",
+      '<input type="checkbox"><input disabled type="text">',
+      "",
+      "<dialog>Review</dialog>",
+      "",
+      "<textarea>Draft</textarea>",
+      "",
+      "<menu>Actions</menu>",
+    ].join("\n"),
+  );
+  const task = await screen.findByText("Pending", { selector: "li" });
+  const reply = task.closest('[data-role="assistant"]')!;
+  expect(task.querySelector('input[type="checkbox"]')).toBeDisabled();
+  expect(reply.querySelectorAll("input")).toHaveLength(1);
+  expect(reply.querySelector("dialog, textarea, menu")).toBeNull();
+  expect(reply).toHaveTextContent("<textarea>Draft</textarea>");
+});
+
+test("Markdown keeps ordinary destinations and strips unsupported URLs and event attributes", async () => {
+  await read(
+    [
+      '<a href="javascript:" onclick="">Example</a>',
+      "[Notes](data:text/plain,notes)",
+      '<a href="/reports?view=full&amp;page=2" onfocus="">Report</a>',
+      "[Call](tel:+15550100)",
+    ].join("\n\n"),
+  );
+  const report = await findAction("link", "Report");
+  expect(report).toHaveAttribute("href", "/reports?view=full&page=2");
+  expect(report).not.toHaveAttribute("onfocus");
+  expect(getAction("link", "Call")).toHaveAttribute("href", "tel:+15550100");
+  expect(screen.getByText("Example")).not.toHaveAttribute("href");
+  expect(screen.getByText("Notes")).not.toHaveAttribute("href");
+});
+
 test("markdown-content-002 a completed checklist keeps its formatting and comparison table", async () => {
   await read(
     "**Urgent** *review* ~~obsolete~~\n\n- [x] Signed\n\n| Team | Reviewer |\n|---|---|\n| Finance | Mila |",
