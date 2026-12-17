@@ -12,6 +12,7 @@ import {
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { screen, within, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
   click,
@@ -252,26 +253,27 @@ test("cancelling identity verification keeps the connector token ready to retry"
   context.mocks.api(orgContract.reverification, ({ respond }) => {
     return respond(200, { enabled: true, required: true });
   });
-  verifySession.mockRejectedValueOnce(
-    new ClerkRuntimeError("User cancelled attempted verification", {
+  const cancel = context.mocks.deferred<void>();
+  verifySession.mockImplementationOnce(async () => {
+    await cancel.promise;
+    throw new ClerkRuntimeError("User cancelled attempted verification", {
       code: "reverification_cancelled",
-    }),
-  );
+    });
+  });
   await setupPage({ context, path: "/connectors" });
   click(await findButton("Connect Ahrefs"));
-  const placeholder = "your-ahrefs-api-token";
-  await fill(
-    await screen.findByPlaceholderText(placeholder),
-    "fixture-key-only",
-  );
+  const dialog = await screen.findByRole("dialog", { name: "Ahrefs" });
+  const token = within(dialog).getByPlaceholderText("your-ahrefs-api-token");
+  await fill(token, "fixture-key-only");
   click(await findButton("Save"));
   await waitFor(() => {
-    expect(verifySession).toHaveBeenCalledTimes(1);
+    expect(dialog).not.toBeVisible();
   });
-  await findEnabledButton("Save");
-  expect(screen.getByPlaceholderText(placeholder)).toHaveValue(
-    "fixture-key-only",
-  );
+  await userEvent.keyboard("{Escape}");
+  cancel.resolve();
+  await findEnabledButton("Save", dialog);
+  expect(dialog).toBeVisible();
+  expect(token).toHaveValue("fixture-key-only");
   expect(saved).toHaveLength(0);
 });
 

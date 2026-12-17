@@ -1,5 +1,7 @@
 import { customConnectorOAuth2Contract } from "@okouai/api-contracts/contracts/custom-connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import {
   customConnectorAccount,
   mcpCustomConnector,
@@ -516,13 +518,25 @@ test("chat-composer-connector-status-003 The saved custom search account remains
 });
 test("chat-composer-connector-status-004 Saving a credential changes the status on a fresh directory visit", async () => {
   directoryData(false);
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  const verification = context.mocks.deferred<void>();
+  verifySession.mockImplementationOnce(() => {
+    return verification.promise;
+  });
   await directory();
   await customTab();
   const card = await acme();
   expect(card).toHaveTextContent("No accounts");
   click(card);
-  await fill(await screen.findByLabelText("Secret"), "local-search-token");
+  const secret = await screen.findByLabelText("Secret");
+  await fill(secret, "local-search-token");
   click(await findFastControl("button", "Save"));
+  await waitFor(() => {
+    expect(secret).not.toBeVisible();
+  });
+  verification.resolve();
   const trigger = await findFastControl("button", "Connectors");
   click(trigger);
   click(await findFastControl("button", "Add connectors"));
