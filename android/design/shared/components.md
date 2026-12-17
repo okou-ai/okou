@@ -595,18 +595,19 @@ and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.m
 
 Primary page push and pop and secondary destinations that drill down or
 return use official Jetpack Navigation 3 `NavDisplay` `ContentTransform`
-transitions with a symmetric 250ms (`Medium1`) full-width opaque horizontal
-slide-over and underlay parallax (`OkouMotion.Standard`). On push, slide the
-opaque entering destination across 100% of the viewport width from end to
-start with a subtle 16dp leading-edge shadow (peaking at 14% black and
-clearing cleanly at rest), while parallaxing the departing underlay 25%
-toward start under a subtle darkening scrim (0% to 12% black). Standard pop
-(including toolbar Back, programmatic pop, and edge-free 3-button Back) is
-the exact symmetric inverse: slide the opaque departing page across 100% of
-the viewport width toward end while its leading-edge shadow fades out, and
-return the underlay from 25% toward start to rest as the 12% scrim lifts.
-Mirror start and end in RTL. An interrupted return reverses smoothly from
-the current visible progress along the same slide-over path.
+transitions with a 250ms (`Medium1`) full-width opaque horizontal slide-over
+(`OkouMotion.Standard`). On push, slide the opaque entering destination across
+100% of the viewport width from end to start with a subtle 16dp leading-edge
+shadow (peaking at 14% black and clearing cleanly at rest), while parallaxing
+the departing underlay 25% toward start under a subtle darkening scrim (0% to
+12% black). On standard pop (including toolbar Back, programmatic pop, and
+edge-free 3-button Back), keep the underlay stationary in place as the 12%
+darkening scrim lifts (or applies on a non-prefix pop), while sliding only the
+opaque top page across 100% of the viewport width toward end (or from start on
+a non-prefix pop) with its 16dp leading-edge shadow fading cleanly at rest.
+Mirror start and end in RTL. When a pop interrupts an in-flight push, the
+already-parallaxed underlay returns smoothly from its current visible offset to
+rest without snapping.
 
 Clip secondary motion to its owning pane or full-window destination.
 Keep the departing content visible through its exit and give only the
@@ -623,8 +624,8 @@ only physical edge swipes (`EDGE_LEFT` / `EDGE_RIGHT`) drive `NavDisplay`'s
 source: track the opaque current page linearly 1:1 with the gesture progress
 across 100% of the viewport width away from the physical swipe edge (`EDGE_LEFT`
 slides right, `EDGE_RIGHT` slides left) with its 16dp leading-edge shadow
-fading cleanly as it exits, while parallaxing the live underlay from 25%
-behind the swipe direction back to rest as its 12% darkening scrim lifts.
+fading cleanly as it exits, while keeping the live underlay stationary in place
+as its 12% darkening scrim lifts.
 Finish the predictive slide-over from the current progress on completion.
 Clip the page and underlay inside the owning viewport, and skip drawing the
 underlay and scrim at zero gesture progress until dragged. Edge-free Back
@@ -632,8 +633,8 @@ underlay and scrim at zero gesture progress until dragged. Edge-free Back
 never enters predictive seek or mounts the underlay and always runs the
 standard 250ms full-width opaque slide-over pop on release. When a Back
 gesture starts while a previous page transition is still settling, skip the
-preview drag and complete Back directly on release. On cancel, rewind both
-the top page and the parallaxed underlay cleanly back to the original state.
+preview drag and complete Back directly on release. On cancel, rewind the top
+page and restore the underlay scrim cleanly back to the original state.
 Workspace Search uses its fade-through and toolbar geometry along the gesture,
 revealing live Home content. In-conversation Find results stay at a fixed
 horizontal position at 100% scale, fading linearly as the gesture progresses,

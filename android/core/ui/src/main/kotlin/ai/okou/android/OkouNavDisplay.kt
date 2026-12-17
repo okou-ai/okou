@@ -283,7 +283,7 @@ private class OkouDecoratedScene<T : Any>(
                 sceneKey != layerState.transitionFromSceneKey &&
                 !(previewActive && sceneKey == layerState.previewTargetSceneKey)
         val isExiting = !isCurrent && !isUnderlay && !isSupersededExiting
-        // Drive predictive slide-over, underlay parallax, and scrim as eager transition animations
+        // Drive predictive slide-over and underlay scrim as eager transition animations
         // with edge-invariant targets so seeking never hits DeferredAnimation delay
         // desynchronization on edge changes or repeat drags after cancel.
         val predictiveTop = layerState.animate && layerState.previewSceneKey == sceneKey
@@ -364,20 +364,6 @@ private class OkouDecoratedScene<T : Any>(
                                         .roundToInt()
                                 placeable.place(x = offsetX, y = 0)
                             }
-                        }
-                    }
-                predictiveUnderlayAway != null ->
-                    Modifier.layout { measurable, constraints ->
-                        val placeable = measurable.measure(constraints)
-                        layout(placeable.width, placeable.height) {
-                            val sign = layerState.predictiveSlideSign()
-                            val offsetX =
-                                -(placeable.width *
-                                        SlideOverUnderlayParallaxFraction *
-                                        sign *
-                                        predictiveUnderlayAway.value)
-                                    .roundToInt()
-                            placeable.place(x = offsetX, y = 0)
                         }
                     }
                 else -> Modifier
@@ -513,29 +499,44 @@ private fun resolveStandardContentTransform(
     val enterDuration = OkouMotion.Medium1 - WorkspacePageExitMillis
     return when (spec.motion) {
         WorkspacePageMotion.Standard -> {
-            val dirSign = if (spec.direction == WorkspacePageDirection.Push) rtlSign else -rtlSign
+            val push = spec.direction == WorkspacePageDirection.Push
+            val dirSign = if (push) rtlSign else -rtlSign
             if (targetAboveInitial) {
-                slideInHorizontally(
-                    animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
-                ) { fullWidth ->
-                    fullWidth * dirSign
-                } togetherWith
-                    slideOutHorizontally(
+                val enter =
+                    slideInHorizontally(
                         animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
                     ) { fullWidth ->
-                        -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * dirSign
+                        fullWidth * dirSign
                     }
+                val exit =
+                    if (push) {
+                        slideOutHorizontally(
+                            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+                        ) { fullWidth ->
+                            -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * dirSign
+                        }
+                    } else {
+                        ExitTransition.None
+                    }
+                enter togetherWith exit
             } else {
-                slideInHorizontally(
-                    animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
-                ) { fullWidth ->
-                    (fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * dirSign
-                } togetherWith
+                val enter =
+                    if (push) {
+                        slideInHorizontally(
+                            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+                        ) { fullWidth ->
+                            (fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * dirSign
+                        }
+                    } else {
+                        EnterTransition.None
+                    }
+                val exit =
                     slideOutHorizontally(
                         animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
                     ) { fullWidth ->
                         -fullWidth * dirSign
                     }
+                enter togetherWith exit
             }
         }
         WorkspacePageMotion.FadeThrough ->
