@@ -1,9 +1,7 @@
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import {
-  homeBackupMetadataSchema,
   homeBackupScopeSchema,
-  type HomeBackupMetadata,
   type HomeBackupRequest,
   type HomeBackupScope,
 } from "@okouai/api-contracts/contracts/runner-home-backups";
@@ -58,25 +56,22 @@ const uploadSchema = object({
   uploadId: string().min(1),
   partCount: number().int().positive(),
   scope: homeBackupScopeSchema,
-  metadata: homeBackupMetadataSchema,
 });
 
-function readMetadata(head: S3ObjectHead) {
-  // Compare the producer's declared size with the bytes actually stored.
-  if (
-    head.kind === "missing" ||
-    !head.etag ||
-    head.metadata["compressed-bytes"] !== String(head.contentLength)
-  ) {
-    return null;
+function homeEtag(head: S3ObjectHead, sourceRunId: string) {
+  return head.kind === "found" && head.metadata["source-run-id"] === sourceRunId
+    ? head.etag
+    : undefined;
+}
+
+// R2 hashes the binary part digests, even for a one-part multipart upload.
+// https://developers.cloudflare.com/r2/objects/upload-objects/#etags
+function multipartEtag(partEtags: readonly string[]) {
+  const hash = createHash("md5");
+  for (const etag of partEtags) {
+    hash.update(etag.slice(1, -1), "hex");
   }
-  const parsed = homeBackupMetadataSchema.safeParse({
-    sourceRunId: head.metadata["source-run-id"],
-    attemptId: head.metadata["attempt-id"],
-    compressedBytes: head.contentLength,
-    compressedSha256: head.metadata["compressed-sha256"],
-  });
-  return parsed.success ? parsed.data : null;
+  return `"${hash.digest("hex")}-${partEtags.length}"`;
 }
 
 // The initial assignment scopes private metadata reads. Check membership
@@ -107,23 +102,19 @@ const stillAuthorized$ = command(
 
 type Prepare = Extract<HomeBackupRequest, { action: "prepare" }>;
 
-function validParts({ parts, archive }: Prepare) {
+function validParts({ parts }: Prepare) {
   const first = parts[0];
   const last = parts.at(-1);
   if (!first || !last) {
     return false;
   }
-  const size = first.bytes;
   if (parts.length === 1) {
-    return (
-      size === archive.compressedBytes &&
-      first.sha256 === archive.compressedSha256
-    );
+    return true;
   }
+  const size = first.bytes;
   return (
     size >= 5 * 1024 * 1024 &&
     last.bytes <= size &&
-    size * (parts.length - 1) + last.bytes === archive.compressedBytes &&
     parts.slice(0, -1).every((part) => {
       return part.bytes === size;
     })
@@ -142,22 +133,12 @@ const prepare$ = command(
     }
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = homeKey(scope);
-    const metadata: HomeBackupMetadata = {
-      sourceRunId: scope.sourceRunId,
-      attemptId: randomUUID(),
-      ...input.archive,
-    };
     const uploadId = await get(
       createMultipartS3Upload(
         bucket,
         key,
         "application/zstd",
-        {
-          "source-run-id": metadata.sourceRunId,
-          "attempt-id": metadata.attemptId,
-          "compressed-bytes": String(metadata.compressedBytes),
-          "compressed-sha256": metadata.compressedSha256,
-        },
+        { "source-run-id": scope.sourceRunId },
         signal,
       ),
     );
@@ -196,9 +177,8 @@ const prepare$ = command(
       status: 200 as const,
       body: {
         action: input.action,
-        attemptId: metadata.attemptId,
         uploadToken: signJsonToken(
-          { uploadId, partCount: parts.length, scope, metadata },
+          { uploadId, partCount: parts.length, scope },
           uploadDomain,
         ),
         parts,
@@ -230,11 +210,8 @@ const commit$ = command(
     if (!upload) {
       return unavailable;
     }
-    const { metadata, uploadId } = upload;
-    const receipt = {
-      status: 200 as const,
-      body: { action: input.action, attemptId: metadata.attemptId },
-    };
+    const { uploadId } = upload;
+    const receipt = { status: 200 as const, body: { action: input.action } };
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = homeKey(scope);
 
@@ -245,9 +222,9 @@ const commit$ = command(
     if (!(await set(stillAuthorized$, input, scope, signal))) {
       return unavailable;
     }
-    const current = readMetadata(head);
-    if (current?.sourceRunId === scope.sourceRunId) {
-      return isDeepStrictEqual(current, metadata) ? receipt : changed;
+    const current = homeEtag(head, scope.sourceRunId);
+    if (current) {
+      return current === multipartEtag(input.partEtags) ? receipt : changed;
     }
     const etag = head.kind === "missing" ? null : head.etag;
     if (etag === undefined || etag === "") {
@@ -274,12 +251,16 @@ const commit$ = command(
       if (!raced && !isS3NotFoundError(error)) {
         throw error;
       }
-      // Concurrent retries can observe NoSuchUpload after the winner
-      // consumes the upload ID. Only acknowledge our own published bytes.
+      // A concurrent commit can consume this upload ID or publish an
+      // equivalent archive from a different upload of the same Home.
       const winner = await get(s3ObjectHead(bucket, key, undefined, signal));
       signal.throwIfAborted();
-      if (!isDeepStrictEqual(readMetadata(winner), metadata)) {
+      const published = homeEtag(winner, scope.sourceRunId);
+      if (!published) {
         return raced ? changed : unavailable;
+      }
+      if (published !== multipartEtag(input.partEtags)) {
+        return changed;
       }
     }
     if (await set(stillAuthorized$, input, scope, signal)) {
@@ -318,12 +299,8 @@ export const accessHomeBackup$ = command(
     const key = homeKey(scope);
     const head = await get(s3ObjectHead(bucket, key, undefined, signal));
     signal.throwIfAborted();
-    const metadata = readMetadata(head);
-    if (
-      head.kind === "missing" ||
-      !head.etag ||
-      metadata?.sourceRunId !== scope.sourceRunId
-    ) {
+    const etag = homeEtag(head, scope.sourceRunId);
+    if (!etag) {
       return unavailable;
     }
     // Bind If-Match into the signature. A grant cannot follow the fixed
@@ -331,7 +308,7 @@ export const accessHomeBackup$ = command(
     const url = await set(signPresignedGetUrl$, {
       bucket,
       key,
-      ifMatch: head.etag,
+      ifMatch: etag,
       publicEndpoint: true,
       expiresInSeconds: GRANT_SECONDS,
       responseCacheControl: "private, no-store",
@@ -344,9 +321,9 @@ export const accessHomeBackup$ = command(
       status: 200 as const,
       body: {
         action: input.action,
-        metadata,
+        metadata: { sourceRunId: scope.sourceRunId },
         url,
-        headers: { "if-match": head.etag },
+        headers: { "if-match": etag },
       },
     };
   },

@@ -42,10 +42,13 @@ const backups = setupApp({ context, routes: runnerHomeBackupRoutes })(
 );
 
 const bytes = Buffer.from("compressed Home");
-const archive = {
-  compressedBytes: bytes.length,
-  compressedSha256: createHash("sha256").update(bytes).digest("hex"),
-} as const;
+
+function partDescriptor(data: Buffer) {
+  return {
+    bytes: data.length,
+    sha256: createHash("sha256").update(data).digest("hex"),
+  };
+}
 
 function access(body: HomeBackupRequest) {
   return backups.access({
@@ -75,7 +78,7 @@ function homeStorage(key: string) {
     string,
     {
       metadata: Record<string, string>;
-      parts: Map<number, { etag: string; bytes: number }>;
+      parts: Map<number, { digest: Buffer; bytes: number }>;
     }
   >();
   const signed = new Map<string, UploadPartCommand["input"]>();
@@ -127,16 +130,19 @@ function homeStorage(key: string) {
       });
     }
     let size = 0;
+    const digests: Buffer[] = [];
     for (const part of input.MultipartUpload?.Parts ?? []) {
       const data = upload.parts.get(part.PartNumber ?? 0);
-      if (!data || data.etag !== part.ETag) {
+      if (!data || `"${data.digest.toString("hex")}"` !== part.ETag) {
         throw Object.assign(new Error("incomplete"), { name: "InvalidPart" });
       }
+      digests.push(data.digest);
       size += data.bytes;
     }
     uploads.delete(id);
+    const hash = createHash("md5").update(Buffer.concat(digests)).digest("hex");
     stored = {
-      ETag: `"${createHash("sha256").update(JSON.stringify(input.MultipartUpload?.Parts)).digest("hex")}"`,
+      ETag: `"${hash}-${digests.length}"`,
       Metadata: upload.metadata,
       ContentLength: size,
     };
@@ -214,9 +220,10 @@ function homeStorage(key: string) {
         "content-length": String(data.length),
         "x-amz-checksum-sha256": digest,
       });
-      const etag = `"${digest}"`;
-      upload.parts.set(partNumber, { bytes: data.length, etag });
-      return etag;
+      upload.parts.set(partNumber, {
+        digest: createHash("md5").update(data).digest(),
+        bytes: data.length,
+      });
     },
   };
 }
@@ -252,8 +259,7 @@ async function completedHome(entitled: EntitledChatActor) {
   const prepare = {
     action: "prepare" as const,
     ...producer,
-    archive,
-    parts: [{ bytes: bytes.length, sha256: archive.compressedSha256 }],
+    parts: [partDescriptor(bytes)],
   };
   const ownerIds = { userId: actor.userId, orgId };
   async function upload(
@@ -261,37 +267,26 @@ async function completedHome(entitled: EntitledChatActor) {
     source = producer,
     chunks = [Buffer.from(`${kind}:${source.sourceRunId}`)],
   ) {
-    const parts = chunks.map((chunk) => {
-      return {
-        bytes: chunk.length,
-        sha256: createHash("sha256").update(chunk).digest("hex"),
-      };
-    });
-    const descriptor = {
-      ...archive,
-      compressedBytes: chunks.reduce((size, chunk) => {
-        return size + chunk.length;
-      }, 0),
-      compressedSha256: createHash("sha256")
-        .update(Buffer.concat(chunks))
-        .digest("hex"),
-    };
+    const parts = chunks.map(partDescriptor);
     const grant = await accept(
-      access({ action: "prepare", ...source, archive: descriptor, parts }),
+      access({ action: "prepare", ...source, parts }),
       [200],
     );
     if (grant.body.action !== "prepare") {
       throw new Error("Expected upload grant");
     }
-    const { attemptId, uploadToken, parts: signed } = grant.body;
+    const { uploadToken, parts: signed } = grant.body;
+    expect(grant.body).toStrictEqual({
+      action: "prepare",
+      uploadToken,
+      parts: signed,
+    });
     expect(signed).toHaveLength(parts.length);
-    const partEtags = parts.map((p) => {
-      return `"${Buffer.from(p.sha256, "hex").toString("base64")}"`;
+    const partEtags = chunks.map((chunk) => {
+      return `"${createHash("md5").update(chunk).digest("hex")}"`;
     });
     return {
-      attemptId,
       key,
-      descriptor,
       commit: { action: "commit" as const, ...source, uploadToken, partEtags },
       finish() {
         for (const [i, part] of signed.entries()) {
@@ -299,9 +294,7 @@ async function completedHome(entitled: EntitledChatActor) {
           if (!chunk) {
             throw new Error("Unexpected part");
           }
-          expect(storage.stage(part.url, i + 1, chunk, part.headers)).toBe(
-            partEtags[i],
-          );
+          storage.stage(part.url, i + 1, chunk, part.headers);
         }
       },
     };
@@ -415,14 +408,9 @@ describe("Runner Home backups", () => {
       }
       expect(home.storage.current()?.Metadata).toStrictEqual({
         "source-run-id": read.sourceRunId,
-        "attempt-id": first.attemptId,
-        "compressed-bytes": String(first.descriptor.compressedBytes),
-        "compressed-sha256": first.descriptor.compressedSha256,
       });
       expect(result.body.metadata).toStrictEqual({
         sourceRunId: read.sourceRunId,
-        attemptId: first.attemptId,
-        ...first.descriptor,
       });
       const ifMatch = home.storage.current()?.ETag;
       expect(ifMatch).toBeDefined();
@@ -477,14 +465,13 @@ describe("Runner Home backups", () => {
   );
 
   it(
-    "commits only the verified attempt and permits retries until the next generation",
+    "accepts equivalent uploads of one Home and refuses to replace it with a Session-only fallback",
     {
       timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
     },
     async () => {
       const home = await completedHome(entitled);
       const first = await home.upload();
-      await accept(access(first.commit), [404]);
       first.finish();
       await accept(
         access({
@@ -496,15 +483,19 @@ describe("Runner Home backups", () => {
       await accept(access(first.commit), [200]);
       await accept(access(first.commit), [200]);
       expect(home.storage.completions.at(-1)?.IfNoneMatch).toBe("*");
-      // A second attempt can upload the same bytes and still lose the race.
-      const competing = await home.upload();
+      // Pressure can subside after commit and return while the Home is unchanged.
+      const retry = await home.upload();
+      retry.finish();
+      await accept(access(retry.commit), [200]);
+      const competing = await home.upload("session");
       competing.finish();
       await accept(access(competing.commit), [409]);
+      expect(home.storage.completions).toHaveLength(1);
       const read = await home.startReader();
       const winner = await accept(access(read), [200]);
       expect(winner.body).toMatchObject({
         action: "read",
-        metadata: { attemptId: first.attemptId },
+        metadata: { sourceRunId: read.sourceRunId },
       });
       await home.completeReader(read.runId);
       await accept(access(first.commit), [404]);
@@ -528,9 +519,7 @@ describe("Runner Home backups", () => {
       const next = await home.upload();
       next.finish();
       const committed = await accept(access(next.commit), [200]);
-      expect(committed.body).toMatchObject({
-        attemptId: next.attemptId,
-      });
+      expect(committed.body).toStrictEqual({ action: "commit" });
     },
   );
 
@@ -621,11 +610,7 @@ describe("Runner Home backups", () => {
       expect(home.storage.current()?.ETag).not.toBe(previous);
       const restored = await accept(access(third), [200]);
       expect(restored.body).toMatchObject({
-        metadata: {
-          attemptId: second.attemptId,
-          sourceRunId: read.runId,
-          ...second.descriptor,
-        },
+        metadata: { sourceRunId: read.runId },
         headers: { "if-match": home.storage.current()?.ETag },
       });
       await accept(access(first.commit), [404]);
@@ -642,15 +627,18 @@ describe("Runner Home backups", () => {
       await accept(
         access({
           ...home.prepare,
-          parts: [{ bytes: 1, sha256: archive.compressedSha256 }],
+          parts: [partDescriptor(bytes), partDescriptor(bytes)],
         }),
         [400],
       );
-      const file = await home.upload("full", undefined, [
-        Buffer.alloc(5 * 1024 * 1024),
-        bytes,
-      ]);
+      const chunks = [Buffer.alloc(5 * 1024 * 1024), bytes];
+      const file = await home.upload("full", undefined, chunks);
+      await accept(access(file.commit), [404]);
       file.finish();
+      await accept(
+        access({ ...file.commit, partEtags: ["bad-etag", "bad-etag"] }),
+        [400],
+      );
       await accept(
         access({
           ...file.commit,
@@ -666,8 +654,24 @@ describe("Runner Home backups", () => {
         [404],
       );
       await accept(access(file.commit), [200]);
-      expect(home.storage.current()?.ContentLength).toBe(
-        file.descriptor.compressedBytes,
+      expect(home.storage.current()).toMatchObject({
+        ContentLength: 5 * 1024 * 1024 + bytes.length,
+        ETag: '"21f19473f9b17d87fbd1de0958cefecc-2"',
+      });
+      const retry = await home.upload("full", undefined, chunks);
+      retry.finish();
+      await accept(access(retry.commit), [200]);
+      const single = await home.upload("full", undefined, [
+        Buffer.concat(chunks),
+      ]);
+      single.finish();
+      await accept(access(single.commit), [409]);
+      await accept(
+        access({
+          ...retry.commit,
+          partEtags: [...retry.commit.partEtags].reverse(),
+        }),
+        [409],
       );
     },
   );
@@ -686,7 +690,7 @@ describe("Runner Home backups", () => {
       const head = home.storage.current();
       context.mocks.s3.send.mockResolvedValueOnce({
         ...head,
-        Metadata: { ...head?.Metadata, "compressed-sha256": "!" },
+        Metadata: {},
       });
       await accept(access(read), [404]);
       context.mocks.s3.send.mockResolvedValueOnce({
@@ -696,7 +700,7 @@ describe("Runner Home backups", () => {
       await accept(access(read), [404]);
       context.mocks.s3.send.mockResolvedValueOnce({
         ...head,
-        ContentLength: 1,
+        ETag: undefined,
       });
       await accept(access(read), [404]);
       context.mocks.s3.send.mockRejectedValueOnce(
@@ -723,12 +727,32 @@ describe("Runner Home backups", () => {
       await gate.started;
       await accept(access(file.commit), [200]).finally(gate.resume);
       const retried = await accept(pending, [200]);
-      expect(retried.body).toStrictEqual({
-        action: "commit",
-        attemptId: file.attemptId,
-      });
+      expect(retried.body).toStrictEqual({ action: "commit" });
     },
   );
+
+  it.each([
+    { kind: "full", status: 200 },
+    { kind: "session", status: 409 },
+  ] as const)(
+    "returns $status for a concurrent $kind upload when a full Home wins",
+    { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async ({ kind, status }) => {
+      const home = await completedHome(entitled);
+      const other = await home.upload(kind);
+      const full = await home.upload();
+      other.finish();
+      full.finish();
+      const gate = pauseCompletion();
+      const pending = access(other.commit);
+      await gate.started;
+      await accept(access(full.commit), [200]).finally(gate.resume);
+      await accept(pending, [status]);
+      await accept(access(full.commit), [200]);
+      expect(home.storage.completions).toHaveLength(2);
+    },
+  );
+
   it(
     "a late completion cannot replace a newer Run on the same key",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },

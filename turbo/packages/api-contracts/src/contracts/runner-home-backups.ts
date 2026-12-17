@@ -33,11 +33,6 @@ const processIdentity = {
 
 // A Thread can keep its Home across CLI switches. Session continuation is
 // decided separately from access to the archived files.
-const archive = object({
-  compressedBytes: number().int().positive(),
-  compressedSha256: sha256,
-}).strict();
-
 export const homeBackupScopeSchema = object({
   ...owner,
   ...generation,
@@ -45,14 +40,8 @@ export const homeBackupScopeSchema = object({
   runnerGroup: runnerGroupSchema,
 }).strict();
 
-export const homeBackupMetadataSchema = object({
-  sourceRunId: generation.sourceRunId,
-  attemptId: uuid(),
-  ...archive.shape,
-}).strict();
-
-// The Runner submits parts in order and returns their ETags in that order.
-// A single part uses the same publication protocol as a large archive.
+// Return the quoted ETag header from each R2 UploadPart in part-number order.
+const partEtag = string().regex(/^"[a-f0-9]{32}"$/);
 const part = object({
   bytes: number()
     .int()
@@ -69,14 +58,13 @@ const body = discriminatedUnion("action", [
   object({
     action: literal("prepare"),
     ...request,
-    archive,
     parts: array(part).min(1).max(1000),
   }).strict(),
   object({
     action: literal("commit"),
     ...request,
     uploadToken: string().min(1).max(8192),
-    partEtags: array(string().min(1).max(128)).min(1).max(1000),
+    partEtags: array(partEtag).min(1).max(1000),
   }).strict(),
   object({
     action: literal("read"),
@@ -88,7 +76,6 @@ const body = discriminatedUnion("action", [
 
 export type HomeBackupRequest = zInfer<typeof body>;
 export type HomeBackupScope = zInfer<typeof homeBackupScopeSchema>;
-export type HomeBackupMetadata = zInfer<typeof homeBackupMetadataSchema>;
 
 export const runnerHomeBackupsContract = initContract().router({
   access: {
@@ -100,14 +87,13 @@ export const runnerHomeBackupsContract = initContract().router({
       200: discriminatedUnion("action", [
         object({
           action: literal("prepare"),
-          attemptId: uuid(),
           uploadToken: string(),
           parts: array(grant),
         }),
-        object({ action: literal("commit"), attemptId: uuid() }),
+        object({ action: literal("commit") }),
         object({
           action: literal("read"),
-          metadata: homeBackupMetadataSchema,
+          metadata: object({ sourceRunId: generation.sourceRunId }).strict(),
           ...grant.shape,
         }),
       ]),
