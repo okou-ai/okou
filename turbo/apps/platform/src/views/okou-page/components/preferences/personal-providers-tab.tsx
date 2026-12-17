@@ -431,9 +431,9 @@ function OAuthAccountTableRow({
     detach(activate(account.id, pageSignal), Reason.DomCallback);
   };
   const usage = fallbackSubscriptionUsage(account);
-  const identity =
-    account.accountEmail ??
-    account.workspaceName ??
+  const visibleIdentity = account.accountEmail ?? account.workspaceName ?? null;
+  const accessibleIdentity =
+    visibleIdentity ??
     t(
       ($) => {
         return $.settings.models.personal.accountFallback;
@@ -442,7 +442,9 @@ function OAuthAccountTableRow({
     );
   const plan = formatSubscriptionPlan(account);
   const detail =
-    account.workspaceName === identity ? null : account.workspaceName;
+    visibleIdentity === null || account.workspaceName === visibleIdentity
+      ? null
+      : account.workspaceName;
 
   return (
     <div
@@ -460,14 +462,14 @@ function OAuthAccountTableRow({
         <OAuthAccountActivateButton
           actionPending={actionPending}
           detail={detail}
-          identity={identity}
+          identity={accessibleIdentity}
           isActive={account.isActive ?? false}
           onActivate={onActivate}
         />
         <OAuthAccountIdentity
           account={account}
           detail={detail}
-          identity={identity}
+          identity={visibleIdentity}
         />
       </div>
       <div
@@ -500,7 +502,7 @@ function OAuthAccountTableRow({
         ) : !account.needsReconnect &&
           subscriptionUsageDisplayWindows(usage).length > 0 ? (
           <SubscriptionUsageRings
-            identity={identity}
+            identity={accessibleIdentity}
             usage={usage}
             className="ml-0 justify-start"
           />
@@ -607,7 +609,7 @@ function OAuthAccountIdentity({
 }: {
   readonly account: ModelProviderResponse;
   readonly detail: string | null | undefined;
-  readonly identity: string;
+  readonly identity: string | null;
 }) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -632,27 +634,29 @@ function OAuthAccountIdentity({
 
   return (
     <div className="min-w-0">
-      {detail ? (
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span
-                tabIndex={0}
-                className="block min-w-0 truncate rounded-md px-1 py-0.5 -mx-1 -my-0.5 text-sm font-medium text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover"
-              >
-                {identity}
-              </span>
-            }
-          />
-          <TooltipContent side="bottom" align="start" sideOffset={8}>
-            {detail}
-          </TooltipContent>
-        </Tooltip>
-      ) : (
-        <span className="block min-w-0 truncate text-sm font-medium text-foreground">
-          {identity}
-        </span>
-      )}
+      {identity ? (
+        detail ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <span
+                  tabIndex={0}
+                  className="block min-w-0 truncate rounded-md px-1 py-0.5 -mx-1 -my-0.5 text-sm font-medium text-foreground outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover"
+                >
+                  {identity}
+                </span>
+              }
+            />
+            <TooltipContent side="bottom" align="start" sideOffset={8}>
+              {detail}
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          <span className="block min-w-0 truncate text-sm font-medium text-foreground">
+            {identity}
+          </span>
+        )
+      ) : null}
       <ConnectorEntryStatus
         label={
           creditBalance === null
@@ -660,7 +664,11 @@ function OAuthAccountIdentity({
             : `${statusLabel} · ${creditBalance.text}`
         }
         tone={account.needsReconnect ? "warning" : "success"}
-        className="mt-0.5 text-xs text-muted-foreground"
+        className={cn(
+          identity
+            ? "mt-0.5 text-xs text-muted-foreground"
+            : "text-xs text-muted-foreground",
+        )}
       />
     </div>
   );

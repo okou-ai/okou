@@ -41,6 +41,9 @@ export const modelProviderAccounts = pgTable(
     externalAccountId: varchar("external_account_id", { length: 255 }),
     accountEmail: varchar("account_email", { length: 320 }),
     workspaceName: varchar("workspace_name", { length: 255 }),
+    hideAccountIdentity: boolean("hide_account_identity")
+      .notNull()
+      .default(false),
     planType: varchar("plan_type", { length: 32 }),
     tokenExpiresAt: timestamp("token_expires_at"),
     needsReconnect: boolean("needs_reconnect").notNull().default(false),

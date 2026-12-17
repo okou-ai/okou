@@ -277,3 +277,27 @@ test("A daily ChatGPT reset without live usage keeps card recovery timing withou
   expect(pop.getByText("--")).toBeInTheDocument();
   expect(pop.getByText("Reset time unavailable")).toBeInTheDocument();
 });
+
+test("A reset card with null account identity omits the account name and never falls back to the account UUID", async () => {
+  const member = account({
+    accountEmail: null,
+    workspaceName: null,
+  });
+  await chat(member);
+
+  const frame = await screen.findByTestId("subscription-reset-card-shell");
+  const view = within(frame);
+  await view.findByLabelText("3 resets", { selector: "button" });
+  expect(view.getByText("Codex")).toBeVisible();
+  expect(frame.textContent).not.toContain(member.id);
+  expect(frame.textContent).not.toContain("·");
+
+  click(
+    await view.findByLabelText("Codex 5h remaining", {
+      selector: "button",
+    }),
+  );
+  const pop = within(await screen.findByRole("dialog"));
+  expect(pop.getByText("0% left")).toBeVisible();
+  expect(pop.queryByText(member.id)).toBeNull();
+});

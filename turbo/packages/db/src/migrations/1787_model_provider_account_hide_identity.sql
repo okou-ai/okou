@@ -1,0 +1,1 @@
+ALTER TABLE "model_provider_accounts" ADD COLUMN "hide_account_identity" boolean DEFAULT false NOT NULL;

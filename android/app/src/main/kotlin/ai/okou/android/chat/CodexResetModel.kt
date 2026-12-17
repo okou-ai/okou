@@ -251,4 +251,7 @@ internal fun SubscriptionItem.canReset(): Boolean = isCodex && availableResetCre
 internal val SubscriptionItem.isCodex: Boolean
     get() = type == RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN
 
-internal fun SubscriptionItem.label(): String = accountEmail ?: workspaceName ?: id
+internal fun SubscriptionItem.visibleLabel(): String? =
+    accountEmail?.takeIf(String::isNotBlank) ?: workspaceName?.takeIf(String::isNotBlank)
+
+internal fun SubscriptionItem.label(): String = visibleLabel() ?: id

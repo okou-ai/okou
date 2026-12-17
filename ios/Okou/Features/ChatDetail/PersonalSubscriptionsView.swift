@@ -208,27 +208,48 @@ private struct PersonalSubscriptionsContent: View {
   private func identityRow(_ account: PersonalSubscription, type: PersonalSubscriptionType)
     -> some View
   {
-    HStack(spacing: OkouSpace.md) {
+    let visibleIdentity = [account.accountEmail, account.workspaceName]
+      .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+      .first { !$0.isEmpty }
+    let hasPlan = account.planType?.isEmpty == false
+    let hasWorkspace =
+      account.workspaceName != nil && account.workspaceName != account.accountEmail
+    let showsMetadata = hasPlan || account.isActive != false || hasWorkspace
+    return HStack(spacing: OkouSpace.md) {
       VStack(alignment: .leading, spacing: OkouSpace.two) {
-        Text(account.accountEmail ?? account.workspaceName ?? providerTitle(type))
-          .font(.okou(.body).weight(.medium))
-          .lineLimit(1)
-          .truncationMode(.middle)
-          .textSelection(.enabled)
-        HStack(spacing: OkouSpace.six) {
-          if let plan = account.planType, !plan.isEmpty {
-            Text(plan.prefix(1).uppercased() + plan.dropFirst())
-              .font(.okou(.caption).weight(.medium))
-              .padding(.horizontal, OkouSpace.six)
-              .padding(.vertical, OkouSpace.one)
-              .background(OkouColor.nestedFill, in: Capsule())
+        if let visibleIdentity {
+          Text(visibleIdentity)
+            .font(.okou(.body).weight(.medium))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .textSelection(.enabled)
+        }
+        if showsMetadata {
+          HStack(spacing: OkouSpace.six) {
+            if let plan = account.planType, !plan.isEmpty {
+              Text(plan.prefix(1).uppercased() + plan.dropFirst())
+                .font(.okou(.caption).weight(.medium))
+                .padding(.horizontal, OkouSpace.six)
+                .padding(.vertical, OkouSpace.one)
+                .background(OkouColor.nestedFill, in: Capsule())
+            }
+            if account.isActive != false {
+              Text("Active").font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+            }
+            if let workspace = account.workspaceName, workspace != account.accountEmail {
+              Text(workspace).font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+                .lineLimit(1)
+            }
           }
-          if account.isActive != false {
-            Text("Active").font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-          }
-          if let workspace = account.workspaceName, workspace != account.accountEmail {
-            Text(workspace).font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-              .lineLimit(1)
+        } else if visibleIdentity == nil {
+          if account.needsReconnect {
+            Text("Sign-in expired")
+              .font(.okou(.caption))
+              .foregroundStyle(OkouColor.destructive)
+          } else {
+            Text("Connected")
+              .font(.okou(.caption))
+              .foregroundStyle(OkouColor.mutedForeground)
           }
         }
       }

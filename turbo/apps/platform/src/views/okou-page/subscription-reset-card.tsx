@@ -236,8 +236,7 @@ function useResetIdentity(account: ModelProviderResponse | null) {
   const resetDateFormat = useGet(zonedDateTimeFormat$);
   const numberFormat = useGet(numberFormat$);
   const provider = subscriptionResetProvider(account?.type);
-  const identity =
-    account?.accountEmail ?? account?.workspaceName ?? account?.id;
+  const identity = account?.accountEmail ?? account?.workspaceName ?? null;
   const plan = account?.planType?.trim();
   const title = account
     ? t(
@@ -246,7 +245,7 @@ function useResetIdentity(account: ModelProviderResponse | null) {
         },
         {
           provider,
-          account: identity,
+          account: identity ?? provider,
           plan:
             plan ??
             t(($) => {
@@ -294,7 +293,11 @@ function SubscriptionResetIdentityContent({
             <Skeleton className="h-3 w-40 max-w-full" />
           ) : (
             <span className="min-w-0 truncate">
-              {account ? `${provider} · ${identity}` : title}
+              {account
+                ? identity
+                  ? `${provider} · ${identity}`
+                  : provider
+                : title}
             </span>
           )}
           {plan ? (
@@ -385,11 +388,12 @@ function SubscriptionResetDetails({
           numberFormat,
         )
       : null;
+  const identity = account.accountEmail ?? account.workspaceName ?? null;
   return (
     <div className="space-y-2 border-t border-border pt-3 text-xs leading-5">
-      <div className="break-all font-medium">
-        {account.accountEmail ?? account.id}
-      </div>
+      {identity ? (
+        <div className="break-all font-medium">{identity}</div>
+      ) : null}
       {resetSupported(account) ? <div>{credits}</div> : null}
       {expiry ? (
         <div className="text-muted-foreground">
@@ -448,7 +452,11 @@ function SubscriptionResetControls({
       <div className="flex min-w-16 shrink-0 items-center">
         {account ? (
           <SubscriptionUsageRings
-            identity={account.accountEmail ?? account.id}
+            identity={
+              account.accountEmail ??
+              account.workspaceName ??
+              subscriptionResetProvider(account.type)
+            }
             usage={fallbackSubscriptionUsage(account)}
             className="ml-0"
             showUnknown
