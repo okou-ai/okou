@@ -128,7 +128,11 @@ relocation is an explicit goal.
   - `formatVersion == N`: migratable hit (copy-on-upgrade handoff routed to the
     Guest `N -> N + 1` migrator).
   - Transient non-`NotFound` `LifecycleError::Io`: treat as a checkout miss
-    without deleting the cache entry directory.
+    without deleting the cache entry directory, releasing `entry_lock` and
+    disabling publication (for example, `entry_lock = None` and
+    `cache_key = None` so `promotion_target()` returns `None` and
+    `HomeImagePromotionContext::promote` cannot acquire a late entry lock to
+    overwrite the unreadable `vN`/`vN+1` entry with an empty fresh Home).
   - Corrupt or structurally invalid metadata, or a `formatVersion` outside the
     supported window: fail closed without mounting or misinterpreting the image
     layout, and purge the incompatible disposable entry so a fresh Home can be
@@ -267,9 +271,9 @@ relocation is an explicit goal.
   [`crates/runner-executor/src/executor/reused_sandbox.rs`](../../crates/runner-executor/src/executor/reused_sandbox.rs)
   currently returns `ExecuteOutcome::reused_sandbox_failure`. Release 1 must:
   - return `unregister_completed` from `retire_abandoned_reused_registration`
-    on `ReboundHomeError::Replacement` (treating an unregistered proxy error as
-    already clean), cancel/drain `storage.delivery`, and destroy the dirty blank
-    VM via `destroy_sandbox_panic_safe`;
+    on `ReboundHomeError::Replacement` (treating never-registered or failed
+    proxy registration as already clean), cancel/drain `storage.delivery`, and
+    destroy the dirty blank VM via `destroy_sandbox_panic_safe`;
   - clear stale `telemetry.set_home_startup_source(None)` (set earlier in
     [`crates/runner-executor/src/executor/mod.rs`](../../crates/runner-executor/src/executor/mod.rs)
     for `combined_home`), record `HomeObservationOutcome::Failed`, and call
@@ -282,15 +286,20 @@ relocation is an explicit goal.
     `inputs.controls.disk_recovery`) and suppress retry by returning
     `ExecuteOutcome::preparation_failure`, and likewise suppress retry on
     cancellation;
-  - otherwise record `telemetry.set_home_non_reuse_reason` and
+  - otherwise call `sandbox_recovery.retired(context.run_id, run.sandbox_id)`
+    so `StatusTracker` transitions the retired blank from `Running` back to
+    `Preparing`, record `telemetry.set_home_non_reuse_reason` and
     `HomeObservationOutcome::Fallback`, and retry via
-    `execute_new_sandbox_with_prepared_notifier` using a dedicated
+    `execute_new_sandbox_with_prepared_notifier` with
+    `inputs.controls.with_guest_state_prepared(false)`,
+    `sandbox_prepared: prepared_notifier.as_ref()`, and a dedicated
     `FreshPreparation` variant (rather than `WithoutCodexPrefetchReplacement`)
     that skips `prepare_home_image` (`home_image = None`,
     `previous_storage = None`) and sets `used_home_fallback = true` (reporting
     `HomeReuseResult::SandboxPrepareFallback` and `SandboxStartupPath::Cold`)
-    so the fallback neither re-selects the preserved `vN` entry nor
-    misclassifies the fallback as a plain cache miss.
+    so the fallback neither skips guest-state preparation on the new VM, nor
+    re-selects the preserved `vN` entry, nor misclassifies the fallback as a
+    plain cache miss.
 - **Storage fingerprint alignment:** if the `N -> N + 1` layout migration moves
   or reshapes managed Storage or Artifact mount paths:
   - Clear affected mount keys (or reset `previous_storage` on upgraded `vN`
@@ -383,9 +392,10 @@ All three gates must pass before merging Release 2:
     writes; `vN+1` hits use `Move`; `vN` hits accept handoff via `Copy` without
     revoking `metadata.json` (`consumed_cache_hit = false`) while still passing
     `promotion_target()`.
-  - Transient non-`NotFound` `LifecycleError::Io` errors return a miss without
-    deleting the entry directory; corrupt metadata and versions outside
-    `N..=N+1` fail closed and purge the incompatible entry.
+  - Transient non-`NotFound` `LifecycleError::Io` errors return a miss with
+    `entry_lock` released and `promotion_target()` returning `None` (without
+    deleting or later overwriting the entry directory); corrupt metadata and
+    versions outside `N..=N+1` fail closed and purge the incompatible entry.
   - Successful promotion replaces `vN` `metadata.json` with `vN+1` (even when
     `vN.last_completed_at >= input.completed_at`, while still returning
     `PreservedExisting` for a newer `vN+1` commit), clears `unused_selection`,
@@ -413,10 +423,13 @@ All three gates must pass before merging Release 2:
     `sandbox_recovery.uncertain` on uncertain proxy unregistration or destroy,
     and suppressing retry on cancellation), clears `home_startup_source`, runs
     `invalidate_home_cache_hit` (preserving untouched `vN` while cleaning up
-    revoked `vN+1`), records `HomeObservationOutcome::Fallback` /
-    `SandboxPrepareFallback`, and retries cleanly on a fresh pristine Home
-    (`home_image = None`, `used_home_fallback = true`, without re-selecting `vN`
-    or overwriting it on completion).
+    revoked `vN+1`), transitions blank replacement status via
+    `sandbox_recovery.retired` + `sandbox_prepared` and resets
+    `with_guest_state_prepared(false)`, records
+    `HomeObservationOutcome::Fallback` / `SandboxPrepareFallback`, and retries
+    cleanly on a fresh pristine Home (`home_image = None`,
+    `used_home_fallback = true`, without re-selecting `vN` or overwriting it on
+    completion).
   - Managed mount paths relocated by the migration reconcile cleanly through
     `build_storage_plan`.
 - **Native and rollback verification:**
