@@ -328,9 +328,9 @@ internal fun MailDraftBody(
     model: MailDraftModel,
     id: String,
     draft: MailDraft,
-    openLink: (String) -> Unit,
     effectiveStatus: MailDraftStatus? = draft.status,
     onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
+    openLink: (String) -> Unit,
 ) =
     key(model, id, draft.gmailMessageId, draft.body, draft.bodyHtml, draft.inlineImages) {
         val body by

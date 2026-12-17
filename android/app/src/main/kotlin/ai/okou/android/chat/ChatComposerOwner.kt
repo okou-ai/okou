@@ -612,15 +612,24 @@ internal class ChatComposerOwner(
                 val existingParts = buildList {
                     if (keepRemote) addAll(checkNotNull(original.messageParts()))
                     if (localOwnsDraft) {
-                        if (keepRemote && remote.text.isNotEmpty() && local.text.isNotEmpty())
-                            add(textDraftPart("\n\n"))
+                        val localParts =
+                            if (
+                                local.structuredParts != null ||
+                                    local.mentions.isNotEmpty() ||
+                                    local.hasFeedback
+                            )
+                                local.messageParts()
+                            else if (local.text.isNotEmpty()) listOf(textDraftPart(local.text))
+                            else emptyList()
                         if (
-                            local.structuredParts != null ||
-                                local.mentions.isNotEmpty() ||
-                                local.hasFeedback
+                            keepRemote &&
+                                remote.text.isNotEmpty() &&
+                                localParts.any {
+                                    it.stringField("type") == "text" || it.mentionTarget() != null
+                                }
                         )
-                            addAll(local.messageParts())
-                        else if (local.text.isNotEmpty()) add(textDraftPart(local.text))
+                            add(textDraftPart("\n\n"))
+                        addAll(localParts)
                     }
                 }
                 val keepCurrentSource = existingParts.any(JsonObject::isMessageSource)

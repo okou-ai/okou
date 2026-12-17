@@ -399,7 +399,9 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
 
         val pending = checkNotNull(model.uiState.value.entry(existing).pending)
         val feedbackBlock =
-            pending.preview(sending = true).blocks.single { it.kind == HistoryBlockKind.Feedback }
+            checkNotNull(pending.preview(sending = true).blocks).single {
+                it.kind == HistoryBlockKind.Feedback
+            }
         val payload = checkNotNull(feedbackBlock.feedback)
         assertEquals("Draft mail line", payload.quote)
         assertNotNull(payload.source)
