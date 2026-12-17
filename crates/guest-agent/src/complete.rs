@@ -101,58 +101,40 @@ pub(crate) fn completion_dir() -> std::path::PathBuf {
     .join(RESULT_DIR)
 }
 
+/// Run outcome passed from `guest-agent` to completion delivery or staging.
+pub struct RunCompletion {
+    pub exit_code: i32,
+    pub failure_reason: Option<FailureReason>,
+    pub cancelled: bool,
+    pub last_event_sequence: Option<u32>,
+    pub defer_for_host_classification: bool,
+}
+
 /// Choose once for the whole report, including a failed writeback or cancellation.
 /// A failed read of Home capacity cannot authorize an early release.
 /// Eligible Antigravity/Codex failures also defer so Runner Host can apply
 /// host-owned network-log auth classification before `/complete` settles.
 pub async fn finish_run(
     runtime: &GuestRuntime,
-    exit_code: i32,
-    failure_reason: Option<FailureReason>,
-    cancelled: bool,
-    last_event_sequence: Option<u32>,
+    completion: RunCompletion,
     prepared: Result<PreparedFinalization, AgentError>,
-    defer_for_host_classification: bool,
 ) -> (Option<CompletionOwner>, Result<(), AgentError>) {
-    finish_run_in_dir(
-        runtime,
-        exit_code,
-        failure_reason,
-        cancelled,
-        last_event_sequence,
-        prepared,
-        defer_for_host_classification,
-        &completion_dir(),
-    )
-    .await
+    finish_run_in_dir(runtime, completion, prepared, &completion_dir()).await
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn finish_run_in_dir(
     runtime: &GuestRuntime,
-    exit_code: i32,
-    failure_reason: Option<FailureReason>,
-    cancelled: bool,
-    last_event_sequence: Option<u32>,
+    completion: RunCompletion,
     prepared: Result<PreparedFinalization, AgentError>,
-    defer_for_host_classification: bool,
     dir: &std::path::Path,
 ) -> (Option<CompletionOwner>, Result<(), AgentError>) {
     let reusable = runtime.config.defer_on_home_pressure;
-    let defer_for_home_pressure = reusable
-        && !crate::reuse_preparation::home_capacity()
-            .is_ok_and(|home| home.home_rejection_reason().is_none());
-    if defer_for_home_pressure || defer_for_host_classification {
-        let staged = stage_completion(
-            runtime,
-            exit_code,
-            failure_reason,
-            cancelled,
-            last_event_sequence,
-            prepared.as_ref().ok(),
-            dir,
-        )
-        .await;
+    let defer_to_runner = completion.defer_for_host_classification
+        || (reusable
+            && !crate::reuse_preparation::home_capacity()
+                .is_ok_and(|home| home.home_rejection_reason().is_none()));
+    if defer_to_runner {
+        let staged = stage_completion(runtime, &completion, prepared.as_ref().ok(), dir).await;
         return (Some(CompletionOwner::Runner), prepared.and(staged));
     }
 
@@ -160,18 +142,18 @@ async fn finish_run_in_dir(
         Ok(finalization) => {
             report_finalization_for_run(
                 runtime,
-                exit_code,
-                failure_reason,
-                cancelled,
-                last_event_sequence,
+                completion.exit_code,
+                completion.failure_reason,
+                completion.cancelled,
+                completion.last_event_sequence,
                 finalization,
             )
             .await
         }
         Err(error) => Err(error),
     };
-    if cancelled && result.is_err() {
-        report_user_cancellation_for_run(runtime, last_event_sequence).await;
+    if completion.cancelled && result.is_err() {
+        report_user_cancellation_for_run(runtime, completion.last_event_sequence).await;
     }
     (reusable.then_some(CompletionOwner::Guest), result)
 }
@@ -180,10 +162,7 @@ async fn finish_run_in_dir(
 /// Runner with a direct webhook, even if writing this file fails.
 async fn stage_completion(
     runtime: &GuestRuntime,
-    exit_code: i32,
-    failure_reason: Option<FailureReason>,
-    cancelled: bool,
-    last_event_sequence: Option<u32>,
+    completion: &RunCompletion,
     prepared: Option<&PreparedFinalization>,
     dir: &std::path::Path,
 ) -> Result<(), AgentError> {
@@ -191,10 +170,10 @@ async fn stage_completion(
     // the outcome and delivered event sequence even without writeback.
     let payload = payload_for_runtime(
         runtime,
-        exit_code,
-        failure_reason,
-        cancelled,
-        last_event_sequence,
+        completion.exit_code,
+        completion.failure_reason,
+        completion.cancelled,
+        completion.last_event_sequence,
         prepared.map(PreparedFinalization::request),
     );
     let result = DeferredCompletion::Guest {
@@ -202,7 +181,7 @@ async fn stage_completion(
         failure_reason: payload.failure_reason,
         outputs: Box::new(GuestOutputs {
             completion: payload.completion.cloned(),
-            last_event_sequence,
+            last_event_sequence: completion.last_event_sequence,
             diagnostics: run_diagnostics(runtime).await,
         }),
     };

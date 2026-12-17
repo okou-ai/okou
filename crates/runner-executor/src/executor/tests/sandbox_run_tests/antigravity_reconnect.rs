@@ -540,7 +540,7 @@ async fn antigravity_local_firewall_auth_enforces_allow_status_supersession_and_
     wrong_action_deny["action"] = json!("DENY");
     let mut wrong_status_for_auth_failed = base.clone();
     wrong_status_for_auth_failed["status"] = json!(503);
-    let mut wrong_status_for_saturated = local_firewall_auth_entry(
+    let wrong_status_for_saturated = local_firewall_auth_entry(
         "POST",
         "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
         502,
@@ -556,7 +556,6 @@ async fn antigravity_local_firewall_auth_enforces_allow_status_supersession_and_
         "url": "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAvailableModels",
         "status": 200,
     })));
-    wrong_status_for_saturated["action"] = json!("ALLOW");
 
     for bytes in [
         jsonl(&missing_action),

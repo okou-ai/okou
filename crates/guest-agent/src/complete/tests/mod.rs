@@ -99,12 +99,14 @@ async fn finish_run_defers_to_runner_for_host_classification_without_posting_com
 
         let (owner, result) = finish_run_in_dir(
             &runtime,
-            1,
-            Some(FailureReason::UnsupportedModel),
-            false,
-            Some(17),
+            RunCompletion {
+                exit_code: 1,
+                failure_reason: Some(FailureReason::UnsupportedModel),
+                cancelled: false,
+                last_event_sequence: Some(17),
+                defer_for_host_classification: true,
+            },
             prepared,
-            true,
             &stage_dir,
         )
         .await;
@@ -187,12 +189,14 @@ async fn finish_run_defers_for_host_classification_even_when_recovery_finalizati
 
     let (owner, result) = finish_run_in_dir(
         &runtime,
-        1,
-        None,
-        false,
-        Some(9),
+        RunCompletion {
+            exit_code: 1,
+            failure_reason: None,
+            cancelled: false,
+            last_event_sequence: Some(9),
+            defer_for_host_classification: true,
+        },
         Err(AgentError::Http("recovery upload failed".to_string())),
-        true,
         &stage_dir,
     )
     .await;
@@ -272,12 +276,14 @@ async fn finish_run_posts_complete_directly_when_not_deferred() {
 
     let (owner, result) = finish_run_in_dir(
         &runtime,
-        1,
-        Some(FailureReason::UsageLimit),
-        false,
-        Some(5),
+        RunCompletion {
+            exit_code: 1,
+            failure_reason: Some(FailureReason::UsageLimit),
+            cancelled: false,
+            last_event_sequence: Some(5),
+            defer_for_host_classification: false,
+        },
         prepared,
-        false,
         &stage_dir,
     )
     .await;

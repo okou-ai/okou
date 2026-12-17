@@ -765,15 +765,17 @@ async fn complete_execution(
     );
     let (owner, result) = complete::finish_run(
         runtime,
-        exit_code,
-        state
-            .failure_diagnostic
-            .as_ref()
-            .and_then(|d| d.failure_reason),
-        user_cancelled,
-        state.last_event_sequence,
+        complete::RunCompletion {
+            exit_code,
+            failure_reason: state
+                .failure_diagnostic
+                .as_ref()
+                .and_then(|d| d.failure_reason),
+            cancelled: user_cancelled,
+            last_event_sequence: state.last_event_sequence,
+            defer_for_host_classification,
+        },
         prepared,
-        defer_for_host_classification,
     )
     .await;
     let hints = TerminalHints {
