@@ -296,6 +296,9 @@ internal constructor(
     val recoveryFailures: Map<String, RecoverySelection> = emptyMap(),
     val recoveryResetNewerMessage: Map<String, RecoverySelection> = emptyMap(),
     val synchronization: Map<String, ComposerSync> = emptyMap(),
+    // The shared New Chat editor can have only one first send in flight. Its destination
+    // must survive acknowledgement and receipt cleanup until the editor switches threads.
+    internal val lastCreatedChat: ComposerTarget? = null,
     internal val receiptMessages: Map<String, ComposerMessagePreview> = emptyMap(),
     internal val attachmentProgress: Map<String, Int> = emptyMap(),
     internal val readingAttachmentSelections: List<PendingAttachmentSelection> = emptyList(),

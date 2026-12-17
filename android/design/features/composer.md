@@ -105,7 +105,9 @@ including a newly opened fork while its chat list row is still loading.
 If a hold begins while waiting for a receipt or for the chat to appear
 in the list, keep Send hidden for that entire gesture. Keep recording in
 the same editor when the first message establishes the new chat. A late
-result belongs to that chat, even after navigation releases the editor.
+recording or transcript stays with that chat even if another conversation
+confirms a message before the editor switches. After navigation releases
+the editor, keep any interrupted recording as a draft in its original chat.
 For You supports dictation only. The voice draft and send actions below
 apply to chats and forks.
 

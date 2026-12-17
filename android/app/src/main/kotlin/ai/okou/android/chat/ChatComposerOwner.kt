@@ -272,6 +272,7 @@ internal class ChatComposerOwner(
         journal: ComposerJournal,
         receiptMessages: Map<String, ComposerMessagePreview> = mutable.value.receiptMessages,
         debounce: Boolean = false,
+        createdChat: ComposerTarget? = null,
     ) {
         val ticket = ++revision
         val value =
@@ -283,6 +284,7 @@ internal class ChatComposerOwner(
             mutable.value.copy(
                 journal = value,
                 persistence = ComposerPersistence.Pending,
+                lastCreatedChat = createdChat ?: mutable.value.lastCreatedChat,
                 receiptMessages = receiptMessages,
             )
         localScope.launch {
@@ -2528,7 +2530,8 @@ internal class ChatComposerOwner(
                         ))
         var drafts = journal.drafts
         // Late acceptance can find a draft already synced for the confirmed chat.
-        if (pending.createsChat && !fork && !destinationHasDraft) {
+        val newChat = pending.createsChat && !fork
+        if (newChat && !destinationHasDraft) {
             val source = "new:"
             val draft = drafts[source]
             if (draft != null && draft.source == op.key && draft.hasContent) {
@@ -2564,6 +2567,7 @@ internal class ChatComposerOwner(
                             (namedProject.projectId to
                                 NewProjectChild(pending.threadId, namedProject.name)),
             ),
+            createdChat = if (newChat) ComposerTarget(threadId = pending.threadId) else null,
             receiptMessages =
                 if (canonical?.hasSettledInput(pending.eventId) == true) receiptMessages
                 else
@@ -2579,7 +2583,7 @@ internal class ChatComposerOwner(
                                 )),
         )
         deleteSentAttachmentFiles(pending)
-        if (pending.createsChat && !fork) {
+        if (newChat) {
             draftSynchronizer.synchronize(op.connection, ServerDraftTarget())
             draftSynchronizer.synchronize(op.connection, ServerDraftTarget(pending.threadId))
         }

@@ -108,13 +108,10 @@ internal class VoiceInput(
         pending?.cancel()
     }
 
-    // The first send can be confirmed and acknowledged before Compose rebinds the editor.
-    // Resolve its thread from the receipt even after createdThreadId has been cleared.
+    // A different conversation can replace the delivery receipt before Compose rebinds.
     private fun ComposerState.recordingTarget(input: VoiceEditorSnapshot): ComposerTarget? {
-        if (input.voiceKey != target.key) {
-            val receipt = journal?.entries?.get(input.voiceKey)?.receipt
-            if (receipt != null) return ComposerTarget(threadId = receipt.threadId)
-        }
+        if (input.voiceKey != target.key && lastCreatedChat?.key == input.voiceKey)
+            return lastCreatedChat
         return target.takeIf { draftKey(it) == draftKey }
     }
 
