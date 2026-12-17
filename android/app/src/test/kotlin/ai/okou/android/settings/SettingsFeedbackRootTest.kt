@@ -40,6 +40,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -60,8 +61,11 @@ class SettingsFeedbackApplication : TestOkouApplication() {
     internal val transport = ChatListApiFixture()
     internal val settings = SettingsApiFixture(transport)
     internal val failAccounts = AtomicBoolean(false)
+    internal val fixtureReady = CountDownLatch(1)
 
     override fun onCreate() {
+        // MainActivity can warm default history and read settings before the test method runs.
+        transport.beforeResponse = { check(fixtureReady.await(10, TimeUnit.SECONDS)) }
         val original = transport.commandResponse
         transport.commandResponse = { request ->
             if (
@@ -87,11 +91,14 @@ class SettingsFeedbackApplication : TestOkouApplication() {
 class SettingsFeedbackRootTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    private val app: SettingsFeedbackApplication
+        get() = ApplicationProvider.getApplicationContext()
+
     @After
     fun closeTransport() {
-        val app = compose.activity.application as SettingsFeedbackApplication
-        compose.activityRule.scenario.close()
-        app.transport.close()
+        val application = app
+        application.fixtureReady.countDown()
+        application.transport.use { compose.activityRule.scenario.close() }
     }
 
     @Test
@@ -100,8 +107,7 @@ class SettingsFeedbackRootTest {
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
-            compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-            compose.openChatListSettings()
+            openSettings()
             val row = compose.onNodeWithText("Account and security").performScrollTo()
             row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
             compose.mainClock.autoAdvance = false
@@ -119,9 +125,7 @@ class SettingsFeedbackRootTest {
 
     @Test
     fun failedCreditRefreshShowsTheLastLoadedBalance() {
-        val app = compose.activity.application as SettingsFeedbackApplication
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-        compose.openChatListSettings()
+        openSettings()
         val creditEntry = compose.onNodeWithText("Credit balance")
         creditEntry.performScrollTo().performClick()
         val balance = hasText("860")
@@ -140,8 +144,7 @@ class SettingsFeedbackRootTest {
 
     @Test
     fun settingsWebActionsUseCustomTabsAndShowFailureInTheirChildPages() {
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-        compose.openChatListSettings()
+        openSettings()
         val pages =
             listOf(
                 Triple("Model accounts", "Manage model accounts on Web", "model"),
@@ -212,7 +215,6 @@ class SettingsFeedbackRootTest {
 
     @Test
     fun unavailableModelOpensTheSharedPickerAndWaitsForAnEligibleSave() {
-        val app = compose.activity.application as SettingsFeedbackApplication
         val saving = CountDownLatch(1)
         val release = CountDownLatch(1)
         val previous = app.transport.commandResponse
@@ -255,8 +257,13 @@ class SettingsFeedbackRootTest {
         }
     }
 
+    private fun openSettings() {
+        app.fixtureReady.countDown()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
+        compose.openChatListSettings()
+    }
+
     private fun openRecoveryFailure(reason: String, selectedModel: String? = null) {
-        val app = compose.activity.application as SettingsFeedbackApplication
         app.transport.setHistoryEvents(
             CHAT_PERSONAL,
             listOf(
@@ -264,24 +271,14 @@ class SettingsFeedbackRootTest {
                 RecoveryApiFixture.failure(reason),
             ),
         )
-        compose.activityRule.scenario.recreate()
+        app.fixtureReady.countDown()
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
         compose.onNodeWithText("Personal chat").performClick()
     }
 
     @Test
     fun claudeTermsActionOpensClaudeAndReportsBrowserFailureInTheConversation() {
-        val app = compose.activity.application as SettingsFeedbackApplication
-        app.transport.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                RecoveryApiFixture.input(),
-                RecoveryApiFixture.failure("terms_acceptance_required"),
-            ),
-        )
-        compose.activityRule.scenario.recreate()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
-        compose.onNodeWithText("Personal chat").performClick()
+        openRecoveryFailure("terms_acceptance_required")
         compose.waitUntilExactlyOneExists(hasText("Open Claude"), 10_000)
         val open = compose.onNodeWithText("Open Claude")
         open.performClick()
@@ -303,9 +300,7 @@ class SettingsFeedbackRootTest {
 
     @Test
     fun rejectedAccountSwitchShowsOneNoticeUntilAnOrdinaryRefresh() {
-        val app = compose.activity.application as SettingsFeedbackApplication
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-        compose.openChatListSettings()
+        openSettings()
         compose.onNodeWithText("Model accounts").performScrollTo().performClick()
         val account = hasText("work@example.com")
         compose.waitUntilExactlyOneExists(account, 10_000)
@@ -355,21 +350,12 @@ class SettingsFeedbackRootTest {
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun openModelAccountsFromReconnectFailureCardReturnsDirectlyWithDraftIntact() {
-        val app = compose.activity.application as SettingsFeedbackApplication
         app.settings.onlyGoogleAi = true
-        app.transport.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                RecoveryApiFixture.input(),
-                RecoveryApiFixture.failure("reconnect_required"),
-            ),
-        )
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
-            compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
-            compose.onNodeWithText("Personal chat").performClick()
+            openRecoveryFailure("reconnect_required")
             compose.waitUntilExactlyOneExists(hasText("Open Model accounts"), 10_000)
             val settingsModel = compose.runOnIdle {
                 checkNotNull(
@@ -429,7 +415,6 @@ class SettingsFeedbackRootTest {
     @Test
     @Config(qualifiers = "en-rUS-w960dp-h800dp")
     fun switchingModelAccountInSettingsRefreshesUsageLimitCardOnBack() {
-        val app = compose.activity.application as SettingsFeedbackApplication
         app.settings.onlyGoogleAi = true
         app.settings.resetRemainingWeekByAccount[SettingsApiFixture.primaryGoogleAiAccount] = 0
         app.settings.resetRemainingWeekByAccount[SettingsApiFixture.alternateGoogleAiAccount] = 0
@@ -472,7 +457,7 @@ class SettingsFeedbackRootTest {
                 RecoveryApiFixture.failure("usage_limit"),
             ),
         )
-        compose.activityRule.scenario.recreate()
+        app.fixtureReady.countDown()
         compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
         compose.runOnIdle {
             ViewModelProvider(compose.activity)[SessionModel::class.java]
