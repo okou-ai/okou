@@ -24,7 +24,7 @@ import { buildUsageCacheSnapshot } from "./model-provider-subscription-usage.ser
 import {
   usageAuthRetryAfterMs,
   usageRateLimitRetryAfterMs,
-} from "./subscription-usage-cache";
+} from "./subscription-usage-backoff";
 
 const L = logger("antigravity-device-auth.service");
 

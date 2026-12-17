@@ -16,9 +16,11 @@ import {
   subscriptionCacheUpdate,
   subscriptionResponse,
   subscriptionUsageDue,
+} from "./subscription-usage-cache";
+import {
   usageAuthRetryAfterMs,
   usageRateLimitRetryAfterMs,
-} from "./subscription-usage-cache";
+} from "./subscription-usage-backoff";
 import {
   invalidateCodexResetCreditExpiry,
   prepareCodexResetCreditExpiryRead,
@@ -44,8 +46,8 @@ import {
   fetchAntigravitySubscriptionMetadata,
 } from "./antigravity-usage.service";
 import {
+  claudeCodeUsageRetryAfterMs,
   fetchClaudeCodeSubscriptionMetadata,
-  isClaudeCodeUsageRequestError,
 } from "./claude-code-usage.service";
 import {
   consumeCodexRateLimitResetCredit,
@@ -518,17 +520,8 @@ function resolveUsageRetryAfterMs(
     }
     return undefined;
   }
-  if (
-    providerType === "claude-code-oauth-token" &&
-    isClaudeCodeUsageRequestError(error)
-  ) {
-    if (error.status === 401 || error.status === 403) {
-      return usageAuthRetryAfterMs(nowMs);
-    }
-    if (error.status === 429) {
-      return usageRateLimitRetryAfterMs(error.retryAfter, nowMs);
-    }
-    return undefined;
+  if (providerType === "claude-code-oauth-token") {
+    return claudeCodeUsageRetryAfterMs(error, nowMs);
   }
   return undefined;
 }

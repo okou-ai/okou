@@ -9,17 +9,13 @@ import { now } from "../../lib/time";
 import { subscriptionOAuthClientId } from "./subscription-oauth-client-id";
 import { safeJsonParse, safeSync, settle } from "../utils";
 import {
+  claudeCodeUsageRetryAfterMs,
   fetchClaudeCodeSubscriptionMetadata,
-  isClaudeCodeUsageRequestError,
 } from "./claude-code-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import { upsertPersonalModelProviderAccount$ } from "./model-provider-account.service";
 import type { DeviceAccount } from "./model-provider-device-session.service";
-import {
-  usageAuthRetryAfterMs,
-  usageRateLimitRetryAfterMs,
-} from "./subscription-usage-cache";
 
 const CLAUDE_CODE_DEVICE_AUTH_AUTHORIZE_URL =
   "https://claude.com/cai/oauth/authorize";
@@ -182,27 +178,18 @@ export const importClaudeCodeOAuthToken$ = command(
     const usageError = !usageResult.ok
       ? usageResult.error
       : fetched?.usageError;
-    const usageRetryAfterMs = isClaudeCodeUsageRequestError(usageError)
-      ? usageError.status === 401 || usageError.status === 403
-        ? usageAuthRetryAfterMs(now())
-        : usageError.status === 429
-          ? usageRateLimitRetryAfterMs(usageError.retryAfter, now())
-          : undefined
-      : undefined;
-    const metadata: PersonalProviderAccountMetadata | undefined =
-      fetched || usageRetryAfterMs !== undefined
-        ? {
-            externalAccountId: fetched?.externalAccountId,
-            accountEmail: fetched?.accountEmail,
-            workspaceName: fetched?.workspaceName,
-            planType: fetched?.planType,
-            subscriptionResetPeriod: fetched?.subscriptionResetPeriod,
-            subscriptionNextResetAt: fetched?.subscriptionNextResetAt,
-            ...(usageRetryAfterMs !== undefined
-              ? { subscriptionUsageCache: { usageRetryAfterMs } }
-              : {}),
-          }
-        : undefined;
+    const usageRetryAfterMs = claudeCodeUsageRetryAfterMs(usageError, now());
+    const metadata: PersonalProviderAccountMetadata = {
+      externalAccountId: fetched?.externalAccountId,
+      accountEmail: fetched?.accountEmail,
+      workspaceName: fetched?.workspaceName,
+      planType: fetched?.planType,
+      subscriptionResetPeriod: fetched?.subscriptionResetPeriod,
+      subscriptionNextResetAt: fetched?.subscriptionNextResetAt,
+      ...(usageRetryAfterMs !== undefined
+        ? { subscriptionUsageCache: { usageRetryAfterMs } }
+        : {}),
+    };
     return await set(
       upsertPersonalModelProviderAccount$,
       {

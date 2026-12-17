@@ -3245,4 +3245,193 @@ describe("DB-backed subscription usage cache", () => {
     });
     expect(usageCalls).toBe(2);
   });
+
+  it("avoids duplicate Claude Code profile calls when both profile and usage return 429 on device sign-in", async () => {
+    const start = Date.UTC(2030, 0, 10, 13, 0, 0);
+    mockNow(start);
+    const actor = createBddApi(context).user({
+      orgId: `org_claude_connect_both_429_${randomUUID()}`,
+    });
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+    mockClaudeCodeTokenEndpoint({
+      accountEmail: actor.email,
+      organizationName: "Claude Connect Both 429 Org",
+    });
+
+    let profileCalls = 0;
+    let usageCalls = 0;
+    let rateLimited = true;
+    server.use(
+      http.get("https://api.anthropic.com/api/oauth/profile", () => {
+        profileCalls += 1;
+        if (rateLimited) {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            { status: 429, headers: { "retry-after": "180" } },
+          );
+        }
+        return HttpResponse.json({
+          account: {
+            uuid: "00000000-0000-4000-8000-000000000429",
+            email: actor.email,
+            has_claude_pro: true,
+          },
+          organization: {
+            uuid: "00000000-0000-4000-8000-000000000430",
+            name: "Claude Connect Both 429 Org",
+            organization_type: "claude_pro",
+          },
+        });
+      }),
+      http.get("https://api.anthropic.com/api/oauth/usage", () => {
+        usageCalls += 1;
+        if (rateLimited) {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            { status: 429, headers: { "retry-after": "180" } },
+          );
+        }
+        return HttpResponse.json({
+          five_hour: {
+            utilization: 31,
+            resets_at: new Date(now() + 5 * HOUR_MS).toISOString(),
+          },
+        });
+      }),
+    );
+
+    const device = createAuthDeviceApiActions(context);
+    const started = await device.requestClaudeCodeStart(
+      actor,
+      "personal",
+      [200],
+    );
+    if (started.status !== 200) {
+      throw new Error("Expected Claude Code device auth to start");
+    }
+    const state = new URL(started.body.browserUrl).searchParams.get("state");
+    if (!state) {
+      throw new Error("Expected Claude Code OAuth state");
+    }
+    const completed = await device.requestClaudeCodeComplete(
+      actor,
+      started.body.sessionToken,
+      `auth_code_connect_both_429#${state}`,
+      [200],
+    );
+    expect(completed.body).toMatchObject({
+      status: "complete",
+      provider: {
+        type: "claude-code-oauth-token",
+        accountEmail: null,
+        planType: null,
+      },
+    });
+    expect(profileCalls).toBe(1);
+    expect(usageCalls).toBe(1);
+
+    mockNow(start + 179_000);
+    await firstProvider();
+    expect(profileCalls).toBe(1);
+    expect(usageCalls).toBe(1);
+
+    rateLimited = false;
+    mockNow(start + 180_000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      accountEmail: actor.email,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { usedPercent: 31 } },
+    });
+    expect(profileCalls).toBe(2);
+    expect(usageCalls).toBe(2);
+  });
+
+  it("seeds Claude Code 429 backoff on direct token upsert when profile returns 429", async () => {
+    const start = Date.UTC(2030, 0, 10, 14, 0, 0);
+    mockNow(start);
+    const actor = createBddApi(context).user({
+      orgId: `org_claude_upsert_429_${randomUUID()}`,
+    });
+    createRouteMocks(context).clerk.session(
+      actor.userId,
+      actor.orgId,
+      actor.orgRole,
+    );
+
+    let profileCalls = 0;
+    let usageCalls = 0;
+    let rateLimited = true;
+    server.use(
+      http.get("https://api.anthropic.com/api/oauth/profile", () => {
+        profileCalls += 1;
+        if (rateLimited) {
+          return HttpResponse.json(
+            { error: "rate_limited" },
+            { status: 429, headers: { "retry-after": "180" } },
+          );
+        }
+        return HttpResponse.json({
+          account: {
+            uuid: "00000000-0000-4000-8000-000000000431",
+            email: actor.email,
+            has_claude_pro: true,
+          },
+          organization: {
+            uuid: "00000000-0000-4000-8000-000000000432",
+            name: "Claude Upsert 429 Org",
+            organization_type: "claude_pro",
+          },
+        });
+      }),
+      http.get("https://api.anthropic.com/api/oauth/usage", () => {
+        usageCalls += 1;
+        return HttpResponse.json({
+          five_hour: {
+            utilization: 44,
+            resets_at: new Date(now() + 5 * HOUR_MS).toISOString(),
+          },
+        });
+      }),
+    );
+
+    const upserted = await accept(
+      app()(personalModelProvidersMainContract).upsert({
+        headers,
+        body: {
+          type: "claude-code-oauth-token",
+          secret: `sk-ant-oat01-${randomUUID()}`,
+        },
+      }),
+      [201],
+    );
+    expect(upserted.body).toMatchObject({
+      created: true,
+      provider: {
+        type: "claude-code-oauth-token",
+        accountEmail: null,
+        planType: null,
+      },
+    });
+    expect(profileCalls).toBe(1);
+    expect(usageCalls).toBe(0);
+
+    mockNow(start + 179_000);
+    await firstProvider();
+    expect(profileCalls).toBe(1);
+    expect(usageCalls).toBe(0);
+
+    rateLimited = false;
+    mockNow(start + 180_000);
+    await expect(firstProvider()).resolves.toMatchObject({
+      accountEmail: actor.email,
+      planType: "pro",
+      subscriptionUsage: { fiveHour: { usedPercent: 44 } },
+    });
+    expect(profileCalls).toBe(2);
+    expect(usageCalls).toBe(1);
+  });
 });

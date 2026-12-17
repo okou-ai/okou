@@ -7,7 +7,6 @@ import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contr
 import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { number, object, string } from "zod";
 
-import { parseRetryAfterDeadline } from "../../lib/retry-after";
 import { accountResponse } from "./model-provider-account.service";
 import type {
   SubscriptionModelUsageWindowMetadata,
@@ -31,9 +30,6 @@ type ModelUsageWindow = NonNullable<
 const PLAN_TYPE_MAX_LENGTH = 32;
 const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
-const USAGE_AUTH_RETRY_AFTER_MS = 60 * 60 * 1000;
-const USAGE_RATE_LIMIT_MIN_RETRY_AFTER_MS = 60 * 1000;
-const USAGE_RATE_LIMIT_MAX_RETRY_AFTER_MS = 60 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
@@ -165,23 +161,6 @@ function freshQuota(
       return windowExpired(window, nowMs);
     })
   );
-}
-
-export function usageAuthRetryAfterMs(nowMs: number): number {
-  return nowMs + USAGE_AUTH_RETRY_AFTER_MS;
-}
-
-export function usageRateLimitRetryAfterMs(
-  retryAfterHeader: string | null,
-  nowMs: number,
-): number {
-  const minDeadline = nowMs + USAGE_RATE_LIMIT_MIN_RETRY_AFTER_MS;
-  const maxDeadline = nowMs + USAGE_RATE_LIMIT_MAX_RETRY_AFTER_MS;
-  const parsed = parseRetryAfterDeadline(retryAfterHeader, nowMs);
-  if (parsed === undefined) {
-    return minDeadline;
-  }
-  return Math.min(Math.max(parsed, minDeadline), maxDeadline);
 }
 
 export function subscriptionUsageDue(

@@ -386,6 +386,9 @@ async function startConnectMitmProxy(tlsMaterial, signal) {
     });
     const targetHost = (req.url ?? "").replace(/:443$/, "");
     clientSocket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    if (head.length > 0) {
+      clientSocket.unshift(head);
+    }
 
     const tlsSocket = new TLSSocket(clientSocket, {
       isServer: true,
@@ -404,9 +407,6 @@ async function startConnectMitmProxy(tlsMaterial, signal) {
     });
 
     innerHttpServer.emit("connection", tlsSocket);
-    if (head.length > 0) {
-      tlsSocket.unshift(head);
-    }
   });
 
   proxyServer.listen(0, "127.0.0.1");

@@ -388,6 +388,7 @@ export async function fetchCodexUsageMetadata(
           }),
           [200],
         ),
+        signal,
       );
       if (!acceptedResponse.ok) {
         const error = acceptedResponse.error;

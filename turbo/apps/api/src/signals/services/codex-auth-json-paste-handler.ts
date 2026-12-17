@@ -24,7 +24,7 @@ import {
 import {
   usageAuthRetryAfterMs,
   usageRateLimitRetryAfterMs,
-} from "./subscription-usage-cache";
+} from "./subscription-usage-backoff";
 import { logger } from "../../lib/log";
 import { now } from "../../lib/time";
 import { settle, throwIfAbort } from "../utils";

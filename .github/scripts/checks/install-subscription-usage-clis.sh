@@ -3,12 +3,37 @@ set -euo pipefail
 
 # Install and verify the exact Claude Code, Codex, and Antigravity CLIs pinned
 # in crates/runner/scripts/build-template.sh for the loopback wire-parity E2E test.
+#
+# Usage:
+#   .github/scripts/checks/install-subscription-usage-clis.sh <install-dir>
+#
+# Dependencies:
+#   bash, awk, sed, curl, jq, sha256sum, sha512sum, tar, install, npm, dpkg
+#
+# Outputs:
+#   - <install-dir>/bin/{claude,codex,agy}
+#   - <install-dir>/codex-npm (isolated npm prefix for @openai/codex)
+#   - <install-dir>/.installed-stamp
+#
+# Exit codes:
+#   0 - CLIs installed (or valid cache reused) and verified against pinned versions
+#   1 - Download, checksum verification, version parsing, or binary check failed
+#   2 - Missing or unsafe <install-dir> argument
 if [ $# -ne 1 ] || [ -z "$1" ]; then
   echo "Usage: $0 <install-dir>" >&2
   exit 2
 fi
 
 INSTALL_DIR="$1"
+while [ "$INSTALL_DIR" != "/" ] && [ "${INSTALL_DIR%/}" != "$INSTALL_DIR" ]; do
+  INSTALL_DIR="${INSTALL_DIR%/}"
+done
+case "$INSTALL_DIR" in
+  ""|"/"|"."|"..")
+    echo "Refusing unsafe install directory: $1" >&2
+    exit 2
+    ;;
+esac
 BIN_DIR="${INSTALL_DIR}/bin"
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 BUILD_TEMPLATE="${REPO_ROOT}/crates/runner/scripts/build-template.sh"

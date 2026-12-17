@@ -15,6 +15,10 @@ import type {
   SubscriptionUsageMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
+  usageAuthRetryAfterMs,
+  usageRateLimitRetryAfterMs,
+} from "./subscription-usage-backoff";
+import {
   CLAUDE_CODE_PROFILE_URL,
   CLAUDE_CODE_USAGE_URL,
   claudeCodeProfileHeaders,
@@ -48,10 +52,26 @@ function createClaudeCodeUsageRequestError(
   }) as ClaudeCodeUsageRequestError;
 }
 
-export function isClaudeCodeUsageRequestError(
+function isClaudeCodeUsageRequestError(
   v: unknown,
 ): v is ClaudeCodeUsageRequestError {
   return v instanceof Error && v.name === "ClaudeCodeUsageRequestError";
+}
+
+export function claudeCodeUsageRetryAfterMs(
+  error: unknown,
+  nowMs: number,
+): number | undefined {
+  if (!isClaudeCodeUsageRequestError(error)) {
+    return undefined;
+  }
+  if (error.status === 401 || error.status === 403) {
+    return usageAuthRetryAfterMs(nowMs);
+  }
+  if (error.status === 429) {
+    return usageRateLimitRetryAfterMs(error.retryAfter, nowMs);
+  }
+  return undefined;
 }
 
 const usageWindowSchema = object({
@@ -567,7 +587,11 @@ export async function fetchClaudeCodeSubscriptionMetadata(
   signal.throwIfAborted();
 
   if (profile.status === "rejected" && usage.status === "rejected") {
-    throw usage.reason;
+    const nowMs = now();
+    throw claudeCodeUsageRetryAfterMs(usage.reason, nowMs) !== undefined ||
+      claudeCodeUsageRetryAfterMs(profile.reason, nowMs) === undefined
+      ? usage.reason
+      : profile.reason;
   }
 
   const metadata: ClaudeCodeSubscriptionMetadata = {
