@@ -25,4 +25,8 @@
     <string name="voice_no_speech">No speech detected. Your recording is saved.</string>
     <string name="voice_dictation_failed">Couldn’t transcribe. Your recording is saved.</string>
     <string name="voice_changed">The text changed. Your recording is saved.</string>
+    <string name="dictation_quota">Dictation limit reached.</string>
+    <string name="dictation_no_speech">No speech detected.</string>
+    <string name="dictation_failed">Couldn’t transcribe.</string>
+    <string name="dictation_changed">The text changed.</string>
 </resources>

@@ -9,9 +9,7 @@ import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.LocalConversationActionCards
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
-import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
-import ai.okou.android.chat.VoicePlayback
 import ai.okou.android.chat.deleteWorkspaceProject
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.feature.settings.R as SettingsR
@@ -296,25 +294,9 @@ internal fun WorkspaceScaffoldHost(
                 MarkdownHtmlPreviewHost { startChatWebView(models.renderContext) }
             }
         } else null
-    val voicePlayback =
-        remember(models.composer, state.workspaceReady) {
-            if (state.workspaceReady) {
-                models.composer?.let { composer ->
-                    composer.voiceService?.let {
-                        VoicePlayback(
-                            it,
-                            composer.workspaceStorageKey,
-                            authorized = composer::isVoiceAuthorized,
-                            onSessionFailure = composer::reportVoiceFailure,
-                        )
-                    }
-                }
-            } else null
-        }
     CompositionLocalProvider(
         LocalConversationMermaidRenderer provides models.mermaidRenderer,
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
-        LocalVoicePlayback provides voicePlayback,
     ) {
         Scaffold(
             modifier =

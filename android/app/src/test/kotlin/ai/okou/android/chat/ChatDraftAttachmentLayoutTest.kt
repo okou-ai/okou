@@ -467,6 +467,33 @@ internal class ChatDraftAttachmentLayoutTest {
 
     @Test
     @OptIn(ExperimentalTestApi::class)
+    fun restoredVoiceDraftShowsTheLimitUntilRemovingAClipEnablesSend() {
+        val clips =
+            List(2) {
+                voiceReference(java.util.UUID.randomUUID().toString())
+                    .restoredAttachment()
+                    .copy(size = MaxVoiceBytes / 2 + 1)
+            }
+        val draft = EditableComposerDraft(dirty = true, attachments = clips)
+        withDraft(draft, CompletableDeferred()) { model ->
+            val target = ComposerTarget()
+            compose.runOnUiThread { model.open(target) }
+            restoration.setContent { OkouTheme { ChatComposerField(model, target) } }
+            val limit = "Voice messages can include up to 32 clips and 25 MB of audio."
+            compose.waitUntilExactlyOneExists(hasText(limit), 5_000)
+            compose.onNodeWithText(limit).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Send").assertIsNotEnabled()
+            compose.onAllNodesWithContentDescription("Delete voice draft")[0].performClick()
+            compose.onNodeWithText(limit).assertDoesNotExist()
+            compose.onNodeWithContentDescription("Send").assertIsEnabled()
+            compose.runOnIdle {
+                assertEquals(clips.last(), model.uiState.value.attachments(target).single())
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
     fun cancellingSkipNamesTheFailedRecordingAndRetainsTheDraft() {
         val first = voiceReference(java.util.UUID.randomUUID().toString()).restoredAttachment()
         val failed =

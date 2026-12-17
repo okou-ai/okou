@@ -132,11 +132,20 @@ even if the send is later rejected. Use the shared Chat Options entry,
 editing availability, workflow suggestions and
 [at-sign mentions](composer.md#at-sign-mention-suggestions).
 A direction containing only mentions can be sent. Chat Options offers
-Attachments and Workflows. Model and connector settings remain scoped to
+Attachments, Record voice and Workflows. Model and connector settings remain scoped to
 chats. Touching the card body dismisses suggestions, while touching
 the composer preserves them.
 Limit suggestion height using the current app-bar height, including zero
 while the low-space layout hides the bar.
+
+Use [voice input](composer.md#voice-input) for dictation. Show the microphone
+in an empty editor. Tap to record inline and choose To text or Cancel.
+On a hold, show the recording surface with Release to transcribe and no
+slide targets. Releasing or reaching 60 seconds transcribes the recording
+into the original selection. Wait for explicit Send with text or a mention.
+Keep the audio temporary and never attach it to a direction. On cancellation,
+interruption, failed transcription or a changed selection, discard the audio
+and preserve the current draft.
 
 Use the shared draft-attachment preview and thumbnails. Prefer a readable
 local staged file; otherwise open an uploaded attachment through the same

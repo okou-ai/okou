@@ -140,6 +140,7 @@ class ForYouComposerWorkflowRootTest : ForYouRootFixture() {
         input.performTextInputSelection(TextRange(9))
 
         compose.onNodeWithTag("chat-options-button").performClick()
+        compose.onNodeWithTag("chat-options-voice").assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithTag("chat-options-workflows").assertIsDisplayed()
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
         compose.onNodeWithTag("chat-options-workflows").performClick()

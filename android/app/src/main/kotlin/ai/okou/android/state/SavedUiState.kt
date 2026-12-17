@@ -20,6 +20,7 @@ import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkPosition
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.DraftInput
 import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.chat.SearchMessageAnchor
 import ai.okou.android.chat.WorkspaceSearchType
@@ -40,6 +41,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateRegistry
@@ -261,40 +263,57 @@ internal fun rememberConversationSharePosition(): MutableState<ConversationShare
         mutableStateOf(null)
     }
 
+/** A first-send receipt can move the draft while the external activity is open. */
+@Composable
+private fun <T : Any> rememberPendingResult(fallback: Saver<T?, Any>): MutableState<T?> {
+    // Across rotation the composer still owns the live DraftInput. Only process death needs
+    // the saved keys, which may predate the receipt.
+    val saver = retain {
+        var live: T? = null
+        Saver<T?, Any>(
+            save = { value ->
+                live = value
+                with(fallback) { save(value) }
+            },
+            restore = { live ?: fallback.restore(it) },
+        )
+    }
+    return rememberSaveable(stateSaver = saver) { mutableStateOf(null) }
+}
+
 internal data class AttachmentPickerSelection(
-    val draftKey: String,
-    val targetKey: String,
+    val draft: DraftInput,
     val replacing: String?,
 )
 
 @Composable
 internal fun rememberAttachmentPickerSelection(): MutableState<AttachmentPickerSelection?> =
-    rememberSaveable(
-        stateSaver =
+    rememberPendingResult(
+        fallback =
             listSaver<AttachmentPickerSelection?, String>(
                 save = { selection ->
                     if (selection == null) emptyList()
                     else
                         listOf(
-                            selection.draftKey,
-                            selection.targetKey,
+                            selection.draft.key,
+                            selection.draft.source,
                             selection.replacing.orEmpty(),
                         )
                 },
                 restore = { values ->
                     values.firstOrNull()?.let {
-                        AttachmentPickerSelection(it, values[1], values[2].ifEmpty { null })
+                        AttachmentPickerSelection(
+                            DraftInput(it, values[1]),
+                            values[2].ifEmpty { null },
+                        )
                     }
                 },
             ),
-    ) {
-        mutableStateOf(null)
-    }
+    )
 
 internal data class PendingCameraCapture(
     val workspaceKey: String,
-    val draftKey: String,
-    val targetKey: String,
+    val draft: DraftInput,
     val captureId: String,
     val filename: String,
     val captured: Boolean = false,
@@ -302,16 +321,16 @@ internal data class PendingCameraCapture(
 
 @Composable
 internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?> =
-    rememberSaveable(
-        stateSaver =
+    rememberPendingResult(
+        fallback =
             listSaver<PendingCameraCapture?, String>(
                 save = { pending ->
                     if (pending == null) emptyList()
                     else
                         listOf(
                             pending.workspaceKey,
-                            pending.draftKey,
-                            pending.targetKey,
+                            pending.draft.key,
+                            pending.draft.source,
                             pending.captureId,
                             pending.filename,
                             pending.captured.toString(),
@@ -326,8 +345,7 @@ internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?>
                     ) {
                         PendingCameraCapture(
                             workspaceKey = values[0],
-                            draftKey = values[1],
-                            targetKey = values[2],
+                            draft = DraftInput(values[1], values[2]),
                             captureId = values[3],
                             filename = values[4],
                             captured = captured,
@@ -335,9 +353,7 @@ internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?>
                     } else null
                 },
             ),
-    ) {
-        mutableStateOf(null)
-    }
+    )
 
 @Composable
 internal fun rememberDraftAttachmentPreview(): MutableState<String?> = rememberSaveable {
@@ -1771,6 +1787,8 @@ private fun rememberRecentPageState(limit: Int, saveOnlyOpened: Boolean = false)
 internal class JournalEditor(
     val state: TextFieldState,
 ) {
+    // A first-send receipt can rename the draft while this editor is waiting for focus.
+    var keyboardRequested by mutableStateOf(false)
     internal var attached = false
     internal var hydrated = false
     internal var externalRevision = 0

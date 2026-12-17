@@ -284,10 +284,11 @@ private fun Modifier.voiceGesture(
                     if (cancelled) break
                     if (session != null && session === currentCapture()) {
                         val position = corner + pointer.position
-                        val hit =
+                        val target =
                             if ((position - start).getDistance() <= viewConfiguration.touchSlop)
                                 VoiceAction.Draft
                             else session.targets?.hit(position) ?: VoiceAction.Draft
+                        val hit = session.releaseAction(target)
                         if (hit != session.action) {
                             session.action = hit
                             haptic.performHapticFeedback(
@@ -444,7 +445,14 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 }
             SideEffect { capture.targets = screenTargets }
             val targets = screenTargets.translated(-popup)
-            val available = with(density) { (targets.send.y - targets.radius).toDp() }
+            val available =
+                with(density) {
+                    when (capture.mode) {
+                        VoiceMode.Message -> targets.send.y - targets.radius
+                        VoiceMode.Draft -> minOf(targets.text.y - targets.radius, origin.y - mic)
+                        VoiceMode.Dictation -> origin.y - mic
+                    }.toDp()
+                }
             val compact = available < FullFeedbackHeight * density.fontScale
             val beside = available < 96.dp
             val feedback =
@@ -452,9 +460,10 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     val rightHand = origin.x >= size.width / 2f
                     val reserved =
                         with(density) {
-                            ((if (rightHand) size.width - targets.text.x else targets.text.x) +
-                                    targets.radius)
-                                .toDp()
+                            val dictation = capture.mode == VoiceMode.Dictation
+                            val x = if (dictation) origin.x else targets.text.x
+                            val radius = if (dictation) mic else targets.radius
+                            ((if (rightHand) size.width - x else x) + radius).toDp()
                         }
                     Modifier.fillMaxSize()
                         .absolutePadding(
@@ -510,20 +519,22 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                         Modifier.contentFade(hint).semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            VoiceBubble(
-                targets.text,
-                targets.radius,
-                R.drawable.ic_speech_to_text,
-                R.string.voice_text,
-                capture.action == VoiceAction.Text,
-            )
-            VoiceBubble(
-                targets.send,
-                targets.radius,
-                R.drawable.ic_arrow_upward,
-                R.string.composer_send,
-                capture.action == VoiceAction.Send,
-            )
+            if (capture.mode != VoiceMode.Dictation)
+                VoiceBubble(
+                    targets.text,
+                    targets.radius,
+                    R.drawable.ic_speech_to_text,
+                    R.string.voice_text,
+                    capture.action == VoiceAction.Text,
+                )
+            if (capture.mode == VoiceMode.Message)
+                VoiceBubble(
+                    targets.send,
+                    targets.radius,
+                    R.drawable.ic_arrow_upward,
+                    R.string.composer_send,
+                    capture.action == VoiceAction.Send,
+                )
             // A moved composer can show through the fading popup after release.
             if (held != null || hold.buttonCenter() == micOnScreen) {
                 Box(

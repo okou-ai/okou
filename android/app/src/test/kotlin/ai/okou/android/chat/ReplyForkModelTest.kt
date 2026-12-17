@@ -50,6 +50,36 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
         )
 
     @Test
+    fun voiceBelongsOnlyToTheOpenForkAndSendsWithItsSource() = check { service, _, create ->
+        val uploaded = mutableListOf<String>()
+        service.enableAttachments { uploaded += it.key }
+        val model = create(false, identity)
+        runCurrent()
+        val wave = encodeVoiceWav(ShortArray(3200), 3200)
+        assertTrue(model.startFork(thread, reply))
+        val closed = checkNotNull(model.replyFork)
+        model.closeFork(closed)
+        assertNull(model.addVoice(DraftInput(closed.key), wave))
+        assertTrue(model.startFork(thread, reply))
+        val target = checkNotNull(model.replyFork)
+        val clip = checkNotNull(model.addVoice(DraftInput(target.key), wave))
+        val ready = model.uiState.first { it.canSend(target) }
+        assertTrue(ready.attachments(target).single().voice)
+        assertTrue(ready.attachments(existing).isEmpty())
+        model.send(target)
+        assertNull(model.addVoice(DraftInput(target.key), wave))
+        advanceUntilIdle()
+        assertEquals(listOf(clip), uploaded)
+        val request = service.firstInputs.single()
+        assertEquals(HISTORY_RUN, request.sourceRunId)
+        assertEquals(CHAT_EVENT, request.sourceEventId)
+        assertEquals(
+            wireMessage(listOf(voicePart(listOf(voiceReference(clip))))),
+            request.userMessage,
+        )
+    }
+
+    @Test
     fun rejectedForkRetainsOnlyItsDraftAndModelAndSendsTheExactCutoff() =
         check { service, store, create ->
             val model = create(false, identity)

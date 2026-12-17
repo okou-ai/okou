@@ -151,9 +151,7 @@ internal class ServerDraftSynchronizer(
                                 !remote.hasContent &&
                                 state.value.draftKey(opened) == target.key &&
                                 state.value.entry(opened).pending == null &&
-                                state.value.readingAttachmentSelections.none {
-                                    it.destination(journal) == target.key
-                                }
+                                target.key !in state.value.readingAttachmentKeys.values
                         )
                             restoreCompatibleDraft(opened)
                     }
@@ -170,7 +168,10 @@ internal class ServerDraftSynchronizer(
                         )
                             break
                         val attachments = draft.attachments.mapNotNull { it.reference }
-                        if (attachments.size != draft.attachments.size) {
+                        if (
+                            attachments.size != draft.attachments.size ||
+                                draft.attachments.voiceOverLimit
+                        ) {
                             syncStatus(target.key, ComposerSync.Idle)
                             return@launch
                         }

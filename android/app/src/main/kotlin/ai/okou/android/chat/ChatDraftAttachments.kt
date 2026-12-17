@@ -117,6 +117,7 @@ internal fun ChatDraftAttachments(
     editAvailable: Boolean = true,
     horizontalContentPadding: Dp = 0.dp,
     dismissToken: Int = 0,
+    source: String? = null,
 ) {
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
@@ -155,7 +156,7 @@ internal fun ChatDraftAttachments(
                         if (attachment.canRetryUpload) model.retryAttachment(attachment.key)
                         else reselect(attachment)
                     },
-                    remove = { model.removeAttachment(attachment.key) },
+                    remove = { model.removeAttachment(attachment.key, source) },
                     editAvailable = editAvailable,
                 )
             }

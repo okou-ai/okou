@@ -8,8 +8,10 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ConversationMermaidRenderer
+import ai.okou.android.chat.LocalVoicePlayback
 import ai.okou.android.chat.ProjectExpansionModel
 import ai.okou.android.chat.RunControlsModel
+import ai.okou.android.chat.VoicePlayback
 import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.rememberChatAttachmentPicker
@@ -27,6 +29,7 @@ import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowModel
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -181,21 +184,36 @@ internal fun OkouApp(
             dismissHostOverlays = dismissHostOverlays,
             cancelNotificationRouting = cancelNotificationRouting,
         )
-    WorkspaceDerivedStateHost(state) {
-        WorkspaceContentHost(
-            state = state,
-            settingsContent = settingsContent,
-            workspaceAvatar = workspaceAvatar,
-            startupRecovery = startupRecovery,
-            settingsProgress = settingsProgress,
-            settingsActions = settingsActions,
-            settingsVisibility = settingsVisibility,
-            conversationDebugVisibility = conversationDebugVisibility,
-            incomingShare = incomingShare,
-            consumeIncomingShare = consumeIncomingShare,
-            pendingNotification = pendingNotification,
-            onWorkspaceApplied = onWorkspaceApplied,
-        )
+    val voicePlayback =
+        remember(composer, workspaceReady) {
+            if (workspaceReady)
+                composer?.voiceService?.let {
+                    VoicePlayback(
+                        it,
+                        composer.workspaceStorageKey,
+                        authorized = composer::isVoiceAuthorized,
+                        onSessionFailure = composer::reportVoiceFailure,
+                    )
+                }
+            else null
+        }
+    CompositionLocalProvider(LocalVoicePlayback provides voicePlayback) {
+        WorkspaceDerivedStateHost(state) {
+            WorkspaceContentHost(
+                state = state,
+                settingsContent = settingsContent,
+                workspaceAvatar = workspaceAvatar,
+                startupRecovery = startupRecovery,
+                settingsProgress = settingsProgress,
+                settingsActions = settingsActions,
+                settingsVisibility = settingsVisibility,
+                conversationDebugVisibility = conversationDebugVisibility,
+                incomingShare = incomingShare,
+                consumeIncomingShare = consumeIncomingShare,
+                pendingNotification = pendingNotification,
+                onWorkspaceApplied = onWorkspaceApplied,
+            )
+        }
     }
 }
 

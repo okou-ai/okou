@@ -769,7 +769,6 @@ internal fun ChatComposerField(
         onBack = ::dismissSuggestions,
     )
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
-    var restoreKeyboard by remember(target, draftKey) { mutableStateOf(false) }
     var attachmentConfirmation by
         remember(model, target, draftKey) {
             mutableStateOf<AttachmentSendConfirmation?>(null)
@@ -783,7 +782,7 @@ internal fun ChatComposerField(
             uploadedAttachmentReturn = null
             model.consumeDraftPreviewReturn(target.key, draftKey)
             returnImage = null
-            restoreKeyboard = false
+            input.keyboardRequested = false
             restoreSendFocus = false
             attachmentConfirmation = null
             compactWorkflow = null
@@ -809,30 +808,25 @@ internal fun ChatComposerField(
     }
     val voiceAvailable =
         editingEnabled &&
-            sendAvailable &&
             hasDraft &&
-            entry.pending == null &&
             !workspacePreparing &&
             dismissOverlaysToken == 0 &&
             !dismissChatOptions
-    val chatComposer = target.fork == null && target.suggestionId == null
     val voice =
-        if (chatComposer) {
-            rememberVoiceControls(
-                controller,
-                draftKey,
-                voiceAvailable,
-                onHoldToText = { restoreKeyboard = true },
-                send = { send(null) },
-            )
-        } else null
+        rememberVoiceControls(
+            controller,
+            draftKey,
+            entry.voiceKey(draftKey),
+            enabled = voiceAvailable,
+            sendAvailable = sendAvailable,
+            send = { send(null) },
+        )
     val voiceBusy = voice?.input?.busy == true
     val micEnabled = voiceAvailable && (!voiceBusy || voice.input.capture?.holding == true)
     val sendEnabled = sendAvailable && state.canSend && !voiceBusy
     val micRequest =
         voice?.request?.takeIf {
-            entry.pending == null &&
-                state.attachments.isEmpty() &&
+            state.attachments.isEmpty() &&
                 mentions.isEmpty() &&
                 input.state.text.isEmpty() &&
                 !state.canSend
@@ -840,7 +834,7 @@ internal fun ChatComposerField(
     fun dismissAttachmentConfirmation() {
         val request = attachmentConfirmation ?: return
         attachmentConfirmation = null
-        if (request.restoreKeyboard) restoreKeyboard = true else restoreSendFocus = true
+        if (request.restoreKeyboard) input.keyboardRequested = true else restoreSendFocus = true
     }
     val currentSkip =
         if (attachmentConfirmation != null) {
@@ -878,7 +872,8 @@ internal fun ChatComposerField(
         }
         val returning =
             model.consumeDraftPreviewReturn(target.key, draftKey) ?: return@LaunchedWhenInteractive
-        if (returning.restoreKeyboard) restoreKeyboard = true else returnImage = returning.returnKey
+        if (returning.restoreKeyboard) input.keyboardRequested = true
+        else returnImage = returning.returnKey
     }
     LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
         if (returnImage != null && attachments.isEmpty()) {
@@ -886,12 +881,12 @@ internal fun ChatComposerField(
             returnImage = null
         }
     }
-    LaunchedWhenInteractive(restoreKeyboard) {
-        if (restoreKeyboard) {
+    LaunchedWhenInteractive(input, input.keyboardRequested) {
+        if (input.keyboardRequested) {
             withFrameNanos {}
             editorFocus.requestFocus()
             keyboard?.show()
-            restoreKeyboard = false
+            input.keyboardRequested = false
         }
     }
     LaunchedWhenInteractive(target, followup, hasDraft) {
@@ -920,7 +915,7 @@ internal fun ChatComposerField(
                 uploadedAttachmentReturn == null &&
                 draftPreviewReturn == null &&
                 returnImage == null &&
-                !restoreKeyboard
+                !input.keyboardRequested
         ) {
             withFrameNanos {}
             editorFocus.requestFocus()
@@ -967,12 +962,18 @@ internal fun ChatComposerField(
             )
         val textSpace = viewport - cardVerticalPadding * 2
         val recording = voice?.input?.capture?.holding == false
+        val overVoiceLimit = clips.voiceOverLimit
         val voiceStatus =
-            recording || voice?.input?.converting == true || (voice?.input?.error ?: 0) != 0
+            recording ||
+                voice?.input?.converting == true ||
+                (voice?.input?.error ?: 0) != 0 ||
+                overVoiceLimit
+        val useSheetLayout =
+            (target.fork != null || target.suggestionId != null) && clips.isEmpty() && !voiceStatus
         val layout =
             // For You and fork editors already have a dedicated compact mode. In regular
             // height their image thumbnails must remain directly accessible above the IME.
-            if (!chatComposer && clips.isEmpty()) {
+            if (useSheetLayout) {
                 val display =
                     if (compactAttachments && attachments.isNotEmpty()) AttachmentDisplay.Count
                     else AttachmentDisplay.Inline
@@ -1073,6 +1074,7 @@ internal fun ChatComposerField(
                             editAvailable = editingEnabled,
                             horizontalContentPadding = horizontalPadding,
                             dismissToken = dismissOverlaysToken,
+                            source = target.key,
                         )
                     }
                 }
@@ -1089,7 +1091,7 @@ internal fun ChatComposerField(
                 val overview = state.attachments.takeIf { summary && clips.isNotEmpty() }
                 val voicePanel =
                     if (voice != null || clips.isNotEmpty())
-                        rememberVoicePanel(voice?.input, rows, overview != null)
+                        rememberVoicePanel(voice?.input, rows, overview != null, overVoiceLimit)
                     else null
                 voicePanel?.VoiceComposerPanel(
                     voice?.input,
@@ -1097,12 +1099,13 @@ internal fun ChatComposerField(
                     rows,
                     editingEnabled,
                     overview,
+                    target.key,
                 ) {
                     attachmentsOpen?.value = true
                 }
                 if (sheetOpen)
                     ChatDraftAttachmentsSheet(dismiss = { attachmentsOpen.value = false }) {
-                        VoiceDrafts(voice?.input, model, clips, editingEnabled) {
+                        VoiceDrafts(voice?.input, model, clips, editingEnabled, target.key) {
                             attachmentsOpen.value = false
                         }
                         if (attachments.isNotEmpty()) attachmentContent(0.dp)
@@ -1313,7 +1316,7 @@ internal fun ChatComposerField(
                             lineLimits =
                                 when {
                                     shortWindow -> TextFieldLineLimits.SingleLine
-                                    chatComposer ->
+                                    !useSheetLayout ->
                                         TextFieldLineLimits.MultiLine(
                                             maxHeightInLines =
                                                 ((availableTextHeight - textPadding * 2) /

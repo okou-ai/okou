@@ -281,6 +281,10 @@ internal class NewChatComposerContinuityTest : ChatComposerRootTestFixture() {
             val pending = checkNotNull(editor?.uiState?.value?.entry(ComposerTarget())?.pending)
             messageDelivery(pending.eventId, "Sending…").assertIsDisplayed()
             compose.onNode(auto).assertIsNotEnabled()
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.voice_record))
+                .assertIsDisplayed()
+                .assertIsEnabled()
             input.assertIsDisplayed().assertIsEnabled().performTextReplacement(next)
             send.assertIsNotEnabled()
 

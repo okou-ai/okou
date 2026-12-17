@@ -25,4 +25,8 @@
     <string name="voice_no_speech">आवाज़ नहीं मिली। रिकॉर्डिंग सहेजी गई।</string>
     <string name="voice_dictation_failed">टेक्स्ट में नहीं बदल सका। रिकॉर्डिंग सहेजी गई।</string>
     <string name="voice_changed">टेक्स्ट बदल गया। रिकॉर्डिंग सहेजी गई।</string>
+    <string name="dictation_quota">डिक्टेशन की सीमा पूरी हुई।</string>
+    <string name="dictation_no_speech">आवाज़ नहीं मिली।</string>
+    <string name="dictation_failed">टेक्स्ट में नहीं बदल सका।</string>
+    <string name="dictation_changed">टेक्स्ट बदल गया।</string>
 </resources>

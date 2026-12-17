@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -77,8 +78,9 @@ internal class VoiceControls(val input: VoiceInput, val request: (Boolean) -> Un
 internal fun rememberVoiceControls(
     controller: ComposerTextController,
     draftKey: String,
+    voiceKey: String,
     enabled: Boolean,
-    onHoldToText: () -> Unit,
+    sendAvailable: Boolean,
     send: () -> Boolean,
 ): VoiceControls? {
     val service = controller.model.voiceService ?: return null
@@ -86,20 +88,12 @@ internal fun rememberVoiceControls(
     val context = LocalContext.current
     val interactive = LocalDestinationInteractive.current && enabled
     val resumed = rememberDestinationResumed()
-    val latestHoldToText by rememberUpdatedState(onHoldToText)
     val latestSend by rememberUpdatedState(send)
     val input =
-        remember(controller, draftKey, playback) {
-            VoiceInput(
-                controller,
-                draftKey,
-                service,
-                playback,
-                onHoldToText = { latestHoldToText() },
-            ) {
-                latestSend()
-            }
+        remember(controller.editor, controller.model, voiceKey, playback) {
+            VoiceInput(controller, draftKey, service, playback) { latestSend() }
         }
+    SideEffect { input.bind(controller, draftKey) }
     var requestedHold by remember(input) { mutableStateOf<Boolean?>(null) }
     var startAfterGrant by remember(input) { mutableStateOf(false) }
     val permission =
@@ -114,7 +108,7 @@ internal fun rememberVoiceControls(
     if (startAfterGrant && interactive) {
         LaunchedWhenInteractive(input) {
             startAfterGrant = false
-            input.start(false)
+            input.start(holding = false, sendAvailable = sendAvailable)
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { input.interrupt() }
@@ -130,7 +124,7 @@ internal fun rememberVoiceControls(
         if (interactive && resumed && !input.busy && requestedHold == null) {
             val mic = Manifest.permission.RECORD_AUDIO
             if (context.checkSelfPermission(mic) == PackageManager.PERMISSION_GRANTED)
-                input.start(holding)
+                input.start(holding, sendAvailable)
             else {
                 requestedHold = holding
                 permission.launch(mic)
@@ -146,9 +140,10 @@ internal data class VoicePanel(
     val converting: Boolean,
     val clipKeys: List<String>,
     val summary: Boolean,
+    val overLimit: Boolean,
 ) {
     val empty
-        get() = recording == null && failure == 0 && !converting && clipKeys.isEmpty()
+        get() = recording == null && failure == 0 && !overLimit && !converting && clipKeys.isEmpty()
 }
 
 @Composable
@@ -156,6 +151,7 @@ internal fun rememberVoicePanel(
     input: VoiceInput?,
     clips: List<DraftChatAttachment>,
     summary: Boolean,
+    overLimit: Boolean = false,
 ): Transition<VoicePanel> {
     val panel =
         VoicePanel(
@@ -164,6 +160,7 @@ internal fun rememberVoicePanel(
             input?.converting == true,
             clips.map { it.key },
             summary,
+            overLimit,
         )
     return key(input, LocalWindowInfo.current.containerSize, rememberReducedMotion()) {
         updateTransition(panel, label = "Voice composer")
@@ -193,6 +190,7 @@ internal fun Transition<VoicePanel>.VoiceComposerPanel(
     clips: List<DraftChatAttachment>,
     enabled: Boolean,
     summary: List<DraftChatAttachment>?,
+    source: String? = null,
     openSummary: () -> Unit,
 ) {
     @Composable
@@ -202,7 +200,7 @@ internal fun Transition<VoicePanel>.VoiceComposerPanel(
         Column(Modifier.fillMaxWidth()) {
             VoiceComposerStatus(input, state)
             if (overview != null) ChatDraftAttachmentSummary(overview, rows.size, openSummary)
-            else VoiceDrafts(input, model, rows, enabled) {}
+            else VoiceDrafts(input, model, rows, enabled, source) {}
         }
     }
     if (rememberReducedMotion()) {
@@ -246,17 +244,21 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
             VoiceButton(R.drawable.ic_speech_to_text, R.string.voice_text) {
                 active.finish(VoiceAction.Text)
             }
-            VoiceButton(R.drawable.ic_stop, R.string.voice_stop) { active.finish() }
+            if (active.mode == VoiceMode.Dictation)
+                VoiceButton(UiR.drawable.okou_ic_close, UiR.string.settings_cancel) {
+                    active.interrupt()
+                }
+            else VoiceButton(R.drawable.ic_stop, R.string.voice_stop) { active.finish() }
         }
     }
-    if (failure != 0) {
+    if (failure != 0 || state.overLimit) {
         val context = LocalContext.current
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                stringResource(failure),
+                stringResource(if (failure != 0) failure else R.string.voice_limit),
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
@@ -277,7 +279,7 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
                 ) {
                     Text(stringResource(R.string.updates_open_settings))
                 }
-            } else {
+            } else if (failure != 0) {
                 VoiceButton(UiR.drawable.okou_ic_close, R.string.voice_dismiss) { input?.error = 0 }
             }
         }
@@ -300,6 +302,7 @@ internal fun VoiceDrafts(
     model: ChatComposerModel,
     clips: List<DraftChatAttachment>,
     enabled: Boolean,
+    source: String?,
     onConvert: () -> Unit,
 ) {
     if (clips.isEmpty()) return
@@ -348,7 +351,7 @@ internal fun VoiceDrafts(
                             }
                         }
                         VoiceButton(R.drawable.ic_delete, R.string.voice_delete, canEdit) {
-                            model.removeAttachment(clip.key)
+                            model.removeAttachment(clip.key, source)
                             input?.error = 0
                         }
                     }

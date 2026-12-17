@@ -25,4 +25,8 @@
     <string name="voice_no_speech">Aucune voix détectée. Audio conservé.</string>
     <string name="voice_dictation_failed">Transcription impossible. Audio conservé.</string>
     <string name="voice_changed">Le texte a changé. Audio conservé.</string>
+    <string name="dictation_quota">Limite de dictée atteinte.</string>
+    <string name="dictation_no_speech">Aucune voix détectée.</string>
+    <string name="dictation_failed">Transcription impossible.</string>
+    <string name="dictation_changed">Le texte a changé.</string>
 </resources>
