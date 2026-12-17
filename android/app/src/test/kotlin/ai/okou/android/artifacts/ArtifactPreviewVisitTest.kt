@@ -5,6 +5,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.jsonResponse
 import ai.okou.android.state.rememberArtifactPageHolder
 import android.os.Looper
@@ -275,7 +276,7 @@ class ArtifactPreviewVisitTest {
                 model.pause()
                 model.resume()
             }
-            val unavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
+            val unavailable = compose.activity.getString(MediaR.string.artifact_preview_unavailable)
             waitOnMain(10_000) {
                 model.previewStore.documentOverlay == null &&
                     compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty()
@@ -366,7 +367,7 @@ class ArtifactPreviewVisitTest {
                 model.pause()
                 model.resume()
             }
-            val unavailable = compose.activity.getString(R.string.artifact_preview_unavailable)
+            val unavailable = compose.activity.getString(MediaR.string.artifact_preview_unavailable)
             waitOnMain(10_000) {
                 model.previewStore.documentOverlay == null &&
                     compose.onAllNodes(hasText(unavailable)).fetchSemanticsNodes().isNotEmpty()

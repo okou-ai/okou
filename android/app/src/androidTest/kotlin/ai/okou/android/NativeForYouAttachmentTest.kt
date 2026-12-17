@@ -4,6 +4,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.core.media.R as MediaR
 import android.graphics.Rect
 import android.os.Build
 import android.view.accessibility.AccessibilityWindowInfo
@@ -203,7 +204,7 @@ class NativeForYouAttachmentTest {
                     !ime.windowVisible &&
                     device.hasObject(
                         By.pkg(app.packageName)
-                            .desc(app.getString(R.string.artifact_image_actions)),
+                            .desc(app.getString(MediaR.string.artifact_image_actions)),
                     )
             }
             assertTrue(device.pressBack())

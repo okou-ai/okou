@@ -9,6 +9,7 @@ import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.R
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.chat.parseMailtoUri
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.openMailLink
@@ -97,7 +98,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 
-internal const val PdfSkeletonAspectRatio = 3f / 4f
 private const val PdfZoomLockFactor = 1.02f
 private const val PdfMinZoom = 0.5f
 private const val PdfMaxZoom = 25.0f
@@ -383,7 +383,7 @@ internal fun PdfViewerPage(
                 preview.content !is ArtifactContent.Pdf &&
                 preview.content !is ArtifactContent.PreparedPdf &&
                 preview.content !is ArtifactContent.LocalPdf ->
-                R.string.artifact_preview_unsupported
+                MediaR.string.artifact_preview_unsupported
             activeFile == null && preview?.problem != null -> preview.problem.pdfProblemLabel()
             activeFile == null && sourceFile != null -> R.string.artifact_pdf_open_failed
             source is ViewerMediaSource.Local && activeFile == null && !loadingLocal ->
@@ -399,9 +399,10 @@ internal fun PdfViewerPage(
     val waitingForContent =
         !adjacent && failureLabel == null && loadState is PdfDocumentLoadState.Loading
     val readStartedAt = rememberRetainedPreviewReadStart(preview, waitingForContent)
+    val startupLoading = chrome.startupLoading
     val contentLoading =
         when {
-            chrome.startupLoading != null -> waitingForContent && chrome.startupLoading
+            startupLoading != null -> waitingForContent && startupLoading
             model == null || usingLocal ->
                 rememberPreparationSkeleton(
                     preparing = waitingForContent,
@@ -580,7 +581,7 @@ internal fun PdfViewerPage(
                     ratio = PdfSkeletonAspectRatio,
                     animationScale = if (adjacent) 0f else animationScale,
                     announce = contentLoading && destinationActivated,
-                    loadingLabel = R.string.artifact_pdf_loading,
+                    loadingLabel = MediaR.string.artifact_pdf_loading,
                     tag = "artifact_pdf_loading_skeleton",
                 )
             }
@@ -593,7 +594,7 @@ internal fun PdfViewerPage(
                 fallbackMessage =
                     if (failureLabel == null && readyDocument != null) {
                         preview?.problem?.pdfProblemLabel()
-                            ?: R.string.artifact_preview_only.takeIf {
+                            ?: MediaR.string.artifact_preview_only.takeIf {
                                 preview?.access?.previewOnly == true
                             }
                     } else null,
@@ -748,9 +749,9 @@ private fun PdfPasswordDialog(
 @StringRes
 private fun ArtifactProblem.pdfProblemLabel(): Int =
     when (this) {
-        ArtifactProblem.Denied -> R.string.artifact_access_denied
-        ArtifactProblem.Missing -> R.string.artifact_preview_source_unavailable
-        ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
+        ArtifactProblem.Denied -> MediaR.string.artifact_access_denied
+        ArtifactProblem.Missing -> MediaR.string.artifact_preview_source_unavailable
+        ArtifactProblem.Unsupported -> MediaR.string.artifact_preview_unsupported
         ArtifactProblem.Temporary -> R.string.artifact_pdf_load_failed
         ArtifactProblem.Unavailable -> R.string.artifact_pdf_unavailable
     }

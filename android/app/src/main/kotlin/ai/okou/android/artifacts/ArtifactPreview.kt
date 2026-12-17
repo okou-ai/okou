@@ -1,27 +1,20 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.PaneFeedback
-import ai.okou.android.PaneFeedbackError
-import ai.okou.android.PaneFeedbackFailure
-import ai.okou.android.PaneFeedbackResult
 import ai.okou.android.R
-import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.LocalHtmlViewport
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.retainLivePageContent
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
 import ai.okou.android.state.rememberArtifactPageHolder
@@ -94,19 +87,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import java.io.File
-import kotlin.time.TimeMark
 
 internal const val PreviewAspectRatio = 16f / 9f
-internal val AudioPreviewHeight = 96.dp
-
-internal sealed interface LocalFileState {
-    data object Loading : LocalFileState
-
-    data class Ready(val file: File) : LocalFileState
-
-    data object Unavailable : LocalFileState
-}
 
 internal data class ArtifactReadingPreviewHeader(
     @DrawableRes val icon: Int,
@@ -271,7 +253,7 @@ internal fun ArtifactPreview(
                     stringResource(
                         UiR.string.artifact_metadata,
                         baseMetadata,
-                        stringResource(R.string.artifact_preview_only),
+                        stringResource(MediaR.string.artifact_preview_only),
                     )
                 } else baseMetadata
             val titleModifier =
@@ -335,7 +317,7 @@ internal fun ArtifactPreview(
                                 null,
                                 Modifier.size(ButtonDefaults.IconSize),
                             )
-                            Text(stringResource(R.string.artifact_open_website))
+                            Text(stringResource(MediaR.string.artifact_open_website))
                         }
                     }
                 }
@@ -377,7 +359,7 @@ private fun ArtifactSourceAction(
     onClick: () -> Unit,
 ) {
     val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
-    val label = stringResource(R.string.artifact_view_source)
+    val label = stringResource(MediaR.string.artifact_view_source)
     val description = stringResource(UiR.string.artifact_metadata, label, name)
     val accessibility =
         if (active) Modifier.semantics { contentDescription = description }
@@ -402,66 +384,12 @@ private fun ArtifactSourceAction(
                 color = color,
             )
             Icon(
-                painterResource(R.drawable.ic_arrow_forward),
+                painterResource(MediaR.drawable.ic_arrow_forward),
                 null,
                 Modifier.size(16.dp),
                 tint = color,
             )
         }
-    }
-}
-
-@Composable
-internal fun ArtifactExportFeedback(
-    snackbar: SnackbarHostState,
-    failure: FeedbackReceipt<Int>?,
-    dismissFailure: (FeedbackReceipt<Int>) -> Unit,
-    saveResult: Pair<String, ArtifactSaveResult>?,
-    dismissSaveResult: (Pair<String, ArtifactSaveResult>) -> Unit,
-    copyResult: FeedbackReceipt<Int>? = null,
-    dismissCopied: (FeedbackReceipt<Int>) -> Unit = {},
-) {
-    if (!LocalDestinationInteractive.current) return
-    val saveFailureMessage = saveResult?.second?.toSaveFailureMessageRes()
-    val saveFailureOrder = remember(saveResult) { nextPaneFeedbackOrder() }
-    PaneFeedback(
-        listOf(
-            failure?.let {
-                PaneFeedbackError(it.order) {
-                    PaneFeedbackFailure(snackbar, it, stringResource(it.value)) {
-                        dismissFailure(it)
-                    }
-                }
-            },
-            if (saveResult != null && saveFailureMessage != null) {
-                PaneFeedbackError(saveFailureOrder) {
-                    PaneFeedbackFailure(snackbar, saveResult, stringResource(saveFailureMessage)) {
-                        dismissSaveResult(saveResult)
-                    }
-                }
-            } else null,
-        ),
-    ) {
-        if (saveResult?.second == ArtifactSaveResult.Saved) {
-            PaneFeedbackResult(snackbar, saveResult, stringResource(R.string.artifact_saved)) {
-                dismissSaveResult(saveResult)
-            }
-        } else if (copyResult != null) {
-            PaneFeedbackResult(snackbar, copyResult, stringResource(copyResult.value)) {
-                dismissCopied(copyResult)
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ArtifactActionFeedback(state: SnackbarHostState, modifier: Modifier = Modifier) {
-    Box(modifier) {
-        WorkspaceFeedbackHost(
-            state,
-            Modifier.padding(bottom = 8.dp),
-            surfaceModifier = Modifier.testTag("artifact_action_feedback"),
-        )
     }
 }
 
@@ -472,18 +400,6 @@ private fun PreviewFeedback(@StringRes label: Int, modifier: Modifier = Modifier
         modifier.semantics { liveRegion = LiveRegionMode.Polite },
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-internal fun rememberRetainedPreviewReadStart(
-    preview: ArtifactPreviewState?,
-    waiting: Boolean,
-): TimeMark? {
-    val readStartedAt = preview?.readStartedAt.takeIf { waiting }
-    return retainLivePageContent(
-        LocalDestinationInteractive.current || readStartedAt != null || !waiting,
-        readStartedAt,
     )
 }
 
@@ -576,7 +492,7 @@ private fun PreviewContent(
         !checkingLocalAudio && (problem != null || content == ArtifactContent.Unsupported) ->
             Box(surface) {
                 PreviewStatus(
-                    problem?.previewLabel() ?: R.string.artifact_preview_unsupported,
+                    problem?.previewLabel() ?: MediaR.string.artifact_preview_unsupported,
                     ratio = preview.item?.kind != ArtifactKind.Audio,
                 )
             }
@@ -639,7 +555,7 @@ internal fun PreviewLoading(
 ) {
     val accessibility =
         if (announce && LocalDestinationInteractive.current) {
-            val label = stringResource(R.string.artifact_preview_loading)
+            val label = stringResource(MediaR.string.artifact_preview_loading)
             Modifier.semantics {
                     contentDescription = label
                     liveRegion = LiveRegionMode.Polite
@@ -673,16 +589,6 @@ internal fun PreviewStatus(@StringRes label: Int, ratio: Boolean = true) {
     }
 }
 
-@StringRes
-internal fun ArtifactProblem.previewLabel(): Int =
-    when (this) {
-        ArtifactProblem.Denied -> R.string.artifact_access_denied
-        ArtifactProblem.Missing -> R.string.artifact_preview_source_unavailable
-        ArtifactProblem.Unsupported -> R.string.artifact_preview_unsupported
-        ArtifactProblem.Temporary,
-        ArtifactProblem.Unavailable -> R.string.artifact_preview_unavailable
-    }
-
 @Composable
 internal fun AudioMediaPreview(
     source: ViewerMediaSource,
@@ -712,7 +618,7 @@ internal fun AudioMediaPreview(
         (content != null && failedRead === content) || (content == null && failedWithoutRemote)
     Box(modifier) {
         if (failed) {
-            PreviewStatus(R.string.artifact_preview_unavailable, ratio = false)
+            PreviewStatus(MediaR.string.artifact_preview_unavailable, ratio = false)
         } else {
             AudioArtifactPreview(
                 source = source,

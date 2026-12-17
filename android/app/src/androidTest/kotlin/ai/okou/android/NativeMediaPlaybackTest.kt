@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModelProvider
@@ -161,7 +162,7 @@ class NativeMediaPlaybackTest {
             text(app.getString(R.string.artifact_filter_files)).click()
             text(artifacts.video.title).click()
 
-            val playLabel = app.getString(R.string.artifact_play)
+            val playLabel = app.getString(MediaR.string.artifact_play)
             desc(playLabel)
             assertEquals(0, videoByteReads.get())
             desc(playLabel).click()

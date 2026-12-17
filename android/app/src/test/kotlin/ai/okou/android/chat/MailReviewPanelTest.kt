@@ -3,7 +3,6 @@ package ai.okou.android.chat
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftBatch
@@ -15,6 +14,7 @@ import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorResult
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.resolvePalette
 import android.os.Looper
 import android.provider.Settings
@@ -895,7 +895,7 @@ class MailReviewBehaviorTest : MailReviewPanelFixture() {
             compose.onNode(image).assertIsDisplayed()
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.artifact_image_actions),
+                    compose.activity.getString(MediaR.string.artifact_image_actions),
                 )
                 .assertIsDisplayed()
             assertTextNotShown("Open", "Open with")

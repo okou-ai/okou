@@ -12,6 +12,7 @@ import ai.okou.android.artifacts.ArtifactActionFeedback
 import ai.okou.android.artifacts.ArtifactExportFeedback
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.connectors.ConnectorReadFeedbackHost
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsRoute
@@ -66,12 +67,12 @@ class ToolPaneFeedbackTest {
             }
         }
         val savedMessage =
-            compose.onNodeWithText(compose.activity.getString(R.string.artifact_saved))
+            compose.onNodeWithText(compose.activity.getString(MediaR.string.artifact_saved))
         val failureMessage =
-            compose.onNodeWithText(compose.activity.getString(R.string.artifact_share_denied))
+            compose.onNodeWithText(compose.activity.getString(MediaR.string.artifact_share_denied))
         savedMessage.assertIsDisplayed()
 
-        compose.runOnIdle { failure.value = FeedbackReceipt(R.string.artifact_share_denied) }
+        compose.runOnIdle { failure.value = FeedbackReceipt(MediaR.string.artifact_share_denied) }
         failureMessage.assertIsDisplayed()
         savedMessage.assertDoesNotExist()
         compose.runOnIdle { snackbar.currentSnackbarData?.dismiss() }
