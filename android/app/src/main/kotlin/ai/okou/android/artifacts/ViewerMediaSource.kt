@@ -156,7 +156,7 @@ internal fun VideoViewerPage(
     val preview = source.preview
     val model = source.model
     val localFileState = source.rememberLocalFileState()
-    val media = preview?.content as? ArtifactContent.Media
+    val media = (preview?.content as? ArtifactContent.Media)?.takeIf { it.video }
     val independentThumbnail =
         remember(model, preview?.info, preview?.access?.url, media?.posterUrl) {
             media?.posterUrl ?: preview?.let { model?.independentThumbnailUrl(it) }

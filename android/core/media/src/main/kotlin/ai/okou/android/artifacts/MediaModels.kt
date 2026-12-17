@@ -278,7 +278,7 @@ fun rememberRetainedPreviewReadStart(readStartedAt: TimeMark?, waiting: Boolean)
 }
 
 @Stable
-class MediaImageSource(
+data class MediaImageSource(
     val sourceFile: PinnedDiskFile? = null,
     val fallbackBitmap: Bitmap? = null,
     val thumbnail: Bitmap? = null,
@@ -295,7 +295,7 @@ class MediaImageSource(
 )
 
 @Stable
-class MediaVideoSource(
+data class MediaVideoSource(
     val stream: MediaStream? = null,
     val localFileState: LocalFileState? = null,
     val isLocalSource: Boolean = false,
@@ -311,14 +311,14 @@ class MediaVideoSource(
 )
 
 @Stable
-class MediaAudioSource(
+data class MediaAudioSource(
     val stream: MediaStream? = null,
     val localFile: File? = null,
     val onRenewMediaAccess: (suspend () -> HttpUrl?)? = null,
 )
 
 @Stable
-class MediaPresentationSource(
+data class MediaPresentationSource(
     val presentation: HostedPresentation? = null,
     val problem: ArtifactProblem? = null,
     val unsupported: Boolean = false,
@@ -327,7 +327,7 @@ class MediaPresentationSource(
 )
 
 @Stable
-class ViewerOverflowActions(
+data class ViewerOverflowActions(
     val hasActions: Boolean = false,
     val panelOpen: Boolean = false,
     val onOpen: () -> Unit = {},

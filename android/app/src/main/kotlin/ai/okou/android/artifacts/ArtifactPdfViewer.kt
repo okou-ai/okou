@@ -399,9 +399,10 @@ internal fun PdfViewerPage(
     val waitingForContent =
         !adjacent && failureLabel == null && loadState is PdfDocumentLoadState.Loading
     val readStartedAt = rememberRetainedPreviewReadStart(preview, waitingForContent)
+    val startupLoading = chrome.startupLoading
     val contentLoading =
         when {
-            chrome.startupLoading != null -> waitingForContent && chrome.startupLoading
+            startupLoading != null -> waitingForContent && startupLoading
             model == null || usingLocal ->
                 rememberPreparationSkeleton(
                     preparing = waitingForContent,
