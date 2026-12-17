@@ -40,6 +40,7 @@ BUILD_CACHE = Path("caches/build-cache-1")
 BUILD_KEYS = HOME / "android-build"
 BUILD_READERS = {
     "build": "debug",
+    "lint": "debug",
     "build-test": "debug",
     "instrumentation": "debug",
     "release-smoke": "release",
