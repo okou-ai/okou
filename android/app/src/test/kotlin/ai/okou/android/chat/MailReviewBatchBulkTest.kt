@@ -1,10 +1,10 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.api.generated.SendMailDraftsResponse
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -309,7 +309,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             dialogAction("Discard").performClick()
 
             waitText("1 discarded · 1 failed")
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose
                 .onNodeWithText("1 discarded · 1 failed")
                 .assertIsDisplayed()
@@ -346,7 +346,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         withBatch(waitFor = checkboxTag(firstMailId)) {
             checkbox(firstMailId).performClick()
 
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             val footerDiscard = inPanelText("Discard")
             val footerPixels = footerDiscard.captureToImage().toPixelMap()
             assertFalse(
@@ -486,7 +486,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
 
     @Test
     fun selectAllRowUsesM3MetricsAlignsWithBatchCheckboxesAndDimsDisabledCount() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val discardGate = CompletableDeferred<Unit>()
         val fixture = Fixture(batchEnabled = true).apply { deleteGate = discardGate }
         try {

@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactCatalogFailure
 import ai.okou.android.artifacts.ArtifactCatalogSearchDebounceMillis
 import ai.okou.android.artifacts.ArtifactCatalogState
@@ -3542,7 +3541,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
             assertEquals(viewport.left, frame.left)
             assertEquals(viewport.right, frame.right)
             assertEquals(viewport.bottom, frame.bottom)
-            val theme = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val theme = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             fun centerPixel(target: DpRect, origin: DpRect) =
                 with(compose.density) {
                     val x = ((target.left + target.right) / 2 - origin.left).roundToPx()

@@ -11,6 +11,7 @@ import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant2
 import ai.okou.android.api.generated.SendRequestVariant3
 import ai.okou.android.api.generated.SendRequestVariant4
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json

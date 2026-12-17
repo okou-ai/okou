@@ -5,6 +5,7 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItem
@@ -14,7 +15,6 @@ import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManu
 import ai.okou.android.api.generated.CustomConnectorAuthMode
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItem
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.connectors.ConnectorAction
 import ai.okou.android.connectors.ConnectorAuthorization
@@ -572,7 +572,7 @@ class ChatCardSheetDesignConformanceTest {
 
     @Test
     fun bankingAccessSheetColorsRepairRowAsErrorAndDoesNotDuplicateFooterRepairNotice() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val request = BankingAccessRequest(CHAT_PERSONAL, "Review balances", "Continue")
         val key = BankingCardKey("client-1", "sort-1")
         val status = bankingStatusFixture(granted = true, repair = true)

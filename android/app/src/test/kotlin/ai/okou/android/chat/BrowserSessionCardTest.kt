@@ -3,10 +3,10 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.LocalPlatformAnimationScale
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.SignedTransferClient
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.ArtifactImageFiles
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
@@ -166,7 +166,7 @@ class BrowserSessionCardTest {
                 release.countDown()
                 compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
                 compose.waitUntilAtLeastOneExists(hasText("Current browser"), 5_000)
-                val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, false)
+                val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
                 assertStatusColor("Live", colors.primary)
                 compose
                     .onNodeWithTag("browser-session-header", useUnmergedTree = true)
@@ -256,7 +256,7 @@ class BrowserSessionCardTest {
                     compose.waitUntilAtLeastOneExists(hasText("Stopped"), 5_000)
                     assertStatusColor(
                         "Stopped",
-                        resolvePalette(UserPreferencesColorTheme.DEFAULT, true).onSurfaceVariant,
+                        resolvePalette(OkouColorPalette.DEFAULT, true).onSurfaceVariant,
                     )
                     compose.onNodeWithText("Cloud Browser").assertIsDisplayed()
                     compose.onNodeWithTag("browser-session-card").performSemanticsAction(
@@ -404,7 +404,7 @@ class BrowserSessionCardTest {
 
     @Test
     fun authorizationRequiredAndFirstReadFailureStayOpenableAndReportUnavailableBrowser() {
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, false)
         ChatListApiFixture().use { api ->
             val phase = AtomicInteger(0)
             val reads = AtomicInteger(0)

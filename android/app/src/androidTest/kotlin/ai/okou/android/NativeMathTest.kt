@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.MathRenderOutput
 import ai.okou.android.chat.MathRenderRequest
 import ai.okou.android.chat.RaTeXMathRenderer
@@ -29,7 +28,7 @@ class NativeMathTest {
                 false to """\ce{2 H2 + O2 -> 2 H2O}""",
             )
         for (dark in listOf(false, true)) {
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark)
             val ink = colors.onSurface.toArgb()
             for ((display, source) in formulas) {
                 val request = MathRenderRequest(source, display, ink)

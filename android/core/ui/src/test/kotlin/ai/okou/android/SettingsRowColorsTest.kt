@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -54,7 +53,7 @@ import org.robolectric.annotation.GraphicsMode
 class SettingsRowColorsTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+    private val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
     private val surface = colors.surfaceContainerLow
     private val disabled = colors.onSurface.copy(alpha = 0.38f)
 

@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.ChatSnapshotVariant2
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ProjectArchive
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json

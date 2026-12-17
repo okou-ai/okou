@@ -6,6 +6,7 @@ import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemResourcePol
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItem
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemAction
 import ai.okou.android.api.generated.RemoteDeviceDirectoryDevicesItemServicesItemService
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject

@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.ChatThreadMetadata
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
@@ -1104,7 +1103,7 @@ class ForYouRootTest : ForYouRootFixture() {
     @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
     fun pagerBarUsesTopDividerLabelLargeTextAndBoundaryChevrons() {
         openFeed()
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val pager = compose.onNodeWithTag("for_you_pager").assertIsDisplayed()
         pager.assertHeightIsAtLeast(57.dp)
         val pagerPixels = pager.captureToImage().toPixelMap()

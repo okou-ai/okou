@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlColorMode
@@ -7,7 +8,6 @@ import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlI
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlOptionsItem
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
 import ai.okou.android.api.generated.BrowserUserActionResponseState
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import android.provider.Settings
@@ -879,7 +879,7 @@ class BrowserUserActionCardTest {
     private fun assertThemeTextColor(label: String, role: (ColorScheme) -> Color) {
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, isDark)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, isDark)
             compose
                 .onNodeWithText(label, useUnmergedTree = true)
                 .assertIsDisplayed()

@@ -4,7 +4,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.AndroidUpdatesRelease
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.updates.AppUpdates
 import ai.okou.android.updates.UpdateCheck
@@ -713,7 +712,7 @@ class NativeUpdateTest {
                 assertEquals(searchField.top, bounds.top)
                 assertEquals(searchField.bottom, bounds.bottom)
                 val primary =
-                    resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).primary.toArgb()
+                    resolvePalette(OkouColorPalette.DEFAULT, dark = false).primary.toArgb()
                 device.waitForIdle()
                 val screenshot = takeScreenshot()
                 try {

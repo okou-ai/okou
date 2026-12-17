@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.SessionOutputDelta
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.chat.RunOutputSignal
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -175,7 +174,7 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
             assertEquals(pane.left + 12.dp, with(compose.density) { backTouch.left.toDp() })
             val toolbarPixels =
                 compose.onNodeWithTag("conversation_code_toolbar").captureToImage().toPixelMap()
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             assertEquals(
                 colors.outlineVariant.toArgb(),
                 toolbarPixels[toolbarPixels.width / 2, toolbarPixels.height - 1].toArgb(),

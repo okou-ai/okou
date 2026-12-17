@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -109,7 +109,7 @@ class ChatListViewportTest {
             .assertIsNotEnabled()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
 
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val container = colors.onSurface.copy(alpha = 0.12f).compositeOver(colors.background)
         val content = colors.onSurface.copy(alpha = 0.38f).compositeOver(container)
         fun Color.matches(expected: Color): Boolean {
@@ -287,7 +287,7 @@ class ChatListViewportTest {
             indicator.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo],
         )
         val pixels = indicator.captureToImage().toPixelMap()
-        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         assertEquals(colors.primary, pixels[pixels.width / 8, pixels.height / 2])
         assertEquals(colors.secondaryContainer, pixels[pixels.width * 3 / 4, pixels.height / 2])
     }

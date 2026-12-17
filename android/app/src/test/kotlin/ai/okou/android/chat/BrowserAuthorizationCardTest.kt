@@ -1,13 +1,13 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import androidx.activity.ComponentActivity
@@ -167,7 +167,7 @@ class BrowserAuthorizationCardTest {
             render(fixture, "[Enable browser]($link)", composer)
             tap("Allow Cloud Browser")
             waitFor("Couldn’t allow Cloud Browser access.")
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             assertStatusColor("Couldn’t allow Cloud Browser access.", colors.error)
             compose.onNodeWithText("Check status").assertDoesNotExist()
             compose.onNodeWithText("Allow Cloud Browser").assertIsEnabled()
@@ -201,7 +201,7 @@ class BrowserAuthorizationCardTest {
             }
             render(fixture, "/browser/authorize/$browserToken", invalidations = changes)
             waitFor("Couldn’t check this Cloud Browser request.")
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             assertStatusColor("Couldn’t check this Cloud Browser request.", colors.onSurfaceVariant)
             compose.onNodeWithText("Try again").assertDoesNotExist()
             val scenario = compose.activityRule.scenario

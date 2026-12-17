@@ -1,6 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatChanges
 import ai.okou.android.chat.ChatListReadFailure
@@ -1856,8 +1855,7 @@ internal class ChatConversationLinkRootTest : ChatListRootTestFixture() {
                 layout.getLineForOffset(range.start) < layout.getLineForOffset(range.end - 1),
             )
             val linkStyle = checkNotNull(range.item.styles?.style)
-            val onSurface =
-                resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).onSurface
+            val onSurface = resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurface
             assertEquals(onSurface, linkStyle.color)
             assertEquals(TextDecoration.Underline, linkStyle.textDecoration)
             val editor = compose.onNode(hasTestTag("message_input") and hasSetTextAction())
@@ -2971,7 +2969,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
             val pixels = hit.captureToImage().toPixelMap()
             return pixels[pixels.width / 2, 1]
         }
-        val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         val highlighted = palette.secondaryContainer
         val normal = palette.background
         val hitBounds = hit.getUnclippedBoundsInRoot()

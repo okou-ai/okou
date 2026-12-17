@@ -44,7 +44,7 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     debugImplementation(libs.compose.ui.test.manifest)
     testFixturesApi(libs.mockwebserver)
-    testFixturesImplementation(testFixtures(project(":core:api")))
+    testFixturesImplementation(testFixtures(project(":core:network")))
     testImplementation(libs.activity.compose)
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.coroutines.test)
@@ -52,5 +52,5 @@ dependencies {
     testImplementation(libs.mockwebserver)
     testImplementation(libs.robolectric)
     testImplementation(libs.test.core.ktx)
-    testImplementation(testFixtures(project(":core:api")))
+    testImplementation(testFixtures(project(":core:network")))
 }

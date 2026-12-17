@@ -18,6 +18,7 @@ import ai.okou.android.api.historyfixtures.RawHistoryRow
 import ai.okou.android.api.historyfixtures.RawHistoryRowVariant1
 import ai.okou.android.api.historyfixtures.RawHistoryRowVariant2
 import ai.okou.android.api.historyfixtures.RawHistoryRowVariant3
+import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json

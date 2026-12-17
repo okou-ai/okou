@@ -34,7 +34,7 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
-    api(project(":core:api"))
+    api(project(":core:network"))
     api(project(":core:ui"))
     api(platform(libs.compose.bom))
     api(libs.compose.foundation)
@@ -55,7 +55,7 @@ dependencies {
     implementation(libs.media3.ui.compose)
     implementation(libs.media3.ui.compose.material3)
     debugImplementation(libs.compose.ui.test.manifest)
-    testImplementation(testFixtures(project(":core:api")))
+    testImplementation(testFixtures(project(":core:network")))
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)

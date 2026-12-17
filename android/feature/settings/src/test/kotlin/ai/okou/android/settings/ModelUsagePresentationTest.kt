@@ -1,9 +1,9 @@
 package ai.okou.android.settings
 
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
 import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItemByModelItem
 import ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.resolvePalette
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -180,7 +180,7 @@ class ModelUsagePresentationTest {
 
     @Test
     fun allSeriesColorsMeetNonTextContrastAcrossEveryThemePalette() {
-        for (palette in UserPreferencesColorTheme.entries) {
+        for (palette in OkouColorPalette.entries) {
             for (dark in listOf(false, true)) {
                 val scheme = resolvePalette(palette, dark)
                 val series =

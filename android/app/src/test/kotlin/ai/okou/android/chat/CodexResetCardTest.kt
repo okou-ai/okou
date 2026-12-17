@@ -1,9 +1,9 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import android.os.Looper
@@ -129,7 +129,7 @@ class CodexResetCardTest {
             tap("Reset usage")
             tap("Reset usage", fromDialog = true)
             waitFor("The original reset is still unconfirmed.")
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             assertStatusColor("The original reset is still unconfirmed.", colors.onSurfaceVariant)
             compose.onNodeWithText(identity).performScrollTo().assertIsDisplayed()
             try {

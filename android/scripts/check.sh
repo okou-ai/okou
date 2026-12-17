@@ -33,9 +33,10 @@ python3 ../.github/scripts/checks/android_launcher.py ..
 
 checks=(
   spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest
-  :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:push:testDebugUnitTest
-  :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest :feature:connectors:testDebugUnitTest
-  :feature:settings:testDebugUnitTest :feature:workflows:testDebugUnitTest
+  :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:network:test
+  :core:push:testDebugUnitTest :core:ui:testDebugUnitTest :feature:artifacts:testDebugUnitTest
+  :feature:connectors:testDebugUnitTest :feature:settings:testDebugUnitTest
+  :feature:workflows:testDebugUnitTest
 )
 if [[ ${1:-} == --ci-build ]]; then
   # Separate CI jobs own app tests, lint and APK assembly.

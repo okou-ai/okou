@@ -28,6 +28,7 @@ import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.MemberPreferencesSettings
 import ai.okou.android.preferences.memberPreferenceSaveError
+import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.settingsRefreshError
@@ -272,7 +273,7 @@ class OkouAppTest {
                             get() = windowSize.value ?: window.containerSize
                     },
             ) {
-                val dark = state.theme.resolveDark(isSystemInDarkTheme())
+                val dark = state.theme.toUiThemeMode().resolveDark(isSystemInDarkTheme())
                 OkouTheme(dark) {
                     val color = MaterialTheme.colorScheme.background
                     val snackbar = remember { SnackbarHostState() }

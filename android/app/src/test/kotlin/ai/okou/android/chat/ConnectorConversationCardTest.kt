@@ -5,6 +5,7 @@ import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_PRIMARY
 import ai.okou.android.CONNECTOR_MANUAL_EXAMPLE
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.TestOkouApplication
@@ -13,7 +14,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.SendRequestVariant1
-import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.connectors.PermissionDuration
@@ -143,7 +143,7 @@ class ConnectorConversationCardTest {
 
             compose.onNode(continueButton).performClick()
             waitText("Couldn’t send the follow-up.")
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+            val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
             compose
                 .onNodeWithText("Couldn’t send the follow-up.", useUnmergedTree = true)
                 .assertIsDisplayed()
@@ -778,8 +778,7 @@ class ConnectorConversationCardTest {
                 )
                 .assertIsDisplayed()
                 .assertTextColor(
-                    resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
-                        .onSurfaceVariant,
+                    resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
                 )
             compose.onNodeWithText("Allow").assertIsNotEnabled()
             compose

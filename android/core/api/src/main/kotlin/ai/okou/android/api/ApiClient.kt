@@ -1,9 +1,6 @@
 package ai.okou.android.api
 
 import ai.okou.android.api.generated.ActivateModelAccountRequest
-import ai.okou.android.api.generated.AndroidUpgradeRequired
-import ai.okou.android.api.generated.ApiError
-import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.api.generated.ApproveRemoteConnectionRequest
 import ai.okou.android.api.generated.ArtifactCatalogQuery
 import ai.okou.android.api.generated.ArtifactDetailQuery
@@ -79,144 +76,47 @@ import ai.okou.android.api.generated.subscriptionTokenUsage
 import ai.okou.android.api.generated.workflows
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.updates.isAndroidVersion
 import java.io.Closeable
 import java.io.File
-import java.io.IOException
-import java.net.ConnectException
-import java.net.NoRouteToHostException
-import java.net.UnknownHostException
-import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.ResponseBody
 import retrofit2.Response
-import retrofit2.Retrofit
-import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
-fun interface WorkspaceTokenProvider {
-    suspend fun reverify(required: suspend () -> Boolean) = Unit
+/** Lazy, origin-bound canonical API client backed by a shared or owned [ApiTransport]. */
+class ApiClient
+private constructor(val transport: ApiTransport, private val ownsTransport: Boolean) : Closeable {
+    constructor(transport: ApiTransport) : this(transport, ownsTransport = false)
 
-    /**
-     * Resolve the current token for this client's identity/workspace; unexpired tokens may be
-     * reused.
-     */
-    suspend fun token(): String?
+    constructor(
+        origin: HttpUrl,
+        tokens: WorkspaceTokenProvider,
+        version: String,
+        dispatcher: CoroutineDispatcher = Dispatchers.IO,
+        callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
+        onUpdateRequired: (RequiredUpdate) -> Unit = {},
+        allowLoopbackCleartext: Boolean = false,
+    ) : this(
+        ApiTransport(
+            origin = origin,
+            tokens = tokens,
+            version = version,
+            dispatcher = dispatcher,
+            callTimeout = callTimeout,
+            onUpdateRequired = onUpdateRequired,
+            allowLoopbackCleartext = allowLoopbackCleartext,
+        ),
+        ownsTransport = true,
+    )
 
-    /** Resolve a replacement after the API rejected a credential for this workspace. */
-    suspend fun renew(rejectedToken: String): String? = null
-}
-
-data class RequiredUpdate(val minimumSupportedVersion: String?)
-
-val finiteReadRetryDelays = listOf(3_000L, 3_000L)
-
-sealed class ApiFailure(message: String, cause: Throwable? = null) : Exception(message, cause) {
-    class Unauthenticated : ApiFailure("An authenticated workspace session is required")
-
-    class Http(
-        val status: Int,
-        val code: String?,
-        val serverMessage: String?,
-        val retryAfterSeconds: Long?,
-    ) : ApiFailure("API request failed with HTTP $status")
-
-    class Network(cause: IOException) : ApiFailure("API transport failed", cause) {
-        // The mutation transport disables connection retries and redirects. Timeouts and
-        // interrupted response bodies still leave delivery uncertain.
-        val connectionFailed =
-            cause is ConnectException ||
-                cause is NoRouteToHostException ||
-                cause is UnknownHostException
-    }
-
-    class IncompatibleResponse(cause: Throwable? = null) :
-        ApiFailure("Incompatible API response", cause)
-
-    class UpdateRequired(val requirement: RequiredUpdate) :
-        ApiFailure("An Android app update is required")
-}
-
-/** Lazy, origin-bound transport. The auth owner supplies tokens and owns replacement/teardown. */
-class ApiClient(
-    private val origin: HttpUrl,
-    private val tokens: WorkspaceTokenProvider,
-    version: String,
-    private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
-    callTimeout: Duration = DEFAULT_CALL_TIMEOUT,
-    private val onUpdateRequired: (RequiredUpdate) -> Unit = {},
-    allowLoopbackCleartext: Boolean = false,
-) : Closeable {
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-        encodeDefaults = false
-    }
-    private val sessionId = UUID.randomUUID().toString()
-    private val closed = AtomicBoolean(false)
-    private val required = MutableStateFlow<RequiredUpdate?>(null)
-    val updateRequired = required.asStateFlow()
-    private val http: okhttp3.OkHttpClient
-    private val readHttp: okhttp3.OkHttpClient
-    private val writes: CanonicalApi
-    private val reads: CanonicalApi
-
-    init {
-        validateTransportUrl(origin, allowLoopbackCleartext)
-        require(origin.encodedPath == "/" && origin.query == null && origin.fragment == null) {
-            "API URL must be an origin"
-        }
-        require(Regex("\\d+\\.\\d+\\.\\d+").matches(version)) {
-            "Client version must be stable x.y.z"
-        }
-        http =
-            httpClient(callTimeout)
-                .addInterceptor { chain ->
-                    val request = chain.request()
-                    check(
-                        request.url.scheme == origin.scheme &&
-                            request.url.host == origin.host &&
-                            request.url.port == origin.port,
-                    ) {
-                        "API request escaped its origin"
-                    }
-                    chain.proceed(
-                        request
-                            .newBuilder()
-                            .header(ApiHeaders.TYPE_HEADER, ApiHeaders.CLIENT_TYPE)
-                            .header(ApiHeaders.VERSION_HEADER, version)
-                            .header(ApiHeaders.SESSION_HEADER, sessionId)
-                            .header(ApiHeaders.REQUEST_HEADER, UUID.randomUUID().toString())
-                            .header("Accept", "application/json")
-                            .build(),
-                    )
-                }
-                .build()
-        readHttp = http.forCanonicalReads()
-        val retrofit =
-            Retrofit.Builder()
-                .baseUrl(origin)
-                .client(http)
-                .addConverterFactory(StreamingJsonConverterFactory(json))
-                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-                .build()
-        writes = retrofit.create(CanonicalApi::class.java)
-        reads = retrofit.newBuilder().client(readHttp).build().create(CanonicalApi::class.java)
-    }
+    val updateRequired = transport.updateRequired
+    private val service = transport.createService<CanonicalApi>()
 
     suspend fun organization(): Organization = read { organization(it) }
 
@@ -326,7 +226,7 @@ class ApiClient(
 
     suspend fun remoteDeviceDirectory() = read { remoteDeviceDirectory(it) }
 
-    suspend fun reverify() = tokens.reverify { read { reverification(it) }.required }
+    suspend fun reverify() = transport.reverify { read { reverification(it) }.required }
 
     suspend fun approveRemoteConnection(threadId: String, deviceId: String): RemoteDevice {
         reverify()
@@ -366,17 +266,26 @@ class ApiClient(
                 saveThreadDraft(
                     it,
                     target.threadId,
-                    json.decodeFromJsonElement<SaveThreadDraft>(body),
+                    transport.json.decodeFromJsonElement<SaveThreadDraft>(body),
                 )
-            else saveWorkspaceDraft(it, json.decodeFromJsonElement<SaveWorkspaceDraft>(body))
+            else
+                saveWorkspaceDraft(
+                    it,
+                    transport.json.decodeFromJsonElement<SaveWorkspaceDraft>(body),
+                )
         }
     }
 
     /** No recognized speech is a successful 204. Reject an empty or malformed 200. */
     suspend fun transcribeVoice(body: MultipartBody): String? {
         val response =
-            send(200, renewOnUnauthorized = false, allowNoContent = true) {
-                writes.transcribeVoice(it, body)
+            transport.sendWrite(
+                service,
+                success = 200,
+                renewOnUnauthorized = false,
+                allowNoContent = true,
+            ) {
+                transcribeVoice(it, body)
             }
         if (response.code() == 204) return null
         return response.body()?.transcript ?: throw ApiFailure.IncompatibleResponse()
@@ -642,27 +551,28 @@ class ApiClient(
     }
 
     suspend fun registerAndroidPush(body: RegisterAndroidPushRequest) {
-        send(204, renewOnUnauthorized = true) { writes.registerAndroidPush(it, body) }
+        transport.sendWrite(service, success = 204, renewOnUnauthorized = true) {
+            registerAndroidPush(it, body)
+        }
     }
 
     suspend fun unregisterAndroidPush(body: UnregisterAndroidPushRequest) {
-        send(204, renewOnUnauthorized = true) { writes.unregisterAndroidPush(it, body) }
+        transport.sendWrite(service, success = 204, renewOnUnauthorized = true) {
+            unregisterAndroidPush(it, body)
+        }
     }
 
     suspend fun reconcileAndroidNotifications(
         body: ReconcileAndroidNotificationsRequest,
     ): ReconcileAndroidNotificationsResponse =
-        send(200, renewOnUnauthorized = true) { writes.reconcileAndroidNotifications(it, body) }
+        transport
+            .sendWrite(service, success = 200, renewOnUnauthorized = true) {
+                reconcileAndroidNotifications(it, body)
+            }
             .body() ?: throw ApiFailure.IncompatibleResponse()
 
-    private fun checkAccess() {
-        check(!closed.get()) { "API owner has closed" }
-        required.value?.let { throw ApiFailure.UpdateRequired(it) }
-    }
-
     suspend fun <T> read(request: suspend CanonicalApi.(String) -> Response<T>): T =
-        send(200, renewOnUnauthorized = true) { reads.request(it) }.body()
-            ?: throw ApiFailure.IncompatibleResponse()
+        transport.read(service, request)
 
     suspend fun <T> write(request: suspend CanonicalApi.(String) -> Response<T>): T =
         write(200, request)
@@ -683,7 +593,7 @@ class ApiClient(
         readMailDraftPart(id, partId, limit) { it.bytes() }
 
     suspend fun copyMailDraftPart(id: String, partId: String, file: File, limit: Long) {
-        withContext(dispatcher) {
+        withContext(transport.dispatcher) {
             file.outputStream().use { output ->
                 readMailDraftPart(id, partId, limit) { body -> body.byteStream().copyTo(output) }
             }
@@ -698,7 +608,7 @@ class ApiClient(
     ): T = read { token ->
         val request = mailDraftPart(token, id, partId).request()
         // Keep cancellation active while the binary body is being consumed.
-        readHttp.newCall(request).awaitResponse { response ->
+        transport.executeRead(request) { response ->
             if (response.code != 200) throw ApiFailure.IncompatibleResponse()
             val body = checkNotNull(response.body)
             val result =
@@ -714,95 +624,14 @@ class ApiClient(
     private suspend fun <T> write(
         success: Int,
         request: suspend CanonicalApi.(String) -> Response<T>,
-    ): T =
-        send(success, renewOnUnauthorized = false) { writes.request(it) }.body()
-            ?: throw ApiFailure.IncompatibleResponse()
+    ): T = transport.write(service, success, request)
 
     private suspend fun writeNoContent(request: suspend CanonicalApi.(String) -> Response<Unit>) {
-        send(204, renewOnUnauthorized = false) { writes.request(it) }
-    }
-
-    private suspend fun <T> send(
-        success: Int,
-        renewOnUnauthorized: Boolean,
-        allowNoContent: Boolean = false,
-        request: suspend (String) -> Response<T>,
-    ): Response<T> =
-        withContext(dispatcher) {
-            checkAccess()
-            val token =
-                tokens.token()?.takeIf { it.isNotBlank() } ?: throw ApiFailure.Unauthenticated()
-            currentCoroutineContext().ensureActive()
-            checkAccess()
-            val response =
-                try {
-                    requestWithToken(token, request)
-                } catch (error: ApiFailure.Http) {
-                    if (!renewOnUnauthorized || error.status != 401) throw error
-                    checkAccess()
-                    val replacement =
-                        try {
-                            tokens.renew(token)
-                        } catch (_: ApiFailure.Unauthenticated) {
-                            // A rejected credential alone does not establish membership loss.
-                            throw error
-                        }
-                    if (replacement.isNullOrBlank() || replacement == token) throw error
-                    currentCoroutineContext().ensureActive()
-                    checkAccess()
-                    requestWithToken(replacement, request)
-                }
-            currentCoroutineContext().ensureActive()
-            checkAccess()
-            if (response.code() != success && !(allowNoContent && response.code() == 204))
-                throw ApiFailure.IncompatibleResponse()
-            response
-        }
-
-    private suspend fun <T> requestWithToken(
-        token: String,
-        request: suspend (String) -> Response<T>,
-    ): Response<T> =
-        try {
-            request("Bearer $token")
-        } catch (_: SerializationException) {
-            // Serializer diagnostics can contain response values or input snippets.
-            throw ApiFailure.IncompatibleResponse()
-        } catch (error: IOException) {
-            currentCoroutineContext().ensureActive()
-            error.httpRejection()?.let { reject(it) }
-            throw ApiFailure.Network(error)
-        }
-
-    private fun reject(error: HttpRejection): Nothing {
-        if (error.status == 426) {
-            val envelope = errorEnvelope<AndroidUpgradeRequired>(error.envelope)
-            val minimum = envelope?.minimumSupportedVersion?.takeIf(::isAndroidVersion)
-            required.compareAndSet(null, RequiredUpdate(minimum))
-            // In-flight responses can report a stronger floor during an API rollout.
-            onUpdateRequired(RequiredUpdate(minimum))
-            throw ApiFailure.UpdateRequired(checkNotNull(required.value))
-        }
-        val envelope = errorEnvelope<ApiError>(error.envelope)
-        throw ApiFailure.Http(
-            error.status,
-            envelope?.error?.code,
-            envelope?.error?.message,
-            retryAfter(error.retryAfter),
-        )
+        transport.writeNoContent(service, request)
     }
 
     override fun close() {
-        if (closed.compareAndSet(false, true)) http.closeTransport()
-    }
-
-    private inline fun <reified T> errorEnvelope(value: String?): T? {
-        if (value == null) return null
-        return try {
-            json.decodeFromString<T>(value)
-        } catch (_: SerializationException) {
-            null
-        }
+        if (ownsTransport) transport.close()
     }
 }
 
