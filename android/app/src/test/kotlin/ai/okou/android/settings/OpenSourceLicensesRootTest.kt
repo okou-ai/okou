@@ -135,7 +135,9 @@ class OpenSourceLicensesRootTest {
             android.checkActivities(true)
             try {
                 compose
-                    .onNodeWithText(compose.activity.getString(SettingsR.string.settings_license_website))
+                    .onNodeWithText(
+                        compose.activity.getString(SettingsR.string.settings_license_website),
+                    )
                     .performScrollTo()
                     .performClick()
                 compose.waitUntilExactlyOneExists(
@@ -220,7 +222,9 @@ class OpenSourceLicensesRootTest {
         }
         compose.onNodeWithContentDescription("Settings").performClick()
         compose
-            .onNodeWithText(compose.activity.getString(SettingsR.string.settings_open_source_licenses))
+            .onNodeWithText(
+                compose.activity.getString(SettingsR.string.settings_open_source_licenses),
+            )
             .performScrollTo()
             .performClick()
         val search = awaitSearch()

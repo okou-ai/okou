@@ -63,7 +63,8 @@ class EmailSubscriptionSettingTest {
     fun initialReadKeepsTheDescriptionInPlaceAtLargeFont() {
         openSheet()
         compose.mainClock.advanceTimeBy(300)
-        val loading = compose.onNodeWithContentDescription(text(SettingsR.string.settings_email_refreshing))
+        val loading =
+            compose.onNodeWithContentDescription(text(SettingsR.string.settings_email_refreshing))
         val description = compose.onNodeWithText(text(SettingsR.string.settings_email_scope))
         val before = description.assertIsDisplayed().getUnclippedBoundsInRoot()
         val placeholder = loading.assertIsDisplayed().getUnclippedBoundsInRoot()
@@ -145,7 +146,9 @@ class EmailSubscriptionSettingTest {
 
         compose.runOnIdle { secondWrite.complete(Unit) }
         row.assertIsOff().assertIsEnabled()
-        compose.onNodeWithText(text(SettingsR.string.settings_email_save_failed)).assertDoesNotExist()
+        compose
+            .onNodeWithText(text(SettingsR.string.settings_email_save_failed))
+            .assertDoesNotExist()
         assertTrue(notices.isEmpty())
     }
 

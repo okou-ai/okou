@@ -87,7 +87,10 @@ internal fun BrowserSessionCard(
                 },
                 trailing = {
                     if (!waitingForModel) {
-                        ConversationResourceCardTrailingIcon(UiR.drawable.okou_ic_open_in_new, 20.dp)
+                        ConversationResourceCardTrailingIcon(
+                            UiR.drawable.okou_ic_open_in_new,
+                            20.dp,
+                        )
                     }
                 },
             ) {

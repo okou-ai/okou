@@ -12,8 +12,7 @@ fun UserPreferencesLocale.languageTag(): String =
 fun applyApplicationLocale(locale: UserPreferencesLocale) =
     updateApplicationLocales(LocaleListCompat.forLanguageTags(locale.languageTag()))
 
-fun resetApplicationLocale() =
-    updateApplicationLocales(LocaleListCompat.getEmptyLocaleList())
+fun resetApplicationLocale() = updateApplicationLocales(LocaleListCompat.getEmptyLocaleList())
 
 private fun updateApplicationLocales(requested: LocaleListCompat) {
     if (AppCompatDelegate.getApplicationLocales() != requested) {

@@ -117,7 +117,7 @@ class ModelAccountResetModelTest {
                     assertNull(standby.subscriptionResetCreditsNextExpiresAt)
                     assertFalse(standby.isActive == true)
                     assertTrue(
-                        afterStandby.accounts.value
+                        afterStandby.accounts.value!!
                             .single { it.id == SettingsApiFixture.primaryAccount }
                             .isActive == true,
                     )
@@ -156,7 +156,7 @@ class ModelAccountResetModelTest {
                     )
                     assertEquals(
                         0L,
-                        restored.accounts.value
+                        restored.accounts.value!!
                             .single { it.id == SettingsApiFixture.alternateAccount }
                             .subscriptionResetCredits,
                     )

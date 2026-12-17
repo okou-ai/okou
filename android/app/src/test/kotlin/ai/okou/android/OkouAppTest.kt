@@ -301,7 +301,8 @@ class OkouAppTest {
                                                         .collectAsStateWithLifecycle()
                                                         .value
                                                         .settingsCatalogRefreshFailure,
-                                                    SettingsR.string.settings_model_catalog_refresh_failed,
+                                                    SettingsR.string
+                                                        .settings_model_catalog_refresh_failed,
                                                     model::dismissCatalogFailure,
                                                 )
                                             }

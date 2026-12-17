@@ -255,7 +255,10 @@ internal fun ConversationReplyActions(
                 val currentDebugRunId by rememberUpdatedState(debugRun)
                 val currentBrowserUnavailable by
                     rememberUpdatedState(LocalConversationBrowserUnavailable.current)
-                ReplyIconButton(UiR.drawable.okou_ic_monitoring, R.string.conversation_view_run_logs) {
+                ReplyIconButton(
+                    UiR.drawable.okou_ic_monitoring,
+                    R.string.conversation_view_run_logs,
+                ) {
                     if (!openWebLink(context, runDebugUrl(currentDebugRunId))) {
                         currentBrowserUnavailable?.invoke()
                     }

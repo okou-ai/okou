@@ -620,7 +620,8 @@ class NotificationSettingsRowLayoutAndLocaleTest {
             val on = res.getString(SettingsR.string.settings_notifications_on)
             val off = res.getString(SettingsR.string.settings_notifications_off)
             val unavailable = res.getString(SettingsR.string.settings_notifications_unavailable)
-            val explanation = res.getString(SettingsR.string.settings_notifications_unavailable_detail)
+            val explanation =
+                res.getString(SettingsR.string.settings_notifications_unavailable_detail)
             assertTrue(tag, title.isNotBlank())
             assertTrue(tag, on.isNotBlank())
             assertTrue(tag, off.isNotBlank())

@@ -549,7 +549,9 @@ class PendingWorkspaceRootTest {
         creditBalance.assertIsEnabled()
         compose.onNodeWithText("Model accounts").assertIsEnabled()
         compose.onNodeWithText(app.getString(UiR.string.settings_tools)).assertDoesNotExist()
-        compose.onNodeWithText(app.getString(SettingsR.string.settings_built_in_tools)).assertDoesNotExist()
+        compose
+            .onNodeWithText(app.getString(SettingsR.string.settings_built_in_tools))
+            .assertDoesNotExist()
         compose.onNodeWithText("Follow system").assertExists()
     }
 

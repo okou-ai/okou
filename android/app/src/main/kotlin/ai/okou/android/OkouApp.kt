@@ -2828,12 +2828,15 @@ internal fun OkouApp(
         when (destination) {
             SettingsDestination.Overview,
             SettingsDestination.Instructions -> stringResource(R.string.settings)
-            SettingsDestination.ModelAccounts -> stringResource(SettingsR.string.settings_model_accounts)
+            SettingsDestination.ModelAccounts ->
+                stringResource(SettingsR.string.settings_model_accounts)
             SettingsDestination.ModelUsage -> stringResource(SettingsR.string.settings_model_usage)
-            SettingsDestination.CreditBalance -> stringResource(SettingsR.string.settings_credit_balance)
+            SettingsDestination.CreditBalance ->
+                stringResource(SettingsR.string.settings_credit_balance)
             SettingsDestination.ProactiveServices ->
                 stringResource(SettingsR.string.settings_proactive_services)
-            SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)
+            SettingsDestination.BuiltInTools ->
+                stringResource(SettingsR.string.settings_built_in_tools)
             SettingsDestination.DeveloperOptions ->
                 stringResource(SettingsR.string.settings_developer_options)
             SettingsDestination.FeatureSwitches ->
@@ -2842,7 +2845,8 @@ internal fun OkouApp(
                 stringResource(SettingsR.string.settings_open_source_licenses)
             SettingsDestination.OpenSourceLicenseDetail ->
                 licenseName ?: stringResource(SettingsR.string.settings_open_source_licenses)
-            SettingsDestination.Account -> stringResource(SettingsR.string.settings_account_security)
+            SettingsDestination.Account ->
+                stringResource(SettingsR.string.settings_account_security)
         }
     @Composable
     fun detailTitle(target: WorkspaceTarget, thread: ConfirmedChat?) =

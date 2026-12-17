@@ -211,7 +211,9 @@ class ColdStartEntryRootTest {
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText(app.getString(SettingsR.string.instructions_title)).performClick()
         val skeleton =
-            compose.onNodeWithContentDescription(app.getString(SettingsR.string.instructions_loading))
+            compose.onNodeWithContentDescription(
+                app.getString(SettingsR.string.instructions_loading),
+            )
         compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
         skeleton.assertIsDisplayed()
 

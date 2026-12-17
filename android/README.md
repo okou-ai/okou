@@ -542,7 +542,7 @@ Reviewed `ai.okou.android.state` boundary files own first-party Bundle metadata 
 journal-backed editor adapters: `app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt` for
 app-shell/feature metadata, `core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt`
 for shared UI controls (`rememberSettingsFlag`, `rememberSettingsChoiceFocus`,
-`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`), and
+`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
 `feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt` for
 connectors UI metadata (`rememberConnectorPermissionsOpen`), and
 `feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt` for settings

@@ -27,5 +27,6 @@ fun initialLocale(locale: Locale): InitializePreferencesRequestLocale =
         else -> InitializePreferencesRequestLocale.EN_US
     }
 
-fun initialTimezone(id: String = TimeZone.getDefault().id): String? =
-    id.takeIf { it in TimeZone.getAvailableIDs() }
+fun initialTimezone(id: String = TimeZone.getDefault().id): String? = id.takeIf {
+    it in TimeZone.getAvailableIDs()
+}

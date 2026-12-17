@@ -498,7 +498,8 @@ class PersonalInstructionsSettingsTest {
         app.fixture.rejectRead = true
         compose.runOnIdle { model.refresh() }
         awaitRead(InstructionsRead.RefreshFailed)
-        val feedback = compose.onNodeWithText(app.getString(SettingsR.string.instructions_refresh_failed))
+        val feedback =
+            compose.onNodeWithText(app.getString(SettingsR.string.instructions_refresh_failed))
         feedback.assertIsDisplayed()
         val snackbarBounds = feedback.getUnclippedBoundsInRoot()
         assertTrue(
@@ -523,7 +524,9 @@ class PersonalInstructionsSettingsTest {
             permitSave.countDown()
         }
         compose.waitUntil(10_000) { compose.runOnIdle { model.uiState.value.saveRejected } }
-        compose.onNodeWithText(app.getString(SettingsR.string.instructions_save_rejected)).assertExists()
+        compose
+            .onNodeWithText(app.getString(SettingsR.string.instructions_save_rejected))
+            .assertExists()
         feedback.assertDoesNotExist()
         assertEquals(reads, app.fixture.requests.count { it.method == "GET" })
     }

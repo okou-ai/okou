@@ -48,7 +48,12 @@ internal fun ConversationModelNotice(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(UiR.drawable.okou_ic_memory), null, Modifier.size(16.dp), tint = color)
+            Icon(
+                painterResource(UiR.drawable.okou_ic_memory),
+                null,
+                Modifier.size(16.dp),
+                tint = color,
+            )
             Text(
                 label,
                 Modifier.weight(1f, fill = false),

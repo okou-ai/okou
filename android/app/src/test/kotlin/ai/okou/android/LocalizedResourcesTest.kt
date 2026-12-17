@@ -281,7 +281,8 @@ class LocalizedResourcesTest {
         val locales = UserPreferencesLocale.entries.map { it.languageTag() }
         val punctuation = setOf('.', '。', '।')
         val english = resourcesFor("en-US")
-        val englishLicensesUnavailable = english.getString(SettingsR.string.settings_licenses_unavailable)
+        val englishLicensesUnavailable =
+            english.getString(SettingsR.string.settings_licenses_unavailable)
         for (locale in locales) {
             val copy = resourcesFor(locale)
             val sentence = copy.getString(ConnectorsR.string.connector_load_failed)
@@ -325,7 +326,9 @@ class LocalizedResourcesTest {
             "Calendar event canceled",
             english.getString(R.string.workflow_event_cancelled),
         )
-        assertTrue(english.getString(SettingsR.string.settings_morning_brief_detail).contains("time zone"))
+        assertTrue(
+            english.getString(SettingsR.string.settings_morning_brief_detail).contains("time zone"),
+        )
     }
 
     @Test
@@ -382,7 +385,8 @@ class LocalizedResourcesTest {
         for (locale in UserPreferencesLocale.entries) {
             if (locale == UserPreferencesLocale.EN_US) continue
             val tag = locale.languageTag()
-            val label = resourcesFor(tag).getString(SettingsR.string.settings_model_weekly_quota, model)
+            val label =
+                resourcesFor(tag).getString(SettingsR.string.settings_model_weekly_quota, model)
             assertTrue(
                 "$tag settings_model_weekly_quota: $label",
                 model in label && label != englishLabel,

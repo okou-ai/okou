@@ -50,7 +50,9 @@ class NativeShellTest {
             launch()
             var systemDark = false
             requireNotNull(scenario).onActivity { systemDark = isNight(it) }
-            val manual = if (systemDark) SettingsR.string.appearance_light else SettingsR.string.appearance_dark
+            val manual =
+                if (systemDark) SettingsR.string.appearance_light
+                else SettingsR.string.appearance_dark
             device.openChatListSettings(app)
             openAppearance()
             awaitSelectable(SettingsR.string.appearance_system)
@@ -80,11 +82,17 @@ class NativeShellTest {
             dismissAppearance()
             mode.nightMode = UiModeManager.MODE_NIGHT_YES
             awaitActivity("Android night configuration applies") { isNight(it) }
-            reveal(label(SettingsR.string.appearance_system), app.getString(SettingsR.string.appearance_system))
+            reveal(
+                label(SettingsR.string.appearance_system),
+                app.getString(SettingsR.string.appearance_system),
+            )
             awaitBars(light = false)
             mode.nightMode = UiModeManager.MODE_NIGHT_NO
             awaitActivity("Android light configuration applies") { !isNight(it) }
-            reveal(label(SettingsR.string.appearance_system), app.getString(SettingsR.string.appearance_system))
+            reveal(
+                label(SettingsR.string.appearance_system),
+                app.getString(SettingsR.string.appearance_system),
+            )
             awaitBars(light = true)
             assertTrue("System Back key injected", device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
@@ -130,7 +138,10 @@ class NativeShellTest {
             }
             openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_default)
             option(SettingsR.string.palette_blue_horizon, SettingsR.string.palette_default).click()
-            openPicker(SettingsR.string.preference_color_theme, SettingsR.string.palette_blue_horizon)
+            openPicker(
+                SettingsR.string.preference_color_theme,
+                SettingsR.string.palette_blue_horizon,
+            )
             dismissPicker(SettingsR.string.palette_blue_horizon)
             openPicker(SettingsR.string.language_en_us, SettingsR.string.language_en_us)
             option(SettingsR.string.language_zh_hant, SettingsR.string.language_en_us).click()

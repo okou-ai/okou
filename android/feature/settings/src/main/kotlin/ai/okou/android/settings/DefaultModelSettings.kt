@@ -41,8 +41,7 @@ private const val preferenceRefreshMillis = 10 * 60_000L
 
 typealias ModelEffort = UpdateDefaultModelPreferenceModelSettingsPatchEffort
 
-fun isAutoDefaultModel(id: String?): Boolean =
-    id == null || id == "auto" || id == "okou-1.0"
+fun isAutoDefaultModel(id: String?): Boolean = id == null || id == "auto" || id == "okou-1.0"
 
 data class DefaultModelChoice(
     val id: String,

@@ -279,7 +279,7 @@ class WorkspaceSettingsModelTest {
                 model.visible(SettingsDestination.ModelAccounts)
                 val confirmed = model.uiState.first { it.accounts.value?.get(1)?.isActive == true }
                 assertEquals(accounts.map { it.id }, confirmed.accounts.value!!.map { it.id })
-                assertTrue(confirmed.accounts.value[1].isActive == true)
+                assertTrue(confirmed.accounts.value!![1].isActive == true)
                 assertTrue(confirmed.actionFailures.isEmpty())
                 assertEquals(listOf(SettingsApiFixture.alternateAccount), fixture.activations)
 

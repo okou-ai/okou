@@ -331,7 +331,8 @@ private fun instructionsInputConnection(instrumentation: Instrumentation): Input
 }
 
 internal fun UiDevice.confirmInstructionsDiscard(context: Context) {
-    val label = By.pkg(context.packageName).text(context.getString(SettingsR.string.instructions_discard))
+    val label =
+        By.pkg(context.packageName).text(context.getString(SettingsR.string.instructions_discard))
     val button =
         checkNotNull(
             wait(

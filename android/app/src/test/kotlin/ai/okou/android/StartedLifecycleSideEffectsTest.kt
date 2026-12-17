@@ -1335,7 +1335,8 @@ internal class StartedLifecycleSideEffectsTest {
     @Test
     fun pushDiagnosticsAndReturnFocusDeferWhileStarted() {
         val app = compose.activity.application as OkouApplication
-        val checking = compose.activity.getString(SettingsR.string.settings_push_diagnostics_checking)
+        val checking =
+            compose.activity.getString(SettingsR.string.settings_push_diagnostics_checking)
         val returnFocus = DirectoryReturnFocus()
         returnFocus.returningFrom("row-1", InputMode.Keyboard)
         val renameTarget = WorkspaceRenameTarget.Chat("chat-1", fromConversation = false)

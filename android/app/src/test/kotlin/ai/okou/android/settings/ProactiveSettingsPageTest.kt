@@ -389,7 +389,8 @@ class ProactiveSettingsPageTest {
             10_000,
         )
         compose.onNodeWithText("Time zone").assertDoesNotExist()
-        val notice = hasText(app.getString(SettingsR.string.settings_timezone_schedule_update_failed))
+        val notice =
+            hasText(app.getString(SettingsR.string.settings_timezone_schedule_update_failed))
         compose.onNode(notice).assertIsDisplayed()
         compose.onNodeWithText(app.getString(R.string.retry)).assertDoesNotExist()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -501,7 +502,8 @@ class ProactiveSettingsPageTest {
             assertEquals(suggestionsBounds, suggestions.getUnclippedBoundsInRoot())
 
             release.countDown()
-            val failure = hasText(app.getString(SettingsR.string.settings_morning_brief_save_failed))
+            val failure =
+                hasText(app.getString(SettingsR.string.settings_morning_brief_save_failed))
             compose.waitUntilExactlyOneExists(failure, 10_000)
             morning.assertIsOff().assertTextContains(morningDetail)
             suggestions.assertIsOn().assertTextContains(suggestionsDetail)
@@ -531,7 +533,8 @@ class ProactiveSettingsPageTest {
             compose.waitUntilExactlyOneExists(hasText("Default model") and hasClickAction(), 10_000)
 
             release.countDown()
-            val failure = hasText(app.getString(SettingsR.string.settings_morning_brief_save_failed))
+            val failure =
+                hasText(app.getString(SettingsR.string.settings_morning_brief_save_failed))
             compose.waitUntilExactlyOneExists(failure, 10_000)
         } finally {
             release.countDown()

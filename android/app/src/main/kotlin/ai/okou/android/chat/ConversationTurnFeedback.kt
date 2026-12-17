@@ -126,7 +126,8 @@ internal fun ConversationReplySummary(
     val (icon, phaseLabelId) =
         when (summary.phase) {
             ReplyPhase.Unknown -> R.drawable.ic_chat_bubble to R.string.conversation_reply_summary
-            ReplyPhase.Continued -> UiR.drawable.okou_ic_schedule to R.string.conversation_turn_continued
+            ReplyPhase.Continued ->
+                UiR.drawable.okou_ic_schedule to R.string.conversation_turn_continued
             ReplyPhase.Replying -> R.drawable.ic_manufacturing to R.string.conversation_replying
             ReplyPhase.Completed -> R.drawable.ic_check_circle to R.string.conversation_turn_done
             ReplyPhase.Failed -> R.drawable.ic_error to R.string.history_run_failed
