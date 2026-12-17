@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MAX_SINGLE_PUT_UPLOAD_BYTES } from "@okouai/core/upload-limits";
 import { http, HttpResponse } from "msw";
 import { afterEach, expect, it, vi } from "vitest";
 import { server } from "../../../mocks/server";
@@ -157,6 +158,61 @@ it("edits downloaded image bytes in the Runner and publishes to the original lin
     expect(errors).toHaveBeenCalledWith(
       expect.stringContaining("newer version"),
     );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+it("rejects an original file replacement above the R2 single-PUT limit before preparing an edit", async () => {
+  const api = "http://localhost:3000";
+  const artifactId = randomUUID();
+  const base = randomUUID();
+  const root = `${api}/api/artifacts/${artifactId}`;
+  const directory = await mkdtemp(join(tmpdir(), "okou-original-limit-"));
+  const path = join(directory, "oversize.png");
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(process, "exit").mockImplementation(() => {
+    throw new Error("CLI exited");
+  });
+  vi.stubEnv("OKOU_API_BACKEND_URL", api);
+  vi.stubEnv("OKOU_APP_URL", "https://app.okou.ai");
+  vi.stubEnv("OKOU_TOKEN", "editor-run");
+  let prepareCalled = false;
+  server.use(
+    http.get(`${root}/editable-content`, () => {
+      return HttpResponse.json({
+        artifactId,
+        revision: base,
+        kind: "file",
+        filename: "original.png",
+        contentType: "image/png",
+        title: "Original",
+        size: 16,
+        viewUrl: "https://app.okou.ai/artifacts/original01.png",
+      });
+    }),
+    http.post(`${root}/content-edits`, () => {
+      prepareCalled = true;
+      return HttpResponse.json({});
+    }),
+  );
+  try {
+    await writeFile(path, "");
+    await truncate(path, MAX_SINGLE_PUT_UPLOAD_BYTES + 1);
+    await expect(
+      uploadFileCommand.parseAsync([
+        "node",
+        "cli",
+        "-f",
+        path,
+        "--replace",
+        artifactId,
+        "--base-revision",
+        base,
+      ]),
+    ).rejects.toThrow("CLI exited");
+    expect(prepareCalled).toBe(false);
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining("5115 MiB"));
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

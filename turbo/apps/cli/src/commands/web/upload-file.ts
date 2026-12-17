@@ -1,4 +1,5 @@
 import { Command, InvalidArgumentError, Option } from "commander";
+import { MAX_SINGLE_PUT_UPLOAD_LABEL } from "@okouai/core/upload-limits";
 import { replaceArtifactFile } from "../../lib/api/domains/artifact-edits";
 import { uploadWebFile } from "../../lib/api/domains/web";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
@@ -77,7 +78,7 @@ Notes:
   - Uploads default to only-me; --visibility org or public explicitly shares the completed file
   - Explicit --visibility is checked before uploading
   - Use okou web download-file <id> to retrieve a private file
-  - Max file size: 1 GB
+  - Max file size: ${MAX_SINGLE_PUT_UPLOAD_LABEL} (single PUT)
   - Markdown, TXT, CSV and TSV files use UTF-8 unless --content-type declares a charset
   - Allowed image types: png / jpeg / gif / webp / avif / svg / bmp / heic / heif / tiff / psd
   - Allowed video types: mp4 / webm / mov

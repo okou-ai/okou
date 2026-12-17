@@ -18,6 +18,10 @@ export function installArtifactStorageHttp(
   context.mocks.s3.useRealHeadAndDelete.mockReturnValue(true);
   context.mocks.s3.useRealUploads.mockReturnValue(true);
   const grants = new Map<string, string>();
+  const signedPuts: {
+    readonly url: string;
+    readonly contentLength?: number;
+  }[] = [];
   context.mocks.s3.getSignedUrl.mockImplementation((_client, command) => {
     if (
       !(
@@ -33,7 +37,14 @@ export function installArtifactStorageHttp(
       `${endpoint}/${command.input.Bucket}/${command.input.Key}`,
     );
     url.searchParams.set("grant", randomUUID());
-    grants.set(url.href, command instanceof PutObjectCommand ? "PUT" : "GET");
+    const isPut = command instanceof PutObjectCommand;
+    grants.set(url.href, isPut ? "PUT" : "GET");
+    if (isPut) {
+      signedPuts.push({
+        url: url.href,
+        contentLength: command.input.ContentLength,
+      });
+    }
     return Promise.resolve(url.href);
   });
   const objects = new Map<string, { bytes: ArrayBuffer; headers: Headers }>();
@@ -123,5 +134,5 @@ export function installArtifactStorageHttp(
       return new HttpResponse(null, { headers: { etag } });
     }),
   );
-  return { endpoint, puts, headPaths };
+  return { endpoint, puts, headPaths, signedPuts };
 }

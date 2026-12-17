@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
+import {
+  MAX_ATTACHMENT_UPLOAD_BYTES,
+  MAX_SINGLE_PUT_UPLOAD_BYTES,
+} from "@okouai/core/upload-limits";
 
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -39,6 +43,9 @@ function recordStorage() {
       readonly input: Record<string, unknown>;
     };
     writes.push({ name: constructor.name, input });
+    if (constructor.name === "CreateMultipartUploadCommand") {
+      return Promise.resolve({ UploadId: "multipart-upload-id" });
+    }
     return Promise.resolve({});
   });
   context.mocks.s3.getSignedUrl.mockImplementation(
@@ -58,6 +65,7 @@ function recordStorage() {
     },
   );
   return {
+    writes,
     signed,
     registration() {
       const write = writes.find((entry) => {
@@ -102,20 +110,109 @@ const helloTxt = {
 
 describe("POST /api/uploads/prepare", () => {
   it("uploads-prepare-007 rejects a file larger than 5 GB", async () => {
-    recordStorage();
-    const response = await accept(
-      signIn(member()).prepare({
+    const storage = recordStorage();
+    const client = signIn(member());
+    const single = await accept(
+      client.prepare({
         headers,
         body: {
           filename: "big.bin",
           contentType: "application/octet-stream",
-          size: 5 * 1024 * 1024 * 1024 + 1,
+          size: MAX_ATTACHMENT_UPLOAD_BYTES + 1,
+        },
+      }),
+      [400],
+    );
+    const multipart = await accept(
+      client.prepare({
+        headers,
+        body: {
+          filename: "big.bin",
+          contentType: "application/octet-stream",
+          size: MAX_ATTACHMENT_UPLOAD_BYTES + 1,
+          multipart: true,
         },
       }),
       [400],
     );
 
-    expect(response.body.error.message).toContain("File too large");
+    expect(single.body.error.message).toContain("File too large");
+    expect(multipart.body.error.message).toContain("File too large");
+    expect(storage.signed).toStrictEqual([]);
+    expect(storage.writes).toStrictEqual([]);
+  });
+
+  it("enforces the R2 single-PUT limit while allowing multipart uploads up to 5 GiB", async () => {
+    const storage = recordStorage();
+    const client = signIn(member());
+    const exactSingleLimit = MAX_SINGLE_PUT_UPLOAD_BYTES;
+    const overSingleLimit = exactSingleLimit + 1;
+
+    const acceptedSingle = await accept(
+      client.prepare({
+        headers,
+        body: {
+          filename: "exact-single.bin",
+          contentType: "application/octet-stream",
+          size: exactSingleLimit,
+        },
+      }),
+      [200],
+    );
+    if (!("uploadUrl" in acceptedSingle.body)) {
+      throw new Error("Expected a single-part upload");
+    }
+    expect(acceptedSingle.body.size).toBe(exactSingleLimit);
+    expect(storage.signed).toHaveLength(1);
+    expect(storage.signed[0]?.input.ContentLength).toBe(exactSingleLimit);
+
+    const writesBeforeReject = storage.writes.length;
+    const rejectedPublic = await accept(
+      client.prepare({
+        headers,
+        body: {
+          filename: "over-single.bin",
+          contentType: "application/octet-stream",
+          size: overSingleLimit,
+        },
+      }),
+      [400],
+    );
+    const rejectedPrivate = await accept(
+      client.preparePrivate({
+        headers,
+        body: {
+          filename: "over-single-private.bin",
+          contentType: "application/octet-stream",
+          size: overSingleLimit,
+        },
+      }),
+      [400],
+    );
+    expect(rejectedPublic.body.error.message).toContain("5115 MiB");
+    expect(rejectedPublic.body.error.message).toContain("multipart");
+    expect(rejectedPrivate.body.error.message).toContain("5115 MiB");
+    expect(storage.signed).toHaveLength(1);
+    expect(storage.writes).toHaveLength(writesBeforeReject);
+
+    const acceptedMultipart = await accept(
+      client.prepare({
+        headers,
+        body: {
+          filename: "over-single-multipart.bin",
+          contentType: "application/octet-stream",
+          size: overSingleLimit,
+          multipart: true,
+        },
+      }),
+      [200],
+    );
+    if (!("multipart" in acceptedMultipart.body)) {
+      throw new Error("Expected a multipart upload");
+    }
+    expect(acceptedMultipart.body.size).toBe(overSingleLimit);
+    expect(acceptedMultipart.body.multipart.partSize).toBe(10 * 1024 * 1024);
+    expect(acceptedMultipart.body.multipart.parts).toHaveLength(512);
   });
 
   it("uploads-prepare-003 rejects an unauthenticated caller", async () => {
