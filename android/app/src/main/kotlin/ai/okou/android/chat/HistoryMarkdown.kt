@@ -7,8 +7,10 @@ import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactMarkdownContent
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.ChatArtifactDocumentActions
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.MessageArtifact
 import ai.okou.android.artifacts.PreviewTarget
@@ -21,6 +23,7 @@ import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image as ComposeImage
@@ -386,7 +389,8 @@ internal fun HistoryMarkdown(
     readOnlyLabels: Boolean = false,
     onHighlightedContainer: Boolean = false,
 ) {
-    val readOnlyImageLabel = if (readOnlyLabels) stringResource(R.string.artifact_image) else null
+    val readOnlyImageLabel =
+        if (readOnlyLabels) stringResource(ArtifactsR.string.artifact_image) else null
     val (layout, current) =
         rememberReplyMarkdown(
             messageId,
@@ -2083,11 +2087,11 @@ private fun TableCopyHeader(
 ) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboard.current
-    val imageLabel = stringResource(R.string.artifact_image)
+    val imageLabel = stringResource(ArtifactsR.string.artifact_image)
     val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
     ConversationBlockHeader(
         stringResource(R.string.conversation_table),
-        R.string.conversation_table_copy,
+        UiR.string.conversation_table_copy,
         onCopy = {
             if (!latestInteractive) return@ConversationBlockHeader
             copy.job.launch(scope) {
@@ -2105,14 +2109,17 @@ private fun TableCopyHeader(
                     }
                 if (text == null) {
                     copy.feedback(
-                        CopyFeedbackNotice(R.string.conversation_table_copy_failed, isError = true),
+                        CopyFeedbackNotice(
+                            UiR.string.conversation_table_copy_failed,
+                            isError = true,
+                        ),
                     )
                 } else {
                     clipboard
                         .copyPlainTextWithFeedback(
                             text,
-                            R.string.conversation_table_copied,
-                            R.string.conversation_table_copy_failed,
+                            UiR.string.conversation_table_copied,
+                            UiR.string.conversation_table_copy_failed,
                         )
                         ?.let(copy.feedback)
                 }
@@ -2280,7 +2287,7 @@ internal class ArtifactMarkdownDocument(
     private val source: String,
     private val inlineImages: Boolean = true,
     timeFormat: (() -> MarkdownTimeFormat)? = null,
-) {
+) : ArtifactMarkdownContent {
     private fun parse(format: MarkdownTimeFormat?) =
         historyMarkdownBlocks(
             source,
@@ -2296,18 +2303,18 @@ internal class ArtifactMarkdownDocument(
     private val hasTime = source.mayContainMarkdownTime()
     private val initialFormat = if (hasTime) timeFormat?.invoke() else null
     // A return path can outlive the loaded file. Keep only its revision in navigation.
-    val revision = source.encodeUtf8().sha256()
+    override val revision = source.encodeUtf8().sha256()
     private val blocks = parse(initialFormat)
-    val images = blocks.galleryInserts().previewPages(DocumentBlock) { true }
+    override val images = blocks.galleryInserts().previewPages(DocumentBlock) { true }
     // A linked image is still loaded inline even though it has no gallery entry.
-    val hasInlineMedia =
+    override val hasInlineMedia =
         images.isNotEmpty() || blocks.galleryInserts().any { it.second is MarkdownImage }
-    val hasHtmlPreviews = blocks.hasHtmlPreview()
+    override val hasHtmlPreviews = blocks.hasHtmlPreview()
 
-    fun codeAt(target: ConversationCodeTarget) = blocks.codeAt(target.path)?.source
+    override fun codeAt(target: ConversationCodeTarget) = blocks.codeAt(target.path)?.source
 
     @Composable
-    fun Content(style: TextStyle, actions: ArtifactDocumentActions?) {
+    override fun Content(style: TextStyle, actions: ArtifactDocumentActions?) {
         val format =
             if (hasTime) LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat() else null
         val content =
@@ -2318,14 +2325,15 @@ internal class ArtifactMarkdownDocument(
                 }
                 formatted
             } else blocks
-        val artifacts = actions?.media
-        val links = actions?.links
-        val code = actions?.let {
+        val chatActions = actions as? ChatArtifactDocumentActions
+        val artifacts = chatActions?.media
+        val links = chatActions?.links
+        val code = chatActions?.let {
             ConversationCodeBody(it.code, "document", 0, it.media.restoreReply)
         }
-        val feedback by rememberUpdatedState(actions?.code?.feedback)
+        val feedback by rememberUpdatedState(chatActions?.code?.feedback)
         val copy =
-            if (actions != null) remember { ConversationCopyActions { feedback?.invoke(it) } }
+            if (chatActions != null) remember { ConversationCopyActions { feedback?.invoke(it) } }
             else null
         if (rememberDestinationResumed()) {
             RestoreMarkdownFocus(

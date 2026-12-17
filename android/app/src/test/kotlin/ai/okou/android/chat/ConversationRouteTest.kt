@@ -1029,7 +1029,7 @@ class ConversationRouteTest {
             fixture.historyDetail = { MockResponse().setResponseCode(403) }
             compose.runOnIdle { model.history.invalidateDetail(CHAT_IN_PROJECT) }
             waitHistoryPhase(model, HistoryPhase.Missing, 5_000)
-            compose.onNodeWithText(str(R.string.history_missing)).assertIsDisplayed()
+            compose.onNodeWithText(str(UiR.string.history_missing)).assertIsDisplayed()
             working.assertDoesNotExist()
         } finally {
             conversation.performTouchInput { cancel() }
@@ -1041,7 +1041,7 @@ class ConversationRouteTest {
     fun confirmedAccessLossRemainsVisibleUntilAnAuthorizedHistoryRead() {
         val model = openScrollHistory(AtomicInteger(12))
         val originalRows = fixture.historyRows
-        val missing = hasText(str(R.string.history_missing))
+        val missing = hasText(str(UiR.string.history_missing))
         val lastMessage = hasText("Prompt number 12")
         fixture.historyRows = { MockResponse().setResponseCode(403) }
         compose.runOnIdle { model.history.invalidate(CHAT_IN_PROJECT) }

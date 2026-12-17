@@ -165,7 +165,7 @@ internal fun WorkspaceToolbarActions(
                         add(
                             WorkspaceMenuItem(
                                 stringResource(R.string.settings),
-                                R.drawable.ic_settings,
+                                UiR.drawable.okou_ic_settings,
                                 enabled = openSettings != null,
                             ) {
                                 menu = null
@@ -288,7 +288,10 @@ internal fun WorkspaceToolbarActions(
                 enabled = openSettings != null,
                 colors = IconButtonDefaults.iconButtonColors(contentColor = colors.onSurface),
             ) {
-                Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings))
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_settings),
+                    stringResource(R.string.settings),
+                )
             }
         }
     }

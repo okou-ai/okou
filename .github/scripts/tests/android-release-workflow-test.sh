@@ -607,6 +607,7 @@ assert core_count_step['run'] == (
     'android/core/media/build/test-results/testDebugUnitTest '
     'android/core/push/build/test-results/testDebugUnitTest '
     'android/core/ui/build/test-results/testDebugUnitTest '
+    'android/feature/artifacts/build/test-results/testDebugUnitTest '
     'android/feature/connectors/build/test-results/testDebugUnitTest '
     'android/feature/settings/build/test-results/testDebugUnitTest '
     'android/feature/workflows/build/test-results/testDebugUnitTest'
@@ -761,14 +762,15 @@ fi
     build_tasks = [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
         ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:push:testDebugUnitTest',
-        ':core:ui:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:settings:testDebugUnitTest', ':feature:workflows:testDebugUnitTest',
+        ':core:ui:testDebugUnitTest', ':feature:artifacts:testDebugUnitTest',
+        ':feature:connectors:testDebugUnitTest', ':feature:settings:testDebugUnitTest',
+        ':feature:workflows:testDebugUnitTest',
     ]
     module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
         ':core:media:lintDebug', ':core:push:lintDebug', ':core:ui:lintDebug',
-        ':feature:connectors:lintDebug', ':feature:settings:lintDebug',
-        ':feature:workflows:lintDebug',
+        ':feature:artifacts:lintDebug', ':feature:connectors:lintDebug',
+        ':feature:settings:lintDebug', ':feature:workflows:lintDebug',
     ]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')
     for step, expected in [

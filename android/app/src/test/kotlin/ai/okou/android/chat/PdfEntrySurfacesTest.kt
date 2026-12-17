@@ -6,7 +6,6 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactContent
@@ -25,6 +24,7 @@ import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
 import android.net.Uri
 import android.os.Looper
@@ -476,7 +476,9 @@ internal class PdfEntrySurfacesTest {
             compose.runOnIdle { mounted.value = true }
             compose.waitForIdle()
             compose
-                .onNodeWithText(compose.activity.getString(R.string.artifact_pdf_open_failed))
+                .onNodeWithText(
+                    compose.activity.getString(ArtifactsR.string.artifact_pdf_open_failed),
+                )
                 .assertDoesNotExist()
             compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertDoesNotExist()
 

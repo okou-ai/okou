@@ -32,4 +32,15 @@
     <string name="settings_timezone_format">%1$s（UTC%2$s）</string>
     <string name="settings_timezone_utc">世界協調時間</string>
     <string name="workflow_keep_editing">繼續編輯</string>
+    <string name="browser_input_hide_password">隱藏密碼</string>
+    <string name="browser_input_show_password">顯示密碼</string>
+    <string name="composer_new">新對話</string>
+    <string name="conversation_code_copied">已複製程式碼</string>
+    <string name="conversation_code_copy">複製程式碼</string>
+    <string name="conversation_code_copy_failed">複製失敗</string>
+    <string name="conversation_table_copied">已複製表格</string>
+    <string name="conversation_table_copy">複製表格</string>
+    <string name="conversation_table_copy_failed">無法複製表格</string>
+    <string name="history_missing">此對話已刪除或無法使用。</string>
+    <string name="mail_app_unavailable">無法開啟電子郵件應用程式</string>
 </resources>

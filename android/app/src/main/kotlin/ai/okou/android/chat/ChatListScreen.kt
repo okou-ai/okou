@@ -1699,7 +1699,7 @@ internal fun DeleteChatDialog(
         Text(
             stringResource(
                 R.string.chat_delete_description,
-                chatName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new),
+                chatName?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new),
             ),
         )
     }
@@ -2085,7 +2085,7 @@ private fun ChatRow(
                     AnimatedTitleText(
                         text =
                             title?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.composer_new),
+                                ?: stringResource(UiR.string.composer_new),
                         transitionKey = threadId,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,

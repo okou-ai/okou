@@ -52,6 +52,7 @@ import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.artifacts.usesImageTransition
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationActivated
@@ -776,7 +777,7 @@ private fun LocalAudioPreviewPage(
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
-                icon = R.drawable.ic_audio_file,
+                icon = UiR.drawable.okou_ic_audio_file,
                 title = filename,
                 metadata = attachmentSummary(mediaType, size),
             ),
@@ -876,7 +877,8 @@ private fun rememberLocalMarkdownActions(
             media =
                 ChatArtifactActions(
                     open = { _, _ ->
-                        if (latestInteractive) reportError(R.string.artifact_link_unavailable)
+                        if (latestInteractive)
+                            reportError(ArtifactsR.string.artifact_link_unavailable)
                     },
                     restoreKey = null,
                     restored = {},
@@ -893,7 +895,7 @@ private fun rememberLocalMarkdownActions(
                                 }
                             is ConversationLink.Mail ->
                                 if (!openMailLink(context, link.uri)) {
-                                    reportError(R.string.mail_app_unavailable)
+                                    reportError(UiR.string.mail_app_unavailable)
                                 }
                             is ConversationLink.Chat,
                             is ConversationLink.Workflow ->

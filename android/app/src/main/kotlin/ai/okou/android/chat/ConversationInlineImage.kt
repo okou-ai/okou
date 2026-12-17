@@ -16,6 +16,7 @@ import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import androidx.compose.animation.core.animateFloatAsState
@@ -159,7 +160,7 @@ internal fun ConversationInlineImage(
         val description = alt.ifBlank {
             grant?.filename
                 ?: stringResource(
-                    if (isVideo) MediaR.string.artifact_video else R.string.artifact_image,
+                    if (isVideo) MediaR.string.artifact_video else ArtifactsR.string.artifact_image,
                 )
         }
         val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
@@ -326,7 +327,8 @@ internal fun ConversationInlineImage(
                     } else if (!narrow) {
                         Icon(
                             painterResource(
-                                if (isVideo) MediaR.drawable.ic_videocam else R.drawable.ic_image,
+                                if (isVideo) MediaR.drawable.ic_videocam
+                                else UiR.drawable.okou_ic_image,
                             ),
                             null,
                             Modifier.size(20.dp),

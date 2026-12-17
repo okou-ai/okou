@@ -34,8 +34,6 @@
     <string name="auth_create_workspace">Create workspace</string>
     <string name="auth_create_workspace_pending">Creating workspace</string>
     <string name="auth_create_workspace_failed">Couldn’t create a workspace.</string>
-    <string name="mail_app_unavailable">Couldn’t open an email app.</string>
-    <string name="composer_new">New chat</string>
     <string name="composer_new_project">New chat in this Project</string>
     <string name="composer_message">Message</string>
     <string name="composer_empty_prompt">What can I help with?</string>
@@ -177,8 +175,6 @@
     <string name="browser_input_files_failed">Couldn’t use these files. Check the file limits or choose them again.</string>
     <string name="browser_input_fields_changed">Some website controls changed. Review your entries before applying.</string>
     <string name="browser_input_field_invalid">Enter a value that matches the website requirements.</string>
-    <string name="browser_input_show_password">Show password</string>
-    <string name="browser_input_hide_password">Hide password</string>
     <string name="browser_input_choose_option">Choose an option</string>
     <string name="browser_input_no_options">No options available</string>
     <string name="browser_input_no_selection">No selection</string>

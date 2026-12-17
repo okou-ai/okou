@@ -255,7 +255,7 @@ class ArtifactPresentationAndAvatarTest {
         val pptxType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
         val item = ArtifactItem("pptx-1", "Board slides.pptx", ArtifactKind.PresentationFile, null)
         assertEquals(MediaR.string.artifact_presentation, item.kind.label())
-        assertEquals(R.drawable.ic_slideshow, item.kind.icon())
+        assertEquals(UiR.drawable.okou_ic_slideshow, item.kind.icon())
         assertEquals(ArtifactPreviewMode.Standard, item.kind.previewMode())
         val fileInfo =
             ArtifactInfo(
@@ -297,7 +297,7 @@ class ArtifactPresentationAndAvatarTest {
         val hostedItem = ArtifactItem(hostedId, "Quarterly deck", ArtifactKind.Presentation, null)
         val hostedEntry = ArtifactPreviewEntry(hostedId, hostedItem.title, item = hostedItem)
         assertEquals(MediaR.string.artifact_presentation, hostedItem.kind.label())
-        assertEquals(R.drawable.ic_slideshow, hostedItem.kind.icon())
+        assertEquals(UiR.drawable.okou_ic_slideshow, hostedItem.kind.icon())
         assertTrue(hostedEntry.isHostedPresentation)
         assertEquals(ArtifactPreviewMode.Presentation, hostedEntry.previewMode)
         assertTrue(ArtifactPreviewState(hostedId, hostedItem).isHosted)
@@ -348,7 +348,7 @@ class ArtifactPresentationAndAvatarTest {
             val info = runBlocking { api.service.artifacts.info(pptxId) }
             assertEquals(ArtifactKind.PresentationFile, info.item.kind)
             assertEquals(MediaR.string.artifact_presentation, info.item.kind.label())
-            assertEquals(R.drawable.ic_slideshow, info.item.kind.icon())
+            assertEquals(UiR.drawable.okou_ic_slideshow, info.item.kind.icon())
             assertEquals(ArtifactPreviewMode.Standard, info.item.kind.previewMode())
             assertFalse(ArtifactPreviewState(pptxId, info.item, info = info).isHosted)
             val denied = ArtifactPreviewState(pptxId, info.item, problem = ArtifactProblem.Denied)

@@ -1,0 +1,566 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.api.ApiClient
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
+import ai.okou.android.api.generated.ArtifactVisibility
+import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
+import ai.okou.android.api.generated.ArtifactVisibilityUpdate
+import ai.okou.android.api.generated.ArtifactVisibilityUpdateAudienceRole
+import ai.okou.android.api.generated.ArtifactVisibilityUpdateExpectedVisibility
+import ai.okou.android.api.generated.ArtifactVisibilityUpdateVisibility
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.HttpUrl
+
+sealed interface ArtifactLinkSource {
+    data class File(val id: String) : ArtifactLinkSource
+
+    data class LegacyDeployment(val id: String) : ArtifactLinkSource
+
+    data class Website(
+        val address: HttpUrl,
+        val siteId: String? = null,
+        val version: Int? = null,
+        val artifactId: String? = null,
+    ) : ArtifactLinkSource
+}
+
+enum class ArtifactAudience {
+    PRIVATE,
+    ORGANIZATION,
+    PUBLIC,
+}
+
+sealed interface ArtifactLinkVersion {
+    data object CurrentSite : ArtifactLinkVersion
+
+    data class Deployment(val number: Int?) : ArtifactLinkVersion
+}
+
+data class ArtifactLink(
+    val address: HttpUrl,
+    val audience: ArtifactAudience,
+    val organization: String? = null,
+    val version: ArtifactLinkVersion? = null,
+    val canManage: Boolean = false,
+    val siteId: String? = null,
+    val artifactId: String? = null,
+    val audienceRole: ArtifactVisibilityAudienceRole? = null,
+) {
+    // A private response can signal role support, but has no audience-wide grant.
+    fun draftFor(scope: ArtifactAudience = audience): ArtifactAccessDraft {
+        val role =
+            when {
+                audienceRole == null || scope == ArtifactAudience.PRIVATE -> null
+                scope == audience -> audienceRole
+                scope == ArtifactAudience.PUBLIC -> ArtifactVisibilityAudienceRole.VIEWER
+                // The previous workspace role is hidden and may still grant editing.
+                else -> null
+            }
+        return ArtifactAccessDraft(scope, role)
+    }
+}
+
+data class ArtifactAccessDraft(
+    val audience: ArtifactAudience,
+    val role: ArtifactVisibilityAudienceRole?,
+)
+
+class ArtifactLinkAccess(private val api: ApiClient) {
+    private class PolicyLock {
+        val mutex = Mutex()
+        var users = 0
+    }
+
+    private val policyLocks = mutableMapOf<String, PolicyLock>()
+
+    suspend fun read(source: ArtifactLinkSource): ArtifactLink =
+        when (source) {
+            is ArtifactLinkSource.File ->
+                withPolicy("file:${source.id}") {
+                    api.read { artifactVisibility(it, source.id) }.fileLink()
+                }
+            is ArtifactLinkSource.LegacyDeployment -> legacyDeploymentLink(source.id)
+            is ArtifactLinkSource.Website -> websiteLink(source)
+        }
+
+    suspend fun update(
+        source: ArtifactLinkSource,
+        confirmed: ArtifactLink,
+        draft: ArtifactAccessDraft,
+    ): ArtifactLink =
+        when (source) {
+            is ArtifactLinkSource.File ->
+                withPolicy("file:${source.id}") {
+                    writeAudience(confirmed, draft).fileLink()
+                }
+            is ArtifactLinkSource.Website -> {
+                val siteId = checkNotNull(confirmed.siteId)
+                withPolicy("site:$siteId") {
+                    val status = writeAudience(confirmed, draft)
+                    status.siteLink(siteId, confirmed.address, confirmed.version)
+                }
+            }
+            is ArtifactLinkSource.LegacyDeployment -> error("Legacy deployments are read-only")
+        }
+
+    private suspend fun writeAudience(
+        confirmed: ArtifactLink,
+        draft: ArtifactAccessDraft,
+    ): ArtifactVisibility {
+        val artifactId = checkNotNull(confirmed.artifactId)
+        val update =
+            ArtifactVisibilityUpdate(
+                ArtifactVisibilityUpdateVisibility.valueOf(draft.audience.name),
+                audienceRole =
+                    draft.role?.let { ArtifactVisibilityUpdateAudienceRole.valueOf(it.name) },
+                expectedVisibility =
+                    confirmed.audienceRole?.let {
+                        ArtifactVisibilityUpdateExpectedVisibility.valueOf(confirmed.audience.name)
+                    },
+            )
+        var safeToRetry = true
+        return retryArtifactOperation(canRetry = { safeToRetry }) {
+            if (draft.audience == confirmed.audience) {
+                // Older servers can ignore expectedVisibility, and it never checks the role.
+                // Recheck both before each role-only attempt, including retries after backoff.
+                val latest = api.read { artifactVisibility(it, artifactId) }
+                if (
+                    draft == confirmed.draftFor() ||
+                        latest.visibility.name != confirmed.audience.name ||
+                        latest.audienceRole != confirmed.audienceRole
+                )
+                    return@retryArtifactOperation latest
+            }
+            try {
+                api.write { updateArtifactVisibility(it, artifactId, update) }
+            } catch (error: Exception) {
+                safeToRetry = error.canRetryUnexecutedWrite()
+                throw error
+            }
+        }
+    }
+
+    // Catalog and chat can operate on the same policy. Wait for that policy's
+    // in-flight operation without blocking requests for other artifacts.
+    private suspend fun <T> withPolicy(key: String, operation: suspend () -> T): T {
+        val lock =
+            synchronized(policyLocks) {
+                policyLocks.getOrPut(key, ::PolicyLock).also { it.users++ }
+            }
+        try {
+            return lock.mutex.withLock { operation() }
+        } finally {
+            synchronized(policyLocks) {
+                lock.users--
+                if (lock.users == 0) policyLocks.remove(key)
+            }
+        }
+    }
+
+    private suspend fun websiteLink(source: ArtifactLinkSource.Website): ArtifactLink {
+        val host = source.address.host
+        val label = host.substringBefore('.')
+        val deployment = legacyDeploymentHost.matchEntire(label)?.groupValues?.get(1)
+        val version =
+            if (deployment == null) ArtifactLinkVersion.CurrentSite
+            else ArtifactLinkVersion.Deployment(source.version)
+        val legacyHost = host.endsWith(".sites.vm7.io") || host.endsWith(".sites.vm0.io")
+        val knownSiteId = source.siteId
+        val knownArtifactId = source.artifactId
+        if (knownSiteId != null && knownArtifactId != null && deployment == null && !legacyHost) {
+            return coroutineScope {
+                val statusDeferred = async {
+                    withPolicy("site:$knownSiteId") {
+                        api.read { artifactVisibility(it, knownArtifactId) }
+                    }
+                }
+                val site =
+                    try {
+                        api.read { artifactSiteUrl(it, label, host) }
+                    } catch (error: Exception) {
+                        statusDeferred.cancel()
+                        throw error
+                    }
+                if (site.siteId != knownSiteId) {
+                    statusDeferred.cancel()
+                    throw ApiFailure.IncompatibleResponse()
+                }
+                val address =
+                    artifactHttpsUrl(site.effectiveUrl ?: site.url)
+                        ?: run {
+                            statusDeferred.cancel()
+                            throw ApiFailure.IncompatibleResponse()
+                        }
+                statusDeferred.await().siteLink(site.siteId, address, version)
+            }
+        }
+        val site =
+            try {
+                api.read { artifactSiteUrl(it, label, host) }
+            } catch (error: ApiFailure.Http) {
+                if (error.status != 404) throw error
+                if (deployment != null && knownSiteId != null) {
+                    return legacyDeploymentLink(deployment)
+                }
+                if (knownSiteId != null) throw error
+                // A recipient can share the preview URL only when the server
+                // confirmed the same public site address without an expiry.
+                val preview = api.artifactSitePreview(label, host)
+                if (preview.expiresAt != null || artifactHttpsUrl(preview.url) != source.address)
+                    throw error
+                return ArtifactLink(source.address, ArtifactAudience.PUBLIC, version = version)
+            }
+        if (knownSiteId != null && site.siteId != knownSiteId)
+            throw ApiFailure.IncompatibleResponse()
+        // An immutable deployment stays selected even when the site alias
+        // points at a newer publication.
+        val address =
+            if (deployment != null) source.address
+            else
+                artifactHttpsUrl(site.effectiveUrl ?: site.url)
+                    ?: throw ApiFailure.IncompatibleResponse()
+        if (legacyHost) {
+            // The owner lookup verifies that this is a published legacy site.
+            return ArtifactLink(address, ArtifactAudience.PUBLIC, version = version)
+        }
+        val artifactId =
+            knownArtifactId
+                ?: site.artifactId
+                ?: return ArtifactLink(address, ArtifactAudience.PUBLIC, version = version)
+        return withPolicy("site:${site.siteId}") {
+            api.read { artifactVisibility(it, artifactId) }.siteLink(site.siteId, address, version)
+        }
+    }
+
+    private suspend fun legacyDeploymentLink(id: String): ArtifactLink =
+        api.read { artifactVisibility(it, id) }.legacyDeploymentLink()
+}
+
+private val legacyDeploymentHost =
+    Regex("dpl-([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})")
+
+private fun ArtifactVisibility.fileLink(): ArtifactLink {
+    val confirmed = ArtifactAudience.valueOf(visibility.name)
+    val address =
+        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::artifactHttpsUrl)
+            ?: throw ApiFailure.IncompatibleResponse()
+    return ArtifactLink(
+        address,
+        confirmed,
+        organization.name,
+        version = null,
+        canManage = true,
+        artifactId = artifactId,
+        audienceRole = audienceRole,
+    )
+}
+
+private fun ArtifactVisibility.legacyDeploymentLink(): ArtifactLink {
+    val confirmed = ArtifactAudience.valueOf(visibility.name)
+    val address =
+        (if (confirmed == ArtifactAudience.PRIVATE) ownerUrl else shareUrl)?.let(::artifactHttpsUrl)
+            ?: throw ApiFailure.IncompatibleResponse()
+    return ArtifactLink(
+        address,
+        confirmed,
+        organization.name,
+        ArtifactLinkVersion.Deployment(deploymentVersion?.toInt()),
+        canManage = false,
+        artifactId = artifactId,
+    )
+}
+
+private fun ArtifactVisibility.siteLink(
+    siteId: String,
+    address: HttpUrl,
+    version: ArtifactLinkVersion?,
+): ArtifactLink =
+    ArtifactLink(
+        address,
+        ArtifactAudience.valueOf(visibility.name),
+        organization.name,
+        version,
+        canManage = true,
+        siteId = siteId,
+        artifactId = artifactId,
+        audienceRole = audienceRole,
+    )
+
+enum class ArtifactLinkPhase {
+    Idle,
+    Loading,
+    Ready,
+    Saving,
+    Unavailable,
+    ReadFailed,
+    SaveFailed,
+    AccessChanged,
+}
+
+data class ArtifactLinkState(
+    val phase: ArtifactLinkPhase = ArtifactLinkPhase.Idle,
+    val confirmed: ArtifactLink? = null,
+    val draft: ArtifactAccessDraft? = confirmed?.draftFor(),
+    val accessUnconfirmed: Boolean = false,
+    val refreshing: Boolean = false,
+) {
+    val busy: Boolean
+        get() = phase == ArtifactLinkPhase.Saving
+
+    val usable: ArtifactLink?
+        get() = confirmed.takeIf { hasAccessData && !accessUnconfirmed }
+
+    private val hasAccessData: Boolean
+        get() =
+            phase == ArtifactLinkPhase.Ready ||
+                phase == ArtifactLinkPhase.SaveFailed ||
+                phase == ArtifactLinkPhase.AccessChanged
+
+    val canEdit: Boolean
+        get() = hasAccessData && confirmed?.canManage == true
+
+    val offersRoles: Boolean
+        get() =
+            confirmed?.audienceRole != null &&
+                confirmed.canManage &&
+                (draft?.audience == ArtifactAudience.ORGANIZATION ||
+                    (draft?.audience == ArtifactAudience.PUBLIC &&
+                        confirmed.audience == ArtifactAudience.PUBLIC))
+
+    val canSave: Boolean
+        get() =
+            canEdit &&
+                draft != null &&
+                (accessUnconfirmed || draft != confirmed?.draftFor()) &&
+                (!offersRoles || draft.role != null)
+}
+
+class ArtifactLinkEditor(
+    private val source: ArtifactLinkSource,
+    private val access: ArtifactLinkAccess,
+    private val scope: CoroutineScope,
+    private val onSessionFailure: (Exception) -> Unit,
+) {
+    private val mutable = MutableStateFlow(ArtifactLinkState())
+    val state = mutable.asStateFlow()
+    private var readJob: Job? = null
+    private var generation = 0L
+
+    fun refresh() {
+        val current = mutable.value
+        if (current.busy || current.phase == ArtifactLinkPhase.Loading || current.refreshing) return
+        val background = current.usable != null
+        mutable.value =
+            if (background) current.copy(refreshing = true)
+            else current.copy(phase = ArtifactLinkPhase.Loading, refreshing = false)
+        val requestGeneration = ++generation
+        readJob = scope.launch {
+            try {
+                val link = retryArtifactOperation { access.read(source) }
+                if (generation != requestGeneration) return@launch
+                mutable.value = refreshedState(mutable.value, link, background)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (generation != requestGeneration) return@launch
+                onSessionFailure(error)
+                val latest = mutable.value
+                mutable.value =
+                    when {
+                        error.linkUnavailable() -> ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                        error is ApiFailure.IncompatibleResponse ->
+                            ArtifactLinkState(ArtifactLinkPhase.ReadFailed)
+                        background && latest.usable != null -> latest.copy(refreshing = false)
+                        else ->
+                            latest.copy(
+                                phase = ArtifactLinkPhase.ReadFailed,
+                                refreshing = false,
+                            )
+                    }
+            } finally {
+                if (generation == requestGeneration) readJob = null
+            }
+        }
+    }
+
+    fun cancelRead() {
+        val active = readJob
+        readJob = null
+        generation++
+        active?.cancel()
+        val current = mutable.value
+        if (current.phase == ArtifactLinkPhase.Loading) {
+            mutable.value = current.copy(phase = ArtifactLinkPhase.Idle, refreshing = false)
+        } else if (current.refreshing) {
+            mutable.value = current.copy(refreshing = false)
+        }
+    }
+
+    fun invalidate() {
+        val active = readJob
+        readJob = null
+        generation++
+        active?.cancel()
+        if (!mutable.value.busy) mutable.value = ArtifactLinkState()
+    }
+
+    fun resetDraft() {
+        val current = mutable.value
+        val confirmed = current.confirmed ?: return
+        if (current.busy || current.accessUnconfirmed) return
+        val defaultDraft = confirmed.draftFor()
+        if (
+            current.draft == defaultDraft &&
+                current.phase != ArtifactLinkPhase.SaveFailed &&
+                current.phase != ArtifactLinkPhase.AccessChanged
+        ) {
+            return
+        }
+        val nextPhase =
+            if (
+                current.phase == ArtifactLinkPhase.SaveFailed ||
+                    current.phase == ArtifactLinkPhase.AccessChanged
+            )
+                ArtifactLinkPhase.Ready
+            else current.phase
+        mutable.value = current.copy(phase = nextPhase, draft = defaultDraft)
+    }
+
+    fun select(audience: ArtifactAudience) {
+        val current = mutable.value
+        if (!current.canEdit || current.draft?.audience == audience) return
+        mutable.value =
+            current.copy(
+                phase = ArtifactLinkPhase.Ready,
+                draft = current.confirmed?.draftFor(audience),
+            )
+    }
+
+    fun selectRole(role: ArtifactVisibilityAudienceRole) {
+        val current = mutable.value
+        if (!current.canEdit || !current.offersRoles) return
+        mutable.value =
+            current.copy(phase = ArtifactLinkPhase.Ready, draft = current.draft?.copy(role = role))
+    }
+
+    fun save() {
+        val current = mutable.value
+        val confirmed = current.confirmed ?: return
+        val draft = current.draft ?: return
+        if (!current.canSave) return
+        readJob?.cancel()
+        readJob = null
+        generation++
+        mutable.value = current.copy(phase = ArtifactLinkPhase.Saving, refreshing = false)
+        scope.launch {
+            try {
+                val saved = access.update(source, confirmed, draft)
+                val phase =
+                    if (
+                        saved.audience != draft.audience ||
+                            (draft.role != null && saved.audienceRole != draft.role)
+                    )
+                        ArtifactLinkPhase.AccessChanged
+                    else ArtifactLinkPhase.Ready
+                mutable.value = ArtifactLinkState(phase, saved)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                onSessionFailure(error)
+                mutable.value =
+                    if (error.linkUnavailable()) ArtifactLinkState(ArtifactLinkPhase.Unavailable)
+                    else
+                        current.copy(
+                            phase = ArtifactLinkPhase.SaveFailed,
+                            refreshing = false,
+                            accessUnconfirmed =
+                                current.accessUnconfirmed || !error.definitivelyRejectedWrite(),
+                        )
+            }
+        }
+    }
+
+    private fun refreshedState(
+        latest: ArtifactLinkState,
+        link: ArtifactLink,
+        background: Boolean,
+    ): ArtifactLinkState {
+        val previousConfirmed = latest.confirmed
+        val localDraft = latest.draft
+        val hadLocalEdit =
+            background &&
+                previousConfirmed != null &&
+                localDraft != null &&
+                localDraft != previousConfirmed.draftFor()
+        if (!hadLocalEdit || !link.canManage) {
+            return ArtifactLinkState(ArtifactLinkPhase.Ready, link)
+        }
+        val base = link.draftFor(localDraft.audience)
+        val keepRole =
+            link.audienceRole != null &&
+                localDraft.role != null &&
+                (localDraft.audience == ArtifactAudience.ORGANIZATION ||
+                    (localDraft.audience == ArtifactAudience.PUBLIC &&
+                        link.audience == ArtifactAudience.PUBLIC))
+        val preservedDraft = if (keepRole) base.copy(role = localDraft.role) else base
+        return ArtifactLinkState(ArtifactLinkPhase.Ready, link, draft = preservedDraft)
+    }
+}
+
+const val MaxCachedLinkEditors = 32
+
+class ArtifactLinkCache(
+    private val access: ArtifactLinkAccess,
+    private val scope: CoroutineScope,
+    private val onSessionFailure: (Exception) -> Unit,
+    private val maxEntries: Int = MaxCachedLinkEditors,
+) {
+    private val editors =
+        LinkedHashMap<ArtifactLinkSource, ArtifactLinkEditor>(maxEntries, 0.75f, true)
+
+    fun editor(source: ArtifactLinkSource): ArtifactLinkEditor {
+        editors[source]?.let {
+            return it
+        }
+        val created = ArtifactLinkEditor(source, access, scope, onSessionFailure)
+        editors[source] = created
+        trim(keep = source)
+        return created
+    }
+
+    fun evict(source: ArtifactLinkSource?) {
+        if (source == null) return
+        editors.remove(source)?.invalidate()
+    }
+
+    fun clear() {
+        editors.values.forEach(ArtifactLinkEditor::invalidate)
+        editors.clear()
+    }
+
+    private fun trim(keep: ArtifactLinkSource) {
+        if (editors.size <= maxEntries) return
+        val iterator = editors.entries.iterator()
+        while (editors.size > maxEntries && iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.key != keep && !entry.value.state.value.busy) {
+                entry.value.cancelRead()
+                iterator.remove()
+            }
+        }
+    }
+}
+
+private fun Exception.linkUnavailable(): Boolean =
+    this is ApiFailure.Http && status in setOf(403, 404, 410)

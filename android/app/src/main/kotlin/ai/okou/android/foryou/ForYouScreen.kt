@@ -693,7 +693,7 @@ private fun ForYouDirectionEditor(
     val entry = composerState.entry(target)
     val pending = entry.pending != null
     val destinationName =
-        direction.chat?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
+        direction.chat?.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
     val horizontalInset = composerHorizontalInset(currentWindowSizeDp())
     val closeSize = 48.dp
     // The floating destination uses this row and the composer's top inset.

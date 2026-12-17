@@ -108,7 +108,7 @@ class NativeTextSendTest {
                 )
             }
             device.awaitChatList(app)
-            click(R.string.composer_new)
+            click(UiR.string.composer_new)
             scenario.onActivity {
                 val ready =
                     checkNotNull(
@@ -161,10 +161,12 @@ class NativeTextSendTest {
             assertEquals(
                 1,
                 device
-                    .findObjects(By.pkg(app.packageName).text(app.getString(R.string.composer_new)))
+                    .findObjects(
+                        By.pkg(app.packageName).text(app.getString(UiR.string.composer_new)),
+                    )
                     .size,
             )
-            click(R.string.composer_new)
+            click(UiR.string.composer_new)
             text("Native first message\n你好")
             assertEquals(0, fixture.inputs.size)
             create.countDown()

@@ -49,8 +49,8 @@ class ConversationTopAppBarTypographyTest : ForYouRootFixture() {
         assertSubtitleStyle(compose.onNodeWithText("Research"))
         compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
 
-        compose.onNodeWithText(label(R.string.composer_new)).performClick()
-        val newChatTitle = hasText(label(R.string.composer_new)).and(hasClickAction().not())
+        compose.onNodeWithText(label(UiR.string.composer_new)).performClick()
+        val newChatTitle = hasText(label(UiR.string.composer_new)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(newChatTitle, 10_000)
         assertConversationTitleStyle(compose.onNode(newChatTitle))
         compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
@@ -74,7 +74,7 @@ class ConversationTopAppBarTypographyTest : ForYouRootFixture() {
         application.releaseSummary.countDown()
         compose.waitUntilExactlyOneExists(hasTestTag("for_you_entry"), 10_000)
 
-        val welcomeTitle = hasText(label(R.string.composer_new)).and(hasClickAction().not())
+        val welcomeTitle = hasText(label(UiR.string.composer_new)).and(hasClickAction().not())
         compose.waitUntilExactlyOneExists(welcomeTitle, 10_000)
         assertConversationTitleStyle(compose.onNode(welcomeTitle))
 

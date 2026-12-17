@@ -24,6 +24,7 @@ import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chatEventWire
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.historyEventWire
 import ai.okou.android.testAuthenticationState
 import android.Manifest
@@ -511,7 +512,7 @@ class NotificationTapRoutingTest {
                 listOf(Triple(THREAD_A, "Existing Thread", RUN_A to "Existing reply")),
             ),
         )
-        val missingMessage = app.getString(R.string.history_missing)
+        val missingMessage = app.getString(UiR.string.history_missing)
         ActivityScenario.launch<MainActivity>(
                 notificationTapIntent(threadId = THREAD_MISSING, runId = RUN_B),
             )
@@ -585,7 +586,7 @@ class NotificationTapRoutingTest {
                     throw ApiFailure.Network(IOException("offline"))
             },
         )
-        val missingMessage = app.getString(R.string.history_missing)
+        val missingMessage = app.getString(UiR.string.history_missing)
         val readFailure = app.getString(R.string.history_failed)
         ActivityScenario.launch<MainActivity>(
                 notificationTapIntent(threadId = THREAD_MISSING, runId = RUN_B),
@@ -914,7 +915,7 @@ class NotificationTapRoutingTest {
                 }
             },
         )
-        val missingMessage = app.getString(R.string.history_missing)
+        val missingMessage = app.getString(UiR.string.history_missing)
         withMainController(notificationTapIntent()) { _, sendNewIntent ->
             waitForText("Old reply in A", substring = true)
 

@@ -97,7 +97,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         feed.firstDirectionThread = null
         feed.composer.rejectCreate = true
         openFeed()
-        openDirection(label(R.string.composer_new))
+        openDirection(label(UiR.string.composer_new))
         input.performTextInput(SUGGESTION_NOTE)
         send.performClick()
         assertFailureKeepsNote()
@@ -115,7 +115,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
         feed.firstDirectionThread = null
         feed.composer.rejectCreate = true
         openFeed()
-        openDirection(label(R.string.composer_new))
+        openDirection(label(UiR.string.composer_new))
         input.performTextInput(SUGGESTION_NOTE)
         send.performClick()
         assertFailureKeepsNote()
@@ -146,7 +146,7 @@ class ForYouDirectionSendRootTest : ForYouRootFixture() {
             fixture.firstDirectionThread = CHAT_PERSONAL
         }
         openFeed()
-        openDirection(label(R.string.composer_new))
+        openDirection(label(UiR.string.composer_new))
         input.performTextInput(SUGGESTION_NOTE)
         addUploadedAttachment()
         send.performClick()

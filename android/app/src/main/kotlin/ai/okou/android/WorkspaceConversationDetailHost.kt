@@ -325,11 +325,11 @@ internal fun detailTitle(
 ): String =
     when (target) {
         WorkspaceTarget.List ->
-            stringResource(if (wideWelcome) R.string.composer_new else UiR.string.app_name)
+            stringResource(if (wideWelcome) UiR.string.composer_new else UiR.string.app_name)
         WorkspaceTarget.ForYou -> stringResource(R.string.for_you)
         is WorkspaceTarget.Chat ->
-            thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
-        is WorkspaceTarget.NewChat -> stringResource(R.string.composer_new)
+            thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
+        is WorkspaceTarget.NewChat -> stringResource(UiR.string.composer_new)
     }
 
 @Composable

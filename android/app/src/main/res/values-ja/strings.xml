@@ -34,8 +34,6 @@
     <string name="auth_create_workspace">ワークスペースを作成</string>
     <string name="auth_create_workspace_pending">ワークスペースを作成中</string>
     <string name="auth_create_workspace_failed">ワークスペースを作成できませんでした。</string>
-    <string name="mail_app_unavailable">メールアプリを開けませんでした</string>
-    <string name="composer_new">新しいチャット</string>
     <string name="composer_new_project">このプロジェクトで新しいチャット</string>
     <string name="composer_message">メッセージ</string>
     <string name="composer_empty_prompt">何をお手伝いしましょうか？</string>
@@ -176,8 +174,6 @@
     <string name="browser_input_files_failed">これらのファイルを使用できませんでした。ファイルの上限を確認するか、選び直してください。</string>
     <string name="browser_input_fields_changed">ウェブサイトの一部の項目が変更されました。反映する前に入力内容を見直してください。</string>
     <string name="browser_input_field_invalid">ウェブサイトの条件を満たす値を入力してください。</string>
-    <string name="browser_input_show_password">パスワードを表示</string>
-    <string name="browser_input_hide_password">パスワードを非表示</string>
     <string name="browser_input_choose_option">選択肢を選ぶ</string>
     <string name="browser_input_no_options">利用できる選択肢がありません</string>
     <string name="browser_input_no_selection">選択なし</string>

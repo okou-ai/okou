@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatEventsEventsItem
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.ProjectEventsEventsItem
+import ai.okou.android.artifacts.ArtifactCatalogCache
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPage
@@ -349,7 +350,7 @@ internal constructor(
         private val key: String,
         private val authorization: String,
         private val authorized: () -> Boolean,
-    ) : AutoCloseable {
+    ) : AutoCloseable, ArtifactCatalogCache {
         @Volatile internal var retired = false
         private val leaseGuard = Any()
         private val reads = mutableMapOf<Dataset, SnapshotReads>()
@@ -422,7 +423,7 @@ internal constructor(
             previous?.takeIf { isCurrentHistoryRevision(threadId, it) }
                 ?: HistoryCacheRevision(threadId, databaseEpoch).also { historyRevisions.add(it) }
 
-        internal suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? =
+        override suspend fun loadArtifactCatalog(threadId: String): ConfirmedArtifactCatalog? =
             withContext(dispatcher) {
                 readSnapshot(this@Lease) { dao ->
                     val catalog = dao.artifactCatalog(key, threadId)
@@ -445,7 +446,7 @@ internal constructor(
                 }
             }
 
-        internal suspend fun saveArtifactCatalog(
+        override suspend fun saveArtifactCatalog(
             threadId: String,
             snapshot: ConfirmedArtifactCatalog,
             appendedTo: ConfirmedArtifactCatalog?,
@@ -495,7 +496,7 @@ internal constructor(
             }
         }
 
-        internal suspend fun deleteArtifactCatalog(threadId: String? = null) =
+        override suspend fun deleteArtifactCatalog(threadId: String?) =
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->
                     if (threadId == null) dao.deleteArtifactCatalogs(key)
@@ -504,14 +505,14 @@ internal constructor(
                 }
             }
 
-        internal suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats? =
+        override suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats? =
             loadChatRelations(threadId)?.let {
                 ConfirmedRelatedChats(it.created, it.communicating).takeIf { related ->
                     related.oldestConfirmation != null
                 }
             }
 
-        internal suspend fun loadWorkflowResources(threadId: String): ConfirmedWorkflowResources? =
+        override suspend fun loadWorkflowResources(threadId: String): ConfirmedWorkflowResources? =
             loadChatRelations(threadId)?.workflows
 
         private suspend fun loadChatRelations(threadId: String): CachedChatRelations? =
@@ -531,12 +532,12 @@ internal constructor(
                     }
                 }
 
-        internal suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) =
+        override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) =
             updateChatRelations(threadId) {
                 it.copy(created = data?.created, communicating = data?.communicating)
             }
 
-        internal suspend fun saveWorkflowResources(
+        override suspend fun saveWorkflowResources(
             threadId: String,
             data: ConfirmedWorkflowResources,
         ) = updateChatRelations(threadId) { it.copy(workflows = data) }
@@ -560,7 +561,7 @@ internal constructor(
                 }
             }
 
-        internal suspend fun deleteRelatedResources(threadId: String?) =
+        override suspend fun deleteRelatedResources(threadId: String?) =
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->
                     dao.deleteRelatedResources(key, threadId)

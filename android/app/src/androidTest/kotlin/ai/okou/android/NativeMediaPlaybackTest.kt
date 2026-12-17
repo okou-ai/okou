@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import androidx.annotation.OptIn
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -158,8 +159,8 @@ class NativeMediaPlaybackTest {
 
             desc(app.getString(R.string.chat_search_workspace)).click()
             text(app.getString(R.string.chat_search_artifacts)).click()
-            desc(app.getString(R.string.artifact_type_filter)).click()
-            text(app.getString(R.string.artifact_filter_files)).click()
+            desc(app.getString(ArtifactsR.string.artifact_type_filter)).click()
+            text(app.getString(ArtifactsR.string.artifact_filter_files)).click()
             text(artifacts.video.title).click()
 
             val playLabel = app.getString(MediaR.string.artifact_play)

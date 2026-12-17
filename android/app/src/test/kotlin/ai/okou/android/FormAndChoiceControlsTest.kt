@@ -1031,7 +1031,7 @@ class FormAndChoiceControlsTest {
                         val fallback = androidx.compose.runtime.remember { FocusRequester() }
                         SettingsRow(
                             title = "Image generation",
-                            leading = { SettingsIcon(R.drawable.ic_image) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_image) },
                             modifier = Modifier.focusRequester(fallback),
                             onClick = {},
                         )

@@ -4,6 +4,7 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.OkouMeasuredSkeletonLine
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -168,7 +169,7 @@ private fun NewChatAction(enabled: Boolean, onClick: () -> Unit) {
     val icon: @Composable () -> Unit = {
         Icon(painterResource(R.drawable.ic_edit_square), null, Modifier.size(24.dp))
     }
-    val title = stringResource(R.string.composer_new)
+    val title = stringResource(UiR.string.composer_new)
     val label: @Composable () -> Unit = { Text(title) }
     val colors = MaterialTheme.colorScheme
     if (enabled) {

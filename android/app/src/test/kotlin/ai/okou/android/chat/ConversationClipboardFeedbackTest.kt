@@ -5,6 +5,7 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.ui.R as UiR
 import android.os.Build
 import android.os.TransactionTooLargeException
 import androidx.compose.ui.platform.ClipEntry
@@ -35,7 +36,7 @@ class ConversationClipboardFeedbackTest {
         assertEquals("text/plain", clip.description.getMimeType(0))
         assertEquals(source, clip.getItemAt(0).text.toString())
         if (Build.VERSION.SDK_INT == 32) {
-            assertEquals(CopyFeedbackNotice(R.string.conversation_code_copied), notice)
+            assertEquals(CopyFeedbackNotice(UiR.string.conversation_code_copied), notice)
         } else {
             assertNull(notice)
         }
@@ -44,7 +45,7 @@ class ConversationClipboardFeedbackTest {
     @Test
     fun binderAndPermissionRejectionsReportCopyFailure() = runTest {
         val clipboard = ConversationTestClipboard()
-        val failure = CopyFeedbackNotice(R.string.conversation_code_copy_failed, isError = true)
+        val failure = CopyFeedbackNotice(UiR.string.conversation_code_copy_failed, isError = true)
         clipboard.rejection = RuntimeException(TransactionTooLargeException())
         assertEquals(failure, clipboard.copyCode("Large clipboard write"))
         clipboard.rejection = SecurityException()
@@ -70,8 +71,9 @@ class ConversationClipboardFeedbackTest {
         val feedback = ConversationCopyFeedback()
         val failedReply =
             CopyFeedbackNotice(R.string.conversation_reply_copy_failed, isError = true)
-        val failedCode = CopyFeedbackNotice(R.string.conversation_code_copy_failed, isError = true)
-        val copiedCode = CopyFeedbackNotice(R.string.conversation_code_copied)
+        val failedCode =
+            CopyFeedbackNotice(UiR.string.conversation_code_copy_failed, isError = true)
+        val copiedCode = CopyFeedbackNotice(UiR.string.conversation_code_copied)
         feedback.showFor("first")
         feedback.report("first", CopyFeedbackNotice(R.string.conversation_reply_copied))
         feedback.report("first", failedReply)
@@ -102,8 +104,8 @@ class ConversationClipboardFeedbackTest {
     private suspend fun Clipboard.copyCode(text: String) =
         copyPlainTextWithFeedback(
             text,
-            R.string.conversation_code_copied,
-            R.string.conversation_code_copy_failed,
+            UiR.string.conversation_code_copied,
+            UiR.string.conversation_code_copy_failed,
         )
 }
 

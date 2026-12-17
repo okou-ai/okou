@@ -18,6 +18,7 @@ import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.shareLinkScopeLabel
 import ai.okou.android.updateFocusOutline
@@ -376,19 +377,19 @@ internal fun ConversationShareSheet(
                     add(R.string.conversation_share_unconfirmed)
                     if (visit.replyId != null) {
                         add(R.string.conversation_share_selection_changed)
-                        add(R.string.artifact_link_unavailable)
+                        add(ArtifactsR.string.artifact_link_unavailable)
                     }
                 }
             ConversationSharePanel.Link ->
                 listOf(
-                    R.string.artifact_link_copied,
-                    R.string.artifact_link_copy_failed,
-                    R.string.artifact_link_handoff_failed,
-                    R.string.artifact_link_unavailable,
+                    ArtifactsR.string.artifact_link_copied,
+                    ArtifactsR.string.artifact_link_copy_failed,
+                    ArtifactsR.string.artifact_link_handoff_failed,
+                    ArtifactsR.string.artifact_link_unavailable,
                 )
             ConversationSharePanel.Access ->
                 listOf(
-                    R.string.artifact_link_save_failed,
+                    ArtifactsR.string.artifact_link_save_failed,
                     R.string.conversation_share_access_changed,
                 )
         }
@@ -414,7 +415,7 @@ internal fun ConversationShareSheet(
                     ConversationSharePanel.Link ->
                         if (state.link != null) R.string.conversation_share_link_ready
                         else R.string.conversation_share_title
-                    ConversationSharePanel.Access -> R.string.artifact_manage_access
+                    ConversationSharePanel.Access -> ArtifactsR.string.artifact_manage_access
                 },
             ),
         onDismiss = close,
@@ -557,8 +558,8 @@ private fun ShareAudienceOptions(
                 ),
                 ShareLinkChoice(
                     ConversationShareVisibilityAudience.PUBLIC,
-                    R.string.artifact_link_public,
-                    stringResource(R.string.artifact_public_link_hint),
+                    ArtifactsR.string.artifact_link_public,
+                    stringResource(ArtifactsR.string.artifact_public_link_hint),
                 ),
             ),
         selected = audience,
@@ -596,15 +597,15 @@ private fun ConversationShareResult(
                         val notice =
                             clipboard.copyPlainTextWithFeedback(
                                 url,
-                                R.string.artifact_link_copied,
-                                R.string.artifact_link_copy_failed,
+                                ArtifactsR.string.artifact_link_copied,
+                                ArtifactsR.string.artifact_link_copy_failed,
                             )
                         ensureActive()
                         reportNotice(notice?.let { ShareLinkNotice(it.message, it.isError) })
                     }
                 },
             ) {
-                Text(stringResource(R.string.artifact_copy_link))
+                Text(stringResource(ArtifactsR.string.artifact_copy_link))
             }
             if (link.audience != ConversationShareVisibilityAudience.PRIVATE)
                 TextButton(
@@ -627,14 +628,14 @@ private fun ConversationShareResult(
                         reportNotice(
                             if (handoffFailed) {
                                 ShareLinkNotice(
-                                    R.string.artifact_link_handoff_failed,
+                                    ArtifactsR.string.artifact_link_handoff_failed,
                                     isError = true,
                                 )
                             } else null,
                         )
                     },
                 ) {
-                    Text(stringResource(R.string.artifact_share_link))
+                    Text(stringResource(ArtifactsR.string.artifact_share_link))
                 }
         }
         TextButton(
@@ -643,7 +644,7 @@ private fun ConversationShareResult(
                 manage()
             },
         ) {
-            Text(stringResource(R.string.artifact_manage_access))
+            Text(stringResource(ArtifactsR.string.artifact_manage_access))
         }
     }
 }
@@ -655,7 +656,7 @@ private fun ConversationShareLink.scopeLabel(workspaceName: String?): String {
             ConversationShareVisibilityAudience.PRIVATE -> R.string.conversation_share_private
             ConversationShareVisibilityAudience.ORGANIZATION ->
                 R.string.conversation_share_workspace
-            ConversationShareVisibilityAudience.PUBLIC -> R.string.artifact_link_public
+            ConversationShareVisibilityAudience.PUBLIC -> ArtifactsR.string.artifact_link_public
         }
     return shareLinkScopeLabel(
         label,
@@ -670,7 +671,7 @@ private fun ConversationShareProblem.label() =
         ConversationShareProblem.TooLarge -> R.string.conversation_share_too_large
         ConversationShareProblem.CreateFailed -> R.string.conversation_share_failed
         ConversationShareProblem.Unconfirmed -> R.string.conversation_share_unconfirmed
-        ConversationShareProblem.Unavailable -> R.string.artifact_link_unavailable
+        ConversationShareProblem.Unavailable -> ArtifactsR.string.artifact_link_unavailable
         ConversationShareProblem.AccessChanged -> R.string.conversation_share_access_changed
-        ConversationShareProblem.AccessFailed -> R.string.artifact_link_save_failed
+        ConversationShareProblem.AccessFailed -> ArtifactsR.string.artifact_link_save_failed
     }

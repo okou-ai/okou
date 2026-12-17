@@ -59,13 +59,7 @@
     <string name="conversation_link_unavailable">This conversation link is unavailable.</string>
     <string name="chat_model_save_failed">Couldn’t confirm the model change for this chat.</string>
     <string name="conversation_code_generic">Code</string>
-    <string name="conversation_code_copy">Copy code</string>
-    <string name="conversation_code_copied">Code copied</string>
-    <string name="conversation_code_copy_failed">Couldn’t copy code.</string>
     <string name="conversation_table">Table</string>
-    <string name="conversation_table_copy">Copy table</string>
-    <string name="conversation_table_copied">Table copied</string>
-    <string name="conversation_table_copy_failed">Couldn’t copy table.</string>
     <string name="conversation_mermaid_show_source">Show source</string>
     <string name="conversation_mermaid_hide_source">Hide source</string>
     <string name="conversation_mermaid_unavailable">Couldn’t render this diagram</string>

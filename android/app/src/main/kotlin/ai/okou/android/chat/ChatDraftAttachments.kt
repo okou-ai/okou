@@ -15,6 +15,7 @@ import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalDocumentSave
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
@@ -443,7 +444,11 @@ private fun ChatDraftAttachmentCard(
                         describe = false,
                     )
                 else if (!showFilename)
-                    Icon(painterResource(R.drawable.ic_image), null, tint = colors.onSurfaceVariant)
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_image),
+                        null,
+                        tint = colors.onSurfaceVariant,
+                    )
                 if (reference == null) {
                     Column(
                         Modifier.align(Alignment.BottomCenter)
@@ -631,7 +636,7 @@ internal fun attachmentSummary(type: String, size: Long?): String {
         stringResource(
             when {
                 type.isAttachmentVideo -> R.string.chat_attachment_type_video
-                type.isAttachmentAudio -> R.string.artifact_audio
+                type.isAttachmentAudio -> ArtifactsR.string.artifact_audio
                 type.isAttachmentImage -> R.string.chat_attachment_type_image
                 type.isAttachmentPdf -> R.string.chat_attachment_type_pdf
                 type.isAttachmentZip -> R.string.artifact_zip
@@ -651,8 +656,8 @@ internal fun attachmentSummary(type: String, size: Long?): String {
 internal fun attachmentIcon(type: String) =
     when {
         type.isAttachmentVideo -> MediaR.drawable.ic_videocam
-        type.isAttachmentAudio -> R.drawable.ic_audio_file
-        type.isAttachmentImage -> R.drawable.ic_image
+        type.isAttachmentAudio -> UiR.drawable.okou_ic_audio_file
+        type.isAttachmentImage -> UiR.drawable.okou_ic_image
         type.isAttachmentPdf -> UiR.drawable.okou_ic_description
         type.isAttachmentZip -> R.drawable.ic_folder_zip
         else -> R.drawable.ic_folder

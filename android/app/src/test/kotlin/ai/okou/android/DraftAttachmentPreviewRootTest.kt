@@ -266,7 +266,9 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
                 releaseResolve.countDown()
                 compose.waitForIdle()
                 compose.onNodeWithText(contents).assertIsDisplayed()
-                compose.onNodeWithText(app.getString(R.string.history_missing)).assertDoesNotExist()
+                compose
+                    .onNodeWithText(app.getString(UiR.string.history_missing))
+                    .assertDoesNotExist()
                 compose.runOnIdle { assertNotNull(composer.draftPreviewVisit) }
             } finally {
                 releaseResolve.countDown()

@@ -7,6 +7,7 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.modelAccountQuotaLabel
 import ai.okou.android.settings.quotas
 import ai.okou.android.settingsDetailsStacked
@@ -119,7 +120,7 @@ fun AssistantRecoveryPanel(
         when (initialClassification.kind) {
             FailureKind.Terms -> onOpenClaude?.let { R.string.recovery_open_claude to it }
             FailureKind.Billing -> onOpenCredits?.let { R.string.recovery_open_credits to it }
-            FailureKind.NewChat -> onNewChat?.let { R.string.composer_new to it }
+            FailureKind.NewChat -> onNewChat?.let { UiR.string.composer_new to it }
             else -> null
         }
     if (destination != null) {

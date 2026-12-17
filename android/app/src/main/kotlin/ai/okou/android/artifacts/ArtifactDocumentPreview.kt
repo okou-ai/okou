@@ -10,7 +10,6 @@ import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeActions
 import ai.okou.android.chat.ConversationCodeSource
-import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkActions
@@ -19,6 +18,8 @@ import ai.okou.android.chat.FullCodePage
 import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.chat.rememberFullCodePageState
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationResumed
@@ -36,120 +37,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.concurrent.atomic.AtomicLong
 import okio.ByteString
 
-private val nextDocumentOverlayNumber = AtomicLong(1L)
+internal fun ArtifactService.parseArtifact(link: ConversationLink.Web): MessageArtifact? =
+    if (link.hasParentTraversal) null else parseArtifact(link.url.toString())
 
-internal data class ArtifactDocumentActions(
+internal fun ArtifactCatalogModel.parseArtifact(link: ConversationLink.Web): MessageArtifact? =
+    service.parseArtifact(link)
+
+internal fun ArtifactCatalogModel.parseArtifactLink(link: ConversationLink.Web): String? =
+    service.parseArtifact(link)?.previewLink
+
+internal data class ChatArtifactDocumentActions(
     val media: ChatArtifactActions,
     val links: ConversationLinkActions,
     val code: ConversationCodeActions,
-) {
-    val restoring: Boolean
+) : ArtifactDocumentActions {
+    override val restoring: Boolean
         get() = media.restoreKey != null || code.returning != null
 }
-
-internal sealed interface ArtifactDocumentOverlay {
-    val overlayId: Long
-    val openerArtifactId: String
-    val openerRevision: ByteString
-    val initiallyExpanded: Boolean
-    val openingFocus: String?
-        get() = null
-
-    data class Visit(
-        override val openerArtifactId: String,
-        override val openerRevision: ByteString,
-        override val openingFocus: String,
-        val visit: ArtifactPreviewVisit,
-        override val initiallyExpanded: Boolean,
-        override val overlayId: Long = nextDocumentOverlayNumber.getAndIncrement(),
-    ) : ArtifactDocumentOverlay
-
-    data class Diagram(
-        override val openerArtifactId: String,
-        override val openerRevision: ByteString,
-        override val openingFocus: String,
-        val diagram: MermaidDiagramVisit,
-        val description: String,
-        override val initiallyExpanded: Boolean,
-        override val overlayId: Long = nextDocumentOverlayNumber.getAndIncrement(),
-    ) : ArtifactDocumentOverlay
-
-    data class FullCode(
-        override val openerArtifactId: String,
-        override val openerRevision: ByteString,
-        val target: ConversationCodeTarget,
-        val previewOffsetPx: Int,
-        override val initiallyExpanded: Boolean,
-        override val overlayId: Long = nextDocumentOverlayNumber.getAndIncrement(),
-    ) : ArtifactDocumentOverlay
-}
-
-internal data class ArtifactDocumentReturn(
-    val artifactId: String,
-    val revision: ByteString? = null,
-    val openingFocus: String? = null,
-    val codeVisit: ConversationCodeVisit? = null,
-)
-
-internal data class ArtifactDocumentChatOrigin(
-    val artifactId: String,
-    val revision: ByteString? = null,
-    val openingFocus: String? = null,
-)
 
 internal data class ArtifactChatSourceRequest(
     val chat: ConversationLink.Chat,
     val origin: ArtifactDocumentChatOrigin,
 )
-
-internal data class ArtifactChatReturn(
-    val artifactId: String,
-    val revision: ByteString? = null,
-    val openingFocus: String? = null,
-    val chatUnavailable: Boolean = false,
-) {
-    fun isStale(
-        markdownRevision: ByteString?,
-        hasContent: Boolean,
-        unavailable: Boolean,
-    ): Boolean = unavailable || (revision != null && hasContent && revision != markdownRevision)
-
-    fun hasPendingFocus(
-        id: String,
-        markdownRevision: ByteString?,
-        hasContent: Boolean,
-        unavailable: Boolean,
-    ): Boolean =
-        artifactId == id &&
-            openingFocus != null &&
-            !isStale(markdownRevision, hasContent, unavailable)
-}
-
-internal interface ArtifactChatReturnChannel {
-    val pending: ArtifactChatReturn?
-
-    fun consumeFocus(returning: ArtifactChatReturn?)
-
-    fun consumeUnavailable(artifactId: String)
-
-    fun clearSourceChat(artifactId: String)
-
-    fun clearOnOverlayOpen()
-
-    fun onArtifactSelected(artifactId: String?)
-
-    fun reconcile(
-        artifactId: String,
-        markdownRevision: ByteString?,
-        hasContent: Boolean,
-        unavailable: Boolean,
-    )
-}
-
-internal fun artifactDocumentImageScope(id: String): String = "document:$id"
 
 private data object RootDocumentPage
 
@@ -302,14 +213,17 @@ internal fun ArtifactDocumentHost(
                 DocumentCodePage(source, wide, entry.initiallyExpanded, close)
             }
             is ArtifactDocumentOverlay.Diagram -> {
-                ChatDiagramViewer(
-                    entry.diagram,
-                    entry.description,
-                    wide,
-                    close,
-                    current = { model.previewStore.documentOverlay === entry },
-                    initiallyExpanded = entry.initiallyExpanded,
-                )
+                val diagram = entry.diagram as? MermaidDiagramVisit
+                if (diagram != null) {
+                    ChatDiagramViewer(
+                        diagram,
+                        entry.description,
+                        wide,
+                        close,
+                        current = { model.previewStore.documentOverlay === entry },
+                        initiallyExpanded = entry.initiallyExpanded,
+                    )
+                }
             }
             is ArtifactDocumentOverlay.Visit -> {
                 val pageState = rememberArtifactPageState()
@@ -382,9 +296,17 @@ internal fun rememberDocumentActions(
                     allowDocumentOverlay &&
                     it.artifactId == id &&
                     it.revision == revision &&
-                    it.codeVisit != null
+                    it.codeReturn != null
             }
-            ?.codeVisit
+            ?.codeReturn
+            ?.let {
+                ConversationCodeVisit(
+                    it.artifactId,
+                    it.target,
+                    anchor = null,
+                    previewOffsetPx = it.previewOffsetPx,
+                )
+            }
     fun failure(message: Int) {
         export.onLinkCopyFeedback(CopyFeedbackNotice(message, isError = true))
     }
@@ -399,14 +321,14 @@ internal fun rememberDocumentActions(
             chatReturn?.clearOnOverlayOpen()
             export.leavePreview()
         } else {
-            failure(R.string.artifact_link_unavailable)
+            failure(ArtifactsR.string.artifact_link_unavailable)
         }
     }
     fun openArtifact(item: MessageArtifact, focus: String) {
         if (!latestInteractive) return
         val destination = item.previewLink
         if (destination == id) {
-            failure(R.string.artifact_link_unavailable)
+            failure(ArtifactsR.string.artifact_link_unavailable)
             return
         }
         val entry = ArtifactItem(destination, item.defaultTitle, item.kind, null).previewEntry()
@@ -429,20 +351,20 @@ internal fun rememberDocumentActions(
             chatReturn?.clearOnOverlayOpen()
             export.leavePreview()
         } else {
-            failure(R.string.artifact_link_unavailable)
+            failure(ArtifactsR.string.artifact_link_unavailable)
         }
     }
     fun artifact(link: String, focus: String) {
         if (!latestInteractive) return
         val item = model.parseArtifact(link)
         if (item == null) {
-            failure(R.string.artifact_link_unavailable)
+            failure(ArtifactsR.string.artifact_link_unavailable)
             return
         }
         openArtifact(item, focus)
     }
     val sourceAction = onSource.takeIf { allowDocumentOverlay }
-    return ArtifactDocumentActions(
+    return ChatArtifactDocumentActions(
         ChatArtifactActions(
             open = ::artifact,
             openPreview = (::open).takeIf { allowDocumentOverlay },
@@ -506,7 +428,8 @@ internal fun rememberDocumentActions(
                         } else failure(R.string.conversation_link_unavailable)
                     }
                     is ConversationLink.Mail ->
-                        if (!openMailLink(context, link.uri)) failure(R.string.mail_app_unavailable)
+                        if (!openMailLink(context, link.uri))
+                            failure(UiR.string.mail_app_unavailable)
                     is ConversationLink.Workflow -> failure(R.string.conversation_link_unavailable)
                 }
             },
@@ -532,7 +455,11 @@ internal fun rememberDocumentActions(
                     }
                 } else null,
             returning = returningCode,
-            restored = { visit -> model.previewStore.finishDocumentCodeReturn(visit) },
+            restored = { visit ->
+                model.previewStore.finishDocumentCodeReturn(
+                    ArtifactDocumentCodeReturn(visit.threadId, visit.target, visit.previewOffsetPx),
+                )
+            },
             feedback = export.onLinkCopyFeedback,
             mermaid = mermaid,
         ),

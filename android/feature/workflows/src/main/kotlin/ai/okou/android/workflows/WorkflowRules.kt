@@ -289,9 +289,6 @@ data class InstructionsFields(
 private fun changedText(before: String, after: String): CanonicalOptional<String?> =
     if (after == before) CanonicalOptional.Absent else CanonicalOptional.Present(after)
 
-fun workflowDisplayTitle(name: String, displayName: String?): String =
-    displayName?.takeIf(String::isNotBlank) ?: name
-
 internal fun WorkflowDetail.editableInstructions() =
     WorkflowEdit.Instructions(
         original =

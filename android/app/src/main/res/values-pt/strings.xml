@@ -34,8 +34,6 @@
     <string name="auth_create_workspace">Criar espaço de trabalho</string>
     <string name="auth_create_workspace_pending">Criando espaço de trabalho</string>
     <string name="auth_create_workspace_failed">Não foi possível criar um espaço de trabalho.</string>
-    <string name="mail_app_unavailable">Não foi possível abrir um aplicativo de e-mail</string>
-    <string name="composer_new">Nova conversa</string>
     <string name="composer_new_project">Nova conversa neste Projeto</string>
     <string name="composer_message">Mensagem</string>
     <string name="composer_empty_prompt">Como posso ajudar?</string>
@@ -178,8 +176,6 @@
     <string name="browser_input_files_failed">Não foi possível usar estes ficheiros. Verifique os limites ou selecione-os novamente.</string>
     <string name="browser_input_fields_changed">Alguns campos do site mudaram. Reveja os dados antes de os aplicar.</string>
     <string name="browser_input_field_invalid">Introduza um valor que cumpra os requisitos do site.</string>
-    <string name="browser_input_show_password">Mostrar palavra-passe</string>
-    <string name="browser_input_hide_password">Ocultar palavra-passe</string>
     <string name="browser_input_choose_option">Escolher uma opção</string>
     <string name="browser_input_no_options">Não há opções disponíveis</string>
     <string name="browser_input_no_selection">Sem seleção</string>

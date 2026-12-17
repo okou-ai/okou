@@ -34,8 +34,6 @@
     <string name="auth_create_workspace">Arbeitsbereich erstellen</string>
     <string name="auth_create_workspace_pending">Arbeitsbereich wird erstellt</string>
     <string name="auth_create_workspace_failed">Arbeitsbereich konnte nicht erstellt werden.</string>
-    <string name="mail_app_unavailable">E-Mail-App konnte nicht geöffnet werden</string>
-    <string name="composer_new">Neuer Chat</string>
     <string name="composer_new_project">Neuer Chat in diesem Projekt</string>
     <string name="composer_message">Nachricht</string>
     <string name="composer_empty_prompt">Wobei kann ich helfen?</string>
@@ -177,8 +175,6 @@
     <string name="browser_input_files_failed">Diese Dateien konnten nicht verwendet werden. Prüfe die Dateigrenzen oder wähle die Dateien erneut aus.</string>
     <string name="browser_input_fields_changed">Einige Felder auf der Website haben sich geändert. Überprüfe deine Eingaben vor dem Übernehmen.</string>
     <string name="browser_input_field_invalid">Gib einen Wert ein, der die Anforderungen der Website erfüllt.</string>
-    <string name="browser_input_show_password">Passwort anzeigen</string>
-    <string name="browser_input_hide_password">Passwort ausblenden</string>
     <string name="browser_input_choose_option">Option auswählen</string>
     <string name="browser_input_no_options">Keine Optionen verfügbar</string>
     <string name="browser_input_no_selection">Keine Auswahl</string>
