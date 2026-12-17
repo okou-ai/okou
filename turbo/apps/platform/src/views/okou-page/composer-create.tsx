@@ -185,13 +185,14 @@ export function ComposerTaskControls({
   const selectedTask = useGet(signals.taskChips.task$);
   const homeTask = useGet(signals.taskChips.home.task$);
   const localProject = useGet(signals.localProject$);
+  const activeProject = useGet(signals.activeProject$);
   const task = homeTask ?? selectedTask;
   if (task === null) {
     return null;
   }
-  const rowHasChip =
-    !projectPicker &&
-    (Boolean(signals.project?.projectId) || Boolean(localProject?.path));
+  const rowHasChip = projectPicker
+    ? Boolean(signals.project || activeProject)
+    : Boolean(signals.project?.projectId) || Boolean(localProject?.path);
   const parameters =
     task === "presentation"
       ? 2

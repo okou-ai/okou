@@ -120,9 +120,13 @@ test("chat-composer-model-panel-010 selecting Ultrafast shows its Codex allowanc
     findFastControl("radio", "Ultrafast", panel),
   ).resolves.toBeChecked();
   await closeModelPanel();
-  click(await findFastControl("button", "This chat only"));
-  await screen.findByText("Ultrafast can’t be set as default.");
-  expect(screen.queryByText("Set as default")).toBeNull();
+  const notice = await screen.findByRole("group", {
+    name: "Model for this chat",
+  });
+  expect(
+    within(notice).getByText("GPT 6.1 Sol · Ultrafast"),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Use this for future chats")).toBeNull();
 });
 
 test("chat-composer-model-panel-003 the model panel groups linked models and lists unlinked plan actions", async () => {

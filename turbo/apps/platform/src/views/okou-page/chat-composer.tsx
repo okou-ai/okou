@@ -370,13 +370,11 @@ function ComposerStripRow({
 }
 
 function PendingItemsStrip({
-  modelNotice,
   signals,
   picker,
 }: {
   signals: ComposerSignals;
   picker: boolean;
-  modelNotice: ReactNode;
 }) {
   const { t } = useTranslation();
   const pendingEvents =
@@ -384,12 +382,7 @@ function PendingItemsStrip({
     ([] satisfies readonly ComposerPendingEvent[]);
   const removeAutomationEvent = useSet(signals.queue.removeAutomationEvent$);
   const pageSignal = useGet(pageSignal$);
-  const active = useGet(signals.activeProject$);
-  const { home } = signals.taskChips;
-  const trayOpen =
-    useGet(signals.project ? home.task$ : home.menuTask$) !== null;
-  const hasProjectRow = picker && (signals.project || active);
-  if (pendingEvents.length === 0 && !hasProjectRow) {
+  if (pendingEvents.length === 0) {
     return null;
   }
   const eventLabel = t(
@@ -439,39 +432,25 @@ function PendingItemsStrip({
       </div>
     );
   }
-  const queued = pendingEvents.length > 0;
   return (
-    <Collapsible.Root
-      key={queued ? "queued" : "empty"}
-      className={cn(
-        "relative -mb-6 min-w-0 rounded-2xl bg-gray-50 pb-6 dark:bg-gray-100",
-        !trayOpen && "mx-3",
-      )}
-    >
-      {queued && (
-        <Collapsible.Panel className="border-b border-divider pb-1">
-          {list}
-        </Collapsible.Panel>
-      )}
+    <Collapsible.Root className="relative mx-3 -mb-6 min-w-0 rounded-2xl bg-gray-50 pb-6 dark:bg-gray-100">
+      <Collapsible.Panel className="border-b border-divider pb-1">
+        {list}
+      </Collapsible.Panel>
       <div className="flex min-w-0 items-center gap-1 px-2 py-1">
-        <ComposerProjectRow project={active} signals={signals} />
-        {queued ? (
-          <Collapsible.Trigger
-            render={<Button variant="quiet" size="sm" />}
-            aria-label={label}
-            className="group ml-auto shrink-0 gap-1 text-muted-foreground"
-          >
-            <ListClock aria-hidden />
-            <span className="hidden composer-wide:inline">{label}</span>
-            <span className="composer-wide:hidden">{pendingEvents.length}</span>
-            <ChevronDown
-              aria-hidden
-              className="size-3 group-data-[panel-open]:rotate-180"
-            />
-          </Collapsible.Trigger>
-        ) : (
-          modelNotice
-        )}
+        <Collapsible.Trigger
+          render={<Button variant="quiet" size="sm" />}
+          aria-label={label}
+          className="group ml-auto shrink-0 gap-1 text-muted-foreground"
+        >
+          <ListClock aria-hidden />
+          <span className="hidden composer-wide:inline">{label}</span>
+          <span className="composer-wide:hidden">{pendingEvents.length}</span>
+          <ChevronDown
+            aria-hidden
+            className="size-3 group-data-[panel-open]:rotate-180"
+          />
+        </Collapsible.Trigger>
       </div>
     </Collapsible.Root>
   );
@@ -4050,6 +4029,7 @@ function ComposerIdleControls({
   connectorActions: ComposerConnectorActions;
 }) {
   const picker = useLastResolved(computersEnabled$) === true;
+  const active = useGet(signals.activeProject$);
   const imageMode = useGet(signals.create.mode$) === "image";
   return (
     <>
@@ -4059,7 +4039,11 @@ function ComposerIdleControls({
         <ComposerAddMenuSlot signals={signals} />
         <ComposerTemplatePreviewSlot signals={signals} />
         <ComposerConnectorsSlot signals={signals} actions={connectorActions} />
-        {!picker && <ComposerProjectControl signals={signals} />}
+        {picker ? (
+          <ComposerProjectRow project={active} signals={signals} />
+        ) : (
+          <ComposerProjectControl signals={signals} />
+        )}
         <ComposerTaskControls projectPicker={picker} signals={signals}>
           <ComposerTools signals={signals} />
         </ComposerTaskControls>
@@ -4274,10 +4258,9 @@ export function ChatComposer({
   const picker = useLastResolved(computersEnabled$) === true;
   const setLifecycleRef = useSet(signals.setLifecycleRef$);
   const paidNotice = useComposerPaidToolNotice(signals);
-  const inline = picker && showPendingItems && !!signals.project;
   const modelNotice =
     !paidNotice && signals.model.temporaryModelNoticeEnabled ? (
-      <ComposerTemporaryModelNotice signals={signals} inline={inline} />
+      <ComposerTemporaryModelNotice signals={signals} inline={false} />
     ) : null;
   return (
     <>
@@ -4290,14 +4273,10 @@ export function ChatComposer({
         className="@container/composer relative flex w-full min-w-0 flex-col"
       >
         {paidNotice}
-        {!inline && modelNotice}
+        {modelNotice}
         {picker && discovery}
         {showPendingItems && (
-          <PendingItemsStrip
-            signals={signals}
-            picker={picker}
-            modelNotice={inline ? modelNotice : null}
-          />
+          <PendingItemsStrip signals={signals} picker={picker} />
         )}
         {!picker && discovery}
         <ComposerCard signals={signals} layout={layout} />
