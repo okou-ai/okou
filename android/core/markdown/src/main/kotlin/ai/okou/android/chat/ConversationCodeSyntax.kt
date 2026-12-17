@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import java.util.Locale
 
 private enum class CodeGrammar(words: String = "", val comment: String? = null) {
     Json("true false null"),
@@ -138,7 +139,7 @@ private enum class CodeGrammar(words: String = "", val comment: String? = null) 
 }
 
 private fun codeLanguage(info: String) =
-    when (info.lowercase()) {
+    when (info.lowercase(Locale.ROOT)) {
         "js",
         "mjs",
         "cjs",
@@ -375,7 +376,8 @@ private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedS
                         val separator =
                             if (grammar.keyed || inTag) text.afterSpaces(index) else null
                         val keywordWord =
-                            if (grammar.caseInsensitiveKeywords) word.lowercase() else word
+                            if (grammar.caseInsensitiveKeywords) word.lowercase(Locale.ROOT)
+                            else word
                         when {
                             keywordWord in keywords || (grammar == CodeGrammar.C && char == '#') ->
                                 keyword

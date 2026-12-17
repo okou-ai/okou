@@ -600,6 +600,27 @@ class ArtifactStructuredTextPreviewTest {
                 textLayoutOf(updated).layoutInput.text.spanStyles.map { it.item.color }.distinct()
             currentColors.size >= 3 && currentColors != lightColors
         }
+
+        // Switching language while keeping identical display text re-highlights for the new
+        // grammar.
+        val sameTextYaml =
+            parseStructured(ArtifactDocumentFormat.Code("yaml"), "enabled: true")
+                as ArtifactStructuredText.Code
+        val sameTextPython =
+            parseStructured(ArtifactDocumentFormat.Code("py"), "enabled: true")
+                as ArtifactStructuredText.Code
+        compose.runOnIdle { activeStructured.value = sameTextYaml }
+        val sameNode = compose.onNodeWithText("enabled: true").assertIsDisplayed()
+        compose.waitUntil(5_000) {
+            val annotated = textLayoutOf(sameNode).layoutInput.text
+            annotated.spanStyles.map { annotated.text.substring(it.start, it.end) } ==
+                listOf("enabled", "true")
+        }
+        compose.runOnIdle { activeStructured.value = sameTextPython }
+        compose.onNodeWithText("Python").assertIsDisplayed()
+        compose.waitUntil(5_000) {
+            textLayoutOf(sameNode).layoutInput.text.spanStyles.isEmpty()
+        }
     }
 
     @Test

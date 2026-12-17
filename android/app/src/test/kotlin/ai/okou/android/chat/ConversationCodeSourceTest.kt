@@ -5,6 +5,7 @@ import ai.okou.android.resolvePalette
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import java.util.Locale
 import kotlinx.coroutines.test.runTest
 import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
@@ -283,5 +284,31 @@ class ConversationCodeSourceTest {
         assertEquals("Ruby", codeLanguageName("rb"))
         assertEquals("Zsh", codeLanguageName("zsh"))
         assertEquals("Gradle", codeLanguageName("gradle"))
+
+        // Language lookup and case-insensitive keywords must stay locale-independent (e.g. tr-TR).
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertEquals("INI", codeLanguageName("INI"))
+            val trDocker =
+                codeHighlight(
+                    "WORKDIR /app\nENTRYPOINT [\"/bin/app\"]",
+                    "DOCKERFILE",
+                    colors,
+                    colors.surface,
+                )
+            assertEquals(
+                listOf("WORKDIR", "ENTRYPOINT", "\"/bin/app\""),
+                trDocker.spanStyles.map { trDocker.text.substring(it.start, it.end) },
+            )
+            val trSql =
+                codeHighlight("SELECT DISTINCT id FROM t LIMIT 5", "SQL", colors, colors.surface)
+            assertEquals(
+                listOf("SELECT", "DISTINCT", "FROM", "LIMIT", "5"),
+                trSql.spanStyles.map { trSql.text.substring(it.start, it.end) },
+            )
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
     }
 }

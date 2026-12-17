@@ -14,6 +14,7 @@ import ai.okou.android.testImageContext
 import android.net.Uri
 import androidx.lifecycle.ViewModelStore
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -177,7 +178,7 @@ class ArtifactPdfDetectionTest {
             assertEquals(mime, artifactFileType("application/octet-stream", extension))
             assertEquals(mime, artifactFileType("", extension))
             assertTrue(isPreviewableDocument("application/octet-stream", "sample.$extension"))
-            assertTrue(isPreviewableDocument("", "SAMPLE.${extension.uppercase()}"))
+            assertTrue(isPreviewableDocument("", "SAMPLE.${extension.uppercase(Locale.ROOT)}"))
         }
 
         assertEquals(

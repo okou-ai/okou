@@ -292,8 +292,8 @@ served as `text/plain`.
   label and `Copy code` (copying original source with standard clipboard
   feedback), LTR monospace text without wrapping, off-main `>= 4.5:1` contrast
   syntax highlighting across all eight palettes in light and dark themes (keyed
-  on language and display text to prevent stale flashes on in-place updates),
-  text selection, and per-gesture horizontal boundary handoff inside
+  on language, theme colors, surface background, and display text to prevent
+  stale flashes on in-place or theme updates), text selection, and per-gesture horizontal boundary handoff inside
   `HorizontalPager`. Fall back to raw selectable text when blank or over budget.
 
 ### ZIP archives
