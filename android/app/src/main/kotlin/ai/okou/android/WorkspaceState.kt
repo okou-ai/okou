@@ -387,8 +387,8 @@ internal class WorkspaceState(
     val manageConnectorsSearch: ChatSearchHost,
     val chrome: WorkspaceChromeState,
     val platform: WorkspacePlatform,
-    models: WorkspaceModels,
-    codeReading: ConversationCodeReading,
+    initialModels: WorkspaceModels,
+    initialCodeReading: ConversationCodeReading,
 ) {
     var navigation by navigationState
     var workflowOrigin by workflowOriginState
@@ -412,10 +412,10 @@ internal class WorkspaceState(
     var workflowDraftError by mutableStateOf<WorkflowDraftError?>(null)
     var pendingHubDiscard by mutableStateOf<(() -> Unit)?>(null)
 
-    var models by mutableStateOf(models)
+    var models by mutableStateOf(initialModels)
     var attachmentPicker by mutableStateOf<ChatAttachmentPicker?>(null)
     var updateToolbarAction by mutableStateOf<UpdateToolbarAction?>(null)
-    var codeReading by mutableStateOf(codeReading)
+    var codeReading by mutableStateOf(initialCodeReading)
     var listWidth by mutableStateOf<Int?>(null)
     var windowWidthDp by mutableIntStateOf(0)
     var windowHeightDp by mutableIntStateOf(0)
@@ -864,8 +864,8 @@ internal fun rememberWorkspaceState(
             manageConnectorsSearch = manageConnectorsSearch,
             chrome = chrome,
             platform = platform,
-            models = models,
-            codeReading = codeReading,
+            initialModels = models,
+            initialCodeReading = codeReading,
         )
     }
 
