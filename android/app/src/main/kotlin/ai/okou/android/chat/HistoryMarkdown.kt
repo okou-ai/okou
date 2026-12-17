@@ -64,7 +64,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
@@ -989,8 +988,11 @@ internal fun MessageArtifactCard(
     val gallery = actions.openInlineImage
     val focusKey =
         if (gallery != null && imageKey != null) imageKey else artifact.turnFocusKey(turnKey)
+    val interactive = LocalDestinationInteractive.current
+    val latestInteractive by rememberUpdatedState(interactive)
     val resumed = rememberDestinationResumed()
-    val restoreFocus = actions.restored.takeIf { resumed && actions.restoreKey == focusKey }
+    val restoreFocus =
+        actions.restored.takeIf { interactive && resumed && actions.restoreKey == focusKey }
     val kind = artifact.kind
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
@@ -998,11 +1000,11 @@ internal fun MessageArtifactCard(
         if (restoreFocus == null) Modifier
         else
             Modifier.focusRequester(focus).onGloballyPositioned {
-                if (focus.requestFocus()) restoreFocus()
+                if (latestInteractive && focus.requestFocus()) restoreFocus()
             }
     ConversationResourceCard(
         Modifier.conversationFrame(),
-        contentModifier = Modifier.focusProperties { canFocus = true }.then(restore),
+        contentModifier = restore,
         onClick = { (gallery ?: actions.open)(link, focusKey) },
     ) { cardContent ->
         ConversationResourceCardHeader(

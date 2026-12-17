@@ -31,6 +31,7 @@ import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -942,25 +943,27 @@ internal fun MailReviewPanel(
                                     )
                                 },
                             )
-                            .heightIn(min = 48.dp)
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                            .heightIn(min = 56.dp)
                             .testTag("mail-review-select-all"),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        TriStateCheckbox(
-                            state = selectAllState,
-                            onClick = null,
-                            enabled = selectAllEnabled,
-                        )
+                        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            TriStateCheckbox(
+                                state = selectAllState,
+                                onClick = null,
+                                enabled = selectAllEnabled,
+                            )
+                        }
                         FlowRow(
-                            Modifier.weight(1f),
+                            Modifier.weight(1f)
+                                .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(2.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 stringResource(R.string.mail_review_select_all_ready),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodyLarge,
                                 color =
                                     if (selectAllEnabled) colors.onSurface
                                     else colors.onSurface.copy(alpha = 0.38f),
@@ -973,7 +976,9 @@ internal fun MailReviewPanel(
                                         effectiveSelectedIds.size,
                                     ),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.onSurfaceVariant,
+                                    color =
+                                        if (selectAllEnabled) colors.onSurfaceVariant
+                                        else colors.onSurface.copy(alpha = 0.38f),
                                 )
                             }
                         }

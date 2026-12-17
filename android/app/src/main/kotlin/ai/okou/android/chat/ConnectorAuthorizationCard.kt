@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.R
-import ai.okou.android.SettingsSheet
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.Authorization
 import ai.okou.android.chat.ConnectorConversationAction.Authorize
@@ -219,46 +218,39 @@ internal fun ConnectorAccountAuthorizationHost(
     val state by authorization.uiState.collectAsStateWithLifecycle()
     val dismissible = state.action?.canDismissConversationPanel != false
     val verifyingReceipt = state.action?.reconciling == true
+    val activeAuthorization = verifyingReceipt || state.action?.authorization != null
     val account = connectionId?.let { id -> state.accountsFor(slug).find { it.id == id } }
     val feedback = remember(slug, connectionId) { SnackbarHostState() }
-    if (
-        !verifyingReceipt && (state.detail.data == null || connectionId != null && account == null)
-    ) {
-        SettingsSheet(
-            title =
-                stringResource(
-                    if (connectionId == null) ConnectorsR.string.connector_connect
-                    else ConnectorsR.string.connector_reauthorize,
-                ),
-            onDismiss = close,
-            fullScreenInShortWindow = true,
-            dismissible = dismissible,
-        ) {
-            val failed =
-                state.detail.failure != null ||
-                    state.accounts.failure != null ||
-                    connectionId != null && state.accounts.data != null
-            if (failed) {
-                ConversationActionNote(
-                    stringResource(R.string.conversation_action_check_failed),
-                    announced = true,
-                )
-            } else {
-                ConversationActionSkeleton(slug to connectionId, "connector-authorization-skeleton")
-            }
-        }
-    } else {
-        ConnectorAuthorizationSheet(
-            authorization,
-            state.detail.data?.entry?.name ?: slug,
-            state.detail,
-            account,
-            addingAccount = state.accountsFor(slug).isNotEmpty(),
-            canModify = state.canChangeAccounts,
-            action = state.action,
-            cancel = close,
-            readFeedback = feedback,
-            allowDismiss = dismissible,
-        )
-    }
+    val accountsFailed =
+        !activeAuthorization && state.accounts.data == null && state.accounts.failure != null
+    val waitingForAccount =
+        !activeAuthorization &&
+            connectionId != null &&
+            account == null &&
+            !accountsFailed &&
+            state.accounts.data == null
+    val accountUnavailable =
+        !activeAuthorization &&
+            connectionId != null &&
+            account == null &&
+            !accountsFailed &&
+            state.accounts.data != null
+    ConnectorAuthorizationSheet(
+        model = authorization,
+        service = state.detail.data?.entry?.name,
+        detail = state.detail,
+        account = account,
+        addingAccount = state.accountsFor(slug).isNotEmpty(),
+        canModify = state.canChangeAccounts,
+        action = state.action,
+        cancel = close,
+        readFeedback = feedback,
+        allowDismiss = dismissible,
+        reauthorizing = connectionId != null,
+        waitingForAccount = waitingForAccount,
+        accountUnavailable = accountUnavailable,
+        accountsFailed = accountsFailed,
+        loadingStartedAt = state.detail.startedAt ?: state.accounts.startedAt,
+        contentKey = slug to connectionId,
+    )
 }

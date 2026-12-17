@@ -1,21 +1,16 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormFieldSupport
-import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
-import ai.okou.android.keyboardReadingScroll
+import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.updateFocusOutline
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ListItem
@@ -24,13 +19,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -151,13 +141,7 @@ internal fun ConversationFormSelect(
     )
 }
 
-@Composable
-private fun conversationFormStatusHeight() =
-    with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() * 2 } + 8.dp
-
-@Composable
-internal fun conversationFormFooterAllowance() =
-    conversationFormStatusHeight() + OkouFormLayout.ActionGap
+@Composable internal fun conversationFormFooterAllowance() = okouFormFooterAllowance()
 
 @Composable
 internal fun ConversationFormFooter(
@@ -165,31 +149,5 @@ internal fun ConversationFormFooter(
     status: @Composable () -> Unit,
     actions: (@Composable () -> Unit)? = null,
 ) {
-    val statusHeight = conversationFormStatusHeight()
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val pinned = constraints.hasBoundedHeight
-        Column(verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap)) {
-            Box(
-                if (pinned) Modifier.fillMaxWidth().heightIn(max = statusHeight)
-                else Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.BottomStart,
-            ) {
-                if (pinned && actions != null) {
-                    for (label in statusLabels) {
-                        Text(
-                            stringResource(label),
-                            Modifier.padding(top = 8.dp).clearAndSetSemantics {}.alpha(0f),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-                Column(
-                    if (pinned) Modifier.keyboardReadingScroll(rememberScrollState()) else Modifier,
-                ) {
-                    status()
-                }
-            }
-            actions?.invoke()
-        }
-    }
+    OkouFormFooter(statusLabels = statusLabels, status = status, actions = actions)
 }
