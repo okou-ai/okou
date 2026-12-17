@@ -94,9 +94,6 @@ describe("okou mail", () => {
     expect(help).toContain("okou mail link --help");
     expect(help).toContain("reuse its review link");
     const link = commandHelp(mailCommand, "link");
-    expect(link).toContain("okou mcp list-tools builtin:gmail");
-    expect(link).toContain("okou mcp call builtin:gmail <tool>");
-    expect(link).toContain("--server <id>");
     expect(link).toContain("users/me/settings/sendAs");
     expect(link).toContain("the SENT label on the message");
     expect(link).toContain('IdType="ImmutableId"');

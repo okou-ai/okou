@@ -3909,9 +3909,6 @@ describe("Email integration runs", () => {
         login.connectionId,
       );
       expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
-        "okou mcp list-tools builtin:gmail",
-      );
-      expect(execution.platformEnvironment.OKOU_RUN_CONTEXT).toContain(
         "GMAIL_TOKEN",
       );
     },
