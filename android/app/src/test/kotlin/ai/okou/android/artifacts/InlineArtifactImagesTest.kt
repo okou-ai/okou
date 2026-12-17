@@ -4,6 +4,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.TestOkouApplication
+import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.jsonResponse
 import android.util.Base64
@@ -64,6 +65,7 @@ class InlineArtifactImagesTest {
     }
 
     private fun withCatalogFixture(
+        onSessionFailure: (Exception) -> Unit = { throw it },
         block: suspend TestScope.(ChatListApiFixture, () -> ArtifactCatalogModel) -> Unit,
     ) =
         runTest(timeout = 15.seconds) {
@@ -72,10 +74,11 @@ class InlineArtifactImagesTest {
             try {
                 ChatListApiFixture().use { api ->
                     block(api) {
-                        ArtifactCatalogModel(api.service.artifacts) { throw it }
-                            .also {
-                                owners.put("catalog", it)
-                            }
+                        ArtifactCatalogModel(
+                                api.service.artifacts,
+                                sessionFailure = onSessionFailure,
+                            )
+                            .also { owners.put("catalog", it) }
                     }
                 }
             } finally {
@@ -673,4 +676,61 @@ class InlineArtifactImagesTest {
             assertFalse(checkNotNull(revisited).newlyLoaded)
             assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         }
+
+    @Test
+    fun inlineImageSessionFailuresRevokeCachedAccessAndReportWorkspaceFailures() {
+        val failures = mutableListOf<Exception>()
+        withCatalogFixture(onSessionFailure = failures::add) { api, createCatalog ->
+            val fixture = InlineImageFixture(api).also { it.install(earlier = false) }
+            val images = createCatalog().inlineImages
+            val first =
+                InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.readyReference}", 80)
+            val second =
+                InlineImageRequest(
+                    artifactDocumentImageScope("document"),
+                    "/artifacts/${fixture.earlierReference}",
+                    80,
+                )
+            val firstState = observeEagerly(images, first)
+            val secondState = observeEagerly(images, second)
+            assertNotNull(firstState.first { it?.bitmap != null }?.bitmap)
+            assertNotNull(secondState.first { it?.bitmap != null }?.bitmap)
+
+            val responseStatus = AtomicInteger(401)
+            val previous = api.commandResponse
+            api.commandResponse = { request ->
+                val path = checkNotNull(request.requestUrl).encodedPath
+                when (path) {
+                    "/api/artifact-references/${fixture.readyReference}" ->
+                        if (responseStatus.get() == 401) MockResponse().setResponseCode(401)
+                        else previous(request)
+                    "/api/artifact-references/${fixture.earlierReference}" ->
+                        if (responseStatus.get() == 426) {
+                            jsonResponse(
+                                    """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update required"},"minimumSupportedVersion":"0.3.0"}""",
+                                )
+                                .setResponseCode(426)
+                        } else previous(request)
+                    else -> previous(request)
+                }
+            }
+
+            images.revisit(first.threadId)
+            testScheduler.runCurrent()
+            val revoked401 = firstState.first { it?.status == InlineImageStatus.Unavailable }
+            assertNull(revoked401?.bitmap)
+            assertTrue(first.source in images.unavailableSources(first.threadId))
+            assertEquals(401, (failures.single() as ApiFailure.Http).status)
+
+            responseStatus.set(426)
+            images.revisit(second.threadId)
+            testScheduler.runCurrent()
+            val revoked426 = secondState.first { it?.status == InlineImageStatus.Unavailable }
+            assertNull(revoked426?.bitmap)
+            assertTrue(second.source in images.unavailableSources(second.threadId))
+            assertEquals(2, failures.size)
+            val updateFailure = failures.last() as ApiFailure.UpdateRequired
+            assertEquals("0.3.0", updateFailure.requirement.minimumSupportedVersion)
+        }
+    }
 }

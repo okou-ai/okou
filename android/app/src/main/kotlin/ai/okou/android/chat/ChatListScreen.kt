@@ -14,7 +14,6 @@ import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.contentReadCacheIsStale
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
@@ -182,7 +181,7 @@ internal fun ChatListScreen(
     newChatEnabled: Boolean,
     chatActionsEnabled: Boolean,
     cachedRowsOpen: Boolean,
-    startupSyncPending: Boolean,
+    startupSyncStale: Boolean,
     startupPending: Boolean,
     startupRecovery: @Composable (() -> Unit)?,
     forYou: ForYouEntry? = null,
@@ -536,18 +535,11 @@ internal fun ChatListScreen(
                 }
         }
     val unreadFilter = state.filter == ChatListFilter.Unread
-    val startupSyncVisible =
-        remember(startupSyncPending, state.confirmedAt) {
-            startupSyncPending &&
-                state.confirmedAt?.let {
-                    contentReadCacheIsStale(it, System.currentTimeMillis())
-                } == true
-        }
     val syncVisible =
         hasUsableList &&
             (state.listRefreshProgressVisible ||
                 unreadFilter && state.indicatorsRefreshProgressVisible ||
-                startupSyncVisible)
+                startupSyncStale)
     // Follow changes to refreshed content without turning Project expansion into a scroll action.
     val lastContentKey =
         remember(groups, pendingByProject) {

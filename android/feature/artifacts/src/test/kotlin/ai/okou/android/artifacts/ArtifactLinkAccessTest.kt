@@ -463,6 +463,30 @@ class ArtifactLinkAccessTest {
         }
     }
 
+    @Test
+    fun exhaustedRateLimitedSaveKeepsConfirmedAccessUsable() = runTest {
+        val id = artifactId(114)
+        val patches = AtomicInteger()
+        withFileEditor(
+            id = id,
+            visibility = { request ->
+                if (request.method == "PATCH") {
+                    patches.incrementAndGet()
+                    MockResponse().setResponseCode(429).setHeader("Retry-After", "0")
+                } else filePolicy(id, "private")
+            },
+        ) { editor ->
+            val initial = editor.refreshReady()
+            editor.select(ArtifactAudience.PUBLIC)
+            editor.save()
+            val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveFailed }
+            assertEquals(3, patches.get())
+            assertFalse(failed.accessUnconfirmed)
+            assertEquals(initial.confirmed, failed.usable)
+            assertEquals(ArtifactAudience.PUBLIC, failed.draft?.audience)
+        }
+    }
+
     private fun artifactId(suffix: Int) =
         "10000000-1000-4000-8000-${suffix.toString().padStart(12, '0')}"
 

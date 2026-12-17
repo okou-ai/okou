@@ -1,19 +1,26 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.HISTORY_LAST_EVENT
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.api.generated.Indicators
+import ai.okou.android.api.generated.ReadState
+import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.chatEventWire
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -161,4 +168,117 @@ internal class ChatRowMutationOwnerTest : ChatListModelTestFixture() {
                 )
             }
         }
+
+    @Test
+    fun chatListModelIsCacheStaleUsesInjectedWallClockAndRejectsBackwardClockJumps() = runTest {
+        val confirmedAt = 1_000_000L
+        var now = confirmedAt
+        withCatchUpModel(Service(), wallMillis = { now }) { model ->
+            assertFalse(model.isCacheStale(confirmedAt))
+            now = confirmedAt + ContentReadFreshnessMillis
+            assertFalse(model.isCacheStale(confirmedAt))
+            now = confirmedAt + ContentReadFreshnessMillis + 1L
+            assertTrue(model.isCacheStale(confirmedAt))
+            now = confirmedAt - 1L
+            assertTrue(model.isCacheStale(confirmedAt))
+        }
+    }
+
+    @Test
+    fun readMutationRollsBackOnUpdateRequiredAndUnauthenticatedButKeeps409ForReadback() = runTest {
+        val failures = mutableListOf<Exception>()
+        var nextFailure: Exception = ApiFailure.UpdateRequired(RequiredUpdate("0.3.0"))
+        var readbackGate: CompletableDeferred<Unit>? = null
+        var serverUnread = true
+        val source =
+            object : Service() {
+                override suspend fun indicators(): Indicators {
+                    readbackGate?.await()
+                    return if (serverUnread) unreadIndicators(CHAT_PERSONAL)
+                    else Indicators(emptyMap(), emptyMap())
+                }
+
+                override suspend fun threadDetail(threadId: String) =
+                    ThreadDetail(if (serverUnread) null else CHAT_DATE)
+
+                override suspend fun markRead(
+                    threadId: String,
+                    throughEventId: String?,
+                ): ReadState {
+                    throw nextFailure
+                }
+            }
+        withCatchUpModel(source, onFailure = failures::add) { model ->
+            model.refresh()
+            runCurrent()
+            assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
+
+            val updateGate = CompletableDeferred<Unit>()
+            readbackGate = updateGate
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            runCurrent()
+            assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
+            assertEquals(1, model.uiState.value.rowActionFailures.size)
+            assertTrue(failures.single() is ApiFailure.UpdateRequired)
+            updateGate.complete(Unit)
+            runCurrent()
+
+            nextFailure = ApiFailure.Unauthenticated()
+            val unauthGate = CompletableDeferred<Unit>()
+            readbackGate = unauthGate
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            runCurrent()
+            assertTrue(model.uiState.value.isUnread(CHAT_PERSONAL))
+            assertEquals(2, model.uiState.value.rowActionFailures.size)
+            assertTrue(failures.last() is ApiFailure.Unauthenticated)
+            unauthGate.complete(Unit)
+            runCurrent()
+
+            nextFailure = ApiFailure.Http(409, null, null, null)
+            val conflictGate = CompletableDeferred<Unit>()
+            readbackGate = conflictGate
+            serverUnread = false
+            assertTrue(model.performRowAction(CHAT_PERSONAL, ChatRowAction.MarkRead))
+            runCurrent()
+            assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
+            assertEquals(2, model.uiState.value.rowActionFailures.size)
+            conflictGate.complete(Unit)
+            runCurrent()
+            assertFalse(model.uiState.value.isUnread(CHAT_PERSONAL))
+            assertEquals(2, model.uiState.value.rowActionFailures.size)
+            assertTrue(model.uiState.value.pendingRowActions.isEmpty())
+        }
+    }
+
+    @Test
+    fun projectCreationTreatsRateLimitAsUnexecutedInsteadOfUnconfirmed() = runTest {
+        var attempts = 0
+        var lookups = 0
+        val source =
+            object : TestChatService() {
+                override suspend fun createProject(
+                    projectId: String,
+                    name: String,
+                    fromThreadId: String?,
+                ): ConfirmedProject {
+                    attempts++
+                    throw ApiFailure.Http(429, null, null, 0L)
+                }
+
+                override suspend fun projectDetail(projectId: String): ConfirmedProject {
+                    lookups++
+                    throw ApiFailure.Http(404, null, null, null)
+                }
+            }
+        withCatchUpModel(source) { model ->
+            model.createProject("Launch")
+            advanceUntilIdle()
+            assertEquals(3, attempts)
+            assertEquals(0, lookups)
+            assertEquals(
+                ProjectCreatePhase.Rejected,
+                model.uiState.value.projectList.creation?.phase,
+            )
+        }
+    }
 }

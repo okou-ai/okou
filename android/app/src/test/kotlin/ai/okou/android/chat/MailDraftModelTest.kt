@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftBatchDraftsItem
 import ai.okou.android.api.generated.MailDraftBatchDraftsItemProvider
@@ -1353,6 +1354,64 @@ class MailDraftBulkModelTest {
         assertEquals(false, model.batchReviews.value[mailBatchId]?.checkingBatchSwitch)
         assertNull(model.batchReviews.value[mailBatchId]?.confirmation)
     }
+
+    @Test
+    fun bulkWritesStopEarlyOnUpdateRequiredAndAccessFailuresWithoutReloadStorms() =
+        mailTest { fixture, model ->
+            fixture.onSessionFailure = {}
+            activateWithBatch(model, firstMailId, secondMailId)
+
+            val readsBeforeSend = fixture.reads.size
+            val batchReadsBeforeSend = fixture.batchReads.size
+            fixture.onSendBatch = { throw ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")) }
+            val send426 = sendBatchAndResult(model, listOf(firstMailId, secondMailId))
+            assertEquals(2, send426.failed)
+            assertFalse(send426.rateLimited)
+            assertEquals(MailDraftModel.Error.WriteRejected, model.errorOf(firstMailId))
+            assertTrue(fixture.sessionFailures.single() is ApiFailure.UpdateRequired)
+            assertEquals(readsBeforeSend, fixture.reads.size)
+            assertEquals(batchReadsBeforeSend, fixture.batchReads.size)
+
+            for (failure in
+                listOf(
+                    ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")),
+                    ApiFailure.Http(401, null, null, null),
+                    ApiFailure.Http(403, null, null, null),
+                )) {
+                val deletesBefore = fixture.deletes.size
+                val readsBefore = fixture.reads.size
+                val batchReadsBefore = fixture.batchReads.size
+                val sessionsBefore = fixture.sessionFailures.size
+                fixture.deleteFailure = { failure }
+                val result = discardBatchAndResult(model, listOf(firstMailId, secondMailId))
+                assertEquals(1, result.failed)
+                assertEquals(1, result.notStarted)
+                assertEquals(listOf(firstMailId), fixture.deletes.drop(deletesBefore))
+                assertEquals(MailDraftModel.Error.WriteRejected, model.errorOf(firstMailId))
+                assertEquals(readsBefore, fixture.reads.size)
+                assertEquals(batchReadsBefore, fixture.batchReads.size)
+                val expectedSessionDelta =
+                    if (failure is ApiFailure.Http && failure.status == 403) 0 else 1
+                assertEquals(sessionsBefore + expectedSessionDelta, fixture.sessionFailures.size)
+            }
+
+            // Outlook post-delete readback stops the batch early on UpdateRequired.
+            fixture.drafts[firstMailId] = mailDraft(provider = MailDraftProvider.OUTLOOK)
+            model.refresh(firstMailId)
+            advanceUntilIdle()
+            val deletesBeforeReadback = fixture.deletes.size
+            val batchReadsBeforeReadback = fixture.batchReads.size
+            val sessionsBeforeReadback = fixture.sessionFailures.size
+            fixture.deleteFailure = { null }
+            fixture.readFailure = ApiFailure.UpdateRequired(RequiredUpdate("0.3.0"))
+            val outlook426 = discardBatchAndResult(model, listOf(firstMailId, secondMailId))
+            assertEquals(1, outlook426.awaitingConfirmation)
+            assertEquals(1, outlook426.notStarted)
+            assertEquals(listOf(firstMailId), fixture.deletes.drop(deletesBeforeReadback))
+            assertEquals(batchReadsBeforeReadback, fixture.batchReads.size)
+            assertEquals(sessionsBeforeReadback + 1, fixture.sessionFailures.size)
+            assertTrue(fixture.sessionFailures.last() is ApiFailure.UpdateRequired)
+        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

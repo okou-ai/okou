@@ -3,13 +3,13 @@ package ai.okou.android.artifacts
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.canRetryUnexecutedWrite
-import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.ArtifactVisibility
 import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.api.generated.ArtifactVisibilityUpdate
 import ai.okou.android.api.generated.ArtifactVisibilityUpdateAudienceRole
 import ai.okou.android.api.generated.ArtifactVisibilityUpdateExpectedVisibility
 import ai.okou.android.api.generated.ArtifactVisibilityUpdateVisibility
+import ai.okou.android.api.writeDidNotExecute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -485,7 +485,7 @@ class ArtifactLinkEditor(
                             phase = ArtifactLinkPhase.SaveFailed,
                             refreshing = false,
                             accessUnconfirmed =
-                                current.accessUnconfirmed || !error.definitivelyRejectedWrite(),
+                                current.accessUnconfirmed || !error.writeDidNotExecute(),
                         )
             }
         }

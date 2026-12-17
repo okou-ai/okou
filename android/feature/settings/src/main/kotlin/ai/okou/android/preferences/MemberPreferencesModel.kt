@@ -1,5 +1,6 @@
 package ai.okou.android.preferences
 
+import ai.okou.android.ContentReadFreshnessMillis
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedRetryDelayMillis
@@ -25,8 +26,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-
-private const val preferenceRefreshMillis = 10 * 60_000L
 
 enum class PreferenceStatus {
     Ready,
@@ -236,7 +235,7 @@ class MemberPreferencesModel(
     private var inFlightWrite: PreferenceChange? = null
     private var foreground = false
     private var settingsOpen = false
-    private var nextRefreshAt = monotonicMillis() + preferenceRefreshMillis
+    private var nextRefreshAt = monotonicMillis() + ContentReadFreshnessMillis
     private var refreshTimer: Job? = null
 
     init {
@@ -467,7 +466,7 @@ class MemberPreferencesModel(
                         if (change == null) {
                             readFailures = 0
                             if (!readingRepairTimezone)
-                                nextRefreshAt = monotonicMillis() + preferenceRefreshMillis
+                                nextRefreshAt = monotonicMillis() + ContentReadFreshnessMillis
                             if (pending?.timezoneToReconcile == null) repairRequested = false
                         } else {
                             saveFailures = 0
@@ -578,7 +577,7 @@ class MemberPreferencesModel(
         if (!readingRepairTimezone) {
             val now = monotonicMillis()
             nextRefreshAt =
-                now + (wait ?: preferenceRefreshMillis).coerceAtMost(Long.MAX_VALUE - now)
+                now + (wait ?: ContentReadFreshnessMillis).coerceAtMost(Long.MAX_VALUE - now)
         }
         if (wait == null) repairRequested = false
         mutable.value =

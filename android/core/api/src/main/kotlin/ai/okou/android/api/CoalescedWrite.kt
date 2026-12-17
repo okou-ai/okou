@@ -5,10 +5,19 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** Non-retryable client, auth, or version rejections that never executed on the server. */
 fun Exception.definitivelyRejectedWrite(): Boolean =
     this is ApiFailure.Unauthenticated ||
         this is ApiFailure.UpdateRequired ||
-        this is ApiFailure.Http && status in 400..499 && status != 408 && status != 409
+        this is ApiFailure.Http &&
+            status in 400..499 &&
+            status != 408 &&
+            status != 409 &&
+            status != 429
+
+/** Failures proving the write did not execute, including exhausted retryable rejections. */
+fun Exception.writeDidNotExecute(): Boolean =
+    canRetryUnexecutedWrite() || definitivelyRejectedWrite()
 
 sealed interface CoalescedWriteAttempt<out T> {
     data class Confirmed<T>(val value: T) : CoalescedWriteAttempt<T>

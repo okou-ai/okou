@@ -20,13 +20,29 @@ class CoalescedWriteTest {
     @Test
     fun definitivelyRejectedWriteMatchesClientAndAuthFailuresOnly() {
         assertTrue(ApiFailure.Unauthenticated().definitivelyRejectedWrite())
+        assertTrue(ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")).definitivelyRejectedWrite())
         assertTrue(ApiFailure.Http(400, null, null, null).definitivelyRejectedWrite())
         assertTrue(ApiFailure.Http(403, null, null, null).definitivelyRejectedWrite())
-        assertTrue(ApiFailure.Http(429, null, null, null).definitivelyRejectedWrite())
         assertFalse(ApiFailure.Http(408, null, null, null).definitivelyRejectedWrite())
         assertFalse(ApiFailure.Http(409, null, null, null).definitivelyRejectedWrite())
+        assertFalse(ApiFailure.Http(429, null, null, null).definitivelyRejectedWrite())
         assertFalse(ApiFailure.Http(503, null, null, null).definitivelyRejectedWrite())
+        assertFalse(ApiFailure.Network(ConnectException()).definitivelyRejectedWrite())
         assertFalse(ApiFailure.Network(SocketTimeoutException()).definitivelyRejectedWrite())
+    }
+
+    @Test
+    fun writeDidNotExecuteIncludesDefinitiveRejectionsAndRetryableUnexecutedFailures() {
+        assertTrue(ApiFailure.Unauthenticated().writeDidNotExecute())
+        assertTrue(ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")).writeDidNotExecute())
+        assertTrue(ApiFailure.Http(400, null, null, null).writeDidNotExecute())
+        assertTrue(ApiFailure.Http(403, null, null, null).writeDidNotExecute())
+        assertTrue(ApiFailure.Http(429, null, null, null).writeDidNotExecute())
+        assertTrue(ApiFailure.Network(ConnectException()).writeDidNotExecute())
+        assertFalse(ApiFailure.Http(408, null, null, null).writeDidNotExecute())
+        assertFalse(ApiFailure.Http(409, null, null, null).writeDidNotExecute())
+        assertFalse(ApiFailure.Http(503, null, null, null).writeDidNotExecute())
+        assertFalse(ApiFailure.Network(SocketTimeoutException()).writeDidNotExecute())
     }
 
     @Test
@@ -95,6 +111,19 @@ class CoalescedWriteTest {
             }
         assertTrue(exhausted is CoalescedWriteAttempt.Rejected)
         assertEquals(3, exhaustedAttempts)
+
+        var rateLimitedAttempts = 0
+        val rateLimited =
+            attemptCoalescedWrite(
+                canWrite = { true },
+                isSuperseded = { false },
+                awaitSuperseded = { MutableStateFlow(false).first { it } },
+            ) {
+                rateLimitedAttempts++
+                throw ApiFailure.Http(429, null, null, null)
+            }
+        assertTrue(rateLimited is CoalescedWriteAttempt.Rejected)
+        assertEquals(3, rateLimitedAttempts)
 
         var unresolvedAttempts = 0
         val unresolved =

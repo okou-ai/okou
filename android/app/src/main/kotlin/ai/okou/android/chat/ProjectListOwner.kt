@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
+import ai.okou.android.api.canRetryUnexecutedWrite
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.ReorderProjectRequestSide
 import ai.okou.android.markContentReadStart
@@ -465,7 +467,7 @@ internal class ProjectListOwner(
                                 if (error is CancellationException) throw error
                                 if (
                                     !error.rejectsProjectMutation() &&
-                                        !(error is ApiFailure.Network && error.connectionFailed)
+                                        !error.canRetryUnexecutedWrite()
                                 )
                                     uncertain = true
                                 throw error
@@ -1025,9 +1027,4 @@ internal class ProjectListOwner(
 }
 
 private fun Exception.rejectsProjectMutation(): Boolean =
-    when (this) {
-        is ApiFailure.Unauthenticated,
-        is ApiFailure.UpdateRequired -> true
-        is ApiFailure.Http -> status in setOf(400, 401, 403, 404, 409)
-        else -> false
-    }
+    definitivelyRejectedWrite() || this is ApiFailure.Http && status == 409

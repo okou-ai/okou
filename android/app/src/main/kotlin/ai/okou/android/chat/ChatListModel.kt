@@ -440,6 +440,9 @@ class ChatListModel(
         MutableSharedFlow<ConnectorPermissionInvalidation>(extraBufferCapacity = 1)
     internal val connectorPermissionInvalidations = connectorPermissionChanges.asSharedFlow()
 
+    internal fun isCacheStale(confirmedAt: Long): Boolean =
+        contentReadCacheIsStale(confirmedAt, wallMillis())
+
     internal fun notifyConnectorPermissionsChanged(
         change: ConnectorPermissionInvalidation = ConnectorPermissionInvalidation.Refresh,
     ) {
