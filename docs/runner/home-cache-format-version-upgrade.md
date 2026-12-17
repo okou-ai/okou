@@ -159,17 +159,21 @@ relocation is an explicit goal.
   - When `source_format_version < CACHE_FORMAT_VERSION`, `home_drive_config()`
     marks handoff accepted (so `promotion_target()` allows terminal `vN+1`
     publication) without revoking `metadata.json` (`consumed_cache_hit = false`)
-    while keeping `entry_lock` held. This reuses the existing
+    while keeping `entry_lock` held. Because no `metadata.json` unlink fires
+    inotify, handoff must still notify the watcher for `cache_key` (via
+    `record_selection_release` or an equivalent dirty-key notification while
+    `entry_lock` is held) so `revalidate_home_cache_keys` observes `TryLock::Busy`
+    and withdraws the locked `vN` entry from `HomeCacheStateSnapshot` while the
+    sandbox runs or sits parked in the Exact idle pool. This reuses the existing
     `HomeDriveSeedImage::Copy(source)` path in
     [`crates/sandbox-firecracker/src/home_drive_image.rs`](../../crates/sandbox-firecracker/src/home_drive_image.rs)
     (`cp --sparse=always` with `ensure_home_image_headroom`). Steady-state
     `vN+1` hits continue revoking `metadata.json` (`consumed_cache_hit = true`)
     and using zero-copy `HomeDriveSeedImage::Move(source)`.
-  - Keeping `entry_lock.unused_selection = true` until publication commits lets
-    `record_selection_release`
+  - Keeping `entry_lock.unused_selection = true` until `promote_locked` commits
+    (and clearing it on commit) lets `record_selection_release`
     ([`crates/runner-lifecycle/src/home_image_cache/watcher.rs`](../../crates/runner-lifecycle/src/home_image_cache/watcher.rs))
-    keep watcher inventory accurate if an unpromoted `vN` lease drops on
-    failure.
+    re-advertise `vN` immediately if an unpromoted lease drops on failure.
 - While the sandbox runs (including if parked in the owning Runner's
   process-local Exact idle pool), `HomeImageLease` retains `entry_lock` so no
   concurrent checkout or GC modifies the untouched `vN` entry on disk.
@@ -207,10 +211,17 @@ relocation is an explicit goal.
      uses a pristine blank Home and detaches before snapshotting.
   2. **Blank VM rebind:**
      [`crates/sandbox-firecracker/src/sandbox/home_rebind.rs`](../../crates/sandbox-firecracker/src/sandbox/home_rebind.rs)
-     (`replace_blank_home`) fences normal operations, sends
-     `HomeDriveOperation::Unmount`, swaps the Firecracker drive backend with
-     `patch_drive_path`, and mounts with the upgrade operation when
-     `migrate_from_version.is_some()`.
+     (`replace_blank_home`) fences normal operations, stages the seed via
+     `prepare_home_drive_image`, sends `HomeDriveOperation::Unmount`, swaps the
+     Firecracker drive backend with `patch_drive_path`, and mounts with the
+     upgrade operation when `migrate_from_version.is_some()`. Propagate
+     `home_drive_pressure` from `FirecrackerFactory`
+     ([`crates/sandbox-firecracker/src/factory/mod.rs`](../../crates/sandbox-firecracker/src/factory/mod.rs))
+     into `FirecrackerSandbox` (`FirecrackerSandboxInit`) and pass it to
+     `prepare_home_drive_image` in `replace_blank_home` (which currently passes
+     `None`) so `vN` copy-on-upgrade staging triggers
+     `HomeDrivePressurePolicy::reclaim` under disk pressure just like fresh and
+     snapshot creation.
   3. **`Exact` idle reuse:** sandboxes in the Exact idle pool live strictly
      within their owning Runner process lifetime and already upgraded their Home
      during initial mount or blank rebind.
@@ -251,12 +262,16 @@ relocation is an explicit goal.
   whereas `ReboundHomeError::Replacement` in
   [`crates/runner-executor/src/executor/reused_sandbox.rs`](../../crates/runner-executor/src/executor/reused_sandbox.rs)
   currently returns `ExecuteOutcome::reused_sandbox_failure`. Release 1 must
-  destroy the dirty blank VM and retry via
-  `execute_new_sandbox_with_prepared_notifier` with `home_image = None` and
-  `previous_storage = None` (skipping `prepare_home_image`, for example via a
-  dedicated `FreshPreparation` variant rather than
-  `WithoutCodexPrefetchReplacement`) so the fallback does not re-select the
-  preserved `vN` entry and repeat the failing migration.
+  drop `run.home_image` (releasing `entry_lock` while preserving untouched
+  `vN`), destroy the dirty blank VM under the same uncertain-cleanup,
+  cancellation, and `sandbox_recovery` retirement checks as
+  `replace_unusable_blank`, and retry via
+  `execute_new_sandbox_with_prepared_notifier` using a dedicated
+  `FreshPreparation` variant (rather than `WithoutCodexPrefetchReplacement`)
+  that skips `prepare_home_image` (`home_image = None`,
+  `previous_storage = None`) and sets `used_home_fallback = true` so the
+  fallback neither re-selects the preserved `vN` entry nor misclassifies the
+  fallback as a plain cache miss.
 - **Storage fingerprint alignment:** if the `N -> N + 1` layout migration moves
   or reshapes managed Storage or Artifact mount paths:
   - Clear affected mount keys (or reset `previous_storage` on upgraded `vN`
@@ -352,10 +367,13 @@ All three gates must pass before merging Release 2:
   - Transient non-`NotFound` `LifecycleError::Io` errors return a miss without
     deleting the entry directory; corrupt metadata and versions outside
     `N..=N+1` fail closed and purge the incompatible entry.
-  - Successful promotion replaces `vN` `metadata.json` with `vN+1` and retires
-    the superseded `vN` generation image; crashed, abandoned, invalidated, or
-    failed runs before publication leave the unrevoked `vN` commit intact and
-    re-advertise via `record_selection_release`.
+  - Successful promotion replaces `vN` `metadata.json` with `vN+1`, clears
+    `unused_selection`, and retires the superseded `vN` generation image; while
+    the upgraded sandbox runs or sits parked in the Exact idle pool, the locked
+    `vN` entry is withdrawn from `HomeCacheStateSnapshot` / `held_home_states`;
+    crashed, abandoned, invalidated, or failed runs before publication leave the
+    unrevoked `vN` commit intact and re-advertise via
+    `record_selection_release`.
   - `GcMetadata` and `home-image-cache` inspection handle mixed `vN`/`vN+1`
     caches and report per-version counts accurately.
 - **Protocol and Guest helper tests:**
@@ -366,11 +384,15 @@ All three gates must pass before merging Release 2:
     verification, and fail-closed behavior on layout conflicts.
 - **Startup, retry, and storage alignment tests:**
   - Fresh boot, snapshot restore, and blank VM rebind all pass the upgrade
-    operation on `vN` hits and standard `Mount` on `vN+1` hits.
+    operation on `vN` hits and standard `Mount` on `vN+1` hits, and blank VM
+    copy-on-upgrade staging triggers `HomeDrivePressurePolicy::reclaim` under
+    disk pressure.
   - Migration failure on fresh boot, snapshot restore, and blank VM rebind
-    destroys the dirty VM, preserves the untouched `vN` cache entry, and retries
-    cleanly on a fresh pristine Home (`home_image = None`, without re-selecting
-    `vN` or overwriting it on completion).
+    destroys the dirty VM (suppressing retry on uncertain cleanup or
+    cancellation), releases `entry_lock` while preserving the untouched `vN`
+    cache entry, and retries cleanly on a fresh pristine Home
+    (`home_image = None`, `used_home_fallback = true`, without re-selecting `vN`
+    or overwriting it on completion).
   - Managed mount paths relocated by the migration reconcile cleanly through
     `build_storage_plan`.
 - **Native and rollback verification:**
