@@ -9,7 +9,6 @@ import {
   cn,
   Dialog,
   DialogContent,
-  DialogTrigger,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -177,7 +176,7 @@ function RemoteDeviceApprovalSummary({
         {loading ? (
           <Skeleton className="h-5 w-48 max-w-full" />
         ) : (
-          <DialogTrigger className="block w-full space-y-1 rounded-md text-left hover:bg-state-hover focus-visible:bg-state-hover">
+          <div className="space-y-1">
             <span className="flex items-center gap-3 font-medium">
               <span className="truncate text-[0.9375rem] leading-[22px] text-foreground">
                 {title}
@@ -196,7 +195,7 @@ function RemoteDeviceApprovalSummary({
                 {scope}
               </span>
             )}
-          </DialogTrigger>
+          </div>
         )}
         <ApprovalReason reason={reason} />
         <div className="empty:hidden [&>p]:truncate [&>p]:leading-4">
@@ -268,32 +267,29 @@ function RemoteDeviceApprovalLayout({
     return detail;
   }
   return (
-    <Dialog>
-      <ChatCard
-        className="h-[184px] min-w-0 w-full @[640px]:h-[112px]"
-        data-testid="remote-device-approval-card"
+    <ChatCard
+      className="h-[184px] min-w-0 w-full @[640px]:h-[112px]"
+      data-testid="remote-device-approval-card"
+    >
+      <div
+        className="flex h-full min-h-0 w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
+        aria-busy={busy}
       >
-        <div
-          className="flex h-full min-h-0 w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center"
-          aria-busy={busy}
-        >
-          <RemoteDeviceApprovalSummary
-            title={summaryTitle}
-            granted={granted}
-            scope={scope}
-            reason={reason}
-            loading={showSkeleton}
-            status={status}
-          />
-          {actions && (
-            <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
-              {actions}
-            </div>
-          )}
-        </div>
-      </ChatCard>
-      <DialogContent maxWidth="md">{detail}</DialogContent>
-    </Dialog>
+        <RemoteDeviceApprovalSummary
+          title={summaryTitle}
+          granted={granted}
+          scope={scope}
+          reason={reason}
+          loading={showSkeleton}
+          status={status}
+        />
+        {actions && (
+          <div className="flex w-full shrink-0 flex-wrap justify-end gap-2 @[640px]:w-auto @[640px]:max-w-[45%]">
+            {actions}
+          </div>
+        )}
+      </div>
+    </ChatCard>
   );
 }
 
@@ -344,27 +340,20 @@ function useApprovalActions({
   onCancel,
   canApprove,
   allowed,
-  canRevokeForward,
-  loading,
 }: {
   readonly signals: RemoteDeviceApprovalSignals;
   readonly presentation: "inline" | "dialog";
   readonly onCancel: (() => void) | undefined;
   readonly canApprove: boolean;
   readonly allowed: boolean;
-  readonly canRevokeForward: boolean;
-  readonly loading: boolean;
 }) {
-  const { t } = useTranslation();
   const signal = useGet(pageSignal$);
   const needsContinuation = useGet(signals.needsContinuation$);
   const cancel = useSet(signals.cancel$);
   const [operation, confirm] = useLoadableSet(signals.confirm$);
-  const [revocation, revokeForward] = useLoadableSet(signals.revokeForward$);
-  const pending =
-    operation.state === "loading" || revocation.state === "loading";
+  const pending = operation.state === "loading";
   const canContinue = allowed && needsContinuation;
-  const requestActions = (canApprove || (canContinue && !pending)) && (
+  const actions = (canApprove || (canContinue && !pending)) && (
     <RemoteDeviceApprovalActions
       confirmAccess={canApprove}
       pending={pending}
@@ -378,30 +367,7 @@ function useApprovalActions({
       }}
     />
   );
-  const actions = canRevokeForward ? (
-    <>
-      {requestActions}
-      <Button
-        variant="neutral"
-        size={presentation === "inline" ? "sm" : "default"}
-        disabled={pending || loading}
-        onClick={() => {
-          detach(revokeForward(signal), Reason.DomCallback);
-        }}
-      >
-        {t(($) => {
-          return $.remoteDevices.stopForwarding;
-        })}
-      </Button>
-    </>
-  ) : (
-    requestActions
-  );
-
-  const failure =
-    revocation.state === "hasError"
-      ? "save"
-      : approvalFailure(operation.state === "hasError", canContinue);
+  const failure = approvalFailure(operation.state === "hasError", canContinue);
   return { pending, actions, failure } as const;
 }
 
@@ -422,7 +388,6 @@ export function RemoteDeviceApprovalCard({
   const device = statusData?.device;
   const allowed = statusData?.allowed ?? false;
   const cancelled = useGet(signals.cancelled$);
-  const canRevokeForward = allowed && statusData?.scope?.target === "forward";
   const loading = load.state === "loading";
   const { pending, actions, failure } = useApprovalActions({
     signals,
@@ -430,8 +395,6 @@ export function RemoteDeviceApprovalCard({
     onCancel,
     canApprove: !allowed && device !== undefined,
     allowed,
-    canRevokeForward,
-    loading,
   });
   const { title, summaryTitle, description } = useApprovalCopy(
     device?.displayName,

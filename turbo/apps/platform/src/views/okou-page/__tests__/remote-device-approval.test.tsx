@@ -1892,7 +1892,7 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   });
 });
 
-test("a failed Control approval can be retried in the expanded dialog without granting Network", async () => {
+test("a failed Control approval can be retried from the card without granting Network", async () => {
   const link = new URL(authorizationLink(crypto.randomUUID()));
   link.searchParams.set("remoteService", "exec");
   const requests: unknown[] = [];
@@ -1945,12 +1945,10 @@ test("a failed Control approval can be retried in the expanded dialog without gr
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
-  click(await findFastControl("button", /Allow access to Build Mac\?/, card));
-  const dialog = await screen.findByRole("dialog", { name: /Control/ });
-  await within(dialog).findByText(/Run commands/);
-  click(await findFastControl("button", "Allow for 1 hour", dialog));
-  await within(dialog).findByText("Could not save the device change.");
-  click(await findFastControl("button", "Allow for 1 hour", dialog));
+  await within(card).findByText(/Run commands/);
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Could not save the device change.");
+  click(await findFastControl("button", "Allow for 1 hour", card));
   await within(card).findByText("Device access granted");
   const approval = {
     service: "control",
@@ -1960,14 +1958,10 @@ test("a failed Control approval can be retried in the expanded dialog without gr
   expect(requests).toStrictEqual([approval, approval]);
 });
 
-test("an explicit link can stop persistent forwarding while the Mac is offline", async () => {
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [],
-  });
-  const disconnect = mockResourceHost();
-  disconnect();
-  const changes: unknown[] = [];
+test("a granted Network card shows its grant as plain text with only the reason preview", async () => {
+  const reason = "Forward the local test file server.";
+  const link = new URL(authorizationLink(crypto.randomUUID(), reason));
+  link.searchParams.set("remoteService", "network");
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -1976,47 +1970,45 @@ test("an explicit link can stop persistent forwarding while the Mac is offline",
           displayName: "Build Mac",
           accessAllowed: true,
           accessExpiresAt: null,
-          connections: [
-            {
-              id: deviceId,
-              kind: "desktop",
-              displayName: "Build Mac",
-              lastSeenAt: null,
-              sshDependencyIds: [],
-            },
-          ],
+          connections: [],
+          batchAccess: true,
           services: [
-            { service: "exec", action: "allow", expiresAt: null },
+            { service: "exec", action: "ask", expiresAt: null },
             {
               service: "forward",
-              action: changes.length ? "ask" : "allow",
-              expiresAt: null,
+              action: "allow",
+              expiresAt: new Date(now() + 3_600_000).toISOString(),
             },
           ],
         },
       ],
     });
   });
-  context.mocks.api(
-    remoteDevicesContract.setServiceAccess,
-    ({ params, body, respond }) => {
-      changes.push({ deviceId: params.deviceId, body });
-      return respond(204);
-    },
-  );
-  const link = new URL(authorizationLink(crypto.randomUUID()));
-  link.searchParams.set("remoteService", "network");
-  await setupPage({
-    context,
-    path: link.pathname + link.search,
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "request",
+        role: "assistant",
+        content: link.href,
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
   });
-  const dialog = await screen.findByRole("dialog");
-  click(await findFastControl("button", "Revoke forwarding access", dialog));
-  await within(dialog).findByText("This device is unavailable.");
-  expect(changes).toStrictEqual([
-    { deviceId, body: { service: "forward", action: "ask" } },
-  ]);
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  await within(card).findByText("Device access granted");
+  expect(within(card).getByText("Build Mac")).toBeVisible();
+  expect(
+    within(card).getByText("Forward any reachable TCP port"),
+  ).toBeVisible();
+  expect(
+    queryAllByRoleFast("button", card).map((button) => {
+      return button.textContent;
+    }),
+  ).toStrictEqual([reason]);
 });
 
 test.each(["offline", "denied"])(
