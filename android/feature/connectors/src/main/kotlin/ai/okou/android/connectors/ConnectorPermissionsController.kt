@@ -59,7 +59,7 @@ internal class ConnectorPermissionsController(
         refresh()
     }
 
-    fun hide(slug: String? = mutableState.value.slug, discardDraft: Boolean = true) {
+    fun hide(slug: String?, discardDraft: Boolean) {
         if (mutableState.value.slug != slug) return
         permissionsRequested = false
         permissionJob?.cancel()

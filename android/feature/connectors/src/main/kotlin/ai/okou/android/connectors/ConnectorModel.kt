@@ -42,17 +42,14 @@ internal class ConnectorReadRunner(
     private val canLoad: () -> Boolean,
     private val reportSessionFailure: (Exception, Job?) -> Unit,
 ) {
-    inline fun clearColdReadFailure(
+    fun clearColdReadFailure(
         read: ConnectorRead<*>,
         update: (ConnectorUiState) -> ConnectorUiState,
     ) {
         if (read.data == null && read.failureRound != null) mutableState.update(update)
     }
 
-    inline fun launchTracked(
-        assign: (Job) -> Unit,
-        crossinline block: suspend CoroutineScope.() -> Unit,
-    ): Job =
+    fun launchTracked(assign: (Job) -> Unit, block: suspend CoroutineScope.() -> Unit): Job =
         scope
             .launch(start = CoroutineStart.LAZY) { block() }
             .also {
@@ -140,7 +137,7 @@ class ConnectorModel(
 
     private var filter: ConnectorBrowseFilter? = null
 
-    private val reads =
+    private val reads: ConnectorReadRunner =
         ConnectorReadRunner(
             scope = viewModelScope,
             mutableState = mutableState,
@@ -149,7 +146,7 @@ class ConnectorModel(
             reportSessionFailure = ::reportSessionFailure,
         )
 
-    val memberPolicies =
+    val memberPolicies: ConnectorMemberPolicyStore =
         ConnectorMemberPolicyStore(
             service,
             viewModelScope,
@@ -180,7 +177,7 @@ class ConnectorModel(
             },
         )
 
-    private val permissions =
+    private val permissions: ConnectorPermissionsController =
         ConnectorPermissionsController(
             service = service,
             reads = reads,
@@ -195,7 +192,7 @@ class ConnectorModel(
             onMissingPermissionAccounts = ::clearMissingPermissionAccounts,
         )
 
-    private val authorization =
+    private val authorization: ConnectorAuthorizationController =
         ConnectorAuthorizationController(
             service = service,
             reads = reads,
