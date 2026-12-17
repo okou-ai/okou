@@ -75,7 +75,7 @@ class ConversationRunDebugRootTest {
         application.transport.use { compose.activityRule.scenario.close() }
     }
 
-    private fun promptEvent(id: String, seq: Int, text: String, run: String?) =
+    private fun promptEvent(id: String, seq: Long, text: String, run: String?) =
         historyEventWire(
             id,
             seq,
@@ -84,10 +84,10 @@ class ConversationRunDebugRootTest {
             run = run,
         )
 
-    private fun replyEvent(id: String, seq: Int, content: String, run: String?) =
+    private fun replyEvent(id: String, seq: Long, content: String, run: String?) =
         historyEventWire(id, seq, payload = """{"content":${JsonPrimitive(content)}}""", run = run)
 
-    private fun terminalEvent(id: String, seq: Int, type: String, run: String?) =
+    private fun terminalEvent(id: String, seq: Long, type: String, run: String?) =
         historyEventWire(id, seq, type = type, payload = "null", run = run)
 
     private fun boundsByTag(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()

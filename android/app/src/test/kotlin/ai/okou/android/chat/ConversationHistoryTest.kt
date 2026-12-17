@@ -187,52 +187,12 @@ internal abstract class ConversationHistoryTestFixture {
         scope: WorkspaceIdentity = identity,
     ): ChatCacheStore.Lease = store.open(scope) { true }
 
-    protected fun page(vararg events: HistoryEvent, hasMore: Boolean = false): HistoryPage =
-        HistoryPage(
-            events.toList(),
-            HistoryCursor(events.last().id, events.last().seqId),
-            hasMore,
-        )
-
-    protected fun singlePageRowsRead(
-        eventFor: (String) -> HistoryEvent,
-    ): suspend (String, HistoryCursor) -> HistoryPage = { id, cursor ->
-        if (cursor.seqId == 0L) page(eventFor(id)) else HistoryPage(emptyList(), cursor, false)
-    }
-
-    protected fun ChatListApiFixture.stubSnapshot() {
-        historySnapshot = {
-            jsonResponse(
-                """{"url":"${server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37}""",
-            )
-        }
-    }
-
-    protected suspend fun assertIncompatible(message: String, block: suspend () -> Unit) {
-        try {
-            block()
-            fail(message)
-        } catch (_: ApiFailure.IncompatibleResponse) {}
-    }
-
-    protected suspend fun ConversationHistoryModel.awaitPhase(
-        phase: HistoryPhase,
-    ): ConversationUiState = uiState.first { it.phase == phase }
-
-    protected suspend fun ConversationHistoryModel.refreshReady(): ConversationUiState {
-        refresh()
-        return awaitPhase(HistoryPhase.Ready)
-    }
-
     protected fun ConversationHistoryModel.openReadyVisit(
         threadId: String = CHAT_PERSONAL,
     ): ConversationReadSession {
         open(thread(threadId))
         return beginCurrentVisit(threadId)
     }
-
-    protected fun ConversationReadSession.confirmCurrent(model: ConversationHistoryModel) =
-        confirmDisplayed(checkNotNull(model.uiState.value.confirmation))
 
     protected suspend fun ConversationHistoryModel.openReady(
         threadId: String = CHAT_PERSONAL,
@@ -1760,3 +1720,43 @@ internal class ConversationHistoryProjectionTest : ConversationHistoryTestFixtur
         assertNotEquals(doc.images.first().first, doc.images.last().first)
     }
 }
+
+private fun page(vararg events: HistoryEvent, hasMore: Boolean = false): HistoryPage =
+    HistoryPage(
+        events.toList(),
+        HistoryCursor(events.last().id, events.last().seqId),
+        hasMore,
+    )
+
+private fun singlePageRowsRead(
+    eventFor: (String) -> HistoryEvent,
+): suspend (String, HistoryCursor) -> HistoryPage = { id, cursor ->
+    if (cursor.seqId == 0L) page(eventFor(id)) else HistoryPage(emptyList(), cursor, false)
+}
+
+private fun ChatListApiFixture.stubSnapshot() {
+    historySnapshot = {
+        jsonResponse(
+            """{"url":"${server.url("/history-archive")}","expiresInSeconds":60,"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37}""",
+        )
+    }
+}
+
+private suspend fun assertIncompatible(message: String, block: suspend () -> Unit) {
+    try {
+        block()
+        fail(message)
+    } catch (_: ApiFailure.IncompatibleResponse) {}
+}
+
+private suspend fun ConversationHistoryModel.awaitPhase(
+    phase: HistoryPhase,
+): ConversationUiState = uiState.first { it.phase == phase }
+
+private suspend fun ConversationHistoryModel.refreshReady(): ConversationUiState {
+    refresh()
+    return awaitPhase(HistoryPhase.Ready)
+}
+
+private fun ConversationReadSession.confirmCurrent(model: ConversationHistoryModel) =
+    confirmDisplayed(checkNotNull(model.uiState.value.confirmation))

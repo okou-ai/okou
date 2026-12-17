@@ -45,7 +45,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         if (waitFor != null) awaitText(waitFor)
     }
 
-    private fun promptEvent(id: String, seq: Int, text: String) =
+    private fun promptEvent(id: String, seq: Long, text: String) =
         historyEventWire(
             id,
             seq,
@@ -53,7 +53,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             payload = """{"userMessage":{"version":1,"parts":[{"type":"text","text":"$text"}]}}""",
         )
 
-    private fun terminalEvent(seq: Int, type: String) =
+    private fun terminalEvent(seq: Long, type: String) =
         historyEventWire(HISTORY_LAST_EVENT, seq, type = type, payload = "null")
 
     private fun boundsByTag(tag: String) = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()

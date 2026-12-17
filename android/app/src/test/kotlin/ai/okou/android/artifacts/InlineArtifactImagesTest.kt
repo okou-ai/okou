@@ -122,7 +122,7 @@ class InlineArtifactImagesTest {
         }
     }
 
-    private fun ChatListApiFixture.cacheUploadedPng(
+    private suspend fun ChatListApiFixture.cacheUploadedPng(
         id: String,
         filename: String,
     ): ChatAttachmentReference {

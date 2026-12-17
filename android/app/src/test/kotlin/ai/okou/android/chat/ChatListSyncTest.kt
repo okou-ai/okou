@@ -54,7 +54,7 @@ class ChatListSyncTest {
     private fun archiveResponse(archive: ChatArchive) = jsonResponse(Json.encodeToString(archive))
 
     private fun ChatListApiFixture.snapshotResponse(
-        eventId: String,
+        eventId: String?,
         seqId: Long,
         path: String = "/archive",
     ) =
