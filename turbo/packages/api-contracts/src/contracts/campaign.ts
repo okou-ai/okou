@@ -538,6 +538,7 @@ export const campaignContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
       404: apiErrorSchema,
+      409: apiErrorSchema,
     },
     summary:
       "Update email strategy selection, follow-up days, sender, or templates",

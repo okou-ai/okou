@@ -24,7 +24,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
-import { userFeatureSwitchOverrides } from "../services/feature-switches.service";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   addCampaignContacts$,
   confirmPeopleForm$,
@@ -121,23 +121,21 @@ const createFormInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  const result = await set(createPeopleForm$, {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    ...bodyResult.data,
-  });
+  const result = await set(
+    createPeopleForm$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...bodyResult.data,
+    },
+    signal,
+  );
   signal.throwIfAborted();
   return formResponse(result);
 });
 
-const getFormParams$ = pathParamsOf(campaignContract.getForm);
-const getFormInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const auth = get(organizationAuthContext$);
-  const result = await set(getPeopleForm$, {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    ...get(getFormParams$),
-  });
+const getFormInner$ = command(async ({ get }, signal: AbortSignal) => {
+  const result = await get(getPeopleForm$);
   signal.throwIfAborted();
   return formResponse(result);
 });
@@ -151,12 +149,16 @@ const confirmFormInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  const result = await set(confirmPeopleForm$, {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    ...get(confirmFormParams$),
-    ...bodyResult.data,
-  });
+  const result = await set(
+    confirmPeopleForm$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...get(confirmFormParams$),
+      ...bodyResult.data,
+    },
+    signal,
+  );
   signal.throwIfAborted();
   return formResponse(result);
 });
@@ -166,17 +168,12 @@ const confirmFormInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 // ---------------------------------------------------------------------------
 
 const listSenderConnectorsInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const body = await set(listCampaignSenderConnectors$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-    });
+  async ({ get }, signal: AbortSignal) => {
+    const body = await get(listCampaignSenderConnectors$);
     signal.throwIfAborted();
     return { status: 200 as const, body };
   },
 );
-
 const createEmailStrategyBody$ = bodyResultOf(
   campaignContract.createEmailStrategy,
 );
@@ -188,29 +185,25 @@ const createEmailStrategyInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const result = await set(createCampaignEmailStrategy$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...bodyResult.data,
-    });
+    const result = await set(
+      createCampaignEmailStrategy$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...bodyResult.data,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     return strategyResponse(result);
   },
 );
 
-const getEmailStrategyParams$ = pathParamsOf(campaignContract.getEmailStrategy);
-const getEmailStrategyInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const result = await set(getCampaignEmailStrategy$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...get(getEmailStrategyParams$),
-    });
-    signal.throwIfAborted();
-    return strategyResponse(result);
-  },
-);
+const getEmailStrategyInner$ = command(async ({ get }, signal: AbortSignal) => {
+  const result = await get(getCampaignEmailStrategy$);
+  signal.throwIfAborted();
+  return strategyResponse(result);
+});
 
 const updateEmailStrategyParams$ = pathParamsOf(
   campaignContract.updateEmailStrategy,
@@ -226,12 +219,16 @@ const updateEmailStrategyInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const result = await set(updateCampaignEmailStrategy$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...get(updateEmailStrategyParams$),
-      ...bodyResult.data,
-    });
+    const result = await set(
+      updateCampaignEmailStrategy$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...get(updateEmailStrategyParams$),
+        ...bodyResult.data,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     return strategyResponse(result);
   },
@@ -245,11 +242,15 @@ const listCampaignsQuery$ = queryOf(campaignContract.listCampaigns);
 const listCampaignsInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const result = await set(listCampaigns$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...get(listCampaignsQuery$),
-    });
+    const result = await set(
+      listCampaigns$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...get(listCampaignsQuery$),
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (result.kind !== "ok") {
       return mapMutationError(result);
@@ -267,11 +268,15 @@ const createCampaignInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const result = await set(createCampaign$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...bodyResult.data,
-    });
+    const result = await set(
+      createCampaign$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...bodyResult.data,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     return campaignResponse(result);
   },
@@ -280,11 +285,15 @@ const createCampaignInner$ = command(
 const getCampaignParams$ = pathParamsOf(campaignContract.getCampaign);
 const getCampaignInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const result = await set(getCampaign$, {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    ...get(getCampaignParams$),
-  });
+  const result = await set(
+    getCampaign$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...get(getCampaignParams$),
+    },
+    signal,
+  );
   signal.throwIfAborted();
   return campaignResponse(result);
 });
@@ -299,12 +308,16 @@ const updateCampaignInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const result = await set(updateCampaign$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...get(updateCampaignParams$),
-      ...bodyResult.data,
-    });
+    const result = await set(
+      updateCampaign$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...get(updateCampaignParams$),
+        ...bodyResult.data,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     return campaignResponse(result);
   },
@@ -314,11 +327,15 @@ const deleteCampaignParams$ = pathParamsOf(campaignContract.deleteCampaign);
 const deleteCampaignInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const result = await set(deleteCampaign$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...get(deleteCampaignParams$),
-    });
+    const result = await set(
+      deleteCampaign$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...get(deleteCampaignParams$),
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (result.kind !== "ok") {
       return mapMutationError(result);
@@ -341,12 +358,16 @@ const linkCampaignThreadInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const result = await set(linkCampaignThread$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...get(linkCampaignThreadParams$),
-      ...bodyResult.data,
-    });
+    const result = await set(
+      linkCampaignThread$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...get(linkCampaignThreadParams$),
+        ...bodyResult.data,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (result.kind !== "ok") {
       return mapMutationError(result);
@@ -368,12 +389,16 @@ const addContactsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  const result = await set(addCampaignContacts$, {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    ...get(addContactsParams$),
-    ...bodyResult.data,
-  });
+  const result = await set(
+    addCampaignContacts$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...get(addContactsParams$),
+      ...bodyResult.data,
+    },
+    signal,
+  );
   signal.throwIfAborted();
   if (result.kind !== "ok") {
     return mapMutationError(result);
@@ -391,12 +416,16 @@ const updateContactInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const result = await set(updateCampaignContact$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...get(updateContactParams$),
-      ...bodyResult.data,
-    });
+    const result = await set(
+      updateCampaignContact$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...get(updateContactParams$),
+        ...bodyResult.data,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (result.kind !== "ok") {
       return mapMutationError(result);
@@ -409,11 +438,15 @@ const deleteContactParams$ = pathParamsOf(campaignContract.deleteContact);
 const deleteContactInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
-    const result = await set(deleteCampaignContact$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...get(deleteContactParams$),
-    });
+    const result = await set(
+      deleteCampaignContact$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...get(deleteContactParams$),
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (result.kind !== "ok") {
       return mapMutationError(result);
@@ -430,12 +463,16 @@ const listEmailsParams$ = pathParamsOf(campaignContract.listEmails);
 const listEmailsQuery$ = queryOf(campaignContract.listEmails);
 const listEmailsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
-  const result = await set(listCampaignEmails$, {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    ...get(listEmailsParams$),
-    ...get(listEmailsQuery$),
-  });
+  const result = await set(
+    listCampaignEmails$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...get(listEmailsParams$),
+      ...get(listEmailsQuery$),
+    },
+    signal,
+  );
   signal.throwIfAborted();
   if (result.kind !== "ok") {
     return mapMutationError(result);
@@ -453,12 +490,16 @@ const upsertEmailsInner$ = command(
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
-    const result = await set(upsertCampaignEmails$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      ...get(upsertEmailsParams$),
-      ...bodyResult.data,
-    });
+    const result = await set(
+      upsertCampaignEmails$,
+      {
+        orgId: auth.orgId,
+        userId: auth.userId,
+        ...get(upsertEmailsParams$),
+        ...bodyResult.data,
+      },
+      signal,
+    );
     signal.throwIfAborted();
     if (result.kind !== "ok") {
       return mapMutationError(result);
@@ -476,12 +517,16 @@ const updateEmailInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!bodyResult.ok) {
     return bodyResult.response;
   }
-  const result = await set(updateCampaignEmail$, {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    ...get(updateEmailParams$),
-    ...bodyResult.data,
-  });
+  const result = await set(
+    updateCampaignEmail$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...get(updateEmailParams$),
+      ...bodyResult.data,
+    },
+    signal,
+  );
   signal.throwIfAborted();
   if (result.kind !== "ok") {
     return mapMutationError(result);
@@ -493,17 +538,9 @@ const updateEmailInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 // Feature Switch & Auth Policies
 // ---------------------------------------------------------------------------
 
-const peopleCampaignEnabled$ = command(async ({ get }) => {
-  const auth = get(organizationAuthContext$);
-  const overrides = await get(
-    userFeatureSwitchOverrides(auth.orgId, auth.userId),
-  );
-  return isFeatureEnabled(FeatureSwitchKey.PeopleCampaign, {
-    orgId: auth.orgId,
-    userId: auth.userId,
-    overrides,
-  });
-});
+const featureContext$ = createUserFeatureSwitchContext(
+  organizationAuthContext$,
+);
 
 const campaignReadAuth = Object.freeze({
   requireOrganization: true,
@@ -534,10 +571,10 @@ function campaignRoute<T>(
 ) {
   return authRoute(
     policy,
-    command(async ({ set }, signal: AbortSignal) => {
-      const enabled = await set(peopleCampaignEnabled$);
+    command(async ({ get, set }, signal: AbortSignal) => {
+      const featureContext = await get(featureContext$);
       signal.throwIfAborted();
-      if (!enabled) {
+      if (!isFeatureEnabled(FeatureSwitchKey.PeopleCampaign, featureContext)) {
         return resourceUnavailable("People Campaign is not enabled");
       }
       return set(inner$, signal);

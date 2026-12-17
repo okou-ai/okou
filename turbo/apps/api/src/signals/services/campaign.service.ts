@@ -1,38 +1,41 @@
-import { command } from "ccstate";
-import type {
-  AddCampaignContactsInput,
-  AddCampaignContactsResponse,
-  CampaignContact,
-  CampaignCounts,
-  CampaignDetail,
-  CampaignEmail,
-  CampaignEmailCounts,
-  CampaignEmailDeliveryState,
-  CampaignEmailDraftInfo,
-  CampaignEmailStrategy,
-  CampaignEmailTab,
-  CampaignEmailTemplate,
-  CampaignPersona,
-  CampaignSenderConnector,
-  CampaignStatus,
-  CampaignSummary,
-  ConfirmPeopleFormInput,
-  CreateCampaignEmailStrategyInput,
-  CreateCampaignInput,
-  CreatePeopleFormInput,
-  ListCampaignEmailsQuery,
-  ListCampaignEmailsResponse,
-  ListCampaignSenderConnectorsResponse,
-  ListCampaignsQuery,
-  PeopleForm,
-  PeopleFormField,
-  PeopleFormValue,
-  PeopleFormValues,
-  UpdateCampaignContactInput,
-  UpdateCampaignEmailInput,
-  UpdateCampaignEmailStrategyInput,
-  UpdateCampaignInput,
-  UpsertCampaignEmailsInput,
+import { randomUUID } from "node:crypto";
+import { command, computed } from "ccstate";
+import { object, uuid } from "zod";
+import {
+  campaignContract,
+  type AddCampaignContactsInput,
+  type AddCampaignContactsResponse,
+  type CampaignContact,
+  type CampaignCounts,
+  type CampaignDetail,
+  type CampaignEmail,
+  type CampaignEmailCounts,
+  type CampaignEmailDeliveryState,
+  type CampaignEmailDraftInfo,
+  type CampaignEmailStrategy,
+  type CampaignEmailTab,
+  type CampaignEmailTemplate,
+  type CampaignPersona,
+  type CampaignSenderConnector,
+  type CampaignStatus,
+  type CampaignSummary,
+  type ConfirmPeopleFormInput,
+  type CreateCampaignEmailStrategyInput,
+  type CreateCampaignInput,
+  type CreatePeopleFormInput,
+  type ListCampaignEmailsQuery,
+  type ListCampaignEmailsResponse,
+  type ListCampaignSenderConnectorsResponse,
+  type ListCampaignsQuery,
+  type PeopleForm,
+  type PeopleFormField,
+  type PeopleFormValue,
+  type PeopleFormValues,
+  type UpdateCampaignContactInput,
+  type UpdateCampaignEmailInput,
+  type UpdateCampaignEmailStrategyInput,
+  type UpdateCampaignInput,
+  type UpsertCampaignEmailsInput,
 } from "@okouai/api-contracts/contracts/campaign";
 import { campaignRefUrl } from "@okouai/core/campaign-workspace";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -46,11 +49,18 @@ import {
   peopleForms,
 } from "@okouai/db/schema/campaign";
 import { mailDrafts } from "@okouai/db/schema/mail-draft";
-import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { env } from "../../lib/env";
-import { nowDate } from "../../lib/time";
-import { db$, writeDb$, type Db, type ReadonlyDb } from "../external/db";
+import { nowDate, timestampWithoutTimeZone } from "../../lib/time";
+import { parseRawRows } from "../../lib/db-raw-rows";
+import { isUniqueViolation } from "../../lib/pg-errors";
+import { organizationAuthContext$ } from "../auth/auth-context";
+import { pathParamsOf } from "../context/request";
+import { db$, writeDb$ } from "../external/db";
+import { settle } from "../utils";
+import { resolveBuiltinConnectorCredentialAccess } from "./builtin-connector-credential-access.service";
+import { createConnectorRuntimeAuthSelection } from "./connector-catalog-slug-source.service";
 
 export type CampaignMutationResult<T> =
   | { readonly kind: "ok"; readonly data: T }
@@ -254,18 +264,6 @@ function normalizeFollowUpDays(days: readonly number[]): number[] {
   });
 }
 
-function normalizeContactEmail(raw: string | null | undefined): string | null {
-  if (!raw) {
-    return null;
-  }
-  const trimmed = raw.trim();
-  return trimmed.length > 0 ? trimmed : null;
-}
-
-function emailKey(raw: string): string {
-  return raw.trim().toLowerCase();
-}
-
 function deriveCampaignEmailDeliveryState(input: {
   readonly repliedAt: Date | null;
   readonly skippedAt: Date | null;
@@ -295,9 +293,6 @@ function deriveCampaignEmailDeliveryState(input: {
 function selectDefaultSenderConnector(
   list: readonly CampaignSenderConnector[],
 ): CampaignSenderConnector | null {
-  if (list.length === 0) {
-    return null;
-  }
   const sorted = [...list].sort((a, b) => {
     if (a.isDefault !== b.isDefault) {
       return a.isDefault ? -1 : 1;
@@ -544,77 +539,67 @@ function toSenderConnector(row: {
   };
 }
 
-async function loadSenderConnectors(
-  db: ReadonlyDb | Db,
-  orgId: string,
-  userId: string,
-): Promise<CampaignSenderConnector[]> {
-  const rows = await db
-    .select({
-      id: connectors.id,
-      connectorSlug: connectors.connectorSlug,
-      displayName: connectors.displayName,
-      externalEmail: connectors.externalEmail,
-      isDefault: connectors.isDefault,
-      needsReconnect: connectors.needsReconnect,
-    })
-    .from(connectors)
-    .where(
-      and(
-        eq(connectors.orgId, orgId),
-        eq(connectors.userId, userId),
-        inArray(connectors.connectorSlug, [...MAIL_CONNECTOR_SLUGS]),
-      ),
-    )
-    .orderBy(desc(connectors.isDefault), asc(connectors.createdAt));
-
-  return rows.flatMap((row) => {
-    const parsed = toSenderConnector(row);
-    return parsed ? [parsed] : [];
-  });
-}
-
-async function loadSenderConnectorById(
-  db: ReadonlyDb | Db,
-  orgId: string,
-  userId: string,
-  connectorId: string,
-): Promise<CampaignSenderConnector | null> {
-  const [row] = await db
-    .select({
-      id: connectors.id,
-      connectorSlug: connectors.connectorSlug,
-      displayName: connectors.displayName,
-      externalEmail: connectors.externalEmail,
-      isDefault: connectors.isDefault,
-      needsReconnect: connectors.needsReconnect,
-    })
-    .from(connectors)
-    .where(
-      and(
-        eq(connectors.id, connectorId),
-        eq(connectors.orgId, orgId),
-        eq(connectors.userId, userId),
-        inArray(connectors.connectorSlug, [...MAIL_CONNECTOR_SLUGS]),
-      ),
-    )
-    .limit(1);
-
-  return row ? toSenderConnector(row) : null;
-}
-
-async function serializeEmailStrategy(
-  db: ReadonlyDb | Db,
-  row: typeof campaignEmailStrategies.$inferSelect,
-): Promise<CampaignEmailStrategy> {
-  const sender = row.senderConnectorId
-    ? await loadSenderConnectorById(
-        db,
-        row.orgId,
-        row.userId,
-        row.senderConnectorId,
+const mailCatalog$ = createConnectorRuntimeAuthSelection({
+  connectorSlugs: MAIL_CONNECTOR_SLUGS,
+});
+const senderConnectors$ = computed(
+  async (get): Promise<CampaignSenderConnector[]> => {
+    const { orgId, userId } = get(organizationAuthContext$);
+    const db = get(db$);
+    const rows = await db
+      .select({
+        id: connectors.id,
+        authMethod: connectors.authMethod,
+        storageVersion: connectors.storageVersion,
+        connectorSlug: connectors.connectorSlug,
+        displayName: connectors.displayName,
+        externalEmail: connectors.externalEmail,
+        isDefault: connectors.isDefault,
+        needsReconnect: connectors.needsReconnect,
+      })
+      .from(connectors)
+      .where(
+        and(
+          eq(connectors.orgId, orgId),
+          eq(connectors.userId, userId),
+          inArray(connectors.connectorSlug, [...MAIL_CONNECTOR_SLUGS]),
+        ),
       )
-    : null;
+      .orderBy(desc(connectors.isDefault), asc(connectors.createdAt));
+
+    if (rows.length === 0) {
+      return [];
+    }
+    const snapshot = await get(mailCatalog$);
+    return rows.flatMap((row) => {
+      const sender = toSenderConnector(row);
+      if (!sender) {
+        return [];
+      }
+      const result = resolveBuiltinConnectorCredentialAccess({
+        snapshot,
+        stored: {
+          orgId,
+          userId,
+          connectorId: row.id,
+          connectorSlug: sender.connectorSlug,
+          authMethodId: row.authMethod,
+          storageVersion: row.storageVersion,
+        },
+      });
+      return result.kind === "ok" ? [sender] : [];
+    });
+  },
+);
+
+function serializeEmailStrategy(
+  row: typeof campaignEmailStrategies.$inferSelect,
+  senders: readonly CampaignSenderConnector[],
+): CampaignEmailStrategy {
+  const sender =
+    senders.find((item) => {
+      return item.id === row.senderConnectorId;
+    }) ?? null;
 
   return {
     id: row.id,
@@ -630,208 +615,240 @@ async function serializeEmailStrategy(
   };
 }
 
-async function assertOwnedThread(
-  db: ReadonlyDb | Db,
-  orgId: string,
-  userId: string,
-  threadId: string,
-): Promise<boolean> {
-  const [row] = await db
-    .select({ id: chatThreads.id })
-    .from(chatThreads)
-    .where(
-      and(
-        eq(chatThreads.id, threadId),
-        eq(chatThreads.orgId, orgId),
-        eq(chatThreads.userId, userId),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
+interface Owner {
+  readonly orgId: string;
+  readonly userId: string;
 }
+const ownsThread$ = command(
+  async (
+    { get },
+    { orgId, userId }: Owner,
+    threadId: string,
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    const [row] = await db
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
+      .where(
+        and(
+          eq(chatThreads.id, threadId),
+          eq(chatThreads.orgId, orgId),
+          eq(chatThreads.userId, userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return row !== undefined;
+  },
+);
+const ownedCampaignRow$ = command(
+  async (
+    { get },
+    { orgId, userId }: Owner,
+    campaignId: string,
+    signal: AbortSignal,
+  ) => {
+    const db = get(db$);
+    const [row] = await db
+      .select()
+      .from(campaigns)
+      .where(
+        and(
+          eq(campaigns.id, campaignId),
+          eq(campaigns.orgId, orgId),
+          eq(campaigns.userId, userId),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    return row;
+  },
+);
 
-async function loadOwnedCampaignRow(
-  db: ReadonlyDb | Db,
-  orgId: string,
-  userId: string,
-  campaignId: string,
-): Promise<typeof campaigns.$inferSelect | null> {
-  const [row] = await db
-    .select()
-    .from(campaigns)
-    .where(
-      and(
-        eq(campaigns.id, campaignId),
-        eq(campaigns.orgId, orgId),
-        eq(campaigns.userId, userId),
-      ),
-    )
-    .limit(1);
-  return row ?? null;
-}
+const campaignEmailsWithDrafts$ = command(
+  async (
+    { get },
+    campaignId: string,
+    contactId: string | undefined,
+    signal: AbortSignal,
+  ): Promise<CampaignEmail[]> => {
+    const db = get(db$);
+    const rows = await db
+      .select({
+        email: campaignEmails,
+        contactName: campaignContacts.name,
+        contactEmail: campaignContacts.email,
+        contactStatus: campaignContacts.status,
+        draft: {
+          id: mailDrafts.id,
+          provider: mailDrafts.provider,
+          status: mailDrafts.status,
+          subject: mailDrafts.subject,
+          senderName: mailDrafts.senderName,
+          senderAddress: mailDrafts.senderAddress,
+          sentAt: mailDrafts.sentAt,
+          gmailThreadId: mailDrafts.gmailThreadId,
+          outlookConversationId: mailDrafts.outlookConversationId,
+          bounces: mailDrafts.bounces,
+        },
+      })
+      .from(campaignEmails)
+      .innerJoin(
+        campaignContacts,
+        eq(campaignEmails.contactId, campaignContacts.id),
+      )
+      .leftJoin(mailDrafts, eq(campaignEmails.mailDraftId, mailDrafts.id))
+      .where(
+        contactId
+          ? and(
+              eq(campaignEmails.campaignId, campaignId),
+              eq(campaignEmails.contactId, contactId),
+            )
+          : eq(campaignEmails.campaignId, campaignId),
+      )
+      .orderBy(asc(campaignEmails.createdAt), asc(campaignEmails.sequenceStep));
 
-async function loadCampaignEmailsWithDrafts(
-  db: ReadonlyDb | Db,
-  campaignId: string,
-  contactId?: string,
-): Promise<CampaignEmail[]> {
-  const rows = await db
-    .select({
-      email: campaignEmails,
-      contactName: campaignContacts.name,
-      contactEmail: campaignContacts.email,
-      contactStatus: campaignContacts.status,
-      draftId: mailDrafts.id,
-      draftProvider: mailDrafts.provider,
-      draftStatus: mailDrafts.status,
-      draftSubject: mailDrafts.subject,
-      draftSenderName: mailDrafts.senderName,
-      draftSenderAddress: mailDrafts.senderAddress,
-      draftSentAt: mailDrafts.sentAt,
-      draftGmailThreadId: mailDrafts.gmailThreadId,
-      draftOutlookConversationId: mailDrafts.outlookConversationId,
-      draftBounces: mailDrafts.bounces,
-    })
-    .from(campaignEmails)
-    .innerJoin(
-      campaignContacts,
-      eq(campaignEmails.contactId, campaignContacts.id),
-    )
-    .leftJoin(mailDrafts, eq(campaignEmails.mailDraftId, mailDrafts.id))
-    .where(
-      contactId
-        ? and(
-            eq(campaignEmails.campaignId, campaignId),
-            eq(campaignEmails.contactId, contactId),
-          )
-        : eq(campaignEmails.campaignId, campaignId),
-    )
-    .orderBy(asc(campaignEmails.createdAt), asc(campaignEmails.sequenceStep));
+    signal.throwIfAborted();
+    return rows.map((row) => {
+      const mailDraft: CampaignEmailDraftInfo | null = row.draft
+        ? {
+            ...row.draft,
+            sentAt: row.draft.sentAt ? row.draft.sentAt.toISOString() : null,
+            bounces: row.draft.bounces ? [...row.draft.bounces] : null,
+          }
+        : null;
+      const deliveryState = deriveCampaignEmailDeliveryState({
+        repliedAt: row.email.repliedAt,
+        skippedAt: row.email.skippedAt,
+        mailDraftId: row.email.mailDraftId,
+        scheduledAt: row.email.scheduledAt,
+        draftStatus: mailDraft?.status ?? null,
+      });
 
-  return rows.map((row) => {
-    const mailDraft: CampaignEmailDraftInfo | null = row.draftId
-      ? {
-          id: row.draftId,
-          provider: row.draftProvider ?? "gmail",
-          status: row.draftStatus,
-          subject: row.draftSubject,
-          senderName: row.draftSenderName,
-          senderAddress: row.draftSenderAddress,
-          sentAt: row.draftSentAt ? row.draftSentAt.toISOString() : null,
-          gmailThreadId: row.draftGmailThreadId,
-          outlookConversationId: row.draftOutlookConversationId,
-          bounces: row.draftBounces ? [...row.draftBounces] : null,
-        }
-      : null;
-
-    const deliveryState = deriveCampaignEmailDeliveryState({
-      repliedAt: row.email.repliedAt,
-      skippedAt: row.email.skippedAt,
-      mailDraftId: row.email.mailDraftId,
-      scheduledAt: row.email.scheduledAt,
-      draftStatus: mailDraft?.status ?? null,
+      return {
+        id: row.email.id,
+        campaignId: row.email.campaignId,
+        contactId: row.email.contactId,
+        contactName: row.contactName,
+        contactEmail: row.contactEmail,
+        contactStatus: row.contactStatus,
+        mailDraftId: row.email.mailDraftId,
+        sequenceStep: row.email.sequenceStep,
+        delayDays: row.email.delayDays,
+        subject: row.email.subject,
+        body: row.email.body,
+        scheduledAt: row.email.scheduledAt
+          ? row.email.scheduledAt.toISOString()
+          : null,
+        repliedAt: row.email.repliedAt
+          ? row.email.repliedAt.toISOString()
+          : null,
+        skippedAt: row.email.skippedAt
+          ? row.email.skippedAt.toISOString()
+          : null,
+        deliveryState,
+        mailDraft,
+        createdAt: row.email.createdAt.toISOString(),
+        updatedAt: row.email.updatedAt.toISOString(),
+      };
     });
+  },
+);
 
-    return {
-      id: row.email.id,
-      campaignId: row.email.campaignId,
-      contactId: row.email.contactId,
-      contactName: row.contactName,
-      contactEmail: row.contactEmail,
-      contactStatus: row.contactStatus,
-      mailDraftId: row.email.mailDraftId,
-      sequenceStep: row.email.sequenceStep,
-      delayDays: row.email.delayDays,
-      subject: row.email.subject,
-      body: row.email.body,
-      scheduledAt: row.email.scheduledAt
-        ? row.email.scheduledAt.toISOString()
-        : null,
-      repliedAt: row.email.repliedAt ? row.email.repliedAt.toISOString() : null,
-      skippedAt: row.email.skippedAt ? row.email.skippedAt.toISOString() : null,
-      deliveryState,
-      mailDraft,
-      createdAt: row.email.createdAt.toISOString(),
-      updatedAt: row.email.updatedAt.toISOString(),
-    };
-  });
-}
-
-async function loadCampaignDetailByRow(
-  db: ReadonlyDb | Db,
-  row: typeof campaigns.$inferSelect,
-): Promise<CampaignDetail> {
-  const [threadRows, contactRows, emails, strategyRows] = await Promise.all([
-    db
+const campaignDetail$ = command(
+  async (
+    { get, set },
+    row: typeof campaigns.$inferSelect,
+    signal: AbortSignal,
+  ): Promise<CampaignDetail> => {
+    const db = get(db$);
+    const threadRows = await db
       .select({ chatThreadId: campaignChatThreads.chatThreadId })
       .from(campaignChatThreads)
       .where(eq(campaignChatThreads.campaignId, row.id))
-      .orderBy(desc(campaignChatThreads.createdAt)),
-    db
+      .orderBy(desc(campaignChatThreads.createdAt));
+    signal.throwIfAborted();
+    const contactRows = await db
       .select()
       .from(campaignContacts)
       .where(eq(campaignContacts.campaignId, row.id))
-      .orderBy(asc(campaignContacts.createdAt)),
-    loadCampaignEmailsWithDrafts(db, row.id),
-    row.emailStrategyId
-      ? db
-          .select()
-          .from(campaignEmailStrategies)
-          .where(eq(campaignEmailStrategies.id, row.emailStrategyId))
-          .limit(1)
-      : Promise.resolve([]),
-  ]);
-
-  const contacts = contactRows.map(serializeContact);
-  const strategyRow = strategyRows[0] ?? null;
-  const emailStrategy = strategyRow
-    ? await serializeEmailStrategy(db, strategyRow)
-    : null;
-
-  return {
-    id: row.id,
-    title: row.title,
-    status: row.status,
-    persona: serializePersona(row.persona),
-    emailStrategyId: row.emailStrategyId,
-    threadIds: threadRows.map((item) => {
-      return item.chatThreadId;
-    }),
-    emailStrategy,
-    contacts,
-    emails,
-    counts: computeCampaignCounts(contacts, emails),
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
-  };
-}
-
-async function assertOwnedMailDrafts(
-  db: ReadonlyDb | Db,
-  orgId: string,
-  userId: string,
-  draftIds: readonly string[],
-): Promise<boolean> {
-  if (draftIds.length === 0) {
-    return true;
-  }
-  const uniqueIds = [...new Set(draftIds)];
-  const rows = await db
-    .select({ id: mailDrafts.id })
-    .from(mailDrafts)
-    .leftJoin(chatThreads, eq(mailDrafts.chatThreadId, chatThreads.id))
-    .leftJoin(connectors, eq(mailDrafts.connectorId, connectors.id))
-    .where(
-      and(
-        inArray(mailDrafts.id, uniqueIds),
-        or(
-          and(eq(chatThreads.orgId, orgId), eq(chatThreads.userId, userId)),
-          and(eq(connectors.orgId, orgId), eq(connectors.userId, userId)),
-        ),
-      ),
+      .orderBy(asc(campaignContacts.createdAt));
+    signal.throwIfAborted();
+    const contacts = contactRows.map(serializeContact);
+    const emails = await set(
+      campaignEmailsWithDrafts$,
+      row.id,
+      undefined,
+      signal,
     );
-  return rows.length === uniqueIds.length;
-}
+    let emailStrategy: CampaignEmailStrategy | null = null;
+    if (row.emailStrategyId) {
+      const [strategy] = await db
+        .select()
+        .from(campaignEmailStrategies)
+        .where(
+          and(
+            eq(campaignEmailStrategies.id, row.emailStrategyId),
+            eq(campaignEmailStrategies.orgId, row.orgId),
+            eq(campaignEmailStrategies.userId, row.userId),
+          ),
+        )
+        .limit(1);
+      signal.throwIfAborted();
+      if (strategy) {
+        const senders = strategy.senderConnectorId
+          ? await get(senderConnectors$)
+          : [];
+        signal.throwIfAborted();
+        emailStrategy = serializeEmailStrategy(strategy, senders);
+      }
+    }
+    return {
+      id: row.id,
+      title: row.title,
+      status: row.status,
+      persona: serializePersona(row.persona),
+      emailStrategyId: row.emailStrategyId,
+      threadIds: threadRows.map((item) => {
+        return item.chatThreadId;
+      }),
+      emailStrategy,
+      contacts,
+      emails,
+      counts: computeCampaignCounts(contacts, emails),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  },
+);
+
+const ownsMailDrafts$ = command(
+  async (
+    { get },
+    { orgId, userId }: Owner,
+    draftIds: readonly string[],
+    signal: AbortSignal,
+  ) => {
+    if (!draftIds.length) {
+      return true;
+    }
+    const uniqueIds = [...new Set(draftIds)];
+    const rows = await get(db$)
+      .select({ id: mailDrafts.id })
+      .from(mailDrafts)
+      .innerJoin(chatThreads, eq(mailDrafts.chatThreadId, chatThreads.id))
+      .where(
+        and(
+          inArray(mailDrafts.id, uniqueIds),
+          eq(chatThreads.orgId, orgId),
+          eq(chatThreads.userId, userId),
+        ),
+      );
+    signal.throwIfAborted();
+    return rows.length === uniqueIds.length;
+  },
+);
 
 // ---------------------------------------------------------------------------
 // People Forms Services
@@ -844,6 +861,7 @@ export const createPeopleForm$ = command(
       readonly orgId: string;
       readonly userId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<PeopleForm>> => {
     const fieldError = validatePeopleFormFields(args.fields);
     if (fieldError) {
@@ -851,12 +869,7 @@ export const createPeopleForm$ = command(
     }
 
     const db = set(writeDb$);
-    const ownsThread = await assertOwnedThread(
-      db,
-      args.orgId,
-      args.userId,
-      args.threadId,
-    );
+    const ownsThread = await set(ownsThread$, args, args.threadId, signal);
     if (!ownsThread) {
       return { kind: "not_found", message: "Chat thread not found" };
     }
@@ -877,6 +890,7 @@ export const createPeopleForm$ = command(
         updatedAt: now,
       })
       .returning();
+    signal.throwIfAborted();
 
     if (!inserted) {
       return { kind: "bad_request", message: "Failed to create form" };
@@ -885,15 +899,10 @@ export const createPeopleForm$ = command(
   },
 );
 
-export const getPeopleForm$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly formId: string;
-    },
-  ): Promise<CampaignMutationResult<PeopleForm>> => {
+const getFormParams$ = pathParamsOf(campaignContract.getForm);
+export const getPeopleForm$ = computed(
+  async (get): Promise<CampaignMutationResult<PeopleForm>> => {
+    const args = { ...get(organizationAuthContext$), ...get(getFormParams$) };
     const db = get(db$);
     const [row] = await db
       .select()
@@ -922,6 +931,7 @@ export const confirmPeopleForm$ = command(
       readonly userId: string;
       readonly formId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<PeopleForm>> => {
     const db = set(writeDb$);
     const [existing] = await db
@@ -935,6 +945,7 @@ export const confirmPeopleForm$ = command(
         ),
       )
       .limit(1);
+    signal.throwIfAborted();
 
     if (!existing) {
       return { kind: "not_found", message: "People form not found" };
@@ -965,6 +976,7 @@ export const confirmPeopleForm$ = command(
         ),
       )
       .returning();
+    signal.throwIfAborted();
 
     if (!updated) {
       return { kind: "conflict", message: "People form is already confirmed" };
@@ -977,28 +989,22 @@ export const confirmPeopleForm$ = command(
 // Sender Connectors & Email Strategies Services
 // ---------------------------------------------------------------------------
 
-export const listCampaignSenderConnectors$ = command(
-  async (
-    { get },
-    args: { readonly orgId: string; readonly userId: string },
-  ): Promise<ListCampaignSenderConnectorsResponse> => {
-    const db = get(db$);
-    const list = await loadSenderConnectors(db, args.orgId, args.userId);
+export const listCampaignSenderConnectors$ = computed(
+  async (get): Promise<ListCampaignSenderConnectorsResponse> => {
+    const list = await get(senderConnectors$);
     const preferred = selectDefaultSenderConnector(list);
-    return {
-      connectors: list,
-      defaultConnectorId: preferred?.id ?? null,
-    };
+    return { connectors: list, defaultConnectorId: preferred?.id ?? null };
   },
 );
 
 export const createCampaignEmailStrategy$ = command(
   async (
-    { set },
+    { get, set },
     args: CreateCampaignEmailStrategyInput & {
       readonly orgId: string;
       readonly userId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<CampaignEmailStrategy>> => {
     const templateError = validateEmailStrategyTemplates(
       args.strategy,
@@ -1010,34 +1016,28 @@ export const createCampaignEmailStrategy$ = command(
 
     const db = set(writeDb$);
 
-    let senderConnectorId: string | null = null;
-    if (args.senderConnectorId !== undefined) {
-      if (args.senderConnectorId !== null) {
-        const sender = await loadSenderConnectorById(
-          db,
-          args.orgId,
-          args.userId,
-          args.senderConnectorId,
-        );
-        if (!sender) {
-          return {
-            kind: "not_found",
-            message: "Sender mail connector not found",
-          };
-        }
-        senderConnectorId = sender.id;
-      }
-    } else {
-      const available = await loadSenderConnectors(db, args.orgId, args.userId);
-      senderConnectorId = selectDefaultSenderConnector(available)?.id ?? null;
+    const senders =
+      args.senderConnectorId === null ? [] : await get(senderConnectors$);
+    signal.throwIfAborted();
+    const senderConnectorId =
+      args.senderConnectorId === undefined
+        ? (selectDefaultSenderConnector(senders)?.id ?? null)
+        : args.senderConnectorId;
+    if (
+      senderConnectorId &&
+      !senders.some((sender) => {
+        return sender.id === senderConnectorId;
+      })
+    ) {
+      return { kind: "not_found", message: "Sender mail connector not found" };
     }
 
     if (args.campaignId) {
-      const ownedCampaign = await loadOwnedCampaignRow(
-        db,
-        args.orgId,
-        args.userId,
+      const ownedCampaign = await set(
+        ownedCampaignRow$,
+        args,
         args.campaignId,
+        signal,
       );
       if (!ownedCampaign) {
         return { kind: "not_found", message: "Campaign not found" };
@@ -1060,6 +1060,7 @@ export const createCampaignEmailStrategy$ = command(
         updatedAt: now,
       })
       .returning();
+    signal.throwIfAborted();
 
     if (!created) {
       return {
@@ -1073,24 +1074,23 @@ export const createCampaignEmailStrategy$ = command(
         .update(campaigns)
         .set({ emailStrategyId: created.id, updatedAt: now })
         .where(eq(campaigns.id, args.campaignId));
+      signal.throwIfAborted();
     }
 
     return {
       kind: "ok",
-      data: await serializeEmailStrategy(db, created),
+      data: serializeEmailStrategy(created, senders),
     };
   },
 );
 
-export const getCampaignEmailStrategy$ = command(
-  async (
-    { get },
-    args: {
-      readonly orgId: string;
-      readonly userId: string;
-      readonly strategyId: string;
-    },
-  ): Promise<CampaignMutationResult<CampaignEmailStrategy>> => {
+const getEmailStrategyParams$ = pathParamsOf(campaignContract.getEmailStrategy);
+export const getCampaignEmailStrategy$ = computed(
+  async (get): Promise<CampaignMutationResult<CampaignEmailStrategy>> => {
+    const args = {
+      ...get(organizationAuthContext$),
+      ...get(getEmailStrategyParams$),
+    };
     const db = get(db$);
     const [row] = await db
       .select()
@@ -1107,18 +1107,25 @@ export const getCampaignEmailStrategy$ = command(
     if (!row) {
       return { kind: "not_found", message: "Email strategy not found" };
     }
-    return { kind: "ok", data: await serializeEmailStrategy(db, row) };
+    return {
+      kind: "ok",
+      data: serializeEmailStrategy(
+        row,
+        row.senderConnectorId ? await get(senderConnectors$) : [],
+      ),
+    };
   },
 );
 
 export const updateCampaignEmailStrategy$ = command(
   async (
-    { set },
+    { get, set },
     args: UpdateCampaignEmailStrategyInput & {
       readonly orgId: string;
       readonly userId: string;
       readonly strategyId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<CampaignEmailStrategy>> => {
     const db = set(writeDb$);
     const [existing] = await db
@@ -1132,6 +1139,7 @@ export const updateCampaignEmailStrategy$ = command(
         ),
       )
       .limit(1);
+    signal.throwIfAborted();
 
     if (!existing) {
       return { kind: "not_found", message: "Email strategy not found" };
@@ -1147,47 +1155,50 @@ export const updateCampaignEmailStrategy$ = command(
       return { kind: "bad_request", message: templateError };
     }
 
-    let nextSenderConnectorId = existing.senderConnectorId;
-    if (args.senderConnectorId !== undefined) {
-      if (args.senderConnectorId === null) {
-        nextSenderConnectorId = null;
-      } else {
-        const sender = await loadSenderConnectorById(
-          db,
-          args.orgId,
-          args.userId,
-          args.senderConnectorId,
-        );
-        if (!sender) {
-          return {
-            kind: "not_found",
-            message: "Sender mail connector not found",
-          };
-        }
-        nextSenderConnectorId = sender.id;
-      }
+    const senders = await get(senderConnectors$);
+    signal.throwIfAborted();
+    if (
+      args.senderConnectorId &&
+      !senders.some((sender) => {
+        return sender.id === args.senderConnectorId;
+      })
+    ) {
+      return { kind: "not_found", message: "Sender mail connector not found" };
     }
 
+    // Only the half of the validated pair omitted by this patch can go stale.
     const [updated] = await db
       .update(campaignEmailStrategies)
       .set({
-        strategy: nextStrategy,
+        strategy: args.strategy,
         followUpDays:
-          args.followUpDays !== undefined
-            ? normalizeFollowUpDays(args.followUpDays)
-            : existing.followUpDays,
-        senderConnectorId: nextSenderConnectorId,
-        templates: nextTemplates,
+          args.followUpDays === undefined
+            ? undefined
+            : normalizeFollowUpDays(args.followUpDays),
+        senderConnectorId: args.senderConnectorId,
+        templates: args.templates,
         updatedAt: nowDate(),
       })
-      .where(eq(campaignEmailStrategies.id, args.strategyId))
+      .where(
+        and(
+          eq(campaignEmailStrategies.id, args.strategyId),
+          args.strategy !== undefined && args.templates === undefined
+            ? eq(campaignEmailStrategies.templates, existing.templates)
+            : undefined,
+          args.templates !== undefined && args.strategy === undefined
+            ? eq(campaignEmailStrategies.strategy, existing.strategy)
+            : undefined,
+        ),
+      )
       .returning();
-
+    signal.throwIfAborted();
     if (!updated) {
-      return { kind: "not_found", message: "Email strategy not found" };
+      return {
+        kind: "conflict",
+        message: "Email strategy changed. Reload before editing.",
+      };
     }
-
-    return { kind: "ok", data: await serializeEmailStrategy(db, updated) };
+    return { kind: "ok", data: serializeEmailStrategy(updated, senders) };
   },
 );
 
@@ -1197,23 +1208,19 @@ export const updateCampaignEmailStrategy$ = command(
 
 export const listCampaigns$ = command(
   async (
-    { get },
+    { get, set },
     args: ListCampaignsQuery & {
       readonly orgId: string;
       readonly userId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<CampaignSummary[]>> => {
     const db = get(db$);
     const limit = args.limit ?? 50;
 
     let campaignRows: (typeof campaigns.$inferSelect)[];
     if (args.threadId) {
-      const ownsThread = await assertOwnedThread(
-        db,
-        args.orgId,
-        args.userId,
-        args.threadId,
-      );
+      const ownsThread = await set(ownsThread$, args, args.threadId, signal);
       if (!ownsThread) {
         return { kind: "not_found", message: "Chat thread not found" };
       }
@@ -1234,6 +1241,7 @@ export const listCampaigns$ = command(
         .where(and(...conditions))
         .orderBy(desc(campaigns.updatedAt))
         .limit(limit);
+      signal.throwIfAborted();
 
       campaignRows = joined.map((item) => {
         return item.campaign;
@@ -1253,6 +1261,7 @@ export const listCampaigns$ = command(
         .where(and(...conditions))
         .orderBy(desc(campaigns.updatedAt))
         .limit(limit);
+      signal.throwIfAborted();
     }
 
     if (campaignRows.length === 0) {
@@ -1263,27 +1272,27 @@ export const listCampaigns$ = command(
       return row.id;
     });
 
-    const [contactRows, emailRows] = await Promise.all([
-      db
-        .select({
-          campaignId: campaignContacts.campaignId,
-          status: campaignContacts.status,
-        })
-        .from(campaignContacts)
-        .where(inArray(campaignContacts.campaignId, campaignIds)),
-      db
-        .select({
-          campaignId: campaignEmails.campaignId,
-          repliedAt: campaignEmails.repliedAt,
-          skippedAt: campaignEmails.skippedAt,
-          mailDraftId: campaignEmails.mailDraftId,
-          scheduledAt: campaignEmails.scheduledAt,
-          draftStatus: mailDrafts.status,
-        })
-        .from(campaignEmails)
-        .leftJoin(mailDrafts, eq(campaignEmails.mailDraftId, mailDrafts.id))
-        .where(inArray(campaignEmails.campaignId, campaignIds)),
-    ]);
+    const contactRows = await db
+      .select({
+        campaignId: campaignContacts.campaignId,
+        status: campaignContacts.status,
+      })
+      .from(campaignContacts)
+      .where(inArray(campaignContacts.campaignId, campaignIds));
+    signal.throwIfAborted();
+    const emailRows = await db
+      .select({
+        campaignId: campaignEmails.campaignId,
+        repliedAt: campaignEmails.repliedAt,
+        skippedAt: campaignEmails.skippedAt,
+        mailDraftId: campaignEmails.mailDraftId,
+        scheduledAt: campaignEmails.scheduledAt,
+        draftStatus: mailDrafts.status,
+      })
+      .from(campaignEmails)
+      .leftJoin(mailDrafts, eq(campaignEmails.mailDraftId, mailDrafts.id))
+      .where(inArray(campaignEmails.campaignId, campaignIds));
+    signal.throwIfAborted();
 
     const contactsByCampaign = new Map<
       string,
@@ -1343,16 +1352,12 @@ export const createCampaign$ = command(
       readonly orgId: string;
       readonly userId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<CampaignDetail>> => {
     const db = set(writeDb$);
 
     if (args.threadId) {
-      const ownsThread = await assertOwnedThread(
-        db,
-        args.orgId,
-        args.userId,
-        args.threadId,
-      );
+      const ownsThread = await set(ownsThread$, args, args.threadId, signal);
       if (!ownsThread) {
         return { kind: "not_found", message: "Chat thread not found" };
       }
@@ -1370,6 +1375,7 @@ export const createCampaign$ = command(
           ),
         )
         .limit(1);
+      signal.throwIfAborted();
       if (!strategy) {
         return { kind: "not_found", message: "Email strategy not found" };
       }
@@ -1389,6 +1395,7 @@ export const createCampaign$ = command(
         updatedAt: now,
       })
       .returning();
+    signal.throwIfAborted();
 
     if (!created) {
       return { kind: "bad_request", message: "Failed to create campaign" };
@@ -1403,32 +1410,28 @@ export const createCampaign$ = command(
           createdAt: now,
         })
         .onConflictDoNothing();
+      signal.throwIfAborted();
     }
 
-    return { kind: "ok", data: await loadCampaignDetailByRow(db, created) };
+    return { kind: "ok", data: await set(campaignDetail$, created, signal) };
   },
 );
 
 export const getCampaign$ = command(
   async (
-    { get },
+    { set },
     args: {
       readonly orgId: string;
       readonly userId: string;
       readonly campaignId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<CampaignDetail>> => {
-    const db = get(db$);
-    const row = await loadOwnedCampaignRow(
-      db,
-      args.orgId,
-      args.userId,
-      args.campaignId,
-    );
+    const row = await set(ownedCampaignRow$, args, args.campaignId, signal);
     if (!row) {
       return { kind: "not_found", message: "Campaign not found" };
     }
-    return { kind: "ok", data: await loadCampaignDetailByRow(db, row) };
+    return { kind: "ok", data: await set(campaignDetail$, row, signal) };
   },
 );
 
@@ -1440,13 +1443,14 @@ export const updateCampaign$ = command(
       readonly userId: string;
       readonly campaignId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<CampaignDetail>> => {
     const db = set(writeDb$);
-    const existing = await loadOwnedCampaignRow(
-      db,
-      args.orgId,
-      args.userId,
+    const existing = await set(
+      ownedCampaignRow$,
+      args,
       args.campaignId,
+      signal,
     );
     if (!existing) {
       return { kind: "not_found", message: "Campaign not found" };
@@ -1474,6 +1478,7 @@ export const updateCampaign$ = command(
           ),
         )
         .limit(1);
+      signal.throwIfAborted();
       if (!strategy) {
         return { kind: "not_found", message: "Email strategy not found" };
       }
@@ -1482,23 +1487,29 @@ export const updateCampaign$ = command(
     const [updated] = await db
       .update(campaigns)
       .set({
-        title: args.title ?? existing.title,
-        status: args.status ?? existing.status,
-        persona: args.persona !== undefined ? args.persona : existing.persona,
-        emailStrategyId:
-          args.emailStrategyId !== undefined
-            ? args.emailStrategyId
-            : existing.emailStrategyId,
+        title: args.title,
+        status: args.status,
+        persona: args.persona,
+        emailStrategyId: args.emailStrategyId,
         updatedAt: nowDate(),
       })
-      .where(eq(campaigns.id, args.campaignId))
+      .where(
+        and(
+          eq(campaigns.id, args.campaignId),
+          args.status === undefined
+            ? undefined
+            : eq(campaigns.status, existing.status),
+        ),
+      )
       .returning();
-
+    signal.throwIfAborted();
     if (!updated) {
-      return { kind: "not_found", message: "Campaign not found" };
+      return {
+        kind: "conflict",
+        message: "Campaign changed. Reload before editing.",
+      };
     }
-
-    return { kind: "ok", data: await loadCampaignDetailByRow(db, updated) };
+    return { kind: "ok", data: await set(campaignDetail$, updated, signal) };
   },
 );
 
@@ -1510,6 +1521,7 @@ export const deleteCampaign$ = command(
       readonly userId: string;
       readonly campaignId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<null>> => {
     const db = set(writeDb$);
     const deleted = await db
@@ -1522,6 +1534,7 @@ export const deleteCampaign$ = command(
         ),
       )
       .returning({ id: campaigns.id });
+    signal.throwIfAborted();
 
     if (deleted.length === 0) {
       return { kind: "not_found", message: "Campaign not found" };
@@ -1539,6 +1552,7 @@ export const linkCampaignThread$ = command(
       readonly campaignId: string;
       readonly threadId: string;
     },
+    signal: AbortSignal,
   ): Promise<
     CampaignMutationResult<{
       readonly campaignId: string;
@@ -1547,10 +1561,13 @@ export const linkCampaignThread$ = command(
     }>
   > => {
     const db = set(writeDb$);
-    const [ownedCampaign, ownsThread] = await Promise.all([
-      loadOwnedCampaignRow(db, args.orgId, args.userId, args.campaignId),
-      assertOwnedThread(db, args.orgId, args.userId, args.threadId),
-    ]);
+    const ownedCampaign = await set(
+      ownedCampaignRow$,
+      args,
+      args.campaignId,
+      signal,
+    );
+    const ownsThread = await set(ownsThread$, args, args.threadId, signal);
 
     if (!ownedCampaign) {
       return { kind: "not_found", message: "Campaign not found" };
@@ -1568,11 +1585,13 @@ export const linkCampaignThread$ = command(
         createdAt: now,
       })
       .onConflictDoNothing();
+    signal.throwIfAborted();
 
     await db
       .update(campaigns)
       .set({ updatedAt: now })
       .where(eq(campaigns.id, args.campaignId));
+    signal.throwIfAborted();
 
     return {
       kind: "ok",
@@ -1589,79 +1608,7 @@ export const linkCampaignThread$ = command(
 // Campaign Contacts Services
 // ---------------------------------------------------------------------------
 
-async function upsertSingleCampaignContact(
-  db: Db,
-  params: {
-    readonly campaignId: string;
-    readonly item: AddCampaignContactsInput["contacts"][number];
-    readonly onConflict: "skip" | "update";
-    readonly now: Date;
-    readonly batchSeenEmails: Set<string>;
-    readonly existingByEmail: Map<string, typeof campaignContacts.$inferSelect>;
-  },
-): Promise<"added" | "updated" | "skipped"> {
-  const {
-    campaignId,
-    item,
-    onConflict,
-    now,
-    batchSeenEmails,
-    existingByEmail,
-  } = params;
-  const normalizedEmail = normalizeContactEmail(item.email);
-  const key = normalizedEmail ? emailKey(normalizedEmail) : null;
-
-  if (key && batchSeenEmails.has(key)) {
-    return "skipped";
-  }
-  if (key) {
-    batchSeenEmails.add(key);
-  }
-
-  const existingMatch = key ? existingByEmail.get(key) : undefined;
-  if (existingMatch) {
-    if (onConflict !== "update") {
-      return "skipped";
-    }
-    const [updated] = await db
-      .update(campaignContacts)
-      .set({
-        name: item.name,
-        email: normalizedEmail,
-        status: item.status ?? existingMatch.status,
-        profile: item.profile ?? existingMatch.profile,
-        updatedAt: now,
-      })
-      .where(eq(campaignContacts.id, existingMatch.id))
-      .returning();
-    if (updated && key) {
-      existingByEmail.set(key, updated);
-    }
-    return "updated";
-  }
-
-  const [inserted] = await db
-    .insert(campaignContacts)
-    .values({
-      campaignId,
-      name: item.name,
-      email: normalizedEmail,
-      status: item.status ?? "ready",
-      profile: item.profile ?? [],
-      createdAt: now,
-      updatedAt: now,
-    })
-    .onConflictDoNothing()
-    .returning();
-
-  if (!inserted) {
-    return "skipped";
-  }
-  if (key) {
-    existingByEmail.set(key, inserted);
-  }
-  return "added";
-}
+const savedContactSchema = object({ id: uuid() });
 
 export const addCampaignContacts$ = command(
   async (
@@ -1671,13 +1618,14 @@ export const addCampaignContacts$ = command(
       readonly userId: string;
       readonly campaignId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<AddCampaignContactsResponse>> => {
     const db = set(writeDb$);
-    const ownedCampaign = await loadOwnedCampaignRow(
-      db,
-      args.orgId,
-      args.userId,
+    const ownedCampaign = await set(
+      ownedCampaignRow$,
+      args,
       args.campaignId,
+      signal,
     );
     if (!ownedCampaign) {
       return { kind: "not_found", message: "Campaign not found" };
@@ -1685,42 +1633,51 @@ export const addCampaignContacts$ = command(
 
     const onConflict = args.onEmailConflict ?? "skip";
     const now = nowDate();
-
-    const existingRows = await db
-      .select()
-      .from(campaignContacts)
-      .where(eq(campaignContacts.campaignId, args.campaignId));
-
-    const existingByEmail = new Map<
-      string,
-      typeof campaignContacts.$inferSelect
-    >();
-    for (const row of existingRows) {
-      if (row.email) {
-        existingByEmail.set(emailKey(row.email), row);
-      }
-    }
-
+    const timestamp = timestampWithoutTimeZone(now);
     let addedCount = 0;
     let updatedCount = 0;
     let skippedDuplicateCount = 0;
-    const batchSeenEmails = new Set<string>();
-
+    const seen = new Set<string>();
     for (const item of args.contacts) {
-      const result = await upsertSingleCampaignContact(db, {
-        campaignId: args.campaignId,
-        item,
-        onConflict,
-        now,
-        batchSeenEmails,
-        existingByEmail,
-      });
-      if (result === "added") {
-        addedCount += 1;
-      } else if (result === "updated") {
-        updatedCount += 1;
-      } else {
+      const email = item.email ?? null;
+      if (email) {
+        const key = email.toLowerCase();
+        if (seen.has(key)) {
+          skippedDuplicateCount += 1;
+          continue;
+        }
+        seen.add(key);
+      }
+
+      // Drizzle's column-only conflict target cannot name the lower(email) index.
+      // Compare the returned identity to the proposed UUID to count the actual outcome.
+      const id = randomUUID();
+      const conflict =
+        onConflict === "skip"
+          ? sql`DO NOTHING`
+          : sql`DO UPDATE SET
+        name=excluded.name, email=excluded.email, updated_at=excluded.updated_at,
+        status=${item.status === undefined ? sql`campaign_contacts.status` : sql`excluded.status`},
+        profile=${item.profile === undefined ? sql`campaign_contacts.profile` : sql`excluded.profile`}`;
+      const [row] = parseRawRows(
+        savedContactSchema,
+        await db.execute(sql`
+        INSERT INTO ${campaignContacts}
+          (id, campaign_id, name, email, status, profile, created_at, updated_at)
+        VALUES (${id}, ${args.campaignId}, ${item.name}, ${email}, ${item.status ?? "ready"},
+          ${sql.param(item.profile ?? [], campaignContacts.profile)}, ${timestamp}, ${timestamp})
+        ON CONFLICT (campaign_id, lower(email)) WHERE email IS NOT NULL
+        ${conflict}
+        RETURNING id
+      `),
+      );
+      signal.throwIfAborted();
+      if (!row) {
         skippedDuplicateCount += 1;
+      } else if (row.id === id) {
+        addedCount += 1;
+      } else {
+        updatedCount += 1;
       }
     }
 
@@ -1728,12 +1685,14 @@ export const addCampaignContacts$ = command(
       .update(campaigns)
       .set({ updatedAt: now })
       .where(eq(campaigns.id, args.campaignId));
+    signal.throwIfAborted();
 
     const allContacts = await db
       .select()
       .from(campaignContacts)
       .where(eq(campaignContacts.campaignId, args.campaignId))
       .orderBy(asc(campaignContacts.createdAt));
+    signal.throwIfAborted();
 
     return {
       kind: "ok",
@@ -1757,85 +1716,57 @@ export const updateCampaignContact$ = command(
       readonly campaignId: string;
       readonly contactId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<CampaignContact>> => {
     const db = set(writeDb$);
-    const ownedCampaign = await loadOwnedCampaignRow(
-      db,
-      args.orgId,
-      args.userId,
+    const ownedCampaign = await set(
+      ownedCampaignRow$,
+      args,
       args.campaignId,
+      signal,
     );
     if (!ownedCampaign) {
       return { kind: "not_found", message: "Campaign not found" };
     }
 
-    const [existing] = await db
-      .select()
-      .from(campaignContacts)
-      .where(
-        and(
-          eq(campaignContacts.id, args.contactId),
-          eq(campaignContacts.campaignId, args.campaignId),
-        ),
-      )
-      .limit(1);
-
-    if (!existing) {
-      return { kind: "not_found", message: "Campaign contact not found" };
-    }
-
-    const nextEmail =
-      args.email !== undefined
-        ? normalizeContactEmail(args.email)
-        : existing.email;
-
-    if (
-      nextEmail &&
-      nextEmail.toLowerCase() !== existing.email?.toLowerCase()
-    ) {
-      const peers = await db
-        .select({ id: campaignContacts.id, email: campaignContacts.email })
-        .from(campaignContacts)
-        .where(eq(campaignContacts.campaignId, args.campaignId));
-
-      const targetKey = emailKey(nextEmail);
-      const conflictPeer = peers.find((peer) => {
-        return (
-          peer.id !== existing.id &&
-          peer.email !== null &&
-          emailKey(peer.email) === targetKey
-        );
-      });
-      if (conflictPeer) {
+    const now = nowDate();
+    const result = await settle(
+      db
+        .update(campaignContacts)
+        .set({
+          name: args.name,
+          email: args.email,
+          status: args.status,
+          profile: args.profile,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(campaignContacts.id, args.contactId),
+            eq(campaignContacts.campaignId, args.campaignId),
+          ),
+        )
+        .returning(),
+      signal,
+    );
+    if (!result.ok) {
+      if (isUniqueViolation(result.error, "uq_campaign_contacts_email")) {
         return {
           kind: "conflict",
-          message: `Another contact in this campaign already uses email "${nextEmail}"`,
+          message: "Another contact in this campaign already uses this email",
         };
       }
+      throw result.error;
     }
-
-    const now = nowDate();
-    const [updated] = await db
-      .update(campaignContacts)
-      .set({
-        name: args.name ?? existing.name,
-        email: nextEmail,
-        status: args.status ?? existing.status,
-        profile: args.profile ?? existing.profile,
-        updatedAt: now,
-      })
-      .where(eq(campaignContacts.id, args.contactId))
-      .returning();
-
+    const [updated] = result.value;
+    if (!updated) {
+      return { kind: "not_found", message: "Campaign contact not found" };
+    }
     await db
       .update(campaigns)
       .set({ updatedAt: now })
       .where(eq(campaigns.id, args.campaignId));
-
-    if (!updated) {
-      return { kind: "not_found", message: "Campaign contact not found" };
-    }
-
+    signal.throwIfAborted();
     return { kind: "ok", data: serializeContact(updated) };
   },
 );
@@ -1849,13 +1780,14 @@ export const deleteCampaignContact$ = command(
       readonly campaignId: string;
       readonly contactId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<null>> => {
     const db = set(writeDb$);
-    const ownedCampaign = await loadOwnedCampaignRow(
-      db,
-      args.orgId,
-      args.userId,
+    const ownedCampaign = await set(
+      ownedCampaignRow$,
+      args,
       args.campaignId,
+      signal,
     );
     if (!ownedCampaign) {
       return { kind: "not_found", message: "Campaign not found" };
@@ -1870,6 +1802,7 @@ export const deleteCampaignContact$ = command(
         ),
       )
       .returning({ id: campaignContacts.id });
+    signal.throwIfAborted();
 
     if (deleted.length === 0) {
       return { kind: "not_found", message: "Campaign contact not found" };
@@ -1879,6 +1812,7 @@ export const deleteCampaignContact$ = command(
       .update(campaigns)
       .set({ updatedAt: nowDate() })
       .where(eq(campaigns.id, args.campaignId));
+    signal.throwIfAborted();
 
     return { kind: "ok", data: null };
   },
@@ -1890,28 +1824,29 @@ export const deleteCampaignContact$ = command(
 
 export const listCampaignEmails$ = command(
   async (
-    { get },
+    { set },
     args: ListCampaignEmailsQuery & {
       readonly orgId: string;
       readonly userId: string;
       readonly campaignId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<ListCampaignEmailsResponse>> => {
-    const db = get(db$);
-    const ownedCampaign = await loadOwnedCampaignRow(
-      db,
-      args.orgId,
-      args.userId,
+    const ownedCampaign = await set(
+      ownedCampaignRow$,
+      args,
       args.campaignId,
+      signal,
     );
     if (!ownedCampaign) {
       return { kind: "not_found", message: "Campaign not found" };
     }
 
-    const allEmails = await loadCampaignEmailsWithDrafts(
-      db,
+    const allEmails = await set(
+      campaignEmailsWithDrafts$,
       args.campaignId,
       args.contactId,
+      signal,
     );
     const counts = computeCampaignEmailCounts(allEmails);
     const filtered = allEmails.filter((item) => {
@@ -1937,13 +1872,14 @@ export const upsertCampaignEmails$ = command(
       readonly userId: string;
       readonly campaignId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<ListCampaignEmailsResponse>> => {
     const db = set(writeDb$);
-    const ownedCampaign = await loadOwnedCampaignRow(
-      db,
-      args.orgId,
-      args.userId,
+    const ownedCampaign = await set(
+      ownedCampaignRow$,
+      args,
       args.campaignId,
+      signal,
     );
     if (!ownedCampaign) {
       return { kind: "not_found", message: "Campaign not found" };
@@ -1965,6 +1901,7 @@ export const upsertCampaignEmails$ = command(
           inArray(campaignContacts.id, contactIds),
         ),
       );
+    signal.throwIfAborted();
 
     if (ownedContacts.length !== contactIds.length) {
       return {
@@ -1976,12 +1913,7 @@ export const upsertCampaignEmails$ = command(
     const draftIds = args.emails.flatMap((item) => {
       return item.mailDraftId ? [item.mailDraftId] : [];
     });
-    const draftsValid = await assertOwnedMailDrafts(
-      db,
-      args.orgId,
-      args.userId,
-      draftIds,
-    );
+    const draftsValid = await set(ownsMailDrafts$, args, draftIds, signal);
     if (!draftsValid) {
       return {
         kind: "not_found",
@@ -1991,66 +1923,49 @@ export const upsertCampaignEmails$ = command(
 
     const now = nowDate();
     for (const item of args.emails) {
-      const scheduledDate =
-        item.scheduledAt !== undefined
-          ? item.scheduledAt === null
-            ? null
-            : new Date(item.scheduledAt)
-          : undefined;
-
-      const [existing] = await db
-        .select()
-        .from(campaignEmails)
-        .where(
-          and(
-            eq(campaignEmails.campaignId, args.campaignId),
-            eq(campaignEmails.contactId, item.contactId),
-            eq(campaignEmails.sequenceStep, item.sequenceStep),
-          ),
-        )
-        .limit(1);
-
-      if (existing) {
-        await db
-          .update(campaignEmails)
-          .set({
-            delayDays: item.delayDays ?? existing.delayDays,
-            mailDraftId:
-              item.mailDraftId !== undefined
-                ? item.mailDraftId
-                : existing.mailDraftId,
-            subject:
-              item.subject !== undefined ? item.subject : existing.subject,
-            body: item.body !== undefined ? item.body : existing.body,
-            scheduledAt:
-              scheduledDate !== undefined
-                ? scheduledDate
-                : existing.scheduledAt,
-            updatedAt: now,
-          })
-          .where(eq(campaignEmails.id, existing.id));
-      } else {
-        await db.insert(campaignEmails).values({
+      const changes = {
+        delayDays: item.delayDays,
+        mailDraftId: item.mailDraftId,
+        subject: item.subject,
+        body: item.body,
+        scheduledAt:
+          typeof item.scheduledAt === "string"
+            ? new Date(item.scheduledAt)
+            : item.scheduledAt,
+        updatedAt: now,
+      };
+      await db
+        .insert(campaignEmails)
+        .values({
           campaignId: args.campaignId,
           contactId: item.contactId,
           sequenceStep: item.sequenceStep,
-          delayDays: item.delayDays ?? 0,
-          mailDraftId: item.mailDraftId ?? null,
-          subject: item.subject ?? null,
-          body: item.body ?? null,
-          scheduledAt: scheduledDate ?? null,
           createdAt: now,
-          updatedAt: now,
+          ...changes,
+        })
+        .onConflictDoUpdate({
+          target: [
+            campaignEmails.campaignId,
+            campaignEmails.contactId,
+            campaignEmails.sequenceStep,
+          ],
+          set: changes,
         });
-      }
+      signal.throwIfAborted();
     }
 
     await db
       .update(campaigns)
       .set({ updatedAt: now })
       .where(eq(campaigns.id, args.campaignId));
+    signal.throwIfAborted();
 
-    const emails = await loadCampaignEmailsWithDrafts(db, args.campaignId);
+    const emails = await set(
+      campaignEmailsWithDrafts$,
+      args.campaignId,
+      undefined,
+      signal,
+    );
     return {
       kind: "ok",
       data: {
@@ -2071,13 +1986,14 @@ export const updateCampaignEmail$ = command(
       readonly campaignId: string;
       readonly emailId: string;
     },
+    signal: AbortSignal,
   ): Promise<CampaignMutationResult<CampaignEmail>> => {
     const db = set(writeDb$);
-    const ownedCampaign = await loadOwnedCampaignRow(
-      db,
-      args.orgId,
-      args.userId,
+    const ownedCampaign = await set(
+      ownedCampaignRow$,
+      args,
       args.campaignId,
+      signal,
     );
     if (!ownedCampaign) {
       return { kind: "not_found", message: "Campaign not found" };
@@ -2093,15 +2009,19 @@ export const updateCampaignEmail$ = command(
         ),
       )
       .limit(1);
+    signal.throwIfAborted();
 
     if (!existing) {
       return { kind: "not_found", message: "Campaign email not found" };
     }
 
     if (args.mailDraftId !== undefined && args.mailDraftId !== null) {
-      const valid = await assertOwnedMailDrafts(db, args.orgId, args.userId, [
-        args.mailDraftId,
-      ]);
+      const valid = await set(
+        ownsMailDrafts$,
+        args,
+        [args.mailDraftId],
+        signal,
+      );
       if (!valid) {
         return { kind: "not_found", message: "Mail draft not found" };
       }
@@ -2111,38 +2031,34 @@ export const updateCampaignEmail$ = command(
     await db
       .update(campaignEmails)
       .set({
-        delayDays: args.delayDays ?? existing.delayDays,
-        mailDraftId:
-          args.mailDraftId !== undefined
-            ? args.mailDraftId
-            : existing.mailDraftId,
-        subject: args.subject !== undefined ? args.subject : existing.subject,
-        body: args.body !== undefined ? args.body : existing.body,
+        delayDays: args.delayDays,
+        mailDraftId: args.mailDraftId,
+        subject: args.subject,
+        body: args.body,
         scheduledAt:
-          args.scheduledAt !== undefined
-            ? args.scheduledAt === null
-              ? null
-              : new Date(args.scheduledAt)
-            : existing.scheduledAt,
+          typeof args.scheduledAt === "string"
+            ? new Date(args.scheduledAt)
+            : args.scheduledAt,
         skippedAt:
-          args.skippedAt !== undefined
-            ? args.skippedAt === null
-              ? null
-              : new Date(args.skippedAt)
-            : existing.skippedAt,
+          typeof args.skippedAt === "string"
+            ? new Date(args.skippedAt)
+            : args.skippedAt,
         updatedAt: now,
       })
       .where(eq(campaignEmails.id, args.emailId));
+    signal.throwIfAborted();
 
     await db
       .update(campaigns)
       .set({ updatedAt: now })
       .where(eq(campaigns.id, args.campaignId));
+    signal.throwIfAborted();
 
-    const emails = await loadCampaignEmailsWithDrafts(
-      db,
+    const emails = await set(
+      campaignEmailsWithDrafts$,
       args.campaignId,
       existing.contactId,
+      signal,
     );
     const updated = emails.find((item) => {
       return item.id === args.emailId;
