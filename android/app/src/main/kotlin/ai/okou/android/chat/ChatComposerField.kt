@@ -390,6 +390,7 @@ internal fun ChatComposerField(
                     ?.id
                     ?.takeIf { it in blockHandles }
     val activeBlockHandle = activeBlockId?.let(blockHandles::get)
+    val activeEditorReady = !state.hasFeedback || activeBlockHandle != null
     val activeController = activeBlockHandle?.controller ?: controller
     val activeInput = activeBlockHandle?.editor ?: input
     val activeFocus = activeBlockHandle?.focusRequester ?: editorFocus
@@ -563,13 +564,20 @@ internal fun ChatComposerField(
             open(attachment)
         }
     }
-    LaunchedWhenInteractive(target.key, hasDraft, dismissOverlaysToken, uploadedAttachmentReturn) {
+    LaunchedWhenInteractive(
+        target.key,
+        hasDraft,
+        dismissOverlaysToken,
+        uploadedAttachmentReturn,
+        activeEditorReady,
+    ) {
         if (dismissOverlaysToken > 0) {
             uploadedAttachmentReturn = null
             return@LaunchedWhenInteractive
         }
         val restore =
-            uploadedAttachmentReturn?.takeIf { hasDraft } ?: return@LaunchedWhenInteractive
+            uploadedAttachmentReturn?.takeIf { hasDraft && activeEditorReady }
+                ?: return@LaunchedWhenInteractive
         withFrameNanos {}
         if (restore.focused && editAvailable) {
             latestActiveFocus.requestFocus()
@@ -926,8 +934,8 @@ internal fun ChatComposerField(
         val request = attachmentConfirmation ?: return@LaunchedEffect
         if (!sendEnabled || request.skip != currentSkip) dismissAttachmentConfirmation()
     }
-    LaunchedWhenInteractive(restoreSendFocus) {
-        if (restoreSendFocus) {
+    LaunchedWhenInteractive(restoreSendFocus, activeEditorReady) {
+        if (restoreSendFocus && (sendEnabled || activeEditorReady)) {
             withFrameNanos {}
             if (sendEnabled) sendFocus.requestFocus() else latestActiveFocus.requestFocus()
             restoreSendFocus = false
@@ -957,15 +965,14 @@ internal fun ChatComposerField(
             returnImage = null
         }
     }
-    LaunchedWhenInteractive(input, input.keyboardRequested) {
-        if (input.keyboardRequested) {
+    LaunchedWhenInteractive(input, input.keyboardRequested, activeEditorReady) {
+        if (input.keyboardRequested && activeEditorReady) {
             withFrameNanos {}
             latestActiveFocus.requestFocus()
             keyboard?.show()
             input.keyboardRequested = false
         }
     }
-    val activeEditorReady = !state.hasFeedback || activeBlockHandle != null
     LaunchedWhenInteractive(target, followup, hasDraft, activeEditorReady) {
         if (followup == null || !hasDraft || !activeEditorReady) return@LaunchedWhenInteractive
         val currentController = latestActiveController

@@ -1022,8 +1022,7 @@ internal class ChatComposerOwner(
                     val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
                     val freshAttachments = selected.map { it.second.attachment }
                     val mergedAttachments = draft.attachments + freshAttachments
-                    val updatedDraft =
-                        draft.withAppendedShareText(sharedText, mergedAttachments)
+                    val updatedDraft = draft.withAppendedShareText(sharedText, mergedAttachments)
                     replace(journal.copy(drafts = journal.drafts + (draftKey to updatedDraft)))
                     val remote = connections.firstOrNull {
                         it.canUseRemote() && it.service.attachmentService != null

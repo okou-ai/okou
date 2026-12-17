@@ -490,8 +490,7 @@ internal class ComposerFeedbackDraftTest {
     @Test
     fun withAppendedShareTextAppendsToTrailingGapWithoutLosingQuotes() {
         val (quoted, _) =
-            EditableComposerDraft()
-                .withAppendedFeedback(ComposerFeedbackSelection("Keep me"))
+            EditableComposerDraft().withAppendedFeedback(ComposerFeedbackSelection("Keep me"))
         val firstShare = quoted.withAppendedShareText("First share", emptyList())
         assertEquals(1, firstShare.feedbackBlocks.size)
         assertEquals("First share", firstShare.textGaps.last().text)
