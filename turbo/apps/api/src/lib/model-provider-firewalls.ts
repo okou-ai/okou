@@ -227,12 +227,15 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
           {
             name: "codex:api",
             description:
-              "Run Codex inference and read its routing, model, and quota metadata.",
+              "Run Codex inference and image generation, and read its routing, model, and quota metadata.",
             rules: [
               // Responses uses GET for WebSocket and POST for HTTP streaming.
               "GET /codex/responses",
               "POST /codex/responses",
               "GET /codex/models",
+              // Native image generation, enabled only when managed images are off.
+              "POST /codex/images/generations",
+              "POST /codex/images/edits",
               // Codex resolves the selected workspace before opening a turn.
               "GET /wham/accounts/check",
               // Codex checks remaining quota before updating local memories.
