@@ -251,6 +251,12 @@ internal sealed interface OpeningComposerAction {
         val mentions: List<ComposerInlineMention>,
     ) : OpeningComposerAction
 
+    data class AddFeedback(
+        val target: ComposerTarget,
+        val selection: ComposerFeedbackSelection,
+        val blockId: String,
+    ) : OpeningComposerAction
+
     data class BeginNew(val target: ComposerTarget) : OpeningComposerAction
 }
 
@@ -421,6 +427,11 @@ internal constructor(
             ?.takeIf { it.startsWith("new:") }
             ?.let { ComposerTarget(projectId = it.removePrefix("new:").ifEmpty { null }) }
 
+    internal fun draft(target: ComposerTarget): EditableComposerDraft? =
+        journal?.drafts?.get(draftKey(target))
+
+    internal fun hasFeedback(target: ComposerTarget): Boolean = draft(target)?.hasFeedback == true
+
     internal fun canStartSend(
         target: ComposerTarget,
         entry: ComposerEntry,
@@ -450,6 +461,7 @@ internal constructor(
             (!entry.text.isBlankWebDraft() ||
                 mentions(target).isNotEmpty() ||
                 attachments.any { it.reference != null } ||
+                draft?.hasFeedback == true ||
                 draft?.hasStructuredContent == true)
     }
 }

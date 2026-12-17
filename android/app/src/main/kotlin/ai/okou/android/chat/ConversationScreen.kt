@@ -191,6 +191,8 @@ internal fun ConversationRoute(
     shareVisit: ConversationShareVisit? = null,
     onShareReply: ((String) -> Boolean)? = null,
     onForkReply: ((HistoryMessage) -> Boolean)? = null,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
+    onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
     forkReplyId: String? = null,
     shareReplyId: String? = null,
     usageAuthorized: Boolean = true,
@@ -1501,6 +1503,8 @@ internal fun ConversationRoute(
                                                                 beforeRichContentResize,
                                                             alignStoppedTail =
                                                                 index == 0 && !hasTurnActions,
+                                                            onQuoteSelection = onQuoteSelection,
+                                                            onForkSelection = onForkSelection,
                                                             failureContent = recovery,
                                                             motion = motion,
                                                         )
@@ -1695,6 +1699,19 @@ internal fun ConversationRoute(
                                     onLink(link, source)
                                 }
                             },
+                            onQuoteSelection =
+                                onQuoteSelection?.let { quote ->
+                                    { selection ->
+                                        quote(selection).also { added ->
+                                            if (added) {
+                                                actionCards.closeMailReview(
+                                                    activeMail,
+                                                    returnFocus = false,
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
                             dismiss = dismiss,
                         )
                     }

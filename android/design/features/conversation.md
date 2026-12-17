@@ -925,6 +925,24 @@ Verify the action order and wrapping in both themes and at 320dp with 200%
 text. Check switching off, Share selection, multiple outputs, a stopped
 turn with a reply, and Back from the event link.
 
+### Selection quote and fork
+
+On completed, non-error assistant replies when the conversation has an editable
+composer, extend Android's native system text selection menu
+(`FloatingActionMode`) with `Quote` and, when the reply is forkable, `Fork`.
+Preserve all native system selection actions (`Copy`, `Select all`, system
+share/translation, and `PROCESS_TEXT`) without overlaying a custom selection
+toolbar.
+
+Strip inline color-swatch Word Joiner (`\u2060`) placeholders and trim
+ECMAScript whitespace when extracting the selected quote; omit empty selections.
+Pair `eventId` with UTF-16 `range` only when the selected text matches uniquely
+in the rendered reply; omit both when ambiguous. Activating `Quote` clears the
+selection and appends a [quoted passage](composer.md#quoted-passages) to the
+conversation composer with focus in its note editor. Activating `Fork` clears
+the selection and opens the [fork composer](composer.md#reply-forks) prefilled
+with that quote.
+
 ### Credit usage
 
 Show settled usage once per run, at its last eligible display turn, including
@@ -1589,7 +1607,11 @@ Use `bodySmall` `OnSurfaceVariant` labels above wrapping `bodyMedium` values
 for draft metadata.
 Render selectable text natively with visible links, list markers, quotes and
 heading sizes. Preserve numbering in ordered lists and use visual separators
-between table cells and line breaks between rows. Open HTTP(S) links in the
+between table cells and line breaks between rows. In conversation mail review
+for non-deleted drafts and sent emails, extend the native system text selection
+menu with `Quote` (without `Fork`), attaching the mail source metadata (`draft`
+or `sent` with optional `sentId`) and closing the review overlay into the
+focused composer note when accepted. Open HTTP(S) links in the
 browser, `mailto:` links in the system email app and `tel:` links in the system
 dialer. Render links containing embedded credentials and links with other
 schemes as plain text. Show launch failures in the review panel Snackbar.

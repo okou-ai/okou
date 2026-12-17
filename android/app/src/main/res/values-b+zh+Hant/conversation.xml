@@ -93,4 +93,11 @@
     </plurals>
     <string name="conversation_task_completed">已完成</string>
     <string name="conversation_task_incomplete">未完成</string>
+    <string name="conversation_selection_quote">引用</string>
+    <string name="conversation_selection_fork">分支</string>
+    <string name="composer_quote_note_hint">針對此引用提問或批註</string>
+    <string name="composer_quote_remove">移除引用</string>
+    <plurals name="composer_quote_count">
+        <item quantity="other">%1$d 段引用</item>
+    </plurals>
 </resources>

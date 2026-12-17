@@ -1,0 +1,50 @@
+package ai.okou.android.chat
+
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
+import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.ui.Modifier
+
+internal object ConversationTextContextMenuKeys {
+    data object Quote
+
+    data object Fork
+}
+
+internal fun HistoryMessage.canQuoteSelection(): Boolean =
+    role == HistoryRole.Assistant &&
+        isOutputReply() &&
+        !streaming &&
+        !queued &&
+        !rejected &&
+        blocks.none { it.kind == HistoryBlockKind.Error }
+
+internal fun Modifier.conversationSelectionContextMenu(
+    selectionState: SelectionState,
+    quoteLabel: String,
+    forkLabel: String? = null,
+    eventId: String? = null,
+    source: ComposerFeedbackSource? = null,
+    onQuote: (ComposerFeedbackSelection) -> Unit,
+    onFork: ((ComposerFeedbackSelection) -> Unit)? = null,
+): Modifier = appendTextContextMenuComponents {
+    val selection =
+        normalizeSelectionQuote(
+            selectedTexts = selectionState.selectedTexts,
+            selectableTexts = selectionState.getSelectableTexts(),
+            eventId = eventId,
+            source = source,
+        ) ?: return@appendTextContextMenuComponents
+    item(key = ConversationTextContextMenuKeys.Quote, label = quoteLabel) {
+        selectionState.clear()
+        close()
+        onQuote(selection)
+    }
+    if (forkLabel != null && onFork != null) {
+        item(key = ConversationTextContextMenuKeys.Fork, label = forkLabel) {
+            selectionState.clear()
+            close()
+            onFork(selection)
+        }
+    }
+}

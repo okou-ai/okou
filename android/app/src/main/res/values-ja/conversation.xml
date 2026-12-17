@@ -93,4 +93,11 @@
     </plurals>
     <string name="conversation_task_completed">完了</string>
     <string name="conversation_task_incomplete">未完了</string>
+    <string name="conversation_selection_quote">引用</string>
+    <string name="conversation_selection_fork">分岐</string>
+    <string name="composer_quote_note_hint">この引用について質問またはコメント</string>
+    <string name="composer_quote_remove">引用を削除</string>
+    <plurals name="composer_quote_count">
+        <item quantity="other">%1$d 件の引用</item>
+    </plurals>
 </resources>

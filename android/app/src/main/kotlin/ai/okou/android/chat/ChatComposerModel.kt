@@ -162,9 +162,32 @@ class ChatComposerModel(
     internal var replyFork by mutableStateOf<ComposerTarget?>(null)
         private set
 
-    internal fun startFork(thread: ConfirmedChat, reply: HistoryMessage): Boolean {
+    private var nextFocusToken = 1L
+
+    internal var blockFocusRequest by mutableStateOf<ComposerBlockFocusRequest?>(null)
+        private set
+
+    private fun requestBlockFocus(targetKey: String, blockId: String?) {
+        blockFocusRequest = ComposerBlockFocusRequest(targetKey, blockId, nextFocusToken++)
+    }
+
+    internal fun consumeBlockFocus(token: Long) {
+        if (blockFocusRequest?.token == token) blockFocusRequest = null
+    }
+
+    internal fun startFork(
+        thread: ConfirmedChat,
+        reply: HistoryMessage,
+        initialFeedback: ComposerFeedbackSelection? = null,
+    ): Boolean {
         if (replyFork != null || !reply.canFork()) return false
-        replyFork = owner.beginFork(connection, thread, reply) ?: return false
+        val target = owner.beginFork(connection, thread, reply, initialFeedback) ?: return false
+        replyFork = target
+        if (initialFeedback != null) {
+            uiState.value.draft(target)?.feedbackBlocks?.lastOrNull()?.id?.let { blockId ->
+                requestBlockFocus(target.key, blockId)
+            }
+        }
         return true
     }
 
@@ -212,6 +235,31 @@ class ChatComposerModel(
 
     internal fun edit(target: ComposerTarget, text: String, mentions: List<ComposerInlineMention>) =
         owner.edit(connection, target, text, mentions)
+
+    internal fun addFeedback(
+        target: ComposerTarget,
+        selection: ComposerFeedbackSelection,
+    ): Boolean {
+        val blockId = owner.addFeedback(connection, target, selection) ?: return false
+        requestBlockFocus(target.key, blockId)
+        return true
+    }
+
+    internal fun editBlock(
+        target: ComposerTarget,
+        blockId: String,
+        text: String,
+        mentions: List<ComposerInlineMention> = emptyList(),
+    ) = owner.editBlock(connection, target, blockId, text, mentions)
+
+    internal fun removeFeedback(
+        target: ComposerTarget,
+        blockId: String,
+        focusedBlockId: String? = null,
+    ) {
+        val result = owner.removeFeedback(connection, target, blockId, focusedBlockId) ?: return
+        requestBlockFocus(target.key, result.nextFocusBlockId)
+    }
 
     internal fun receiveShare(text: String, uris: List<Uri>) =
         owner.receiveShare(connection, text, uris)

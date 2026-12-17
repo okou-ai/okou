@@ -105,4 +105,13 @@
     </plurals>
     <string name="conversation_task_completed">Completado</string>
     <string name="conversation_task_incomplete">Sin completar</string>
+    <string name="conversation_selection_quote">Citar</string>
+    <string name="conversation_selection_fork">Crear rama</string>
+    <string name="composer_quote_note_hint">Pregunta o comenta sobre esta cita</string>
+    <string name="composer_quote_remove">Quitar cita</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d cita</item>
+        <item quantity="many">%1$d citas</item>
+        <item quantity="other">%1$d citas</item>
+    </plurals>
 </resources>

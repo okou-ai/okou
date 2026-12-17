@@ -1109,6 +1109,27 @@ private fun WorkspaceConversationTranscriptHost(
                                 }
                             }
                         } else null,
+                    onQuoteSelection =
+                        if (hasComposer && composer != null && confirmedTarget != null) {
+                            { selection ->
+                                composer.addFeedback(confirmedTarget, selection).also {
+                                    if (it) state.platform.cancelNotificationRouting()
+                                }
+                            }
+                        } else null,
+                    onForkSelection =
+                        if (
+                            hasComposer &&
+                                composer != null &&
+                                pageChrome.forkSource != null &&
+                                pageChrome.forkSource.id == threadId
+                        ) {
+                            { output, selection ->
+                                composer.startFork(pageChrome.forkSource, output, selection).also {
+                                    if (it) state.platform.cancelNotificationRouting()
+                                }
+                            }
+                        } else null,
                     usageAuthorized = frame.workspaceReady,
                     debugRunLinksEnabled = models.debugRunLinksEnabled,
                     htmlPreviewEnabled = models.htmlPreviewEnabled,

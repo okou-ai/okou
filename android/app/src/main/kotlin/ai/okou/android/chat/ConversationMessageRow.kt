@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -136,6 +137,8 @@ internal fun ConversationMessageRow(
     beforeDiagramResize: () -> Unit = {},
     alignStoppedTail: Boolean = false,
     motion: ConversationMotion = ConversationMotion.Immediate,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
+    onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
     failureContent: @Composable (HistoryMessage) -> Unit = { ConversationFailureCard(it) },
 ) {
     val message = entry.message
@@ -214,6 +217,8 @@ internal fun ConversationMessageRow(
                                             beforeParsedLayout = beforeEarlierRepliesResize,
                                             code = codeActions,
                                             actionContext = actionContext,
+                                            onQuoteSelection = onQuoteSelection,
+                                            onForkSelection = onForkSelection,
                                         )
                                     }
                                 }
@@ -232,6 +237,8 @@ internal fun ConversationMessageRow(
                     links = links,
                     code = codeActions,
                     actionContext = actionContext,
+                    onQuoteSelection = onQuoteSelection,
+                    onForkSelection = onForkSelection,
                     modifier =
                         Modifier.conversationEntrance(
                             belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody),
@@ -481,6 +488,8 @@ private fun MessageBody(
     code: ConversationCodeActions? = null,
     fillBubbleWidth: Boolean = false,
     actionContext: ConversationActionContext? = null,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
+    onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -677,7 +686,7 @@ private fun MessageBody(
                 Modifier.fillMaxWidth()
             else Modifier.width(IntrinsicSize.Max)
         } else Modifier
-    SelectionContainer {
+    val bodyContent: @Composable () -> Unit = {
         Column(
             modifier
                 .then(multiQuoteSizing)
@@ -754,6 +763,30 @@ private fun MessageBody(
                 }
             }
         }
+    }
+    if (onQuoteSelection != null && message.canQuoteSelection()) {
+        val selectionState = remember(message.id) { SelectionState() }
+        val quoteLabel = stringResource(R.string.conversation_selection_quote)
+        val canFork = onForkSelection != null && message.canFork()
+        val forkLabel = if (canFork) stringResource(R.string.conversation_selection_fork) else null
+        SelectionContainer(
+            state = selectionState,
+            modifier =
+                Modifier.conversationSelectionContextMenu(
+                    selectionState = selectionState,
+                    quoteLabel = quoteLabel,
+                    forkLabel = forkLabel,
+                    eventId = message.id,
+                    onQuote = { selection -> onQuoteSelection(selection) },
+                    onFork =
+                        if (canFork) {
+                            { selection -> onForkSelection(message, selection) }
+                        } else null,
+                ),
+            content = bodyContent,
+        )
+    } else {
+        SelectionContainer(content = bodyContent)
     }
     if (replyArtifacts != null && group.cards.isNotEmpty()) {
         EarlierReplyArtifacts(

@@ -99,4 +99,12 @@
     </plurals>
     <string name="conversation_task_completed">Abgeschlossen</string>
     <string name="conversation_task_incomplete">Nicht abgeschlossen</string>
+    <string name="conversation_selection_quote">Zitieren</string>
+    <string name="conversation_selection_fork">Verzweigen</string>
+    <string name="composer_quote_note_hint">Frage oder Kommentar zu diesem Zitat</string>
+    <string name="composer_quote_remove">Zitat entfernen</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d Zitat</item>
+        <item quantity="other">%1$d Zitate</item>
+    </plurals>
 </resources>

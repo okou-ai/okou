@@ -59,6 +59,7 @@ internal class VoiceCapture(val holding: Boolean, val mode: VoiceMode = VoiceMod
 }
 
 private data class VoiceEditorSnapshot(
+    val blockId: String?,
     val text: String,
     val selection: TextRange,
     val mentions: List<ComposerInlineMention>,
@@ -73,6 +74,7 @@ internal class VoiceInput(
     private val service: VoiceService,
     private val playback: VoicePlayback?,
     private val record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
+    private val activeEditor: () -> ComposerTextController = { editor },
     private val send: () -> Boolean,
 ) {
     private val model = editor.model
@@ -111,14 +113,16 @@ internal class VoiceInput(
     }
 
     private fun snapshot(target: ComposerTarget = this.target): VoiceEditorSnapshot {
-        editor.synchronize()
+        val currentEditor = activeEditor()
+        currentEditor.synchronize()
         val state = model.uiState.value
-        val mentions = state.mentions(target)
+        val mentions = currentEditor.committedMentions(state, target)
         val entry = state.entry(target)
         val voiceKey = entry.voiceKey(state.draftKey(target))
         return VoiceEditorSnapshot(
-            editor.editor.text,
-            snapMentionSelection(editor.editor.selection, null, mentions),
+            currentEditor.blockId,
+            currentEditor.editor.text,
+            snapMentionSelection(currentEditor.editor.selection, null, mentions),
             mentions,
             entry.sendDestination.takeIf { voiceKey == "new:" },
             voiceKey,
@@ -126,7 +130,7 @@ internal class VoiceInput(
     }
 
     fun start(holding: Boolean, sendAvailable: Boolean = true) {
-        if (busy || !editor.editingEnabled || playback?.recording == true) return
+        if (busy || !activeEditor().editingEnabled || playback?.recording == true) return
         val input = snapshot()
         val current = model.uiState.value
         if (current.draftKey(target) != draftKey) return
@@ -207,7 +211,8 @@ internal class VoiceInput(
                 draftKey(target) != draftKey ||
                     entry.sendDestination != input.destination ||
                     entry.text.isNotEmpty() ||
-                    mentions(target).isNotEmpty()
+                    mentions(target).isNotEmpty() ||
+                    hasFeedback(target)
             )
                 return null
             return attachments(target).singleOrNull()?.takeIf {
@@ -240,7 +245,7 @@ internal class VoiceInput(
     }
 
     fun convert(clip: DraftChatAttachment) {
-        if (busy || !editor.editingEnabled || playback?.recording == true) return
+        if (busy || !activeEditor().editingEnabled || playback?.recording == true) return
         val input = snapshot()
         model.viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
             model.draftInput(draftKey, target.key).use { draft ->
@@ -285,10 +290,12 @@ internal class VoiceInput(
             }
             val current = model.uiState.value
             val destination = draft.editorTarget(current, target)
+            val currentEditor = activeEditor()
             if (
-                !editor.editingEnabled ||
+                !currentEditor.editingEnabled ||
                     destination == null ||
-                    current.entry(destination).text != input.text ||
+                    currentEditor.blockId != input.blockId ||
+                    currentEditor.committedText(current, destination) != input.text ||
                     snapshot(destination) != input ||
                     (clip != null && current.attachments(destination).none { it.key == clip.key })
             ) {
@@ -297,9 +304,9 @@ internal class VoiceInput(
             }
             val text = input.text.replaceRange(range.min, range.max, transcript)
             val mentions = input.mentions.afterTextEdit(range.min, range.max, transcript.length)
-            editor.editor.replace(text, TextRange(range.min + transcript.length))
-            model.edit(destination, text, mentions)
-            editor.recordProgrammaticEdit(text)
+            currentEditor.editor.replace(text, TextRange(range.min + transcript.length))
+            currentEditor.commitEdit(text, mentions, destination)
+            currentEditor.recordProgrammaticEdit(text)
             if (clip != null) model.removeAttachment(clip.key, destination.key)
             insertions++
             settled = true
