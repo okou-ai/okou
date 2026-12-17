@@ -344,8 +344,8 @@ private fun EarlierReplyArtifacts(
         verticalArrangement = Arrangement.spacedBy(MessageArtifactCardSpacing),
     ) {
         for (card in group.cards) {
-            key(card.link) {
-                MessageArtifactCard(card.title, card.link, turnKey, actions)
+            key(card.identity) {
+                MessageArtifactCard(card, turnKey, actions)
             }
         }
     }
@@ -549,7 +549,7 @@ private fun MessageBody(
             actions.images != null &&
             artifactCardFocusTurn(actions.restoreKey) == artifactTurnKey &&
             group.cards.none {
-                artifactCardFocusKey(artifactTurnKey, it.link) == actions.restoreKey
+                it.turnFocusKey(artifactTurnKey) == actions.restoreKey
             }
     }
     if (missingTurnCard != null) {

@@ -134,7 +134,9 @@ description. Preserve intentional repeated inline media tiles in reading
 order with their own descriptions.
 Back returns to the control that opened the preview. If a new reply in
 the same turn moved the card below the reply, focus it there without
-expanding the earlier messages. If the card disappeared, focus the reply.
+expanding the earlier messages. Match the same file even when the earlier
+card links to a different position in it. If the card disappeared, focus
+the reply.
 For a text link, reveal its message and focus the same link even if a
 card moved out of the paragraph or the time format changed while the
 preview was open.

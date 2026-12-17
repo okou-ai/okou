@@ -187,6 +187,46 @@ internal class ReplyPreviewTest {
     }
 
     @Test
+    fun returningToAMovedCardUsesTheArtifactEvenIfTheFooterKeptAnEarlierLink() {
+        val clip = "/artifacts/recording1.mp4"
+        val excerpt = "$clip#t=30"
+        ChatListApiFixture().use { api ->
+            showReply(api, "[Full recording]($clip)", "[Excerpt]($excerpt)")
+            compose.onNodeWithText("Excerpt").performClick()
+            val (_, key) = awaitVisit(listOf(excerpt), 0)
+
+            compose.runOnIdle {
+                replies += reply("final", "Ready")
+                restoreKey = key
+            }
+            compose.onNodeWithText("Full recording").assertIsFocused()
+            compose.onNodeWithTag("message_latest").assertDoesNotExist()
+            compose.onNodeWithText("Full recording").performClick()
+            awaitVisit(listOf(clip), 0)
+        }
+    }
+
+    @Test
+    fun siblingCardsWithTheSameStringHashReturnToTheirOwnControl() {
+        val first = "/artifacts/recordinan.mp4"
+        val second = "/artifacts/recordinc0.mp4"
+        ChatListApiFixture().use { api ->
+            showReply(api, "Preparing", "[First]($first) [Second]($second)")
+            val clips = listOf(first, second)
+            compose.onNodeWithText("First").performClick()
+            val (_, firstKey) = awaitVisit(clips, 0)
+            compose.onNodeWithText("Second").performClick()
+            val (_, secondKey) = awaitVisit(clips, 1)
+
+            assertTrue(firstKey != secondKey)
+            compose.runOnIdle { restoreKey = firstKey }
+            compose.onNodeWithText("First").assertIsFocused()
+            compose.runOnIdle { restoreKey = secondKey }
+            compose.onNodeWithText("Second").assertIsFocused()
+        }
+    }
+
+    @Test
     fun tappingJustAsTheNextReplyArrivesKeepsTheOriginalPagesAndOpener() {
         val chart = "/artifacts/frames0001.png"
         val clip = "/artifacts/recording1.mp4"

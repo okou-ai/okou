@@ -153,10 +153,7 @@ internal fun imageFocusReply(focusKey: String?): String? =
 internal fun artifactCardFocusTurn(focusKey: String?): String? =
     focusKey?.takeIf { "/artifact/" in it }?.substringBefore("/artifact/")
 
-internal fun artifactCardFocusKey(turnKey: String, link: String) =
-    turnCardFocusKey(turnKey, link.hashCode().toString())
-
-private fun turnCardFocusKey(turnKey: String, linkHash: String) = "$turnKey/artifact/$linkHash"
+private fun turnCardFocusKey(turnKey: String, focusId: String) = "$turnKey/artifact/$focusId"
 
 internal fun ChatArtifactActions.withReplyCardFocus(
     entry: ConversationMessage,
@@ -164,7 +161,7 @@ internal fun ChatArtifactActions.withReplyCardFocus(
     val focus = restoreKey ?: return this
     val reply = imageFocusReply(focus) ?: return this
     if ("/card/" !in focus || entry.earlier.none { it.id == reply }) return this
-    // A newer reply moved the card out of the body. Both keys end in the preview link hash.
+    // A newer reply moved the card out of the body. Keep its artifact identity.
     return copy(restoreKey = turnCardFocusKey(entry.key, focus.substringAfterLast('/')))
 }
 
@@ -228,7 +225,7 @@ internal class ReplyMarkdown(
             )
         }
         for (card in footer.cards) {
-            add(artifactCardFocusKey(turnKey, card.link) to card.previewEntry())
+            add(card.turnFocusKey(turnKey) to card.previewEntry())
         }
     }
 
@@ -294,8 +291,7 @@ private fun Sequence<Pair<String, MarkdownInsert>>.previewPages(
 ): List<Pair<String, ArtifactPreviewEntry>> = mapNotNull { (path, insert) ->
     when (insert) {
         is MarkdownCard ->
-            insert.viewerFocusKey(messageBlock, path) to
-                ReplyArtifact(insert.link, insert.title).previewEntry()
+            insert.viewerFocusKey(messageBlock, path) to insert.artifact.previewEntry()
         is MarkdownImage -> {
             val source = insert.source ?: return@mapNotNull null
             val outerArtifact = insert.outerLink?.let(::messageArtifactLink) != null
@@ -869,8 +865,7 @@ private fun HistoryMarkdownContent(
             when (insert) {
                 is MarkdownCard ->
                     MessageArtifactCard(
-                        insert.title,
-                        insert.link,
+                        insert.artifact,
                         checkNotNull(artifactTurnKey),
                         checkNotNull(artifacts),
                         imageKey = insert.viewerFocusKey(imageScope.messageBlock, imageScope.path),
@@ -987,18 +982,18 @@ private fun isStandaloneCardWrapper(before: String, after: String): Boolean {
 
 @Composable
 internal fun MessageArtifactCard(
-    title: String,
-    link: String,
+    artifact: ReplyArtifact,
     turnKey: String,
     actions: ChatArtifactActions,
     imageKey: String? = null,
 ) {
+    val (link, title) = artifact
     val gallery = actions.openInlineImage
     val focusKey =
-        if (gallery != null && imageKey != null) imageKey else artifactCardFocusKey(turnKey, link)
+        if (gallery != null && imageKey != null) imageKey else artifact.turnFocusKey(turnKey)
     val resumed = rememberDestinationResumed()
     val restoreFocus = actions.restored.takeIf { resumed && actions.restoreKey == focusKey }
-    val kind = messageArtifactKind(link)
+    val kind = artifact.kind
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
     val restore =
@@ -1181,8 +1176,7 @@ private sealed interface MarkdownInsert {
 private data class MarkdownCard(
     override val start: Int,
     override val end: Int,
-    val link: String,
-    val title: String,
+    val artifact: ReplyArtifact,
     val inlineKey: String? = null,
 ) : MarkdownInsert
 
@@ -1209,7 +1203,11 @@ private data class HistoryMarkdownContent(
 ) {
     val cards =
         text.getStringAnnotations("artifact", 0, text.length).map {
-            MarkdownCard(it.start, it.end, it.item, text.text.substring(it.start, it.end))
+            MarkdownCard(
+                it.start,
+                it.end,
+                ReplyArtifact(it.item, text.text.substring(it.start, it.end)),
+            )
         }
 
     fun startsWithImage() = images.firstOrNull()?.start?.let { text.take(it).isBlank() } == true
@@ -1228,7 +1226,7 @@ private data class HistoryMarkdownContent(
                         text.text.substring(cards[0].end),
                     )
             ) {
-                return cards[0].title
+                return cards[0].artifact.title
             }
             return text.text.substring(sliceStart, sliceEnd)
         }
@@ -1309,7 +1307,7 @@ private fun List<HistoryMarkdownBlock>.indexedImages(prefix: String = "") =
 
 private fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): String =
     when (this) {
-        is MarkdownCard -> inlineKey ?: imageFocusKey(messageBlock, "$path/card", link)
+        is MarkdownCard -> inlineKey ?: "image/$messageBlock/$path/card/${artifact.focusId}"
         is MarkdownImage -> imageFocusKey(messageBlock, "$path/$ordinal", source)
         is MarkdownAction -> imageFocusKey(messageBlock, "$path/action/$start", block.originalUrl)
     }
@@ -1341,14 +1339,10 @@ private fun HistoryMarkdownContent.artifactLinks(
         MarkdownCard(
             range.start,
             range.end,
-            artifact.previewLink,
-            text.text.substring(range.start, range.end),
+            ReplyArtifact(artifact.previewLink, text.text.substring(range.start, range.end)),
             inlineKey = "link/$key",
         )
     }
-
-private fun messageArtifactKind(link: String): ArtifactKind =
-    parseMessageArtifact(link)?.kind ?: ArtifactKind.File
 
 private fun List<HistoryMarkdownBlock>.availableBlockPath(path: String): String? {
     val root = path.substringBefore('/')
@@ -1877,12 +1871,23 @@ private fun Node.inlineImageArtifacts(): Sequence<String> =
     }
 
 internal data class ReplyArtifact(val link: String, val title: String) {
+    val identity: String
+    val kind: ArtifactKind
+
+    init {
+        val target = parseMessageArtifact(link)
+        identity = target?.identityKey ?: link
+        kind = target?.kind ?: ArtifactKind.File
+    }
+
+    // The footer keeps the first link for each artifact, which can have a different fragment.
+    // Use the same identity for focus without putting a capability URL into saved state.
+    val focusId = identity.encodeUtf8().sha256().hex()
+
+    fun turnFocusKey(turnKey: String) = turnCardFocusKey(turnKey, focusId)
+
     fun previewEntry() =
-        ArtifactPreviewEntry(
-            link,
-            title,
-            item = ArtifactItem(link, title, messageArtifactKind(link), null),
-        )
+        ArtifactPreviewEntry(link, title, item = ArtifactItem(link, title, kind, null))
 }
 
 internal data class ReplyArtifactGroup(
@@ -1916,8 +1921,8 @@ internal fun earlierReplyArtifacts(earlier: List<HistoryMessage>): List<ReplyArt
             }
         }
         .flatMap { it.artifacts() }
-        .distinctBy { messageArtifactIdentity(it.link) ?: it.link }
-        .map { ReplyArtifact(it.link, it.title) }
+        .map { it.artifact }
+        .distinctBy { it.identity }
         .toList()
 
 private fun List<ReplyArtifact>.afterLatestReply(
@@ -1930,7 +1935,7 @@ private fun List<ReplyArtifact>.afterLatestReply(
         markdown
             .asSequence()
             .flatMap { it.artifacts() }
-            .mapTo(latestIdentities) { messageArtifactIdentity(it.link) ?: it.link }
+            .mapTo(latestIdentities) { it.artifact.identity }
         markdown.indexedImages().forEach { (_, image) ->
             image.source?.let { source ->
                 latestIdentities.add(source)
@@ -1940,7 +1945,7 @@ private fun List<ReplyArtifact>.afterLatestReply(
         endsWithCard = markdown.lastOrNull()?.endsWithVisibleCard(showArtifactCards = true) == true
     }
     return ReplyArtifactGroup(
-        filterNot { (messageArtifactIdentity(it.link) ?: it.link) in latestIdentities },
+        filterNot { it.identity in latestIdentities },
         endsWithCard,
     )
 }
