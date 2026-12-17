@@ -16,6 +16,8 @@
     <string name="widget_status_chats_label">状态与对话</string>
     <string name="widget_status_chats_description">查看未读结果、进行中的任务，并快速回到最近对话。</string>
     <string name="widget_prompt_placeholder">有什么我可以帮你的？</string>
+    <string name="widget_action_voice">语音</string>
+    <string name="widget_action_camera">拍照</string>
     <string name="widget_action_photos">相册</string>
     <string name="widget_action_files">文件</string>
     <string name="widget_action_search">搜索</string>

@@ -16,6 +16,8 @@
     <string name="widget_status_chats_label">Status &amp; Chats</string>
     <string name="widget_status_chats_description">Ungelesene Ergebnisse und laufende Chats sehen und direkt zu aktuellen Gesprächen wechseln.</string>
     <string name="widget_prompt_placeholder">Wobei kann ich helfen?</string>
+    <string name="widget_action_voice">Sprache</string>
+    <string name="widget_action_camera">Kamera</string>
     <string name="widget_action_photos">Fotos</string>
     <string name="widget_action_files">Dateien</string>
     <string name="widget_action_search">Suche</string>

@@ -16,6 +16,7 @@ import ai.okou.android.widget.WidgetChatState
 import ai.okou.android.widget.buildQuickCaptureLayout
 import ai.okou.android.widget.buildStatusChatsLayout
 import android.app.UiModeManager
+import android.appwidget.AppWidgetHostView
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
@@ -61,6 +62,7 @@ class CaptureScenario {
     private val automation = instrumentation.uiAutomation
     private val device = UiDevice.getInstance(instrumentation)
     private val app = instrumentation.targetContext.applicationContext as TestOkouApplication
+    private var nextWidgetId = 1
 
     private val nowMillis: Long =
         Calendar.getInstance()
@@ -670,8 +672,10 @@ class CaptureScenario {
                     }
         }
 
-    private fun widgetSlot(context: Context, widthDp: Int, heightDp: Int): FrameLayout =
-        FrameLayout(context).apply {
+    private fun widgetSlot(context: Context, widthDp: Int, heightDp: Int): AppWidgetHostView =
+        AppWidgetHostView(context).apply {
+            setAppWidget(nextWidgetId++, null)
+            setPadding(0, 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(dp(context, widthDp), dp(context, heightDp))
         }
 

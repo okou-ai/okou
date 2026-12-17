@@ -156,6 +156,8 @@ class QuickCaptureWidgetProviderTest {
                 R.string.widget_status_chats_label,
                 R.string.widget_status_chats_description,
                 R.string.widget_prompt_placeholder,
+                R.string.widget_action_voice,
+                R.string.widget_action_camera,
                 R.string.widget_action_photos,
                 R.string.widget_action_files,
                 R.string.widget_action_search,

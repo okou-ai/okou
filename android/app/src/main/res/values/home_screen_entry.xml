@@ -16,6 +16,8 @@
     <string name="widget_status_chats_label">Status and chats</string>
     <string name="widget_status_chats_description">See unread results, running chats, and jump back into recent conversations.</string>
     <string name="widget_prompt_placeholder">What can I help with?</string>
+    <string name="widget_action_voice">Voice</string>
+    <string name="widget_action_camera">Camera</string>
     <string name="widget_action_photos">Photos</string>
     <string name="widget_action_files">Files</string>
     <string name="widget_action_search">Search</string>

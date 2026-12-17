@@ -16,6 +16,8 @@
     <string name="widget_status_chats_label">Status e chats</string>
     <string name="widget_status_chats_description">Veja resultados não lidos, chats em andamento e volte rapidamente às conversas recentes.</string>
     <string name="widget_prompt_placeholder">Como posso ajudar?</string>
+    <string name="widget_action_voice">Voz</string>
+    <string name="widget_action_camera">Câmera</string>
     <string name="widget_action_photos">Fotos</string>
     <string name="widget_action_files">Arquivos</string>
     <string name="widget_action_search">Pesquisar</string>

@@ -16,6 +16,8 @@
     <string name="widget_status_chats_label">ステータスとチャット</string>
     <string name="widget_status_chats_description">未読の結果や実行中のチャットを確認し、最近の会話へすぐに戻れます。</string>
     <string name="widget_prompt_placeholder">何かお手伝いできますか？</string>
+    <string name="widget_action_voice">音声</string>
+    <string name="widget_action_camera">カメラ</string>
     <string name="widget_action_photos">写真</string>
     <string name="widget_action_files">ファイル</string>
     <string name="widget_action_search">検索</string>

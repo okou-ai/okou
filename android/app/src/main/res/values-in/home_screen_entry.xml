@@ -16,6 +16,8 @@
     <string name="widget_status_chats_label">Status &amp; obrolan</string>
     <string name="widget_status_chats_description">Lihat hasil belum dibaca, obrolan yang sedang berjalan, dan buka percakapan terbaru.</string>
     <string name="widget_prompt_placeholder">Ada yang bisa dibantu?</string>
+    <string name="widget_action_voice">Suara</string>
+    <string name="widget_action_camera">Kamera</string>
     <string name="widget_action_photos">Foto</string>
     <string name="widget_action_files">File</string>
     <string name="widget_action_search">Cari</string>

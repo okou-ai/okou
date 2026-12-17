@@ -16,6 +16,8 @@
     <string name="widget_status_chats_label">상태 및 채팅</string>
     <string name="widget_status_chats_description">읽지 않은 결과와 진행 중인 채팅을 확인하고 최근 대화로 빠르게 돌아가세요.</string>
     <string name="widget_prompt_placeholder">무엇을 도와드릴까요?</string>
+    <string name="widget_action_voice">음성</string>
+    <string name="widget_action_camera">카메라</string>
     <string name="widget_action_photos">사진</string>
     <string name="widget_action_files">파일</string>
     <string name="widget_action_search">검색</string>

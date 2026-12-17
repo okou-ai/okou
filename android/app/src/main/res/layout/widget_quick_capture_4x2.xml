@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
-    android:padding="12dp">
+    android:padding="10dp">
 
     <LinearLayout
         android:id="@+id/widget_qc_new_chat"
@@ -44,7 +44,7 @@
         android:layout_height="match_parent"
         android:layout_below="@id/widget_qc_new_chat"
         android:layout_alignParentBottom="true"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="8dp"
         android:baselineAligned="false"
         android:orientation="horizontal">
 
@@ -59,12 +59,12 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="6dp"
+            android:padding="4dp"
             tools:ignore="UseCompoundDrawables">
 
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_mic"
                 android:tint="@color/okou_widget_on_secondary_container"
@@ -73,10 +73,11 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="@string/shortcut_voice_short"
+                android:text="@string/widget_action_voice"
                 android:textColor="@color/okou_widget_on_secondary_container"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -93,12 +94,12 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="6dp"
+            android:padding="4dp"
             tools:ignore="UseCompoundDrawables">
 
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_photo_camera"
                 android:tint="@color/okou_widget_on_secondary_container"
@@ -107,10 +108,11 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:text="@string/shortcut_camera_short"
+                android:text="@string/widget_action_camera"
                 android:textColor="@color/okou_widget_on_secondary_container"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -127,12 +129,12 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="6dp"
+            android:padding="4dp"
             tools:ignore="UseCompoundDrawables">
 
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
                 android:contentDescription="@null"
                 android:src="@drawable/okou_ic_image"
                 android:tint="@color/okou_widget_on_secondary_container"
@@ -141,8 +143,9 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/widget_action_photos"
                 android:textColor="@color/okou_widget_on_secondary_container"
@@ -161,12 +164,12 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="6dp"
+            android:padding="4dp"
             tools:ignore="UseCompoundDrawables">
 
             <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
+                android:layout_width="18dp"
+                android:layout_height="18dp"
                 android:contentDescription="@null"
                 android:src="@drawable/okou_ic_search"
                 android:tint="@color/okou_widget_on_secondary_container"
@@ -175,8 +178,9 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
                 android:text="@string/widget_action_search"
                 android:textColor="@color/okou_widget_on_secondary_container"

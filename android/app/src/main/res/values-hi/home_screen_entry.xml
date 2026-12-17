@@ -16,6 +16,8 @@
     <string name="widget_status_chats_label">स्थिति और चैट</string>
     <string name="widget_status_chats_description">अपठित परिणाम, चल रही चैट देखें और हाल की बातचीत पर तुरंत लौटें।</string>
     <string name="widget_prompt_placeholder">मैं क्या मदद कर सकता हूँ?</string>
+    <string name="widget_action_voice">वॉइस</string>
+    <string name="widget_action_camera">कैमरा</string>
     <string name="widget_action_photos">फ़ोटो</string>
     <string name="widget_action_files">फ़ाइलें</string>
     <string name="widget_action_search">खोजें</string>
