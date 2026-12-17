@@ -685,15 +685,19 @@ async fn finalize_sandbox_for_completion_inner(
         {
             Ok(outcome) => outcome,
             Err(failure) => match failure.into_parts() {
-                IdleParkFailureParts::RunningTerminal { active } => {
+                IdleParkFailureParts::RunningTerminal {
+                    active,
+                    reason,
+                    error,
+                } => {
                     let IdleParkActiveParts {
                         mut sandbox,
                         factory: failure_factory,
                         budget_lease,
                         mut home_promotion,
                     } = active;
-                    telemetry.record_idle_publication(false, Some("idle_admission_closed"));
-                    info!(%run_id, "local idle admission closed; retaining running sandbox for terminal cleanup");
+                    telemetry.record_idle_publication(false, Some(reason));
+                    info!(%run_id, reason, error, "retaining running sandbox for terminal cleanup");
                     // This VM has never paused. It still holds the original
                     // full active lease, so no additional vCPU admission occurs.
                     // A physically paused VM always takes the existing bounded
@@ -730,7 +734,7 @@ async fn finalize_sandbox_for_completion_inner(
                             run_id,
                             sandbox_id,
                             profile_name: &profile_name,
-                            reason: "idle_admission_closed",
+                            reason,
                             network_log_session: network_log_session.take(),
                             network_log_drain: network_log_drain.clone(),
                         },
@@ -846,14 +850,12 @@ async fn finalize_sandbox_for_completion_inner(
                     candidate,
                     reason,
                     error,
-                    expected_capacity_rejection,
                 } => {
                     telemetry.record_idle_publication(false, Some(reason));
                     warn!(
                         %run_id,
                         reason,
                         error,
-                        expected_capacity_rejection,
                         "running handoff failed reuse preparation validation; destroying sandbox"
                     );
                     close_network_log_session(

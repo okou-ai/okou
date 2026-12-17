@@ -125,7 +125,12 @@ then checks both reserves again. A private Run marker on the Guest's devtmpfs
 prevents a second pass when idle admission fails, even if the root volume is
 also full. A recovered Home stays intact.
 
-Only the exclusive terminal owner can replace an exhausted Home.
+Only the exclusive terminal owner can replace an exhausted Home. If a
+successor requests a direct handoff before the VM pauses, a valid capacity
+rejection keeps the running VM and its active lease with the original owner.
+The Runner waits for Guest readiness before terminal cleanup. It never hands
+the rejected VM to the successor. Invalid preparation evidence on that path
+prevents publication.
 
 1. The agent saves the observed native source and Run ID in a private tmpfs
    file at CLI exit. The helper treats those facts as untrusted, checks the Run

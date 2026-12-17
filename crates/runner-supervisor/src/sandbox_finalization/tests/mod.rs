@@ -654,7 +654,15 @@ async fn full_home_retirement_replaces_only_after_copy_and_drops_old_storage_hin
     use guest_contracts::home_cache_history::{
         SessionRecoveryReport, TerminalHomeCachePreparationReport,
     };
-    for (bytes, inodes, installed) in [(0, 4096, true), (256 << 20, 0, true), (0, 0, false)] {
+    use sandbox::SandboxFinalExecParkHandoffPoint::{BeforeBalloon, DuringDeflation};
+
+    for (bytes, inodes, handoff, installed) in [
+        (0, 4096, None, true),
+        (256 << 20, 0, None, true),
+        (0, 0, None, false),
+        (0, 4096, Some(DuringDeflation), true),
+        (256 << 20, 0, Some(BeforeBalloon), false),
+    ] {
         let (_budget, lease) = test_budget_lease();
         let fixture = FinalizeTestFixture::new().await;
         let run_id = RunId::new_v4();
@@ -679,6 +687,10 @@ async fn full_home_retirement_replaces_only_after_copy_and_drops_old_storage_hin
             StorageFingerprint::new("data", "v1"),
         );
         let overrides = Arc::new(MockSandboxOverrides::new());
+        if let Some(point) = handoff {
+            assert!(context.active_run_reuse.handoff_signal().request());
+            overrides.push_final_exec_park_handoff_point(point);
+        }
         let mut cleanup =
             runner_lifecycle::idle_reuse_preparation::healthy_reuse_preparation_report();
         let healthy = cleanup.home;
@@ -723,7 +735,7 @@ async fn full_home_retirement_replaces_only_after_copy_and_drops_old_storage_hin
         let (factory, sandbox) = sandbox_with_overrides(sandbox_id, overrides.clone()).await;
         context.factory = factory;
         let cleanup_state = context.cleanup_state.clone();
-        let (_, events) = capture_async_log_events(finalize_sandbox_for_completion(
+        let (ready, events) = capture_async_log_events(finalize_sandbox_for_completion(
             Some(sandbox),
             ActiveBudgetLease::new(lease),
             context,
@@ -735,6 +747,13 @@ async fn full_home_retirement_replaces_only_after_copy_and_drops_old_storage_hin
         );
         assert_eq!(overrides.destroy_call_count(), 1);
         assert!(fixture.idle_pool.lock().await.is_empty());
+        assert_eq!(
+            overrides.completed_final_exec_park_handoff_points(),
+            handoff.as_slice()
+        );
+        assert_eq!(overrides.park_call_count(), u32::from(handoff.is_none()));
+        assert_eq!(overrides.terminal_unpark_call_count(), 1);
+        assert_eq!(ready.reuse_state_changed(), installed);
         let replacements = overrides.home_drive_replacements();
         assert_eq!(replacements.len(), 1);
         assert!(replacements[0].seed_image.is_none());
