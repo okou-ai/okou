@@ -1699,7 +1699,7 @@ internal fun DeleteChatDialog(
         Text(
             stringResource(
                 R.string.chat_delete_description,
-                chatName?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new),
+                chatName?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new),
             ),
         )
     }
@@ -1905,7 +1905,9 @@ private fun ProjectRowContent(
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            painterResource(if (collapsed) R.drawable.ic_folder else R.drawable.ic_folder_open),
+            painterResource(
+                if (collapsed) UiR.drawable.okou_ic_folder else R.drawable.ic_folder_open,
+            ),
             contentDescription = null,
             tint = colors.onSurfaceVariant,
             modifier = Modifier.size(ChatListLeadingIconSize),
@@ -2085,7 +2087,7 @@ private fun ChatRow(
                     AnimatedTitleText(
                         text =
                             title?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.composer_new),
+                                ?: stringResource(UiR.string.composer_new),
                         transitionKey = threadId,
                         modifier = Modifier.weight(1f),
                         maxLines = 1,

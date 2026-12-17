@@ -11,6 +11,7 @@ import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
@@ -599,7 +600,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.onNodeWithText("report.pdf").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(
-                hasText(compose.activity.getString(R.string.artifact_pdf_unavailable)),
+                hasText(compose.activity.getString(ArtifactsR.string.artifact_pdf_unavailable)),
                 5_000,
             )
             compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()

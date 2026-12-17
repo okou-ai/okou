@@ -4,8 +4,9 @@ import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
 import ai.okou.android.state.rememberArtifactPageHolder
 import android.os.Looper
@@ -328,7 +329,7 @@ class ArtifactPreviewVisitTest {
             compose.onNodeWithText("val item16 = 16", substring = true).assertExists()
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.conversation_code_copy),
+                    compose.activity.getString(UiR.string.conversation_code_copy),
                 )
                 .assertIsEnabled()
         }
@@ -402,7 +403,9 @@ class ArtifactPreviewVisitTest {
             compose.onNodeWithText("Published notes").performFirstLinkClick()
             waitForText("Published file body")
             compose
-                .onNodeWithText(compose.activity.getString(R.string.artifact_link_unavailable))
+                .onNodeWithText(
+                    compose.activity.getString(ArtifactsR.string.artifact_link_unavailable),
+                )
                 .assertDoesNotExist()
         }
     }

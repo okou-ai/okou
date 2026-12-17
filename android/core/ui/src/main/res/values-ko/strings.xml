@@ -32,4 +32,15 @@
     <string name="settings_timezone_format">%1$s(UTC%2$s)</string>
     <string name="settings_timezone_utc">협정 세계시</string>
     <string name="workflow_keep_editing">계속 편집</string>
+    <string name="browser_input_hide_password">비밀번호 숨기기</string>
+    <string name="browser_input_show_password">비밀번호 표시</string>
+    <string name="composer_new">새 대화</string>
+    <string name="conversation_code_copied">코드가 복사됨</string>
+    <string name="conversation_code_copy">코드 복사</string>
+    <string name="conversation_code_copy_failed">코드를 복사할 수 없음</string>
+    <string name="conversation_table_copied">표가 복사됨</string>
+    <string name="conversation_table_copy">표 복사</string>
+    <string name="conversation_table_copy_failed">표를 복사할 수 없음</string>
+    <string name="history_missing">삭제되었거나 사용할 수 없는 대화입니다.</string>
+    <string name="mail_app_unavailable">이메일 앱을 열지 못했습니다</string>
 </resources>

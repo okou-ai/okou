@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.api.generated.UserPreferencesLocale
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.preferences.languageTag
 import android.content.Context
 import android.content.res.Configuration
@@ -30,16 +31,17 @@ class ZipLocalizedResourcesTest {
     fun zipCopyResolvesNonBlankAndLocalizedAcrossAllTwelveAndroidLocales() {
         val expectedEnglish =
             mapOf(
-                R.string.artifact_zip to "ZIP archive",
-                R.string.artifact_zip_encrypted_label to "Encrypted",
-                R.string.artifact_zip_all_encrypted_notice to
+                ArtifactsR.string.artifact_zip to "ZIP archive",
+                ArtifactsR.string.artifact_zip_encrypted_label to "Encrypted",
+                ArtifactsR.string.artifact_zip_all_encrypted_notice to
                     "All files in this archive are encrypted and can’t be previewed.",
                 R.string.artifact_zip_entry_encrypted to
                     "This file is encrypted and can’t be previewed",
-                R.string.artifact_zip_empty to "This archive is empty",
-                R.string.artifact_zip_too_large to "Archives over 32 MB can’t be previewed",
-                R.string.artifact_zip_invalid to "Couldn’t open this ZIP archive",
-                R.string.artifact_zip_too_many_entries to
+                ArtifactsR.string.artifact_zip_empty to "This archive is empty",
+                ArtifactsR.string.artifact_zip_too_large to
+                    "Archives over 32 MB can’t be previewed",
+                ArtifactsR.string.artifact_zip_invalid to "Couldn’t open this ZIP archive",
+                ArtifactsR.string.artifact_zip_too_many_entries to
                     "This archive has too many files to preview",
                 R.string.artifact_zip_entry_too_large to "This file is too large to preview",
                 R.string.artifact_zip_entry_unsafe to "This file can’t be previewed safely",
@@ -68,15 +70,21 @@ class ZipLocalizedResourcesTest {
     @Test
     fun zipPluralsResolveCorrectlyForSingularAndPluralAcrossLocales() {
         val english = resourcesFor("en-US")
-        assertEquals("1 file", english.getQuantityString(R.plurals.artifact_zip_file_count, 1, 1))
-        assertEquals("3 files", english.getQuantityString(R.plurals.artifact_zip_file_count, 3, 3))
+        assertEquals(
+            "1 file",
+            english.getQuantityString(ArtifactsR.plurals.artifact_zip_file_count, 1, 1),
+        )
+        assertEquals(
+            "3 files",
+            english.getQuantityString(ArtifactsR.plurals.artifact_zip_file_count, 3, 3),
+        )
         assertEquals(
             "1 encrypted",
-            english.getQuantityString(R.plurals.artifact_zip_encrypted_count, 1, 1),
+            english.getQuantityString(ArtifactsR.plurals.artifact_zip_encrypted_count, 1, 1),
         )
         assertEquals(
             "2 encrypted",
-            english.getQuantityString(R.plurals.artifact_zip_encrypted_count, 2, 2),
+            english.getQuantityString(ArtifactsR.plurals.artifact_zip_encrypted_count, 2, 2),
         )
 
         for (locale in UserPreferencesLocale.entries) {
@@ -85,7 +93,11 @@ class ZipLocalizedResourcesTest {
             val localized = resourcesFor(tag)
             for (count in listOf(1, 2)) {
                 val fileCount =
-                    localized.getQuantityString(R.plurals.artifact_zip_file_count, count, count)
+                    localized.getQuantityString(
+                        ArtifactsR.plurals.artifact_zip_file_count,
+                        count,
+                        count,
+                    )
                 assertTrue(
                     "$tag file_count($count): $fileCount",
                     fileCount.contains(count.toString()),
@@ -95,7 +107,7 @@ class ZipLocalizedResourcesTest {
                         "$tag file_count($count) should be localized: $fileCount",
                         fileCount !=
                             english.getQuantityString(
-                                R.plurals.artifact_zip_file_count,
+                                ArtifactsR.plurals.artifact_zip_file_count,
                                 count,
                                 count,
                             ),
@@ -103,7 +115,7 @@ class ZipLocalizedResourcesTest {
                 }
                 val encryptedCount =
                     localized.getQuantityString(
-                        R.plurals.artifact_zip_encrypted_count,
+                        ArtifactsR.plurals.artifact_zip_encrypted_count,
                         count,
                         count,
                     )
@@ -112,7 +124,7 @@ class ZipLocalizedResourcesTest {
                     encryptedCount.contains(count.toString()) &&
                         encryptedCount !=
                             english.getQuantityString(
-                                R.plurals.artifact_zip_encrypted_count,
+                                ArtifactsR.plurals.artifact_zip_encrypted_count,
                                 count,
                                 count,
                             ),

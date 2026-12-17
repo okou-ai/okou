@@ -34,8 +34,6 @@
     <string name="auth_create_workspace">Buat ruang kerja</string>
     <string name="auth_create_workspace_pending">Membuat ruang kerja</string>
     <string name="auth_create_workspace_failed">Tidak dapat membuat ruang kerja.</string>
-    <string name="mail_app_unavailable">Aplikasi email tidak dapat dibuka</string>
-    <string name="composer_new">Chat baru</string>
     <string name="composer_new_project">Chat baru di Proyek ini</string>
     <string name="composer_message">Pesan</string>
     <string name="composer_empty_prompt">Ada yang bisa saya bantu?</string>
@@ -176,8 +174,6 @@
     <string name="browser_input_files_failed">File ini tidak dapat digunakan. Periksa batas file atau pilih kembali.</string>
     <string name="browser_input_fields_changed">Beberapa kolom situs web telah berubah. Tinjau input sebelum menerapkannya.</string>
     <string name="browser_input_field_invalid">Masukkan nilai yang memenuhi persyaratan situs web.</string>
-    <string name="browser_input_show_password">Tampilkan kata sandi</string>
-    <string name="browser_input_hide_password">Sembunyikan kata sandi</string>
     <string name="browser_input_choose_option">Pilih opsi</string>
     <string name="browser_input_no_options">Tidak ada opsi</string>
     <string name="browser_input_no_selection">Tidak ada pilihan</string>

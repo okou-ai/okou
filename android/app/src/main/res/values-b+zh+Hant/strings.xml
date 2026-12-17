@@ -34,8 +34,6 @@
     <string name="auth_create_workspace">建立工作區</string>
     <string name="auth_create_workspace_pending">正在建立工作區</string>
     <string name="auth_create_workspace_failed">暫時無法建立工作區。</string>
-    <string name="mail_app_unavailable">無法開啟電子郵件應用程式</string>
-    <string name="composer_new">新對話</string>
     <string name="composer_new_project">在此專案中新建對話</string>
     <string name="composer_message">訊息</string>
     <string name="composer_empty_prompt">想讓我幫你做什麼？</string>
@@ -176,8 +174,6 @@
     <string name="browser_input_files_failed">無法使用這些檔案。請檢查檔案限制或重新選擇。</string>
     <string name="browser_input_fields_changed">網站上的部分欄位已變更。請核對填寫的內容，再套用輸入。</string>
     <string name="browser_input_field_invalid">請輸入符合網站要求的值。</string>
-    <string name="browser_input_show_password">顯示密碼</string>
-    <string name="browser_input_hide_password">隱藏密碼</string>
     <string name="browser_input_choose_option">選擇選項</string>
     <string name="browser_input_no_options">沒有可用選項</string>
     <string name="browser_input_no_selection">未選擇</string>

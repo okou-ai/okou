@@ -574,12 +574,12 @@ class PreviewChromePrimitivesTest {
             }
         }
 
-        val copiedLabel = compose.activity.getString(R.string.conversation_code_copied)
+        val copiedLabel = compose.activity.getString(UiR.string.conversation_code_copied)
         val shareFailedLabel = compose.activity.getString(MediaR.string.artifact_share_failed)
 
         compose.runOnIdle {
             export.share("doc") { shareGate.await() }
-            export.reportFeedback(CopyFeedbackNotice(R.string.conversation_code_copied))
+            export.reportFeedback(CopyFeedbackNotice(UiR.string.conversation_code_copied))
             shareGate.complete(ArtifactSaveResult.Failed)
         }
         compose.waitUntilExactlyOneExists(hasText(shareFailedLabel), 5_000)
@@ -686,7 +686,7 @@ class PreviewChromePrimitivesTest {
         }
 
         val savingLabel = compose.activity.getString(MediaR.string.artifact_saving)
-        val copiedLabel = compose.activity.getString(R.string.conversation_code_copied)
+        val copiedLabel = compose.activity.getString(UiR.string.conversation_code_copied)
         val saveDeniedLabel = compose.activity.getString(MediaR.string.artifact_save_denied)
         val saveFailedLabel = compose.activity.getString(MediaR.string.artifact_save_failed)
 
@@ -704,7 +704,7 @@ class PreviewChromePrimitivesTest {
         compose.waitUntilExactlyOneExists(hasText(savingLabel), 5_000)
 
         compose.runOnIdle {
-            export.reportFeedback(CopyFeedbackNotice(R.string.conversation_code_copied))
+            export.reportFeedback(CopyFeedbackNotice(UiR.string.conversation_code_copied))
             writeGate.complete(ArtifactSaveResult.Denied)
         }
         compose.waitUntilExactlyOneExists(hasText(saveDeniedLabel), 5_000)

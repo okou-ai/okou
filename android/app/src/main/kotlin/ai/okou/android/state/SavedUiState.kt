@@ -4,14 +4,11 @@ import ai.okou.android.CommittedSearchInput
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
-import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
-import ai.okou.android.artifacts.previewMode
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
@@ -949,22 +946,6 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
     )
 }
 
-private fun restoreArtifactPreviewMode(
-    raw: Any?,
-    isImage: Any?,
-    isVideo: Any?,
-    isPdf: Any?,
-    isPresentation: Any?,
-): ArtifactPreviewMode =
-    ArtifactPreviewMode.entries.firstOrNull { it.name == raw }
-        ?: when {
-            isImage == true -> ArtifactPreviewMode.Image
-            isVideo == true -> ArtifactPreviewMode.Video
-            isPdf == true -> ArtifactPreviewMode.Pdf
-            isPresentation == true -> ArtifactPreviewMode.Presentation
-            else -> ArtifactPreviewMode.Standard
-        }
-
 private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
     val id = fields["id"] as? String
     val target =
@@ -1281,105 +1262,6 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
     }
 }
 
-internal data class ArtifactCatalogOpening(
-    val query: ArtifactQuery,
-    val mode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
-)
-
-internal class ArtifactPageState(
-    filter: ArtifactFilter = ArtifactFilter.All,
-    selectedId: String? = null,
-    restoreSourceArtifactId: String? = null,
-    pickerArtifactId: String? = null,
-    openingRow: DirectoryOpeningRow? = null,
-    catalogOpening: ArtifactCatalogOpening? = null,
-) {
-    var filter by mutableStateOf(filter)
-    var selectedId by mutableStateOf(selectedId)
-    var restoreSourceArtifactId by mutableStateOf(restoreSourceArtifactId)
-    var pickerArtifactId by mutableStateOf(pickerArtifactId)
-    var openingRow by mutableStateOf(openingRow)
-    var catalogOpening by mutableStateOf(catalogOpening)
-
-    fun reset() {
-        filter = ArtifactFilter.All
-        selectedId = null
-        restoreSourceArtifactId = null
-        pickerArtifactId = null
-        openingRow = null
-        catalogOpening = null
-    }
-}
-
-@Composable
-internal fun rememberArtifactPageState(
-    initialSelectedId: String? = null,
-    resolvedPreviewKind: (String) -> ArtifactKind? = { null },
-): ArtifactPageState =
-    rememberSaveable(
-        saver =
-            Saver<ArtifactPageState, Map<*, *>>(
-                save = { page ->
-                    val opening = page.catalogOpening
-                    val withinQueryBudget =
-                        opening == null ||
-                            opening.query.keyword.length <= MAX_SAVED_SEARCH_QUERY_CHARS
-                    val savedOpeningRow = page.openingRow.takeIf { withinQueryBudget }
-                    val resolvedKind = page.selectedId?.let(resolvedPreviewKind)
-                    val openingMode = opening?.let { resolvedKind?.previewMode() ?: it.mode }
-                    savedRecord(
-                        "filter" to page.filter.name,
-                        "selectedId" to page.selectedId,
-                        "sourceArtifactId" to page.restoreSourceArtifactId,
-                        "pickerArtifactId" to page.pickerArtifactId,
-                        "openingIndex" to savedOpeningRow?.index,
-                        "openingFilter" to opening?.query?.filter?.name,
-                        "openingKeyword" to opening?.query?.keyword?.takeIf { withinQueryBudget },
-                        "openingMode" to openingMode?.name,
-                        "openingOffset" to savedOpeningRow?.offset,
-                    )
-                },
-                restore = { fields ->
-                    val openingFilter =
-                        ArtifactFilter.entries.firstOrNull {
-                            it.name == fields["openingFilter"]
-                        }
-                    ArtifactPageState(
-                        ArtifactFilter.entries.firstOrNull { it.name == fields["filter"] }
-                            ?: ArtifactFilter.All,
-                        (fields["selectedId"] as? String)?.ifEmpty { null },
-                        (fields["sourceArtifactId"] as? String)?.ifEmpty { null },
-                        (fields["pickerArtifactId"] as? String)?.ifEmpty { null },
-                        openingRow =
-                            (fields["openingIndex"] as Int?)?.let { index ->
-                                DirectoryOpeningRow(index, fields["openingOffset"] as Int?)
-                            },
-                        catalogOpening =
-                            openingFilter?.let {
-                                ArtifactCatalogOpening(
-                                    ArtifactQuery(
-                                        it,
-                                        (fields["openingKeyword"] as? String).orEmpty(),
-                                    ),
-                                    restoreArtifactPreviewMode(
-                                        raw = fields["openingMode"],
-                                        isImage = fields["openingImage"],
-                                        isVideo = fields["openingVideo"],
-                                        isPdf = fields["openingPdf"],
-                                        isPresentation = fields["openingPresentation"],
-                                    ),
-                                )
-                            },
-                    )
-                },
-            ),
-    ) {
-        ArtifactPageState(selectedId = initialSelectedId)
-    }
-
-@Composable
-internal fun rememberArtifactPageHolder(): SaveableStateHolder = rememberSaveableStateHolder()
-
 internal class HubArtifactVisit(
     val search: ChatSearchHost,
     val page: ArtifactPageState,
@@ -1531,23 +1413,6 @@ internal fun rememberHubArtifactNavigation(
     val second = rememberHubArtifactVisit(resolvedPreviewKind)
     return remember(detour, workspaceVisit, first, second) {
         HubArtifactNavigation(detour, workspaceVisit, first, second)
-    }
-}
-
-internal class ArtifactPreviewPageHistory {
-    private var pages: SaveableStateHolder? = null
-
-    @Composable
-    fun Content(content: @Composable (SaveableStateHolder) -> Unit) {
-        val parentRegistry = LocalSaveableStateRegistry.current
-        // The visit retains reading positions in memory. The Activity saves its own UI metadata.
-        CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
-            val holder = pages ?: rememberSaveableStateHolder()
-            SideEffect { pages = holder }
-            CompositionLocalProvider(LocalSaveableStateRegistry provides parentRegistry) {
-                content(holder)
-            }
-        }
     }
 }
 

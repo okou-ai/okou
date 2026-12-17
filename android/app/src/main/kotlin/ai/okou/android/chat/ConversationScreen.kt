@@ -13,6 +13,7 @@ import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
 import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.WorkspaceFeedbackHost
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isKeyboardFocus
@@ -1548,7 +1549,8 @@ internal fun ConversationRoute(
                                 if (visibleTimeline.isEmpty() && !shareReady) {
                                     item(key = TimelineInitial) {
                                         when {
-                                            missing -> ContentReadFeedback(R.string.history_missing)
+                                            missing ->
+                                                ContentReadFeedback(UiR.string.history_missing)
                                             waitingForTimeline ->
                                                 if (showSkeleton) ConversationSkeleton()
                                             firstReadFailed ->

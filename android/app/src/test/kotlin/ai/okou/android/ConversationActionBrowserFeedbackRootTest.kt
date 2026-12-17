@@ -40,7 +40,7 @@ internal class ConversationActionBrowserFeedbackRootTest : ChatListRootTestFixtu
         try {
             compose.onNodeWithText(reply).performFirstLinkClick()
             val feedback =
-                hasText(app.getString(R.string.mail_app_unavailable)) and
+                hasText(app.getString(UiR.string.mail_app_unavailable)) and
                     hasAnyAncestor(hasTestTag("conversation_feedback"))
             compose.waitUntilExactlyOneExists(feedback, 10_000)
             compose.onNode(feedback).assertIsDisplayed()

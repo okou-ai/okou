@@ -43,6 +43,7 @@ import ai.okou.android.api.uploadChatAttachment
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
 import ai.okou.android.chat.AblyRealtimeConnection
+import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
@@ -76,6 +77,7 @@ import ai.okou.android.chat.WorkspaceConversationActionService
 import ai.okou.android.chat.WorkspaceSearchService
 import ai.okou.android.chat.asConfirmedProject
 import ai.okou.android.chat.historyJson
+import ai.okou.android.chat.markdownTimeFormat
 import ai.okou.android.chat.readHistoryNdjson
 import ai.okou.android.chat.saveComposerDraft
 import ai.okou.android.chat.workspaceSearchMarkdownExcerpt
@@ -257,7 +259,17 @@ class CanonicalWorkspaceSession(
                 resolver = { imageContext().contentResolver },
             ),
         )
-    override val artifacts = ArtifactService(api, transfers, identity.apiOrigin, imageContext)
+    override val artifacts =
+        ArtifactService(
+            api,
+            transfers,
+            identity.apiOrigin,
+            imageContext,
+            webOrigin = BuildConfig.WEB_ORIGIN,
+            parseMarkdown = { text ->
+                ArtifactMarkdownDocument(text) { markdownTimeFormat(imageContext()) }
+            },
+        )
     private val archiveJson = Json {
         ignoreUnknownKeys = true
         explicitNulls = true

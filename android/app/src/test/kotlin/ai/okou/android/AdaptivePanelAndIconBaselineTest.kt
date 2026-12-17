@@ -19,6 +19,7 @@ import ai.okou.android.chat.ReplyArtifact
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.PaletteSelectionSheet
 import ai.okou.android.updates.UpdateCheck
@@ -219,7 +220,7 @@ class AdaptivePanelAndIconBaselineTest {
                         modifier = Modifier.testTag("choice-selectable"),
                         leading = {
                             Icon(
-                                painterResource(R.drawable.ic_folder),
+                                painterResource(UiR.drawable.okou_ic_folder),
                                 contentDescription = null,
                             )
                         },

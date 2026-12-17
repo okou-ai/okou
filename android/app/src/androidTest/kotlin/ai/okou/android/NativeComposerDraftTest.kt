@@ -4,6 +4,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.chat.plainText
+import ai.okou.android.core.ui.R as UiR
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -80,7 +81,7 @@ class NativeComposerDraftTest {
                 .findObject(
                     UiSelector()
                         .packageName(app.packageName)
-                        .text(app.getString(R.string.composer_new)),
+                        .text(app.getString(UiR.string.composer_new)),
                 )
                 .click()
             await { requested.count == 0L }

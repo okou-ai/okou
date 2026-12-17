@@ -13,7 +13,6 @@ import okhttp3.HttpUrl
 import okio.ByteString.Companion.decodeBase64
 import okio.ByteString.Companion.encodeUtf8
 
-internal const val ElicitationPath = "/elicitation/"
 internal const val ElicitationMaxTextLength = 2000
 
 private val base64Url = Regex("[A-Za-z0-9_-]+")

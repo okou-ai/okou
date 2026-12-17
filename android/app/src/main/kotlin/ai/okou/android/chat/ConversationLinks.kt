@@ -4,6 +4,7 @@ import ai.okou.android.BuildConfig
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -52,9 +53,6 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import java.net.URI
-import java.net.URISyntaxException
-import java.net.URLDecoder
 import java.util.Locale
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -118,37 +116,6 @@ internal fun conversationLink(
         return ConversationLink.Chat(threadId.lowercase(Locale.ROOT), anchor)
     }
     return ConversationLink.Web(url, parsed.hasParentTraversal)
-}
-
-private val mailLocalPartSegment = Regex("""[A-Za-z0-9!#$%&'*+/=?^_\x60{|}~-]+""")
-private val mailDomainLabel = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
-
-internal fun parseMailtoUri(value: String): String? {
-    if (value.any { it.isWhitespace() || it.isISOControl() }) return null
-    val uri =
-        try {
-            URI(value)
-        } catch (_: URISyntaxException) {
-            return null
-        }
-    if (uri.rawFragment != null || !uri.isOpaque) return null
-    val raw = uri.rawSchemeSpecificPart
-    val recipients = raw.substringBefore('?').split(',')
-    if (
-        recipients.any {
-            // RFC 6068 uses percent encoding. Preserve '+' in the local part.
-            !isMailAddress(URLDecoder.decode(it.replace("+", "%2B"), "UTF-8"))
-        }
-    )
-        return null
-    return "mailto:$raw"
-}
-
-private fun isMailAddress(value: String): Boolean {
-    val at = value.indexOf('@')
-    if (at !in 1..64 || value.length - at - 1 !in 1..253) return false
-    return value.substring(0, at).split('.').all { mailLocalPartSegment.matches(it) } &&
-        value.substring(at + 1).split('.').all { mailDomainLabel.matches(it) }
 }
 
 internal data class ConversationLinkActions(
@@ -475,7 +442,7 @@ private fun ConversationFormattedText(
                         ChatLinkIcon,
                         InlineTextContent(density.chatLinkPlaceholder()) {
                             Icon(
-                                painterResource(R.drawable.ic_chat),
+                                painterResource(UiR.drawable.okou_ic_chat),
                                 contentDescription = null,
                                 modifier = Modifier.padding(end = 4.dp),
                                 tint = onSurface,

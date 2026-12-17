@@ -24,6 +24,7 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.displayName
 import ai.okou.android.chat.sourceLink
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
@@ -397,7 +398,7 @@ private fun ChatResourcesList(
         }
     val relatedError =
         when (related?.failure) {
-            RelatedChatReadFailure.Temporary -> R.string.chat_resources_related_load_failed
+            RelatedChatReadFailure.Temporary -> ArtifactsR.string.chat_resources_related_load_failed
             RelatedChatReadFailure.AccessLost -> R.string.chat_resources_related_access_lost
             null -> null
         }
@@ -412,14 +413,15 @@ private fun ChatResourcesList(
         references != null && history.phase == HistoryPhase.Loading && history.refreshStartedStale
     val dates = rememberLocalActivityDates()
     val historySettled = history.transcript != null || history.phase == HistoryPhase.Failed
+    val confirmedRelated = related?.confirmed
     val allResourcesEmpty =
         result?.items?.isEmpty() == true &&
             result.nextCursor == null &&
             references != null &&
             externalTitle == null &&
             forwarded == null &&
-            related?.confirmed?.created != null &&
-            related.confirmed.communicating != null &&
+            confirmedRelated?.created != null &&
+            confirmedRelated.communicating != null &&
             relatedRows.isEmpty() &&
             relatedError == null &&
             (workflowIds.isEmpty() ||
@@ -626,7 +628,7 @@ private fun ChatResourcesList(
                 if (result?.items?.isEmpty() == true) {
                     item {
                         ArtifactReadNotice(
-                            R.string.artifact_empty,
+                            ArtifactsR.string.artifact_empty,
                             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         )
                     }
@@ -756,7 +758,7 @@ private fun ChatResourcesList(
                     if (workflows?.failed == true)
                         item(key = "workflows-read-failure") {
                             ArtifactReadNotice(
-                                R.string.chat_resources_workflows_load_failed,
+                                ArtifactsR.string.chat_resources_workflows_load_failed,
                                 Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                             )
                         }
@@ -783,9 +785,9 @@ private fun ChatResourcesList(
                             ChatResourceRow(
                                 availableRelatedChats[forwarded.threadId]?.takeIf {
                                     it.isNotBlank()
-                                } ?: stringResource(R.string.composer_new),
+                                } ?: stringResource(UiR.string.composer_new),
                                 stringResource(R.string.chat_resources_origin),
-                                R.drawable.ic_chat,
+                                UiR.drawable.okou_ic_chat,
                                 SegmentedRowPosition(0, relatedCount),
                                 resourceRowFocus(key),
                             ) {
@@ -803,9 +805,9 @@ private fun ChatResourcesList(
                         val key = "related:${peer.threadId}"
                         ChatResourceRow(
                             peer.title?.takeIf { it.isNotBlank() }
-                                ?: stringResource(R.string.composer_new),
+                                ?: stringResource(UiR.string.composer_new),
                             null,
-                            R.drawable.ic_chat,
+                            UiR.drawable.okou_ic_chat,
                             SegmentedRowPosition(index + relatedOffset, relatedCount),
                             resourceRowFocus(key),
                         ) {

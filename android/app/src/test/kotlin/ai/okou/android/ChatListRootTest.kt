@@ -3139,12 +3139,12 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         }
         val history = readySession().chats.history
         compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
-        waitOne(hasText(app.getString(R.string.history_missing)))
+        waitOne(hasText(app.getString(UiR.string.history_missing)))
         query.assertDoesNotExist()
         workspaceQuery.assertIsFocused().assertTextContains("project")
         compose.onNode(hasContentDescription("Back") and workspaceSearchAncestor).performClick()
         workspaceSearch.assertDoesNotExist()
-        compose.onNodeWithText(app.getString(R.string.history_missing)).assertIsDisplayed()
+        compose.onNodeWithText(app.getString(UiR.string.history_missing)).assertIsDisplayed()
     }
 
     @Test
@@ -3209,7 +3209,7 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
             else rows(request)
         }
         compose.runOnIdle { history.invalidate(CHAT_PERSONAL) }
-        val missing = app.getString(R.string.history_missing)
+        val missing = app.getString(UiR.string.history_missing)
         waitOne(hasText(missing))
         compose.onNodeWithTag("conversation_find").assertDoesNotExist()
         compose.onNodeWithText("Native history reply").assertDoesNotExist()

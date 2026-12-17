@@ -811,8 +811,8 @@ internal fun rememberWorkspaceState(
         WorkspaceActionStrings(
             linkUnavailable = stringResource(R.string.conversation_link_unavailable),
             browserUnavailable = stringResource(UiR.string.browser_unavailable),
-            mailAppUnavailable = stringResource(R.string.mail_app_unavailable),
-            missingChat = stringResource(R.string.history_missing),
+            mailAppUnavailable = stringResource(UiR.string.mail_app_unavailable),
+            missingChat = stringResource(UiR.string.history_missing),
             historyFailed = stringResource(R.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
             workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),

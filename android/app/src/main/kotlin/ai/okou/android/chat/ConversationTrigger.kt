@@ -86,7 +86,7 @@ internal fun ConversationTriggerSource(
             is HistoryTriggerOrigin.Chat -> {
                 val title =
                     origin.title?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.composer_new)
+                        ?: stringResource(UiR.string.composer_new)
                 if (origin.source.eventId != null)
                     stringResource(R.string.conversation_fork_from, title) to
                         R.drawable.ic_fork_right

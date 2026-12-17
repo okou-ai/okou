@@ -32,4 +32,15 @@
     <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
     <string name="settings_timezone_utc">Waktu Universal Terkoordinasi</string>
     <string name="workflow_keep_editing">Lanjutkan pengeditan</string>
+    <string name="browser_input_hide_password">Sembunyikan kata sandi</string>
+    <string name="browser_input_show_password">Tampilkan kata sandi</string>
+    <string name="composer_new">Chat baru</string>
+    <string name="conversation_code_copied">Kode disalin</string>
+    <string name="conversation_code_copy">Salin kode</string>
+    <string name="conversation_code_copy_failed">Kode tidak dapat disalin</string>
+    <string name="conversation_table_copied">Tabel disalin</string>
+    <string name="conversation_table_copy">Salin tabel</string>
+    <string name="conversation_table_copy_failed">Tabel tidak dapat disalin</string>
+    <string name="history_missing">Percakapan ini telah dihapus atau tidak tersedia.</string>
+    <string name="mail_app_unavailable">Aplikasi email tidak dapat dibuka</string>
 </resources>

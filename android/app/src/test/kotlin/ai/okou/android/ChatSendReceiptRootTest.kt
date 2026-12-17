@@ -5,6 +5,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.core.ui.R as UiR
 import android.content.ClipboardManager
 import android.os.Build
 import androidx.compose.ui.geometry.Offset
@@ -423,7 +424,9 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
             releaseHistory.countDown()
             if (historyDenied) {
                 awaitConversation { history.uiState.value.phase == HistoryPhase.Missing }
-                compose.onNodeWithText(app.getString(R.string.history_missing)).assertIsDisplayed()
+                compose
+                    .onNodeWithText(app.getString(UiR.string.history_missing))
+                    .assertIsDisplayed()
                 messageText(eventId, prompt).assertDoesNotExist()
                 compose.onNodeWithText("Waiting to start").assertDoesNotExist()
                 avatar.assertDoesNotExist()
@@ -761,7 +764,7 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
                 compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text?.toString() == table }
             }
             val tableCopied =
-                hasText(app.getString(R.string.conversation_table_copied)) and
+                hasText(app.getString(UiR.string.conversation_table_copied)) and
                     hasAnyAncestor(hasTestTag("conversation_feedback"))
             if (Build.VERSION.SDK_INT == 32) {
                 compose.waitUntilExactlyOneExists(tableCopied, 5_000)

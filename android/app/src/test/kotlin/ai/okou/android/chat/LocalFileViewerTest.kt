@@ -16,6 +16,8 @@ import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
@@ -297,7 +299,7 @@ internal class LocalFileViewerTest {
             compose.onNodeWithText("JSON").assertIsDisplayed()
             compose.onNodeWithText("\"status\": \"ok\"", substring = true).assertIsDisplayed()
             compose
-                .onNodeWithContentDescription(str(R.string.conversation_code_copy))
+                .onNodeWithContentDescription(str(UiR.string.conversation_code_copy))
                 .performClick()
             val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
             compose.waitUntil(5_000) {
@@ -320,7 +322,7 @@ internal class LocalFileViewerTest {
                 compose.onNodeWithText(it).assertIsDisplayed()
             }
             compose
-                .onNodeWithContentDescription(str(R.string.conversation_table_copy))
+                .onNodeWithContentDescription(str(UiR.string.conversation_table_copy))
                 .performClick()
             compose.waitUntil(5_000) {
                 compose.runOnIdle {
@@ -558,7 +560,7 @@ internal class LocalFileViewerTest {
         }
 
         val moreActions = str(MediaR.string.artifact_more_actions)
-        val pdfUnavailable = str(R.string.artifact_pdf_unavailable)
+        val pdfUnavailable = str(ArtifactsR.string.artifact_pdf_unavailable)
         val videoUnavailable = str(MediaR.string.inline_video_unavailable)
         val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
 
@@ -929,7 +931,7 @@ internal class LocalFileViewerTest {
         waitText(str(R.string.conversation_link_unavailable))
 
         compose
-            .onNodeWithContentDescription(str(R.string.conversation_code_copy))
+            .onNodeWithContentDescription(str(UiR.string.conversation_code_copy))
             .assertIsDisplayed()
             .performClick()
         val clipboard =
@@ -974,7 +976,7 @@ internal class LocalFileViewerTest {
             )
         }
 
-        waitText(str(R.string.artifact_pdf_password_title))
+        waitText(str(ArtifactsR.string.artifact_pdf_password_title))
         compose
             .onNodeWithTag("image_viewer_pager")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))

@@ -32,4 +32,15 @@
     <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
     <string name="settings_timezone_utc">Tempo coordinato universale</string>
     <string name="workflow_keep_editing">Continua a modificare</string>
+    <string name="browser_input_hide_password">Nascondi password</string>
+    <string name="browser_input_show_password">Mostra password</string>
+    <string name="composer_new">Nuova chat</string>
+    <string name="conversation_code_copied">Codice copiato</string>
+    <string name="conversation_code_copy">Copia codice</string>
+    <string name="conversation_code_copy_failed">Impossibile copiare il codice</string>
+    <string name="conversation_table_copied">Tabella copiata</string>
+    <string name="conversation_table_copy">Copia tabella</string>
+    <string name="conversation_table_copy_failed">Impossibile copiare la tabella</string>
+    <string name="history_missing">Questa conversazione è stata eliminata o non è disponibile.</string>
+    <string name="mail_app_unavailable">Impossibile aprire un’app di posta</string>
 </resources>

@@ -185,11 +185,12 @@ private fun BrowserTextField(
                 IconButton(onClick = { reveal = !reveal }, enabled = enabled) {
                     Icon(
                         painterResource(
-                            if (shown) R.drawable.ic_visibility_off else R.drawable.ic_visibility,
+                            if (shown) UiR.drawable.okou_ic_visibility_off
+                            else UiR.drawable.okou_ic_visibility,
                         ),
                         stringResource(
-                            if (shown) R.string.browser_input_hide_password
-                            else R.string.browser_input_show_password,
+                            if (shown) UiR.string.browser_input_hide_password
+                            else UiR.string.browser_input_show_password,
                         ),
                     )
                 }

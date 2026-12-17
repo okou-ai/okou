@@ -83,7 +83,7 @@ internal fun BrowserSessionCard(
             ConversationResourceCardHeader(
                 modifier = Modifier.testTag("browser-session-header"),
                 leading = {
-                    Icon(painterResource(R.drawable.ic_language), null, Modifier.size(20.dp))
+                    Icon(painterResource(UiR.drawable.okou_ic_language), null, Modifier.size(20.dp))
                 },
                 trailing = {
                     if (!waitingForModel) {

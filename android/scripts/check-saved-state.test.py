@@ -52,6 +52,7 @@ class SavedStateAuditTest(unittest.TestCase):
             "app/src/main/kotlin/other/SavedUiState.kt",
             "core/ui/src/main/kotlin/ai/okou/android/state/SavedUiState.kt",
             "core/ui/src/main/kotlin/ai/okou/android/state/OtherSavedState.kt",
+            "feature/artifacts/src/main/kotlin/ai/okou/android/state/OtherSavedState.kt",
             "feature/workflows/src/main/kotlin/ai/okou/android/state/OtherSavedState.kt",
         ):
             with self.subTest(unauthorized=unauthorized):

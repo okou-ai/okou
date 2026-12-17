@@ -655,7 +655,7 @@ internal fun ChatConnectorOptionsButton(
                             },
                             modifier = Modifier.testTag("chat-options-photos"),
                             enabled = canPickAttachments,
-                            icon = R.drawable.ic_image,
+                            icon = UiR.drawable.okou_ic_image,
                             chevron = false,
                         )
                         if (takePhoto != null) {
@@ -679,7 +679,7 @@ internal fun ChatConnectorOptionsButton(
                             },
                             modifier = Modifier.testTag("chat-options-files"),
                             enabled = canPickAttachments,
-                            icon = R.drawable.ic_folder,
+                            icon = UiR.drawable.okou_ic_folder,
                             chevron = false,
                         )
                         if (recordVoice != null) {
