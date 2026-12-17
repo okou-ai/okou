@@ -1246,11 +1246,13 @@ fn prepare_notification_ingest(
     };
     validate_event_scope(&event, expected_thread_id, active_turn_id)?;
     if notification_state.image_upload == ImageUploadReminder::AwaitingImage
-        && event["type"] == "item.completed"
-        && event["item"]["type"] == "image_generation"
-        && event["item"]["status"] == "completed"
-        && event["item"]["saved_path"]
-            .as_str()
+        && event.get("type").and_then(Value::as_str) == Some("item.completed")
+        && let Some(item) = event.get("item")
+        && item.get("type").and_then(Value::as_str) == Some("image_generation")
+        && item.get("status").and_then(Value::as_str) == Some("completed")
+        && item
+            .get("saved_path")
+            .and_then(Value::as_str)
             .is_some_and(|path| !path.trim().is_empty())
     {
         notification_state.image_upload = ImageUploadReminder::Pending;
