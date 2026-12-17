@@ -70,6 +70,7 @@ const COMMAND_CAPABILITY_MAP: Record<
     "chat-thread:read",
     "chat-thread:write",
   ],
+  campaign: ["chat-thread:read", "chat-thread:write"],
   resource: null,
   github: ["github:read", "github:write"],
   slack: ["slack:read", "slack:write"],
@@ -222,6 +223,14 @@ const COMMAND_DEFINITIONS: readonly CommandDefinition[] = [
     description: "Review and send mail through Gmail or Outlook Mail",
     load: async () => {
       return (await import("./commands/mail")).mailCommand;
+    },
+  },
+  {
+    name: "campaign",
+    description:
+      "Manage people-search criteria forms, outreach campaigns, contacts, and email sequences",
+    load: async () => {
+      return (await import("./commands/campaign")).campaignCommand;
     },
   },
   {

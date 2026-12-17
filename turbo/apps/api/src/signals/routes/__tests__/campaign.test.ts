@@ -1,0 +1,359 @@
+import { campaignContract } from "@okouai/api-contracts/contracts/campaign";
+import { chatThreadByIdContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { describe, expect, it } from "vitest";
+
+import { accept, testContext } from "../../../__tests__/test-context";
+import { setupApp } from "../../../__tests__/test-helpers";
+import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
+import { campaignRoutes } from "../campaign";
+import { chatThreadDeleteRoutes } from "../chat-threads-delete";
+import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
+import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
+
+const context = testContext();
+const fixture = createGmailDraftFixture(context);
+const runCredentials = createRunExecutionCredentials(context, {
+  plan: "limited-free",
+});
+const campaignApi = setupApp({ context, routes: campaignRoutes })(
+  campaignContract,
+);
+const threadsApi = setupApp({ context, routes: chatThreadDeleteRoutes })(
+  chatThreadByIdContract,
+);
+
+function bearerHeaders(token: string) {
+  return { authorization: `Bearer ${token}` };
+}
+
+describe("campaign API routes", () => {
+  it(
+    "supports standalone people_forms with agent create/read and human-only confirm",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, thread } = await fixture.gmailMember();
+      const agentHeaders = bearerHeaders(await runCredentials.okouToken(actor));
+
+      const created = await accept(
+        campaignApi.createForm({
+          headers: agentHeaders,
+          body: {
+            threadId: thread.id,
+            title: "Clarify your target persona",
+            confirmLabel: "Start finding people",
+            fields: [
+              {
+                key: "role",
+                label: "Role",
+                type: "single_select",
+                required: true,
+                options: [
+                  { value: "cto", label: "CTO" },
+                  { value: "vp_eng", label: "VP Engineering" },
+                ],
+                defaultValue: "cto",
+              },
+              {
+                key: "regions",
+                label: "Regions",
+                type: "multi_select",
+                allowCustom: true,
+                options: [
+                  { value: "us", label: "US" },
+                  { value: "eu", label: "EU" },
+                ],
+              },
+              {
+                key: "count",
+                label: "Count",
+                type: "number",
+                defaultValue: 10,
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+
+      expect(created.body.form.isConfirmed).toBeFalsy();
+      expect(created.body.formUrl).toContain(created.body.formId);
+
+      // Agent tokens cannot confirm a human criteria form
+      await accept(
+        campaignApi.confirmForm({
+          headers: agentHeaders,
+          params: { formId: created.body.formId },
+          body: { values: { role: "cto", count: 10 } },
+        }),
+        [403],
+      );
+
+      // Reject invalid single_select value before confirmation
+      await accept(
+        campaignApi.confirmForm({
+          headers: fixture.as(actor),
+          params: { formId: created.body.formId },
+          body: { values: { role: "invalid_role", count: 10 } },
+        }),
+        [400],
+      );
+
+      // Human session confirms with a custom region allowed by allowCustom
+      const confirmed = await accept(
+        campaignApi.confirmForm({
+          headers: fixture.as(actor),
+          params: { formId: created.body.formId },
+          body: {
+            values: {
+              role: "vp_eng",
+              regions: ["us", "Singapore"],
+              count: 15,
+            },
+          },
+        }),
+        [200],
+      );
+
+      expect(confirmed.body.form.isConfirmed).toBeTruthy();
+      expect(confirmed.body.form.values).toStrictEqual({
+        role: "vp_eng",
+        regions: ["us", "Singapore"],
+        count: 15,
+      });
+
+      // Double-confirm returns 409
+      await accept(
+        campaignApi.confirmForm({
+          headers: fixture.as(actor),
+          params: { formId: created.body.formId },
+          body: { values: { role: "cto" } },
+        }),
+        [409],
+      );
+
+      // Agent can read back the confirmed form
+      const fetched = await accept(
+        campaignApi.getForm({
+          headers: agentHeaders,
+          params: { formId: created.body.formId },
+        }),
+        [200],
+      );
+      expect(fetched.body.form.isConfirmed).toBeTruthy();
+    },
+  );
+
+  it(
+    "manages campaign lifecycle, N:M threads, merge deduplication, default sender connector, and emails",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor, gmail, thread: thread1 } = await fixture.gmailMember();
+      const thread2 = await fixture.chats.createThread(actor, { model: null });
+      const agentHeaders = bearerHeaders(await runCredentials.okouToken(actor));
+
+      // 1. Create target campaign in thread1 and promote sourcing -> draft
+      const targetCreated = await accept(
+        campaignApi.createCampaign({
+          headers: agentHeaders,
+          body: {
+            title: "Series B Engineering Leaders",
+            threadId: thread1.id,
+            persona: [
+              { key: "target", label: "Target", value: "VP Eng at Series B+" },
+              { key: "offer", label: "Offer", value: "Design partner invite" },
+            ],
+          },
+        }),
+        [200],
+      );
+      expect(targetCreated.body.campaign.status).toBe("sourcing");
+
+      // Direct jump sourcing -> running is rejected
+      await accept(
+        campaignApi.updateCampaign({
+          headers: agentHeaders,
+          params: { campaignId: targetCreated.body.campaignId },
+          body: { status: "running" },
+        }),
+        [409],
+      );
+
+      const targetDraft = await accept(
+        campaignApi.updateCampaign({
+          headers: agentHeaders,
+          params: { campaignId: targetCreated.body.campaignId },
+          body: { status: "draft" },
+        }),
+        [200],
+      );
+      expect(targetDraft.body.campaign.status).toBe("draft");
+
+      // Add initial contact to target campaign
+      const addedTarget = await accept(
+        campaignApi.addContacts({
+          headers: agentHeaders,
+          params: { campaignId: targetCreated.body.campaignId },
+          body: {
+            contacts: [
+              {
+                name: "Alex Rivera",
+                email: "Alex@Acme.io",
+                profile: [{ key: "role", label: "Role", value: "VP Eng" }],
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      expect(addedTarget.body.addedCount).toBe(1);
+      const alexContactId = addedTarget.body.contacts[0]!.id;
+
+      // 2. Create a sourcing campaign in thread2 with 1 duplicate email + 1 new contact, then merge into target
+      const sourceCreated = await accept(
+        campaignApi.createCampaign({
+          headers: agentHeaders,
+          body: {
+            title: "Wave 2 Sourcing",
+            threadId: thread2.id,
+          },
+        }),
+        [200],
+      );
+
+      await accept(
+        campaignApi.addContacts({
+          headers: agentHeaders,
+          params: { campaignId: sourceCreated.body.campaignId },
+          body: {
+            contacts: [
+              { name: "Alex Dup", email: "alex@acme.io" },
+              {
+                name: "Sam Chen",
+                email: "sam@beta.dev",
+                profile: [{ key: "company", label: "Company", value: "Beta" }],
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+
+      const merged = await accept(
+        campaignApi.mergeCampaign({
+          headers: agentHeaders,
+          params: { campaignId: sourceCreated.body.campaignId },
+          body: { targetCampaignId: targetCreated.body.campaignId },
+        }),
+        [200],
+      );
+      expect(merged.body.mergedCount).toBe(1);
+      expect(merged.body.skippedDuplicateCount).toBe(1);
+      expect(merged.body.sourceDeleted).toBeTruthy();
+      expect(merged.body.campaign.contacts).toHaveLength(2);
+      expect(merged.body.campaign.threadIds).toStrictEqual(
+        expect.arrayContaining([thread1.id, thread2.id]),
+      );
+
+      // 3. Deleting thread1 never deletes the campaign
+      await accept(
+        threadsApi.delete({
+          headers: fixture.as(actor),
+          params: { id: thread1.id },
+        }),
+        [204],
+      );
+
+      const afterDeleteThread = await accept(
+        campaignApi.getCampaign({
+          headers: agentHeaders,
+          params: { campaignId: targetCreated.body.campaignId },
+        }),
+        [200],
+      );
+      expect(afterDeleteThread.body.campaign.threadIds).toStrictEqual([
+        thread2.id,
+      ]);
+
+      // 4. Default sender connector lookup + auto-bind in email strategy
+      const senders = await accept(
+        campaignApi.listSenderConnectors({ headers: agentHeaders }),
+        [200],
+      );
+      expect(senders.body.defaultConnectorId).toBe(gmail.connectionId);
+
+      const strategy = await accept(
+        campaignApi.createEmailStrategy({
+          headers: agentHeaders,
+          body: {
+            campaignId: targetCreated.body.campaignId,
+            strategy: "direct",
+            followUpDays: [7, 3, 7],
+            templates: [
+              {
+                key: "direct",
+                label: "Direct outreach",
+                recommended: true,
+                subject: "Quick question",
+                body: "Hi {{name}}",
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      expect(strategy.body.emailStrategy.followUpDays).toStrictEqual([3, 7]);
+      expect(strategy.body.emailStrategy.senderConnectorId).toBe(
+        gmail.connectionId,
+      );
+      expect(strategy.body.emailStrategy.sender?.externalEmail).toBe(
+        "sender@example.com",
+      );
+
+      // 5. Link a real mail draft to step 0 + pre-generate follow-up step 1
+      fixture.mockGmail(gmail.token, {
+        "r-step0": fixture.gmailJson("r-step0"),
+      });
+      const linkedDraft = await fixture.linked(actor, thread2.id, "r-step0");
+
+      const emails = await accept(
+        campaignApi.upsertEmails({
+          headers: agentHeaders,
+          params: { campaignId: targetCreated.body.campaignId },
+          body: {
+            emails: [
+              {
+                contactId: alexContactId,
+                sequenceStep: 0,
+                delayDays: 0,
+                mailDraftId: linkedDraft.mailDraftId,
+              },
+              {
+                contactId: alexContactId,
+                sequenceStep: 1,
+                delayDays: 3,
+                subject: "Re: Quick question",
+                body: "Floating this back up.",
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      expect(emails.body.counts.all).toBe(2);
+      expect(emails.body.counts.drafts).toBe(2);
+      expect(emails.body.emails[0]?.mailDraft?.id).toBe(
+        linkedDraft.mailDraftId,
+      );
+
+      // Cross-user isolation
+      const other = fixture.bdd.user();
+      await accept(
+        campaignApi.getCampaign({
+          headers: fixture.as(other),
+          params: { campaignId: targetCreated.body.campaignId },
+        }),
+        [404],
+      );
+    },
+  );
+});
