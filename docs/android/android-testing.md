@@ -83,8 +83,14 @@ durations for the top-level class and its nested classes. Review groups over
 Each JVM shard checks case counts in its JUnit XML and fails if any group exceeds
 the limit.
 
-Debug device CI assigns individual cases to shards. Give each case its own setup and
-cleanup, and keep all steps needed to prove one end-to-end outcome together.
+Debug device CI assigns individual cases through `DeviceShardFilter`. It uses
+AndroidJUnitRunner's description hash by default and can move an expensive case
+in the three-shard layout. Use the filter alone in CI. Passing the runner's
+`numShards` and `shardIndex` as well would filter out moved cases. Local runs
+use the standard runner without this filter.
+
+Give each device case its own setup and cleanup, and keep all steps needed to
+prove one end-to-end outcome together.
 Split independent outcomes that can run without sharing test order or state.
 
 For a timing change, compare JUnit reports on equivalent CI runs. Check the

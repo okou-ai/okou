@@ -158,8 +158,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "bingjie@okou.ai",
     description:
       "Show workflow recap cards instead of Mermaid diagrams in chat and an overview with triggers and the recap flow on workflow detail pages.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.MarkdownFootnotes]: {
     maintainer: "bingjie@okou.ai",

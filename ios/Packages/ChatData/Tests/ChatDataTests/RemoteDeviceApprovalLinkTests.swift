@@ -39,20 +39,21 @@ import Testing
 }
 
 @Test func computerControlChoicesRespectDirectoryDurations() throws {
-  func choices(_ fields: String) throws -> [ChatRemoteDevices.Policy] {
+  func choices(_ fields: String = "") throws -> [ChatRemoteDevices.Policy] {
     let json = """
       {
         "id": "b0000000-0000-4000-8000-000000000001",
-        "displayName": "Device", "accessAllowed": false, "connections": [],
-        \(fields)
+        "displayName": "Device", "accessAllowed": false, "accessExpiresAt": null,
+        "connections": []\(fields)
       }
       """
     return try JSONDecoder().decode(ChatRemoteDevice.self, from: Data(json.utf8)).availablePolicies
   }
 
-  let control = #""services":[{"service":"exec","action":"ask"}]"#
+  let control = #","services":[{"service":"exec","action":"ask","expiresAt":null}]"#
   #expect(try choices(control + #","accessDurations":["1h"]"#) == [.oneHour, .denied])
   #expect(try choices(control + #","accessDurations":[]"#) == [.denied])
   #expect(try choices(control) == ChatRemoteDevices.Policy.allCases)
-  #expect(try choices(#""services":null"#) == ChatRemoteDevices.Policy.allCases)
+  // A directory device without service policies omits `services`.
+  #expect(try choices() == ChatRemoteDevices.Policy.allCases)
 }

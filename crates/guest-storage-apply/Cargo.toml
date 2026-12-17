@@ -1,6 +1,6 @@
 [package]
 name = "guest-storage-apply"
-version = "0.33.59"
+version = "0.33.60"
 edition.workspace = true
 
 [dependencies]

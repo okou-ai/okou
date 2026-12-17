@@ -110,6 +110,18 @@ fun SettingsModal(
         ) {
             SettingsModalBackHandler(onBack, dismissible, confirmDismiss)
             val window = (LocalView.current.parent as DialogWindowProvider).window
+            SideEffect {
+                // Match ModalBottomSheet by clearing platform dialog window animations, avoiding
+                // Android 15's transition-sync animation leash race during display recreation.
+                if (window.attributes.windowAnimations != 0) {
+                    window.setWindowAnimations(0)
+                }
+                if (!fullScreen && window.attributes.height != MATCH_PARENT) {
+                    // Keep window measurement independent of panel height and its animations.
+                    // Dialog still centers the measured panel and handles presses outside it.
+                    window.setLayout(MATCH_PARENT, MATCH_PARENT)
+                }
+            }
             if (fullScreen) {
                 val lightSystemBars = !LocalOkouDarkMode.current
                 DisposableEffect(window, lightSystemBars) {
@@ -121,14 +133,6 @@ fun SettingsModal(
                     onDispose {
                         bars.isAppearanceLightStatusBars = previousLightStatusBars
                         bars.isAppearanceLightNavigationBars = previousLightNavigationBars
-                    }
-                }
-            } else {
-                SideEffect {
-                    // Keep window measurement independent of panel height and its animations.
-                    // Dialog still centers the measured panel and handles presses outside it.
-                    if (window.attributes.height != MATCH_PARENT) {
-                        window.setLayout(MATCH_PARENT, MATCH_PARENT)
                     }
                 }
             }

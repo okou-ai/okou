@@ -1807,7 +1807,7 @@ describe("Antigravity execution", () => {
   );
 
   it(
-    "sets OKOU_ENABLE_FRAMEWORK_WEB_SEARCH on Antigravity runs only while paid web-search is disabled",
+    "sets OKOU_ENABLE_FRAMEWORK_WEB_SEARCH and OKOU_ENABLE_FRAMEWORK_IMAGE_GENERATION on Antigravity runs only while those paid tools are disabled",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, owner, provision } = prepareAntigravityMember();
@@ -1820,7 +1820,8 @@ describe("Antigravity execution", () => {
 
         const firstRun = await fixture.sendChatRun(actor, {
           model: "gemini-4-neon",
-          prompt: "Run Antigravity with paid web-search disabled",
+          prompt:
+            "Run Antigravity with paid web-search and image-generation disabled",
         });
         const { execution: firstExec, sandboxHeaders: firstSandboxHeaders } =
           await fixture.runExecution(firstRun.runId);
@@ -1829,6 +1830,9 @@ describe("Antigravity execution", () => {
         expect(firstExec.cliAgentType).toBe("antigravity");
         expect(firstExec.appendSystemPrompt ?? "").not.toContain(
           "okou data tools --family web-search",
+        );
+        expect(firstExec.appendSystemPrompt ?? "").not.toContain(
+          "# Built-in image model",
         );
         expect(
           JSON.parse(
@@ -1842,7 +1846,7 @@ describe("Antigravity execution", () => {
           firstExec.platformEnvironment[
             ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR
           ],
-        ).toBeUndefined();
+        ).toBe("true");
         expect(firstExec.environment ?? {}).not.toHaveProperty(
           ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
         );
@@ -1874,9 +1878,17 @@ describe("Antigravity execution", () => {
         expect(secondExec.appendSystemPrompt ?? "").toContain(
           "okou data tools --family web-search",
         );
+        expect(secondExec.appendSystemPrompt ?? "").not.toContain(
+          "# Built-in image model",
+        );
         expect(
           secondExec.platformEnvironment[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR],
         ).toBeUndefined();
+        expect(
+          secondExec.platformEnvironment[
+            ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR
+          ],
+        ).toBe("true");
 
         await fixture.webhooks.requestAgentComplete(
           {
@@ -1885,6 +1897,39 @@ describe("Antigravity execution", () => {
             completion: {},
           },
           secondSandboxHeaders,
+          [200],
+        );
+        await flushWaitUntilForTest();
+
+        await setPaidToolDisabled(context, actor, "image-generation", false);
+        const thirdRun = await fixture.sendChatRun(actor, {
+          threadId: firstRun.threadId,
+          prompt: "Run Antigravity after re-enabling paid image-generation",
+        });
+        const { execution: thirdExec, sandboxHeaders: thirdSandboxHeaders } =
+          await fixture.runExecution(thirdRun.runId);
+        owner.rememberExecution(thirdRun.runId, thirdExec.sandboxToken);
+
+        expect(thirdExec.cliAgentType).toBe("antigravity");
+        expect(thirdExec.appendSystemPrompt ?? "").toContain(
+          "# Built-in image model",
+        );
+        expect(
+          thirdExec.platformEnvironment[ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR],
+        ).toBeUndefined();
+        expect(
+          thirdExec.platformEnvironment[
+            ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR
+          ],
+        ).toBeUndefined();
+
+        await fixture.webhooks.requestAgentComplete(
+          {
+            runId: thirdRun.runId,
+            exitCode: 0,
+            completion: {},
+          },
+          thirdSandboxHeaders,
           [200],
         );
         await flushWaitUntilForTest();

@@ -446,6 +446,11 @@ describe("antigravity cloud code firewall", () => {
     ],
     [
       "POST",
+      "https://daily-cloudcode-pa.googleapis.com/v1internal:listExperiments",
+      "antigravity:cloud-code",
+    ],
+    [
+      "POST",
       "https://daily-cloudcode-pa.googleapis.com/v1internal:generateContent",
       "antigravity:cloud-code",
     ],
@@ -493,11 +498,6 @@ describe("antigravity cloud code firewall", () => {
     [
       "POST",
       "https://daily-cloudcode-pa.googleapis.com/v1internal:fetchAdminControls",
-      "antigravity:cloud-code-extended",
-    ],
-    [
-      "POST",
-      "https://daily-cloudcode-pa.googleapis.com/v1internal:listExperiments",
       "antigravity:cloud-code-extended",
     ],
     [

@@ -27,6 +27,7 @@ import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
 
 import { pageSignal$ } from "../../../../signals/page-signal.ts";
+import { reverificationPending$ } from "../../../../signals/reverification.ts";
 import {
   customConnectorConnectForm$,
   setCustomConnectorConnectField$,
@@ -352,6 +353,7 @@ function CustomConnectorConnectDialogContent({
 }: CustomConnectorConnectDialogProps & CustomConnectorSetupState) {
   const { t } = useTranslation();
   const form = useGet(customConnectorConnectForm$);
+  const verifying = useGet(reverificationPending$);
   const setField = useSet(setCustomConnectorConnectField$);
   const [connectionLoadable, submit] = useLoadableSet(
     submitCustomConnectorConnectionAndContinue$,
@@ -392,18 +394,20 @@ function CustomConnectorConnectDialogContent({
     <Dialog
       open
       onOpenChange={(open, details) => {
-        if (!open && submitting && details.reason === "outside-press") {
+        if (open) {
+          return;
+        }
+        if (verifying || (submitting && details.reason === "outside-press")) {
           details.cancel();
           return;
         }
-        if (!open) {
-          cancel();
-        }
+        cancel();
       }}
     >
       <DialogContent
         maxWidth="md"
         aria-describedby={undefined}
+        hidden={verifying}
         closeLabel={t(($) => {
           return $.connectors.actions.close;
         })}

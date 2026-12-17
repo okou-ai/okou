@@ -91,6 +91,24 @@ const toolFormSchema = discriminatedUnion("kind", [
 ]);
 type ToolForm = Infer<typeof toolFormSchema>;
 
+const formTooLarge = badRequestMessage(
+  "MCP confirmation state exceeds the 256 KiB limit",
+);
+
+// A valid request can exceed the storage limit after adding the account
+// binding or the member's answer. Keep the pending form usable on rejection.
+async function encryptToolForm(
+  form: ToolForm,
+  owner: Owner,
+  signal: AbortSignal,
+) {
+  const value = JSON.stringify(form);
+  if (Buffer.byteLength(value) > MCP_ELICITATION_MAX_INVOCATION_BYTES) {
+    return null;
+  }
+  return await encryptPersistentSecretValue(value, owner, signal);
+}
+
 export function permissionPrompt(
   slug: string,
   name: string,
@@ -138,7 +156,7 @@ export const saveToolForm$ = command(
     owner: Owner,
     pending: PendingToolCall,
     signal: AbortSignal,
-  ): Promise<Extract<ToolResult, { kind: "approval" }>> => {
+  ) => {
     const requestId = randomUUID();
     // Neither the invocation nor the member's answer token belongs in Chat.
     const actionUrl = buildElicitationActionUrl({
@@ -152,20 +170,19 @@ export const saveToolForm$ = command(
         requestedSchema: { type: "object", properties: {} },
       },
     });
-    const value = JSON.stringify({
-      kind: "tool-pending",
-      state: formState.parse(pending),
-      token: randomUUID(),
-    } satisfies ToolForm);
-    if (Buffer.byteLength(value) > MCP_ELICITATION_MAX_INVOCATION_BYTES) {
-      throw new Error("MCP confirmation is too large");
-    }
-    const encryptedInvocation = await encryptPersistentSecretValue(
-      value,
+    const encryptedInvocation = await encryptToolForm(
+      {
+        kind: "tool-pending",
+        state: formState.parse(pending),
+        token: randomUUID(),
+      },
       owner,
       signal,
     );
     signal.throwIfAborted();
+    if (encryptedInvocation === null) {
+      return formTooLarge;
+    }
     await set(writeDb$)
       .insert(forms)
       .values({
@@ -179,10 +196,13 @@ export const saveToolForm$ = command(
       });
     signal.throwIfAborted();
     return {
-      kind: "approval",
-      source: pending.prompt.kind,
-      requestId,
-      actionUrl,
+      status: 200 as const,
+      body: {
+        kind: "approval",
+        source: pending.prompt.kind,
+        requestId,
+        actionUrl,
+      } satisfies ToolResult,
     };
   },
 );
@@ -234,13 +254,8 @@ function toolCallback(
       " tool " +
       state.toolName +
       ". Do not retry."
-    : "Resume the saved operation once with okou mcp call builtin:" +
-      state.slug +
-      " " +
-      state.toolName +
-      " --elicitation-id " +
-      requestId +
-      ". Do not start a new call.";
+    : "Do not start a new call. Resume the saved operation once with " +
+      `okou mcp call --elicitation-id ${requestId} -- builtin:${state.slug} ${state.toolName}`;
   return { message, refused: declined };
 }
 
@@ -302,16 +317,15 @@ export const answerToolForm$ = command(
     } else {
       answer = body.answer;
     }
-    const encryptedInvocation = await encryptPersistentSecretValue(
-      JSON.stringify({
-        kind: "tool-answered",
-        state,
-        answer,
-      } satisfies ToolForm),
+    const encryptedInvocation = await encryptToolForm(
+      { kind: "tool-answered", state, answer },
       owner,
       signal,
     );
     signal.throwIfAborted();
+    if (encryptedInvocation === null) {
+      return formTooLarge;
+    }
     // Only the first submission can replace the pending ciphertext we read.
     const answerable = and(
       formOwner(owner, body.requestId),

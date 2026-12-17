@@ -356,7 +356,12 @@ async function emitPendingElicitation(
   const selector = args.connector.server
     ? " --server " + shellQuoteArg(args.connector.server)
     : "";
-  const resumeCommand = `okou mcp call ${shellQuoteArg(args.connector.slug)} ${shellQuoteArg(args.toolName)}${selector} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`;
+  const target = `${shellQuoteArg(args.connector.slug)} ${shellQuoteArg(args.toolName)}`;
+  const options = `${selector} --elicitation-id ${requestId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>']`;
+  // Shell quoting alone cannot stop the CLI from interpreting a name as an option.
+  const resumeCommand = args.toolName.startsWith("-")
+    ? `okou mcp call${options} -- ${target}`
+    : `okou mcp call ${target}${options}`;
   const nextStep =
     "Return actionUrl verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn. When the user responds, run resumeCommand with their chosen action and content.";
 
@@ -1005,6 +1010,7 @@ Notes:
   - Select by full slug, custom UUID, builtin:<selector>, custom:<selector>, or an exact unique display name
   - Run MCP commands inside a Run with an allowed account in this Chat
   - Use --server <id> from list-tools to select a server when names overlap
+  - For tool names starting with a hyphen, put all options first, then -- <selector> <tool-name>
   - The CLI connects to the MCP server. Runner Firewall checks the endpoint and any tool permissions before injecting credentials
   - When Okou requests member confirmation, the signed-in user answers in Okou. Resume with --elicitation-id alone
   - Successful call JSON is the raw MCP result; failed --json calls use a stable error envelope

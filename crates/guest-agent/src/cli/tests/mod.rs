@@ -272,7 +272,7 @@ fn framework_web_search_requires_exact_positive_opt_in() {
 }
 
 #[test]
-fn codex_image_generation_requires_exact_positive_opt_in() {
+fn framework_image_generation_requires_exact_positive_opt_in() {
     for (value, expected_enabled) in [
         ("true", true),
         ("false", false),
@@ -284,12 +284,19 @@ fn codex_image_generation_requires_exact_positive_opt_in() {
             super::ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR.to_string(),
             value.to_string(),
         )]);
-        let runtime = runtime_for_command_test(env::Framework::Codex, "prompt", "", &user_env);
-
+        let codex = runtime_for_command_test(env::Framework::Codex, "prompt", "", &user_env);
+        assert_eq!(codex.framework_image_generation_enabled(), expected_enabled);
         assert!(
-            runtime
+            codex
                 .codex_startup_config_overrides()
                 .contains(&format!("features.image_generation={expected_enabled}"))
+        );
+
+        let antigravity =
+            runtime_for_command_test(env::Framework::Antigravity, "prompt", "", &user_env);
+        assert_eq!(
+            antigravity.framework_image_generation_enabled(),
+            expected_enabled
         );
     }
 }

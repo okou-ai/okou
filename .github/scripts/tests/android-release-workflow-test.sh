@@ -744,8 +744,9 @@ fi
         assembly = [':app:assembleDebug'] if shard == 2 else []
         assert result.stdout.splitlines() == [
             *assembly, ':app:pixel2Api35DebugAndroidTest', '--no-daemon',
-            f'-Pandroid.testInstrumentationRunnerArguments.shardIndex={shard}',
-            '-Pandroid.testInstrumentationRunnerArguments.numShards=3',
+            '-Pandroid.testInstrumentationRunnerArguments.filter=ai.okou.android.DeviceShardFilter',
+            f'-Pandroid.testInstrumentationRunnerArguments.okouShardIndex={shard}',
+            '-Pandroid.testInstrumentationRunnerArguments.okouShardCount=3',
             '-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect',
             '--stacktrace', '--console=plain',
         ], result.stdout

@@ -201,11 +201,13 @@ tasks.withType<Test>().configureEach {
             }
             val shardOverrides =
                 if (shardCount == 3) {
-                    // CI reports show these two Compose suites together add about 135 seconds
-                    // of test work to shard 1, the busiest shard under the class-name hash.
+                    // Spread the slow Compose suites that hash to shard 1 across the other runners.
                     mapOf(
-                        "ai.okou.android.OkouAppTest" to 0,
-                        "ai.okou.android.chat.ConversationRouteTest" to 0,
+                        "ai.okou.android.ArtifactMarkdownRootTest" to 0,
+                        "ai.okou.android.ConversationShareRootTest" to 0,
+                        "ai.okou.android.ArtifactLinkRootTest" to 2,
+                        "ai.okou.android.ChatListRootTest" to 2,
+                        "ai.okou.android.WorkflowRuleRootTest" to 2,
                     )
                 } else {
                     emptyMap()
