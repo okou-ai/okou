@@ -699,4 +699,32 @@ class InlineArtifactImagesTest {
             assertArrayEquals(revisedPng, original.source.file.readBytes())
             assertEquals(1, imageDownloads.get())
         }
+
+    @Test
+    fun cachedObservationAndUnchangedRevisitClearNewlyLoaded() =
+        runTest(timeout = 15.seconds) {
+            ChatListApiFixture().use { api ->
+                val fixture = InlineImageFixture(api)
+                fixture.install(earlier = false)
+                val images =
+                    InlineArtifactImages(api.service.artifacts, backgroundScope) { throw it }
+                val request =
+                    InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.readyReference}", 80)
+
+                val first =
+                    images.observe(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+                val initial = first.first { it?.bitmap != null }
+                assertTrue(checkNotNull(initial).newlyLoaded)
+
+                val cached = images.observe(request).first { it?.bitmap != null }
+                assertFalse(checkNotNull(cached).newlyLoaded)
+                assertTrue(checkNotNull(first.value).newlyLoaded)
+
+                fixture.filename = "renamed.png"
+                images.revisit(CHAT_PERSONAL)
+                val revisited = first.first { it?.grant?.filename == "renamed.png" }
+                assertFalse(checkNotNull(revisited).newlyLoaded)
+                assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
+            }
+        }
 }

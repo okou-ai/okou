@@ -1,10 +1,10 @@
 package ai.okou.android.workflows
 
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
-import ai.okou.android.chat.ChatSkeletonBlock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -72,8 +72,8 @@ internal fun WorkflowDetailSkeleton(modifier: Modifier) {
                 .padding(top = ((titleLineHeight - titleBarHeight) / 2f).coerceAtLeast(0.dp)),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ChatSkeletonBlock(Modifier.fillMaxWidth(.52f).height(titleBarHeight))
-            ChatSkeletonBlock(Modifier.fillMaxWidth(.8f).height(14.dp))
+            OkouSkeletonBlock(Modifier.fillMaxWidth(.52f).height(titleBarHeight))
+            OkouSkeletonBlock(Modifier.fillMaxWidth(.8f).height(14.dp))
         }
         Spacer(Modifier.height(12.dp))
         // Leave room for the padded command chip and the adjacent scope label.

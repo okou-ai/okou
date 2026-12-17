@@ -1021,6 +1021,44 @@ jobs:
           files: turbo/junit.xml
           report_type: test_results
 
+  test-subscription-usage-cli-parity:
+    needs: [detect-release, prepare]
+    if: github.event_name != 'push' && needs.detect-release.outputs.skip != 'true' && (needs.prepare.outputs.api-changed == 'true' || needs.prepare.outputs.crates-changed == 'true' || needs.prepare.outputs.ci-changed == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.33.4
+      - uses: ./.github/actions/toolchain-init
+      - name: Restore pinned subscription usage CLIs from R2
+        id: cli-cache
+        if: >-
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+            (github.event.pull_request.user.login != 'dependabot[bot]' &&
+             github.event.pull_request.head.repo.full_name == github.repository))
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: bash .github/scripts/checks/install-subscription-usage-clis.sh restore "$RUNNER_TEMP/subscription-usage-clis"
+      - name: Install pinned subscription usage CLIs
+        if: steps.cli-cache.outputs.cache-hit != 'true'
+        run: bash .github/scripts/checks/install-subscription-usage-clis.sh install "$RUNNER_TEMP/subscription-usage-clis"
+      - name: Test subscription usage CLI wire parity
+        run: PATH="$RUNNER_TEMP/subscription-usage-clis/bin:$PATH" pnpm --dir turbo -F api test:subscription-usage-cli-parity
+      - name: Publish pinned subscription usage CLIs to R2
+        if: github.event_name == 'merge_group' && steps.cli-cache.outputs.cache-hit != 'true'
+        env:
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: bash .github/scripts/checks/install-subscription-usage-clis.sh publish "$RUNNER_TEMP/subscription-usage-clis"
+
   test-discord-gateway:
     needs: [detect-turbo-ts-checks]
     if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
@@ -3188,6 +3226,7 @@ jobs:
       - test-cli
       - test-app
       - test-api
+      - test-subscription-usage-cli-parity
       - test-other
       - test-browser-extension-package
       - test-browser-extension
@@ -3282,6 +3321,14 @@ jobs:
           if [ "$EVENT_NAME" = "push" ]; then
             RUNTIME_API_COMPAT_SKIP_ALLOWED="skipped"
           fi
+          SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED="skipped"
+          if [ "$EVENT_NAME" != "push" ] && {
+            [ "${{ needs.prepare.outputs.api-changed }}" = "true" ] ||
+            [ "${{ needs.prepare.outputs.crates-changed }}" = "true" ] ||
+            [ "${{ needs.prepare.outputs.ci-changed }}" = "true" ];
+          }; then
+            SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED=""
+          fi
           if [ "${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}" = "true" ]; then
             # External fork PRs cannot access runner infra secrets, so their
             # runner deployment and runner E2E jobs are expected to skip.
@@ -3337,6 +3384,7 @@ jobs:
           check_result "test-cli" "${{ needs.test-cli.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-app" "${{ needs.test-app.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-api" "${{ needs.test-api.result }}" "$TS_CHECK_SKIP_ALLOWED"
+          check_result "test-subscription-usage-cli-parity" "${{ needs.test-subscription-usage-cli-parity.result }}" "$SUBSCRIPTION_USAGE_CLI_PARITY_SKIP_ALLOWED"
           check_result "test-other" "${{ needs.test-other.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-browser-extension-package" "${{ needs.test-browser-extension-package.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-browser-extension" "${{ needs.test-browser-extension.result }}" "$TS_CHECK_SKIP_ALLOWED"

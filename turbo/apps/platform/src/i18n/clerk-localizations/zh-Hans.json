@@ -556,16 +556,90 @@
   "paginationRowText__of": "的",
   "reverification": {
     "alternativeMethods": {
-      "getHelp": {}
+      "actionLink": "获取帮助",
+      "actionText": "以上方式都无法使用？",
+      "blockButton__backupCode": "使用备用码",
+      "blockButton__emailCode": "向 {{identifier}} 发送邮件验证码",
+      "blockButton__passkey": "使用通行密钥",
+      "blockButton__password": "使用密码继续",
+      "blockButton__phoneCode": "向 {{identifier}} 发送短信验证码",
+      "blockButton__totp": "使用身份验证器应用",
+      "getHelp": {
+        "blockButton__emailSupport": "发邮件联系支持",
+        "content": "如果验证遇到问题，请给我们发邮件，我们会尽快帮你恢复访问。",
+        "title": "获取帮助"
+      },
+      "subtitle": "遇到问题？你可以使用以下任一方式完成验证。",
+      "title": "使用其他方式"
     },
-    "backupCodeMfa": {},
-    "emailCode": {},
-    "noAvailableMethods": {},
-    "passkey": {},
-    "password": {},
-    "phoneCode": {},
-    "phoneCodeMfa": {},
-    "totpMfa": {}
+    "backupCodeMfa": {
+      "subtitle": "输入设置两步验证时获得的备用码",
+      "title": "输入备用码"
+    },
+    "emailCode": {
+      "formTitle": "验证码",
+      "resendButton": "没收到验证码？重新发送",
+      "subtitle": "输入发送到你邮箱的验证码以继续",
+      "title": "需要验证身份"
+    },
+    "noAvailableMethods": {
+      "message": "无法继续验证：没有可用的验证方式。",
+      "subtitle": "出现错误",
+      "title": "无法验证你的账号"
+    },
+    "passkey": {
+      "blockButton__passkey": "使用通行密钥",
+      "subtitle": "使用通行密钥即可确认你的身份。设备可能会要求你验证指纹、面容或屏幕锁。",
+      "title": "使用通行密钥"
+    },
+    "passkeyMfa": {
+      "blockButton__passkey": "使用通行密钥",
+      "subtitle": "使用通行密钥即可确认你的身份。设备可能会要求你验证指纹、面容或屏幕锁。",
+      "title": "需要验证身份"
+    },
+    "password": {
+      "actionLink": "使用其他方式",
+      "subtitle": "输入你的 Okou 账号密码以继续",
+      "title": "需要验证身份"
+    },
+    "passwordCompromised": {
+      "subtitle__saveNewPassword": "当前密码已无法继续使用。请先确认是你本人，再保存新密码。",
+      "title": "密码存在风险"
+    },
+    "passwordPwned": {
+      "subtitle__saveNewPassword": "你的当前密码出现在数据泄露中。请先确认是你本人，再保存新密码。",
+      "title": "密码存在风险"
+    },
+    "phoneCode": {
+      "formTitle": "验证码",
+      "resendButton": "没收到验证码？重新发送",
+      "subtitle": "输入发送到你手机的验证码以继续",
+      "title": "需要验证身份"
+    },
+    "phoneCodeMfa": {
+      "formTitle": "验证码",
+      "resendButton": "没收到验证码？重新发送",
+      "subtitle": "输入发送到你手机的验证码以继续",
+      "title": "需要验证身份"
+    },
+    "resetPassword": { "formButtonPrimary": "继续", "title": "设置新密码" },
+    "resetPasswordAlternativeMethods": {
+      "blockButton__resetPassword": "重置密码",
+      "label__alternativeMethods": "或者，使用其他方式验证"
+    },
+    "resetPasswordCode": {
+      "formTitle": "重置密码验证码",
+      "resendButton": "没收到验证码？重新发送",
+      "subtitle__saveNewPassword_email": "输入发送到你邮箱的验证码以保存新密码",
+      "subtitle__saveNewPassword_phone": "输入发送到你手机的验证码以保存新密码",
+      "title__saveNewPassword_email": "查看你的邮箱",
+      "title__saveNewPassword_phone": "查看你的手机"
+    },
+    "totpMfa": {
+      "formTitle": "验证码",
+      "subtitle": "输入身份验证器应用生成的验证码以继续",
+      "title": "需要验证身份"
+    }
   },
   "searchInput": {},
   "signIn": {

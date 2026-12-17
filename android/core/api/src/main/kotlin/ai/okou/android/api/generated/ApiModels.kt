@@ -15938,6 +15938,7 @@ data class RecoveryBillingCreditGrantsItem(
     val `label`: String,
     val `amount`: Double,
     val `remaining`: Double,
+    val `overdraftApplied`: Long? = null,
     val `createdAt`: String,
     val `expiresAt`: String,
 )

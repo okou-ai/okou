@@ -8,6 +8,8 @@ import ai.okou.android.ContentReadProgress
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.OkouMeasuredSkeletonLine
+import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
@@ -37,8 +39,6 @@ import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchControlHeight
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import ai.okou.android.workspaceSearchFocusOutline
-import ai.okou.android.workspaceSegmentedListItemColors
-import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.annotation.StringRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,9 +62,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,7 +81,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -104,7 +101,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -1207,7 +1203,7 @@ private fun SearchResults(
                             checkNotNull(segmentPositions[index]),
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.title, keyword),
-                            icon = R.drawable.ic_description,
+                            icon = UiR.drawable.okou_ic_description,
                             metadata = stringResource(hit.kind.label()),
                         ) {
                             val visit =
@@ -1412,18 +1408,10 @@ private fun SearchResult(
             )
         }
     }
-    val shapes = ListItemDefaults.segmentedShapes(position.index, position.count)
-    SegmentedListItem(
+    OkouSegmentedItem(
+        position = position,
         onClick = onOpen,
-        shapes = shapes,
-        colors = workspaceSegmentedListItemColors(),
-        modifier =
-            Modifier.fillMaxWidth()
-                .workspaceSegmentedRowPadding(position)
-                .focusRequester(rowFocus)
-                .focusProperties { canFocus = true }
-                .workspaceSearchFocusOutline(shapes.focusedShape)
-                .semantics { role = Role.Button },
+        modifier = Modifier.focusRequester(rowFocus),
         leadingContent =
             icon?.let {
                 {
@@ -1466,19 +1454,15 @@ private fun SearchResultSkeleton(@StringRes loadingLabel: Int, supporting: Boole
     Column(Modifier.semantics { contentDescription = label }) {
         val widths = listOf(.56f, .70f, .44f)
         repeat(count) { index ->
-            val position = SegmentedRowPosition(index, count)
-            SegmentedListItem(
-                shapes = ListItemDefaults.segmentedShapes(position.index, position.count),
-                colors = workspaceSegmentedListItemColors(),
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .workspaceSegmentedRowPadding(position, topOffset = 8.dp),
+            OkouSegmentedItem(
+                position = SegmentedRowPosition(index, count),
+                topOffset = 8.dp,
                 supportingContent =
                     if (supporting) {
-                        { ListItemSkeletonLine(.4f, textMeasurer) }
+                        { OkouMeasuredSkeletonLine(.4f, textMeasurer) }
                     } else null,
             ) {
-                ListItemSkeletonLine(widths[index % widths.size], textMeasurer)
+                OkouMeasuredSkeletonLine(widths[index % widths.size], textMeasurer)
             }
         }
     }

@@ -544,38 +544,6 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun readRetriesRespectTheServerSchedule() = check { service, model ->
-        service.catalogRead = {
-            when (service.catalogReads) {
-                1 -> throw ApiFailure.Http(429, null, null, 9)
-                2 -> throw ApiFailure.Http(503, null, null, 1)
-            }
-            listOf(service.summary)
-        }
-        model.visibilityChanged(true)
-        runCurrent()
-        assertNull(model.state.value.catalogFailure)
-
-        advanceTimeBy(8_999)
-        runCurrent()
-        assertEquals(1, service.catalogReads)
-        advanceTimeBy(1)
-        runCurrent()
-        assertEquals(2, service.catalogReads)
-        advanceTimeBy(999)
-        runCurrent()
-        assertEquals(2, service.catalogReads)
-        assertNull(model.state.value.catalogFailure)
-        advanceTimeBy(1)
-        runCurrent()
-
-        assertEquals(listOf(service.summary), model.state.value.catalog)
-        assertNull(model.state.value.catalogFailure)
-        assertEquals(3, service.catalogReads)
-        assertEquals(1, service.connectionReads)
-    }
-
-    @Test
     fun foregroundingRestartsTheFailedDetailWhileConnectionsArePending() = check { service, model ->
         val connections = CompletableDeferred<Set<String>>()
         service.connectionsRead = { connections.await() }

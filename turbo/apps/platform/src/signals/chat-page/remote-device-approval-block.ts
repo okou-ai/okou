@@ -20,13 +20,12 @@ import {
 } from "../route.ts";
 import { onRef } from "../utils.ts";
 import {
-  updateRemoteDeviceAccess$,
-  remoteHostStatus$,
   deviceAccessAllowed,
   invalidateRemoteDeviceDirectory$,
   remoteDeviceDirectory$,
   subscribeRemoteDevicesChanged$,
 } from "../remote-devices.ts";
+import { computers$ } from "../computer-signals.ts";
 import { runChatActionCallback$ } from "./action-callback.ts";
 import {
   chatActionIdMatches,
@@ -93,9 +92,9 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
       return connection.kind === "desktop";
     });
     let offline = false;
-    if (computer) {
-      const hosts = await get(remoteHostStatus$);
-      offline = hosts?.get(computer.id)?.status === "offline";
+    const signals = computer && (await get(computers$)).get(computer.id);
+    if (signals) {
+      offline = (await get(signals.online$)) === false;
     }
     if (!device || !device.services) {
       return offline || !device || action.service
@@ -109,6 +108,7 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
     const scope = remoteApprovalScope(device, action.service);
     const time = now();
     if (
+      offline ||
       !scope ||
       scope.services.some((item) => {
         return currentServiceAction(item, time) === "deny";
@@ -119,10 +119,6 @@ function approvalStatus(action: RemoteDeviceApprovalDescriptor) {
     const allowed = scope.services.every((item) => {
       return currentServiceAction(item, time) === "allow";
     });
-    // An offline host can still have a persistent forwarding grant to revoke.
-    if (offline && !(allowed && scope.target === "forward")) {
-      return { device: undefined, allowed: false, scope: undefined } as const;
-    }
     return { device, scope, allowed } as const;
   });
 }
@@ -138,25 +134,6 @@ function createRemoteDeviceApprovalSignals(
       set(cancelled$, true);
     }
   });
-  const revokeForward$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const current = await get(status$);
-    signal.throwIfAborted();
-    if (
-      get(cancelled$) ||
-      !current.allowed ||
-      current.scope?.target !== "forward"
-    ) {
-      return;
-    }
-    await set(
-      updateRemoteDeviceAccess$,
-      action.deviceId,
-      { service: "forward", action: "ask" },
-      signal,
-    );
-    signal.throwIfAborted();
-    set(needsContinuation$, false);
-  });
   const confirm$ = command(async ({ get, set }, signal: AbortSignal) => {
     if (get(cancelled$)) {
       return;
@@ -167,7 +144,9 @@ function createRemoteDeviceApprovalSignals(
       return;
     }
     if (!current.allowed) {
-      await set(reverify$, signal);
+      if (!(await set(reverify$, signal))) {
+        return;
+      }
       const service = current.scope?.target;
       if (service) {
         await accept(
@@ -227,7 +206,6 @@ function createRemoteDeviceApprovalSignals(
       return get(needsContinuation$);
     }),
     cancel$,
-    revokeForward$,
     confirm$,
   };
 }

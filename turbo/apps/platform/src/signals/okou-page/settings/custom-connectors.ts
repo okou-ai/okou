@@ -1,4 +1,13 @@
-import { reverify$ } from "../../reverification.ts";
+import {
+  reverificationExpected$,
+  reverify$,
+  reverifyWithPrompt$,
+} from "../../reverification.ts";
+import {
+  requestAuthorizationWindow$,
+  type AuthorizationWindowAccount,
+  type AuthorizationWindowRequest,
+} from "./authorization-window.ts";
 import { command, computed, state } from "ccstate";
 import {
   normalizeConnectorIcon,
@@ -35,6 +44,7 @@ import { apiClient$, type ApiClientFactory } from "../../api-client.ts";
 import { reloadUserConnectedConnectors$ } from "../connector-overview.ts";
 import { customConnectorAccountProjectionVersion$ } from "../connector-account-projection.ts";
 import { resetSignal, waitLoopUntil } from "../../utils.ts";
+import type { ConnectorAccountMutationIntent } from "@okouai/api-contracts/contracts/connector-accounts";
 import type { PlatformConnectorAccountMutationIntent } from "../../connector-domain.ts";
 import {
   resolveCustomConnectorAccountMutation,
@@ -222,7 +232,9 @@ const setCustomConnectorValues$ = command(
     },
     signal: AbortSignal,
   ): Promise<ConfirmedConnectorConnection | false> => {
-    await set(reverify$, signal);
+    if (!(await set(reverify$, signal))) {
+      return false;
+    }
     const createClient = get(apiClient$);
     const client = createClient(customConnectorValuesContract);
     const result = await accept(
@@ -266,25 +278,22 @@ const setCustomConnectorValues$ = command(
 interface CustomConnectorAuthorizationArgs {
   readonly id: string;
   readonly account: CustomConnectorAccountMutationIntent;
+  /** Names the account if the authorization window waits for a click. */
+  readonly displayAccount?: AuthorizationWindowAccount;
 }
 
-function openCustomConnectorAuthorizationWindow(signal: AbortSignal) {
+const CUSTOM_CONNECTOR_AUTHORIZATION_WINDOW_FEATURES = "width=600,height=700";
+
+function openCustomConnectorAuthorizationWindow() {
   const authWindow = window.open(
     "about:blank",
     "_blank",
-    "width=600,height=700",
+    CUSTOM_CONNECTOR_AUTHORIZATION_WINDOW_FEATURES,
   );
   if (!authWindow) {
     throw new Error("Failed to open authorization window");
   }
   authWindow.opener = null;
-  signal.addEventListener(
-    "abort",
-    () => {
-      authWindow.close();
-    },
-    { once: true },
-  );
   return authWindow;
 }
 
@@ -315,13 +324,99 @@ function completedCustomConnectorAccountId(
   return connectionId;
 }
 
+async function startCustomConnectorOAuth(
+  createClient: ApiClientFactory,
+  id: string,
+  account: ConnectorAccountMutationIntent,
+  signal: AbortSignal,
+) {
+  const result = await accept(
+    createClient(customConnectorOAuth2Contract, {
+      apiBase: "api",
+    }).start({
+      params: { id },
+      body: { account },
+      fetchOptions: { signal },
+    }),
+    [200],
+    signal,
+    {
+      expectedErrors: {
+        400: Object.values(CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES).filter(
+          (code) => {
+            return (
+              code !==
+              CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE
+            );
+          },
+        ),
+        502: [
+          CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE,
+        ],
+      },
+    },
+  );
+  return startCustomConnectorOAuth2ResponseSchema.parse(result.body);
+}
+
+/** Resolves null when the user dismisses the dialog. */
+const requestCustomConnectorAuthorizationWindow$ = command(
+  async (
+    { get, set },
+    request: Pick<
+      AuthorizationWindowRequest,
+      "reconnect" | "account" | "url"
+    > & {
+      readonly id: string;
+    },
+    signal: AbortSignal,
+  ): Promise<Window | null> => {
+    const connector = (await get(customConnectors$)).find((candidate) => {
+      return candidate.id === request.id;
+    });
+    signal.throwIfAborted();
+    if (!connector) {
+      throw new Error("This connector is no longer available.");
+    }
+    const outcome = await set(
+      requestAuthorizationWindow$,
+      {
+        connector: {
+          kind: "custom",
+          id: connector.id,
+          label: connector.displayName,
+          iconDataUrl: connector.iconDataUrl ?? null,
+        },
+        reconnect: request.reconnect,
+        account: request.account,
+        url: request.url,
+        features: CUSTOM_CONNECTOR_AUTHORIZATION_WINDOW_FEATURES,
+      },
+      signal,
+    );
+    if (outcome.kind === "blocked") {
+      throw new Error("Failed to open authorization window");
+    }
+    return outcome.kind === "opened" ? outcome.window : null;
+  },
+);
+
 const authorizeCustomConnector$ = command(
   async (
     { get, set },
     args: CustomConnectorAuthorizationArgs,
     signal: AbortSignal,
   ): Promise<ConfirmedConnectorConnection | false> => {
-    const authWindow = openCustomConnectorAuthorizationWindow(signal);
+    // Open synchronously in the user gesture. An identity prompt renders on
+    // this page, so when one is expected the window waits for a click in the
+    // dialog that follows it instead.
+    let authWindow = get(reverificationExpected$)
+      ? null
+      : openCustomConnectorAuthorizationWindow();
+    const closeWindow = () => {
+      authWindow?.close();
+    };
+    signal.addEventListener("abort", closeWindow, { once: true });
     let navigated = false;
     const launch = async () => {
       const createClient = get(apiClient$);
@@ -332,57 +427,83 @@ const authorizeCustomConnector$ = command(
         signal,
       );
       signal.throwIfAborted();
-      await set(reverify$, signal);
-      const result = await accept(
-        createClient(customConnectorOAuth2Contract, {
-          apiBase: "api",
-        }).start({
-          params: { id: args.id },
-          body: { account },
-          fetchOptions: { signal },
-        }),
-        [200],
-        signal,
-        {
-          expectedErrors: {
-            400: Object.values(
-              CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES,
-            ).filter((code) => {
-              return (
-                code !==
-                CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE
-              );
-            }),
-            502: [
-              CUSTOM_CONNECTOR_AUTOMATIC_OAUTH_ERROR_CODES.PROVIDER_UNAVAILABLE,
-            ],
-          },
+      const verified = await set(
+        reverifyWithPrompt$,
+        () => {
+          closeWindow();
+          authWindow = null;
         },
+        signal,
       );
-      const startResult = startCustomConnectorOAuth2ResponseSchema.parse(
-        result.body,
+      if (!verified) {
+        return { kind: "dismissed" as const };
+      }
+      const startResult = await startCustomConnectorOAuth(
+        createClient,
+        args.id,
+        account,
+        signal,
       );
       signal.throwIfAborted();
-      if (startResult.result === "authorization") {
+      if (startResult.result === "connected") {
+        return { kind: "connected" as const, startResult, account };
+      }
+      if (authWindow) {
         authWindow.location.href = startResult.authorizationUrl;
         navigated = true;
+        return {
+          kind: "authorization" as const,
+          startResult,
+          account,
+          authWindow,
+        };
       }
-      return { startResult, account };
+      const opened = await set(
+        requestCustomConnectorAuthorizationWindow$,
+        {
+          id: args.id,
+          reconnect: account.intent === "reconnect",
+          account: args.displayAccount ?? null,
+          url: startResult.authorizationUrl,
+        },
+        signal,
+      );
+      if (!opened) {
+        return { kind: "dismissed" as const };
+      }
+      authWindow = opened;
+      navigated = true;
+      return {
+        kind: "authorization" as const,
+        startResult,
+        account,
+        authWindow: opened,
+      };
     };
-    const { startResult, account } = await launch().finally(() => {
+    const launched = await launch().finally(() => {
       if (!navigated) {
-        authWindow.close();
+        closeWindow();
       }
     });
     signal.throwIfAborted();
+    if (launched.kind === "dismissed") {
+      return false;
+    }
+    const { account } = launched;
     let connector: CustomConnectorResponse | undefined;
     let connectionId: string | null;
-    if (startResult.result === "connected") {
-      connector = startResult.connector;
-      connectionId = completedCustomConnectorAccountId(startResult, account);
+    if (launched.kind === "connected") {
+      connector = launched.startResult.connector;
+      connectionId = completedCustomConnectorAccountId(
+        launched.startResult,
+        account,
+      );
       set(bumpReload$);
     } else {
-      await waitForCustomConnectorAuthorizationWindow(authWindow, signal);
+      await waitForCustomConnectorAuthorizationWindow(
+        launched.authWindow,
+        signal,
+      );
       set(bumpReload$);
       const connectors = await get(customConnectors$);
       signal.throwIfAborted();
@@ -393,7 +514,7 @@ const authorizeCustomConnector$ = command(
         get(apiClient$),
         { kind: "custom", customConnectorId: args.id },
         account,
-        startResult.oauthAttemptId,
+        launched.startResult.oauthAttemptId,
         signal,
       );
       signal.throwIfAborted();

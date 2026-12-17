@@ -883,22 +883,25 @@ test("the activity panel shows the plan and files beside the thinking summary", 
     ],
     activeRunIds: [run],
   });
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, {
-      hosts: [
-        computerUseHostSchema.parse({
-          id: computer,
-          displayName: "Build Mac",
-          status: "online",
-          lastSeenAt: "2026-08-01T10:00:00Z",
-          createdAt: "2026-08-01T10:00:00Z",
-          appVersion: "1.10.0",
-          osVersion: "macOS 15",
-          supportedCapabilities: [],
-          permissions: { accessibility: true, screenRecording: true },
-        }),
-      ],
-    });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    return params.hostId === computer
+      ? respond(
+          200,
+          computerUseHostSchema.parse({
+            id: computer,
+            displayName: "Build Mac",
+            status: "online",
+            lastSeenAt: "2026-08-01T10:00:00Z",
+            createdAt: "2026-08-01T10:00:00Z",
+            appVersion: "1.10.0",
+            osVersion: "macOS 15",
+            supportedCapabilities: [],
+            permissions: { accessibility: true, screenRecording: true },
+          }),
+        )
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+        });
   });
   const summary = "Checking launch dates";
   context.mocks.api(

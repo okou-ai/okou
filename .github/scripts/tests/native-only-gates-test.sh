@@ -29,9 +29,11 @@ ts_jobs = ['lint-eslint', 'lint-eslint-api', 'lint-eslint-app', 'lint-db-depende
            'test-other', 'test-browser-extension-package', 'test-browser-extension']
 artifacts = ['deploy-app']
 
-def context(ios=True, ts=False, event='pull_request', release=False, codeql=None):
+def context(ios=True, ts=False, event='pull_request', release=False, codeql=None, api=None, crates=False, ci=False):
     if codeql is None:
         codeql = not ios
+    if api is None:
+        api = ts
     values = {
         'github.event_name': event,
         'github.actor': 'developer',
@@ -46,6 +48,9 @@ def context(ios=True, ts=False, event='pull_request', release=False, codeql=None
         'needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed': str(ts).lower(),
         'needs.detect-native-only.outputs.ios-only': str(ios).lower(),
         'needs.detect-native-only.outputs.codeql-needed': str(codeql).lower(),
+        'needs.prepare.outputs.api-changed': str(api).lower(),
+        'needs.prepare.outputs.crates-changed': str(crates).lower(),
+        'needs.prepare.outputs.ci-changed': str(ci).lower(),
         'needs.prepare.outputs.turbo-runner-consumer-needed': 'false',
         'needs.prepare.outputs.playwright-runner-consumer-needed': 'false',
         'needs.prepare.outputs.cli-e2e-consumer-needed': str(not ios and not release).lower(),
@@ -155,10 +160,29 @@ for job in artifacts:
 
 for job in ts_jobs + artifacts:
     native[f'needs.{job}.result'] = 'skipped'
+native['needs.test-subscription-usage-cli-parity.result'] = 'skipped'
 gate(turbo, 'ci-gate-turbo', native, True)
-for job in ts_jobs + ['lint-runtime-api-compat'] + artifacts:
+for job in ts_jobs + ['lint-runtime-api-compat', 'test-subscription-usage-cli-parity'] + artifacts:
     for failure in ['failure', 'cancelled']:
         gate(turbo, 'ci-gate-turbo', native | {f'needs.{job}.result': failure}, False)
+# Subscription usage CLI parity runs on API, crates, or CI changes (non-push),
+# including pure crates PRs that skip TypeScript checks.
+assert 'test-subscription-usage-cli-parity' in turbo['ci-gate-turbo']['needs']
+assert not condition(turbo['test-subscription-usage-cli-parity'], native)
+for event in ['pull_request', 'merge_group']:
+    for selected in [
+        context(ios=False, ts=True, event=event, api=True),
+        context(ios=False, ts=False, event=event, api=False, crates=True),
+        context(ios=False, ts=False, event=event, api=False, ci=True),
+    ]:
+        assert condition(turbo['test-subscription-usage-cli-parity'], selected)
+        for job in ts_jobs:
+            if selected['needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed'] == 'false':
+                selected[f'needs.{job}.result'] = 'skipped'
+        gate(turbo, 'ci-gate-turbo', selected, True)
+        for result in ['failure', 'cancelled', 'skipped']:
+            gate(turbo, 'ci-gate-turbo', selected | {'needs.test-subscription-usage-cli-parity.result': result}, False)
+assert not condition(turbo['test-subscription-usage-cli-parity'], context(ios=False, ts=True, event='push', api=True))
 # The runtime API compatibility lint is required whenever it is selected.
 assert 'lint-runtime-api-compat' in turbo['ci-gate-turbo']['needs']
 assert 'continue-on-error' not in turbo['lint-runtime-api-compat']

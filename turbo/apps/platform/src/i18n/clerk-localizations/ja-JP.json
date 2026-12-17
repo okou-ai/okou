@@ -671,7 +671,7 @@
     },
     "password": {
       "actionLink": "別の方法を使用",
-      "subtitle": "続行するには現在のパスワードを入力してください",
+      "subtitle": "続行するには Okou アカウントのパスワードを入力してください",
       "title": "確認が必要です"
     },
     "phoneCode": {

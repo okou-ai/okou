@@ -101,7 +101,7 @@ internal fun ConversationQueueButton(
                 }
             },
         ) {
-            Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(24.dp))
+            Icon(painterResource(UiR.drawable.okou_ic_schedule), null, Modifier.size(24.dp))
         }
     }
 }
@@ -246,7 +246,7 @@ private fun QueueRow(
                 disabledContainerColor = Color.Transparent,
             ),
         leadingContent = {
-            Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(24.dp))
+            Icon(painterResource(UiR.drawable.okou_ic_schedule), null, Modifier.size(24.dp))
         },
         supportingContent =
             if (summary.isNotBlank()) {

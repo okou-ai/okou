@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormFieldSupport
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.BrowserUserActionApplyRequestValuesItemVariant7Operation as FileOperation
@@ -9,13 +8,12 @@ import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItem as Fiel
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
 import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.okouFormInputStyle
-import ai.okou.android.rememberReducedMotion
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,12 +87,10 @@ internal fun BrowserInputField(
     val dropdown = field.fieldKind == FieldKind.SELECT && field.control.multiple != true
     val inlineSupport = text == null && !dropdown
     val inlineIssue = issue.takeIf { inlineSupport }
-    val reducedMotion = rememberReducedMotion()
-    val supportMotion =
-        if (inlineSupport && !reducedMotion) Modifier.animateContentSize(OkouMotion.ContentSize)
-        else Modifier
     Column(
-        modifier.then(supportMotion).semantics { inlineIssue?.let { error(it) } },
+        modifier.okouAnimateContentSize(enabled = inlineSupport).semantics {
+            inlineIssue?.let { error(it) }
+        },
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         when (field.fieldKind) {

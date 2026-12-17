@@ -47,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">Instructions</string>
     <string name="workflow_instructions_heading">Instructions du workflow</string>
-    <string name="workflow_keep_editing">Continuer la modification</string>
     <string name="workflow_rules_load_failed">Impossible de charger les règles de déclenchement.</string>
     <string name="workflow_mail_from_contains">L’expéditeur contient %1$s</string>
     <string name="workflow_mail_field_body">Corps</string>

@@ -792,14 +792,32 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     });
     expect(
       anthropic.profile.map((headers) => {
-        return headers.get("anthropic-beta");
+        return {
+          anthropicBeta: headers.get("anthropic-beta"),
+          cacheControl: headers.get("cache-control"),
+          userAgent: headers.get("user-agent"),
+        };
       }),
-    ).toStrictEqual(["oauth-2025-04-20"]);
+    ).toStrictEqual([
+      {
+        anthropicBeta: null,
+        cacheControl: "no-cache",
+        userAgent: "claude-code/2.1.351",
+      },
+    ]);
     expect(
       anthropic.usage.map((headers) => {
-        return headers.get("user-agent");
+        return {
+          anthropicBeta: headers.get("anthropic-beta"),
+          userAgent: headers.get("user-agent"),
+        };
       }),
-    ).toStrictEqual(["claude-code/2.1.161"]);
+    ).toStrictEqual([
+      {
+        anthropicBeta: "oauth-2025-04-20",
+        userAgent: "claude-cli/2.1.351 (external, sdk-cli)",
+      },
+    ]);
 
     const listed = await support.listPersonalModelProviders(user, [200]);
     if (listed.status !== 200) {

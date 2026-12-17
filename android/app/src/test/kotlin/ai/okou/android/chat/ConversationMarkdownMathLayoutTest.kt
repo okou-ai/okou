@@ -4,8 +4,12 @@ import ai.okou.android.TestOkouApplication
 import android.graphics.Canvas
 import android.graphics.Paint
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -18,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -25,6 +30,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -362,6 +370,110 @@ class ConversationMarkdownMathLayoutTest {
             .assertIsDisplayed()
         compose.onNodeWithText(suggestion).assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf("x^2"), renderer.requests.map { it.source }) }
+    }
+
+    @Test
+    fun wideDisplayMathContainsMidDragsAndHandsOffEdgesInsidePager() {
+        val renderer = FakeMath(cachedSources = setOf("wide", "x"))
+        var settledPage = 1
+        var scrollInProgress = false
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalConversationMathRenderer provides renderer) {
+                    val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
+                    settledPage = pagerState.settledPage
+                    scrollInProgress = pagerState.isScrollInProgress
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxSize().testTag("math_pager"),
+                    ) { page ->
+                        when (page) {
+                            0 -> Text("Previous page")
+                            1 ->
+                                Box(Modifier.fillMaxSize().testTag("math_page_1")) {
+                                    HistoryMarkdown(
+                                        "\\[wide\\]",
+                                        MaterialTheme.typography.bodyLarge,
+                                        null,
+                                        "math-wide",
+                                        "math-wide",
+                                    )
+                                }
+                            else ->
+                                Box(Modifier.fillMaxSize().testTag("math_page_2")) {
+                                    HistoryMarkdown(
+                                        "\\[x\\]",
+                                        MaterialTheme.typography.bodyLarge,
+                                        null,
+                                        "math-narrow",
+                                        "math-narrow",
+                                    )
+                                }
+                        }
+                    }
+                }
+            }
+        }
+
+        fun awaitSettled(target: Int) {
+            compose.waitUntil(5_000) { settledPage == target && !scrollInProgress }
+            compose.waitForIdle()
+        }
+
+        val axis = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+        val mathScroll = compose.onNode(axis and hasAnyAncestor(hasTestTag("math_page_1")))
+        fun range() =
+            mathScroll.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue(range().maxValue() > 0f)
+
+        // Inward drag scrolls the formula without paging.
+        mathScroll.performTouchInput { swipeLeft() }
+        compose.waitForIdle()
+        assertEquals(1, settledPage)
+        assertTrue(range().value() > 0f)
+
+        // Dragging/flinging across the far edge in one gesture stays on Page 1.
+        val nearEndDelta = (range().maxValue() - 20f) - range().value()
+        mathScroll.performSemanticsAction(SemanticsActions.ScrollBy) {
+            assertTrue(it(nearEndDelta, 0f))
+        }
+        compose.waitForIdle()
+        mathScroll.performTouchInput { swipeLeft(durationMillis = 120) }
+        compose.waitForIdle()
+        assertEquals(1, settledPage)
+        assertEquals(range().maxValue(), range().value(), 1f)
+
+        // A fresh swipe started at the far edge hands off to Page 2 (narrow formula).
+        mathScroll.performTouchInput { swipeLeft() }
+        awaitSettled(2)
+
+        // Narrow display math has zero horizontal overflow and passes swipes directly to the pager.
+        val narrowMathScroll = compose.onNode(axis and hasAnyAncestor(hasTestTag("math_page_2")))
+        assertEquals(
+            0f,
+            narrowMathScroll
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.HorizontalScrollAxisRange]
+                .maxValue(),
+            0f,
+        )
+        compose
+            .onNode(
+                hasTestTag("conversation_math_block") and hasAnyAncestor(hasTestTag("math_page_2")),
+                useUnmergedTree = true,
+            )
+            .assertIsDisplayed()
+        narrowMathScroll.performTouchInput { swipeRight() }
+        awaitSettled(1)
+
+        // Scroll back to the start edge, then a fresh swipe right hands off to Page 0.
+        mathScroll.performSemanticsAction(SemanticsActions.ScrollBy) {
+            assertTrue(it(-20_000f, 0f))
+        }
+        compose.waitForIdle()
+        assertEquals(0f, range().value(), 1f)
+        mathScroll.performTouchInput { swipeRight() }
+        awaitSettled(0)
     }
 
     private fun reply(source: String) =

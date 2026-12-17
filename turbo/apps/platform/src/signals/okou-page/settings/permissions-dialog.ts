@@ -262,7 +262,7 @@ export const applyPermissionDrawer$ = command(
       throw new Error("Permission drawer has no grants to save against");
     }
     const snapshot = activeUserPermissionGrantSnapshot(grants);
-    await set(
+    const saved = await set(
       session.save$,
       {
         metadata,
@@ -273,6 +273,8 @@ export const applyPermissionDrawer$ = command(
       signal,
     );
     signal.throwIfAborted();
-    set(dismissPermissionDrawer$, session);
+    if (saved) {
+      set(dismissPermissionDrawer$, session);
+    }
   },
 );

@@ -1,7 +1,6 @@
 package ai.okou.android.chat
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -138,7 +137,7 @@ fun ConversationDisplayMath(
     Box(modifier.fillMaxWidth()) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Box(
-                Modifier.fillMaxWidth().horizontalScroll(scroll, enabled = scrollable),
+                Modifier.fillMaxWidth().pagerAwareHorizontalScroll(scroll, enabled = scrollable),
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(

@@ -753,7 +753,7 @@ private fun LocalDocumentPreviewPage(
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
-                icon = R.drawable.ic_description,
+                icon = UiR.drawable.okou_ic_description,
                 title = filename,
                 metadata = attachmentSummary(mediaType, size),
             ),

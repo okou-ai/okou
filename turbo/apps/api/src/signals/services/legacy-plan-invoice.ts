@@ -9,6 +9,8 @@ import {
 import {
   and,
   eq,
+  gte,
+  sql,
   inArray,
   isNull,
   notInArray,
@@ -47,13 +49,21 @@ export class LegacyPlanInvoiceConflict extends Error {
 /** Every wallet column that admission and replacement read, unchanged. */
 export function legacyPlanInvoiceWalletWhere(
   orgId: string,
-  wallet: LegacyPlanInvoiceWallet,
+  wallet: LegacyPlanInvoiceWallet & { readonly credits: number },
+  granted: number,
 ) {
+  // A concurrent change to the debt used by the receipt must roll back
+  // the grant. Nonnegative balances can move freely under the increment.
+  const sameDebt =
+    wallet.credits < 0
+      ? eq(orgMetadata.credits, wallet.credits)
+      : gte(orgMetadata.credits, 0);
   const same = (column: SQLWrapper, value: string | null) => {
     return value === null ? isNull(column) : eq(column, value);
   };
   return and(
     eq(orgMetadata.orgId, orgId),
+    granted > 0 ? sameDebt : undefined,
     same(orgMetadata.tier, wallet.tier),
     same(orgMetadata.stripeSubscriptionId, wallet.stripeSubscriptionId),
     same(orgMetadata.subscriptionStatus, wallet.subscriptionStatus),
@@ -112,10 +122,17 @@ export function legacyPlanEntitlementIsCurrent(
   );
 }
 
-export function legacyPlanInvoiceMetadata(args: LegacyPlanInvoice, at: Date) {
+export function legacyPlanInvoiceMetadata(
+  args: LegacyPlanInvoice,
+  at: Date,
+  granted: number,
+) {
   const { details } = args;
   const pendingChangeAt = details.scheduledEndDate;
   return {
+    ...(granted > 0
+      ? { credits: sql`${orgMetadata.credits} + ${granted}` }
+      : {}),
     tier: details.tier,
     stripeSubscriptionId: args.subscriptionId,
     subscriptionStatus: details.subscription.status,

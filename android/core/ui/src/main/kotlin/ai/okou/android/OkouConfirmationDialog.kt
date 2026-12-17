@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 
 private val confirmationRipple =
     RippleConfiguration(
@@ -62,6 +63,7 @@ fun OkouConfirmationDialog(
     pendingConfirmLabel: String? = null,
     confirmPending: Boolean = false,
     actionStatus: (@Composable () -> Unit)? = null,
+    secure: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (!LocalDestinationInteractive.current || !rememberDestinationActivated()) return
@@ -73,6 +75,7 @@ fun OkouConfirmationDialog(
                 usePlatformDefaultWidth = false,
                 dismissOnBackPress = dismissEnabled && resumed,
                 dismissOnClickOutside = dismissEnabled,
+                securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit,
             ),
     ) {
         BoxWithConstraints {

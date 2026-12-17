@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -10,6 +11,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import java.util.concurrent.atomic.AtomicLong
 
@@ -92,6 +94,50 @@ fun rememberPaneReadFeedback(
     )
     WorkspaceFeedbackTimeout(snackbar)
     return snackbar
+}
+
+@Composable
+fun PaneReadFeedbackHost(
+    notices: List<PaneReadNotice>,
+    announcements: PaneReadAnnouncements,
+    modifier: Modifier = Modifier,
+    hostModifier: Modifier = Modifier,
+    surfaceModifier: Modifier = Modifier,
+    retainOrders: Collection<Long>? = notices.map { it.order },
+    extraErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> = { emptyList() },
+) {
+    val snackbar =
+        rememberPaneReadFeedback(
+            announcements = announcements,
+            notices = notices,
+            retainOrders = retainOrders,
+            extraErrors = extraErrors,
+        )
+    PaneReadSnackbarHost(
+        snackbar = snackbar,
+        modifier = modifier,
+        hostModifier = hostModifier,
+        surfaceModifier = surfaceModifier,
+        manageTimeout = false,
+    )
+}
+
+@Composable
+fun PaneReadSnackbarHost(
+    snackbar: SnackbarHostState,
+    modifier: Modifier = Modifier,
+    hostModifier: Modifier = Modifier,
+    surfaceModifier: Modifier = Modifier,
+    manageTimeout: Boolean = false,
+) {
+    Box(modifier) {
+        WorkspaceFeedbackHost(
+            snackbar,
+            hostModifier,
+            manageTimeout = manageTimeout,
+            surfaceModifier = surfaceModifier,
+        )
+    }
 }
 
 /** The caller owns pending feedback and decides when it belongs to the visible pane. */

@@ -4,7 +4,6 @@ import ai.okou.android.core.ui.R
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.Transition
@@ -431,10 +430,7 @@ fun <P : Any> SettingsSheet(
                 }
             }
         val animateSheetSize = animateSize && !fullScreen && !rememberReducedMotion()
-        val sizeAnimation =
-            if (animateSheetSize) {
-                Modifier.animateContentSize(OkouMotion.ContentSize)
-            } else Modifier
+        val sizeAnimation = Modifier.okouAnimateContentSize(enabled = animateSheetSize)
         val topPadding = if (centered && !fullScreen) 16.dp else 0.dp
         val frame = if (fullScreen) Modifier.fillMaxSize() else Modifier.fillMaxWidth()
         if (separateBody) {

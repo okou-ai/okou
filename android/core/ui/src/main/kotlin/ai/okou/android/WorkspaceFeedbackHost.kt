@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.core.ui.R
 import android.os.SystemClock
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -159,7 +158,7 @@ fun WorkspaceFeedbackHost(
         ) {
             FeedbackLayout(
                 modifier =
-                    Modifier.animateContentSize(OkouMotion.ContentSize)
+                    Modifier.okouAnimateContentSize()
                         .padding(
                             start = feedbackStartPadding,
                             end = if (dismissible) 0.dp else feedbackEndPadding,

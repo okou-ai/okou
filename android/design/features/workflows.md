@@ -67,7 +67,7 @@ secondary actions.
 
 Opening or leaving a direct workflow, following its `Use in chat` action
 and returning to it, and entering or leaving the editor use
-[horizontal shared-axis motion](../shared/components.md#motion).
+[horizontal slide-over page motion](../shared/components.md#motion).
 The editor's app bar moves with the editor inside its pane. The wide detail
 body retains its position through the transition.
 

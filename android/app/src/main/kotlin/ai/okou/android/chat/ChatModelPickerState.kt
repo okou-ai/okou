@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.R
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.DefaultModelState
 import androidx.compose.runtime.Composable
@@ -51,7 +51,7 @@ internal class ChatModelPickerState(
                     ?.takeIf { conversation == null && id == it.confirmed.selectedModel }
                     ?.confirmedLabel ?: id
             }
-            ?: stringResource(R.string.settings_auto_model)
+            ?: stringResource(SettingsR.string.settings_auto_model)
 }
 
 @Composable

@@ -235,10 +235,10 @@ internal fun WorkflowDetailHost(
     val detailSnackbar = remember(route.id, detailReadAnnouncements) { SnackbarHostState() }
     if (route.id != null) {
         key(route.id) {
-            detailReadAnnouncements.RetireOnExit(detailNotices.map { it.failure.feedbackOrder })
+            detailReadAnnouncements.RetireOnExit(detailNotices.map { it.order })
             if (connectionReadApplies) {
                 detailReadAnnouncements.RetireOnExit(
-                    listOfNotNull(connectionNotice?.failure?.feedbackOrder),
+                    listOfNotNull(connectionNotice?.order),
                 )
             }
         }
@@ -303,7 +303,7 @@ internal fun WorkflowDetailHost(
         OkouConfirmationDialog(
             title = stringResource(UiR.string.workflow_discard_title),
             confirm = stringResource(UiR.string.workflow_discard),
-            dismissLabel = stringResource(R.string.workflow_keep_editing),
+            dismissLabel = stringResource(UiR.string.workflow_keep_editing),
             onDismiss = {
                 discard = false
                 onClearPendingDiscard()
@@ -912,8 +912,12 @@ internal fun WorkflowCatalogBody(
                         }
                     }
             }
-            Box(Modifier.align(Alignment.BottomCenter)) {
-                key(scope, keyword) { WorkflowReadFeedbackHost(readNotices, announced) }
+            key(scope, keyword) {
+                WorkflowReadFeedbackHost(
+                    readNotices,
+                    announced,
+                    Modifier.align(Alignment.BottomCenter),
+                )
             }
         }
     }

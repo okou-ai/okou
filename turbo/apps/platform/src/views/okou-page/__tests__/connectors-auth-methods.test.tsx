@@ -9,6 +9,7 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorOauthDeviceAuthSessionContract,
 } from "@okouai/api-contracts/contracts/connectors";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
 import {
@@ -18,6 +19,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import {
   findButton,
   findEnabledButton,
@@ -524,4 +526,50 @@ test("the recommended TikTok method opens the provider after visiting its token 
     return expect(popup.location.href).toBe(authorizationUrl);
   });
   popup.close();
+});
+
+test("dismissing the follow-up dialog after identity verification leaves the connect dialog ready", async () => {
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  const challenge = context.mocks.deferred<void>();
+  verifySession.mockImplementationOnce(() => {
+    return challenge.promise;
+  });
+  context.mocks.browser.open(context.mocks.browser.authWindow());
+  catalog(
+    "tiktok",
+    "TikTok",
+    {
+      id: "oauth",
+      label: "OAuth",
+      description: null,
+      grantKind: "auth-code",
+      supportsRefresh: true,
+      startOptions: [],
+      manualFields: [],
+    },
+    { ...manual, startOptions: [], manualFields: [...manual.manualFields] },
+  );
+  context.mocks.api(builtinConnectorOauthStartContract.start, ({ respond }) => {
+    return respond(200, {
+      authorizationUrl: "https://tiktok.example.test/authorize",
+      oauthAttemptId: crypto.randomUUID(),
+    });
+  });
+  await setupPage({ context, path: "/connectors" });
+  click(await findButton("Connect TikTok"));
+  const dialog = await screen.findByRole("dialog", { name: "Connect TikTok" });
+  click(await findEnabledButton("Continue to TikTok", dialog));
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  });
+  challenge.resolve();
+  const followUp = await screen.findByRole("dialog", {
+    name: "Continue connecting TikTok",
+  });
+  click(await findEnabledButton("Cancel", followUp));
+  expect(followUp).not.toBeInTheDocument();
+  await findEnabledButton("Continue to TikTok", dialog);
+  expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
 });

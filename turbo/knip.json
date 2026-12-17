@@ -40,7 +40,7 @@
       ],
       "project": ["src/**/*.ts"],
       "ignoreDependencies": ["clerk", "cloudflare", "@sentry/cloudflare"],
-      "ignoreBinaries": ["openssl"]
+      "ignoreBinaries": ["agy", "codex", "openssl"]
     },
     "apps/platform": {
       "paths": {

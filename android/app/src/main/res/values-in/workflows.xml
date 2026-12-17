@@ -47,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">Petunjuk</string>
     <string name="workflow_instructions_heading">Petunjuk alur kerja</string>
-    <string name="workflow_keep_editing">Lanjutkan pengeditan</string>
     <string name="workflow_rules_load_failed">Aturan pemicu tidak dapat dimuat.</string>
     <string name="workflow_mail_from_contains">Pengirim berisi %1$s</string>
     <string name="workflow_mail_field_body">Isi pesan</string>

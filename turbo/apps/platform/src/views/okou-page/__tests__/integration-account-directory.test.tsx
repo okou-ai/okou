@@ -458,3 +458,16 @@ test("slack uninstall keeps confirmation while pending and recovers after failur
     expect(getAction("button", "Connect", slackCard())).toBeEnabled();
   });
 });
+
+test("works cards invert monochrome static icons in dark mode and scale Slack padding", async () => {
+  await setupIntegrationsPage(context);
+
+  const githubImg = getIntegrationCard("GitHub").querySelector("img");
+  const teamsImg = getIntegrationCard("Microsoft Teams").querySelector("img");
+  const slackImg = getIntegrationCard("Slack").querySelector("img");
+
+  expect(githubImg).toHaveClass("dark:invert");
+  expect(teamsImg).not.toHaveClass("dark:invert");
+  expect(slackImg).not.toHaveClass("dark:invert");
+  expect(slackImg).toHaveStyle({ transform: "scale(2.2)" });
+});

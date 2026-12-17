@@ -233,6 +233,7 @@ jobs:
           android/core/push/build/test-results/testDebugUnitTest
           android/core/ui/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
+          android/feature/settings/build/test-results/testDebugUnitTest
 
   instrumentation:
     needs: detect
@@ -606,4 +607,4 @@ jobs:
         run: |
           set -euo pipefail
           prefix="native-results/android-native-results-${GITHUB_SHA}-shard-"
-          python3 android/scripts/check-native-results.py "${prefix}0" 22 "${prefix}1" "${prefix}2"
+          python3 android/scripts/check-native-results.py "${prefix}0" 25 "${prefix}1" "${prefix}2"

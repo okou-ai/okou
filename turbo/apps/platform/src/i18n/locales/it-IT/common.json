@@ -978,6 +978,26 @@
       "downgradesOn": "Passa a {{plan}} il {{date}}",
       "downgradeTo": "Passa a {{plan}}",
       "endsOn": "Termina il {{date}}",
+      "enterprise": {
+        "billingSummary": "Fatturazione annuale e a volume",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR e CCPA/CPRA",
+        "contactSales": "Contatta il team vendite",
+        "description": "Sicurezza avanzata, limiti personalizzati e assistenza dedicata.",
+        "everythingInTeam": "Tutto ciò che è in {{plan}}, in più",
+        "highlights": {
+          "auditLogsZdr": "Log di audit e Zero Data Retention (ZDR)",
+          "bringOwnLlm": "Usa le tue chiavi LLM (BYOK)",
+          "customScale": "Volume di crediti e computer cloud personalizzati",
+          "dedicatedSupport": "Assistenza dedicata e SLA",
+          "frontierModelManagement": "Gestione dei modelli AI di frontiera (Claude, ChatGPT)",
+          "granularAccessControl": "Controllo degli accessi granulare",
+          "privateHosting": "Hosting privato (VPC e on-premise)",
+          "ssoRbacMfa": "SSO aziendale, RBAC e MFA avanzato"
+        },
+        "name": "Enterprise",
+        "price": "Personalizzato",
+        "priceSummary": "Su misura per il volume, la sicurezza e la fatturazione della tua organizzazione."
+      },
       "free": {
         "name": "Gratuito"
       },
@@ -992,7 +1012,6 @@
         "everythingInBuiltForTeams": "Tutto ciò che include {{plan}}, pensato per il lavoro di squadra",
         "exports": "PDF, Excel, Google Docs e Sheets",
         "memberManagement": "Ruoli e pacchetti di utilizzo",
-        "proDetails": "Voce: {{requests}} richieste, {{minutes}} min/giorno · Supporto email",
         "projectContext": "Contesto del progetto tra le chat",
         "research": "Ricerca di persone e informazioni",
         "sharedWorkflows": "Workflow di team riutilizzabili",
@@ -1162,7 +1181,8 @@
         "credits": "Crediti",
         "date": "Data",
         "expires": "Scadenza",
-        "left": "Rimanenti"
+        "left": "Rimanenti",
+        "overdraft": "{{amount}} crediti hanno coperto un saldo negativo precedente."
       },
       "member": "Membro",
       "neverExpires": "Non scade mai",
@@ -3045,6 +3065,12 @@
       "savingEllipsis": "Salvataggio…",
       "uninstall": "Disinstallare",
       "uninstalling": "Disinstallazione..."
+    },
+    "authorizationWindow": {
+      "description": "Identità verificata. {{connector}} si apre in una nuova finestra. Accedi e autorizza l'accesso per completare.",
+      "open": "Apri {{connector}}",
+      "titleConnect": "Continua a collegare {{connector}}",
+      "titleReconnect": "Continua a ricollegare {{connector}}"
     },
     "callback": {
       "connected": "{{connector}} connesso",
@@ -5303,7 +5329,7 @@
     "sharingHelp": "I membri possono visualizzare e controllare il desktop. I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo computer. Solo tu gestisci la condivisione. I membri possono aprire una shell locale e vedere, controllare o chiudere i terminali esistenti. La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
     "specificMembers": "Membri specifici",
     "stopAndAsk": "Interrompi e chiedi la prossima volta",
-    "stopForwarding": "Revoca il permesso di inoltro",
+    "stopNetworkAccess": "Interrompi l’accesso alla rete",
     "taskHint": "Cosa devo fare su questo computer?",
     "title": "Dispositivi remoti",
     "unavailable": "Questo dispositivo non è disponibile.",

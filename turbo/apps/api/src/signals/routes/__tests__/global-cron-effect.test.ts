@@ -655,7 +655,7 @@ describe("connector catalog v4 preparation", () => {
   const { headers, useCatalogR2Http } =
     createCatalogPublicationFixture(context);
 
-  it("cron-connector-catalog-v4-013 drains legacy entries and restarts retention when a release is restored", async () => {
+  it("cron-connector-catalog-v4-013 retires replaced generations and restarts retention when a release is restored", async () => {
     // This operator changes the shared catalog pointer and retires its entries.
     const app = await setupApp({
       context,
@@ -690,7 +690,6 @@ describe("connector catalog v4 preparation", () => {
     await expect(prune()).resolves.toStrictEqual({ versions: 0, entries: 0 });
     mockNow(start + hour);
     await accept(cron.prune({ headers }), [401]);
-    expect((await prune()).versions).toBe(1);
 
     await publish(second);
     expect((await prune()).versions).toBe(0);

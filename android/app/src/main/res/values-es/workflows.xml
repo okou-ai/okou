@@ -47,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">Instrucciones</string>
     <string name="workflow_instructions_heading">Instrucciones del flujo</string>
-    <string name="workflow_keep_editing">Seguir editando</string>
     <string name="workflow_rules_load_failed">No se pudieron cargar las reglas de activación.</string>
     <string name="workflow_mail_from_contains">El remitente contiene %1$s</string>
     <string name="workflow_mail_field_body">Cuerpo</string>

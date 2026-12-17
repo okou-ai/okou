@@ -17,7 +17,7 @@ export async function expireOrgCreditsInTx(
   tx: Pick<Db, "execute" | "select">,
   orgId: string,
   at: Date,
-): Promise<void> {
+) {
   const outcome = orgCreditExpirationOutcome(
     parseRawRows(
       orgCreditExpirationOutcomeRow,
@@ -31,6 +31,7 @@ export async function expireOrgCreditsInTx(
       ? []
       : await tx.select().from(pendingOrgCreditExpirationQuery(orgId, at));
   requireCompleteOrgCreditExpiration(orgId, outcome, remaining);
+  return outcome;
 }
 
 /** Business recovery for a wallet writer that found unfinished expiration. */

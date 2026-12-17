@@ -963,6 +963,26 @@
       "downgradesOn": "Turun ke {{plan}} pada {{date}}",
       "downgradeTo": "Turun ke {{plan}}",
       "endsOn": "Berakhir pada {{date}}",
+      "enterprise": {
+        "billingSummary": "Harga volume & penagihan tahunan",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR & CCPA/CPRA",
+        "contactSales": "Hubungi tim penjualan",
+        "description": "Keamanan tingkat lanjut, batas khusus, dan dukungan khusus.",
+        "everythingInTeam": "Semua fitur di {{plan}}, ditambah",
+        "highlights": {
+          "auditLogsZdr": "Log audit & Zero Data Retention (ZDR)",
+          "bringOwnLlm": "Gunakan kunci LLM sendiri (BYOK)",
+          "customScale": "Volume kredit & komputer cloud khusus",
+          "dedicatedSupport": "Dukungan khusus & SLA",
+          "frontierModelManagement": "Manajemen model AI terdepan (Claude, ChatGPT)",
+          "granularAccessControl": "Kontrol akses tingkat granular",
+          "privateHosting": "Hosting privat (VPC & on-prem)",
+          "ssoRbacMfa": "SSO Enterprise, RBAC & MFA Lanjutan"
+        },
+        "name": "Enterprise",
+        "price": "Khusus",
+        "priceSummary": "Disesuaikan dengan volume, keamanan, dan kebutuhan penagihan organisasi Anda."
+      },
       "free": {
         "name": "Gratis"
       },
@@ -977,7 +997,6 @@
         "everythingInBuiltForTeams": "Semua fitur {{plan}}, dirancang untuk kerja tim",
         "exports": "PDF, Excel, Google Docs dan Sheets",
         "memberManagement": "Peran anggota dan paket penggunaan",
-        "proDetails": "Suara: {{requests}} permintaan, {{minutes}} menit/hari · Dukungan email",
         "projectContext": "Konteks proyek lintas chat",
         "research": "Pencarian orang dan riset",
         "sharedWorkflows": "Workflow tim yang dapat digunakan ulang",
@@ -1147,7 +1166,8 @@
         "credits": "Kredit",
         "date": "Tanggal",
         "expires": "Kedaluwarsa",
-        "left": "Sisa"
+        "left": "Sisa",
+        "overdraft": "{{amount}} kredit digunakan untuk menutup saldo negatif sebelumnya."
       },
       "member": "Anggota",
       "neverExpires": "Tidak pernah kedaluwarsa",
@@ -2972,6 +2992,12 @@
       "savingEllipsis": "Menyimpan…",
       "uninstall": "Copot pemasangan",
       "uninstalling": "Mencopot pemasangan..."
+    },
+    "authorizationWindow": {
+      "description": "Identitas Anda sudah diverifikasi. {{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
+      "open": "Buka {{connector}}",
+      "titleConnect": "Lanjutkan menghubungkan {{connector}}",
+      "titleReconnect": "Lanjutkan menghubungkan ulang {{connector}}"
     },
     "callback": {
       "connected": "{{connector}} terhubung",
@@ -5212,7 +5238,7 @@
     "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "specificMembers": "Anggota tertentu",
     "stopAndAsk": "Hentikan dan tanyakan lain kali",
-    "stopForwarding": "Cabut izin penerusan port",
+    "stopNetworkAccess": "Hentikan akses jaringan",
     "taskHint": "Apa yang perlu saya lakukan di komputer ini?",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",

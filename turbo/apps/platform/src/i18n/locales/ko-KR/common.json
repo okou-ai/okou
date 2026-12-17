@@ -963,6 +963,26 @@
       "downgradesOn": "{{date}}에 {{plan}}으로 다운그레이드됨",
       "downgradeTo": "{{plan}}으로 다운그레이드",
       "endsOn": "{{date}}에 종료",
+      "enterprise": {
+        "billingSummary": "볼륨 할인 및 연간 결제",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR 및 CCPA/CPRA",
+        "contactSales": "영업팀에 문의",
+        "description": "고급 보안, 맞춤형 한도 및 전담 지원.",
+        "everythingInTeam": "{{plan}}의 모든 기능 포함 및 추가",
+        "highlights": {
+          "auditLogsZdr": "감사 로그 및 제로 데이터 보존(ZDR)",
+          "bringOwnLlm": "자체 LLM 키 연동(BYOK)",
+          "customScale": "맞춤형 크레딧 용량 및 클라우드 컴퓨터",
+          "dedicatedSupport": "전담 지원 및 SLA",
+          "frontierModelManagement": "프런티어 AI 모델 통합 관리(Claude, ChatGPT)",
+          "granularAccessControl": "세분화된 액세스 제어",
+          "privateHosting": "프라이빗 호스팅(VPC 및 온프레미스)",
+          "ssoRbacMfa": "엔터프라이즈 SSO, RBAC 및 고급 MFA"
+        },
+        "name": "Enterprise",
+        "price": "맞춤형",
+        "priceSummary": "조직의 사용량, 보안 및 결제 요구 사항에 맞춰 제공합니다."
+      },
       "free": {
         "name": "무료"
       },
@@ -977,7 +997,6 @@
         "everythingInBuiltForTeams": "{{plan}}의 모든 기능으로 팀과 함께 작업",
         "exports": "PDF, Excel, Google Docs, Sheets",
         "memberManagement": "멤버 역할 및 사용량 패키지",
-        "proDetails": "음성: 하루 {{requests}}회, {{minutes}}분 · 이메일 지원",
         "projectContext": "채팅 간 프로젝트 맥락 공유",
         "research": "인물 검색 및 리서치",
         "sharedWorkflows": "재사용 가능한 팀 워크플로",
@@ -1147,7 +1166,8 @@
         "credits": "크레딧",
         "date": "날짜",
         "expires": "만료일",
-        "left": "남음"
+        "left": "남음",
+        "overdraft": "{{amount}} 크레딧이 이전 초과 사용분에 적용되었습니다."
       },
       "member": "멤버",
       "neverExpires": "만료되지 않음",
@@ -2972,6 +2992,12 @@
       "savingEllipsis": "저장 중…",
       "uninstall": "제거",
       "uninstalling": "제거 중..."
+    },
+    "authorizationWindow": {
+      "description": "본인 확인이 완료되었습니다. {{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
+      "open": "{{connector}} 열기",
+      "titleConnect": "{{connector}} 연결 계속하기",
+      "titleReconnect": "{{connector}} 다시 연결 계속하기"
     },
     "callback": {
       "connected": "{{connector}} 연결됨",
@@ -5212,7 +5238,7 @@
     "sharingHelp": "멤버는 데스크톱을 보고 제어할 수 있습니다. 멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 컴퓨터에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다. 멤버는 로컬 셸을 열고 기존 터미널을 보거나 제어하거나 종료할 수 있습니다. 취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "specificMembers": "특정 멤버",
     "stopAndAsk": "중지하고 다음에 묻기",
-    "stopForwarding": "포트 포워딩 권한 취소",
+    "stopNetworkAccess": "네트워크 접근 중지",
     "taskHint": "이 컴퓨터에서 무엇을 할까요?",
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다.",

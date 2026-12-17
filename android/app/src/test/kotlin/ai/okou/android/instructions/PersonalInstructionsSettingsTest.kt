@@ -3,10 +3,10 @@ package ai.okou.android.instructions
 import ai.okou.android.InstructionsApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.OkouTypography
-import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsActions
@@ -257,7 +257,7 @@ class PersonalInstructionsSettingsTest {
         input.assertTextEquals(saved)
         save.assertIsNotEnabled()
         input.performTextReplacement("$saved\u0000")
-        val invalidMessage = app.getString(R.string.instructions_invalid)
+        val invalidMessage = app.getString(SettingsR.string.instructions_invalid)
         compose.onNodeWithText(invalidMessage).assertExists()
         assertEquals(invalidMessage, input.fetchSemanticsNode().config[SemanticsProperties.Error])
         save.assertIsNotEnabled()
@@ -331,7 +331,7 @@ class PersonalInstructionsSettingsTest {
         compose.waitUntil(10_000) { compose.runOnIdle { model.uiState.value.saveRejected } }
         val failed =
             compose.onNodeWithText(
-                app.getString(R.string.instructions_save_rejected),
+                app.getString(SettingsR.string.instructions_save_rejected),
                 useUnmergedTree = true,
             )
         failed.assertIsDisplayed()
@@ -383,7 +383,7 @@ class PersonalInstructionsSettingsTest {
         save.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         val rejected =
             compose.onNodeWithText(
-                app.getString(R.string.instructions_save_rejected),
+                app.getString(SettingsR.string.instructions_save_rejected),
                 useUnmergedTree = true,
             )
         compose.waitUntil(10_000) { compose.runOnIdle { model.uiState.value.saveRejected } }
@@ -465,9 +465,9 @@ class PersonalInstructionsSettingsTest {
         awaitRead(InstructionsRead.Failed)
         val failureNode =
             compose
-                .onNodeWithText(app.getString(R.string.instructions_load_failed))
+                .onNodeWithText(app.getString(SettingsR.string.instructions_load_failed))
                 .assertIsDisplayed()
-                .assertTextEquals(app.getString(R.string.instructions_load_failed))
+                .assertTextEquals(app.getString(SettingsR.string.instructions_load_failed))
         val failureLayouts = mutableListOf<TextLayoutResult>()
         failureNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             assertTrue(it(failureLayouts))
@@ -498,7 +498,8 @@ class PersonalInstructionsSettingsTest {
         app.fixture.rejectRead = true
         compose.runOnIdle { model.refresh() }
         awaitRead(InstructionsRead.RefreshFailed)
-        val feedback = compose.onNodeWithText(app.getString(R.string.instructions_refresh_failed))
+        val feedback =
+            compose.onNodeWithText(app.getString(SettingsR.string.instructions_refresh_failed))
         feedback.assertIsDisplayed()
         val snackbarBounds = feedback.getUnclippedBoundsInRoot()
         assertTrue(
@@ -523,7 +524,9 @@ class PersonalInstructionsSettingsTest {
             permitSave.countDown()
         }
         compose.waitUntil(10_000) { compose.runOnIdle { model.uiState.value.saveRejected } }
-        compose.onNodeWithText(app.getString(R.string.instructions_save_rejected)).assertExists()
+        compose
+            .onNodeWithText(app.getString(SettingsR.string.instructions_save_rejected))
+            .assertExists()
         feedback.assertDoesNotExist()
         assertEquals(reads, app.fixture.requests.count { it.method == "GET" })
     }
@@ -556,7 +559,7 @@ class PersonalInstructionsSettingsTest {
             compose.runOnIdle { model.refresh() }
             awaitRead(InstructionsRead.RefreshFailed)
             val feedback =
-                compose.onNodeWithText(app.getString(R.string.instructions_refresh_failed))
+                compose.onNodeWithText(app.getString(SettingsR.string.instructions_refresh_failed))
             feedback.assertIsDisplayed()
             compose.mainClock.advanceTimeBy(5_500L)
             feedback.assertDoesNotExist()

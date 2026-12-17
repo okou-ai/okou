@@ -5,10 +5,15 @@ import { throwOAuthError } from "@okouai/connectors/auth-providers/oauth/error";
 import { command } from "ccstate";
 import { object, string } from "zod";
 
+import { now } from "../../lib/time";
 import { subscriptionOAuthClientId } from "./subscription-oauth-client-id";
-import { safeJsonParse, safeSync, settle, tapError } from "../utils";
-import { fetchClaudeCodeSubscriptionMetadata } from "./claude-code-usage.service";
+import { safeJsonParse, safeSync, settle } from "../utils";
+import {
+  claudeCodeUsageRetryAfterMs,
+  fetchClaudeCodeSubscriptionMetadata,
+} from "./claude-code-usage.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
+import type { PersonalProviderAccountMetadata } from "./model-provider-account-identity";
 import { upsertPersonalModelProviderAccount$ } from "./model-provider-account.service";
 import type { DeviceAccount } from "./model-provider-device-session.service";
 
@@ -164,10 +169,27 @@ export const importClaudeCodeOAuthToken$ = command(
       userFeatureSwitchContext(account.orgId, account.userId),
     );
     signal.throwIfAborted();
-    const metadata = await tapError(
+    const usageResult = await settle(
       fetchClaudeCodeSubscriptionMetadata({ accessToken }, signal),
+      signal,
     );
     signal.throwIfAborted();
+    const fetched = usageResult.ok ? usageResult.value : undefined;
+    const usageError = !usageResult.ok
+      ? usageResult.error
+      : fetched?.usageError;
+    const usageRetryAfterMs = claudeCodeUsageRetryAfterMs(usageError, now());
+    const metadata: PersonalProviderAccountMetadata = {
+      externalAccountId: fetched?.externalAccountId,
+      accountEmail: fetched?.accountEmail,
+      workspaceName: fetched?.workspaceName,
+      planType: fetched?.planType,
+      subscriptionResetPeriod: fetched?.subscriptionResetPeriod,
+      subscriptionNextResetAt: fetched?.subscriptionNextResetAt,
+      ...(usageRetryAfterMs !== undefined
+        ? { subscriptionUsageCache: { usageRetryAfterMs } }
+        : {}),
+    };
     return await set(
       upsertPersonalModelProviderAccount$,
       {

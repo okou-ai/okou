@@ -963,6 +963,26 @@
       "downgradesOn": "{{date}} の {{plan}} にダウングレード",
       "downgradeTo": "{{plan}} にダウングレード",
       "endsOn": "{{date}} に終了",
+      "enterprise": {
+        "billingSummary": "ボリューム割引・年間請求",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR・CCPA/CPRA 対応",
+        "contactSales": "営業に問い合わせる",
+        "description": "高度なセキュリティ、柔軟な上限設定、専任サポート。",
+        "everythingInTeam": "{{plan}} の全機能に加えて",
+        "highlights": {
+          "auditLogsZdr": "監査ログとゼロデータ保持（ZDR）",
+          "bringOwnLlm": "自社 LLM キーの持ち込み（BYOK）",
+          "customScale": "カスタムクレジット枠とクラウドコンピュータ台数",
+          "dedicatedSupport": "専任サポートと SLA",
+          "frontierModelManagement": "最先端 AI モデルの一元管理（Claude、ChatGPT）",
+          "granularAccessControl": "きめ細かなアクセス制御",
+          "privateHosting": "プライベートホスティング（VPC・オンプレミス）",
+          "ssoRbacMfa": "エンタープライズ SSO・RBAC・高度な MFA"
+        },
+        "name": "Enterprise",
+        "price": "カスタム",
+        "priceSummary": "組織の利用規模、セキュリティ、請求要件に合わせて最適化します。"
+      },
       "free": {
         "name": "無料"
       },
@@ -977,7 +997,6 @@
         "everythingInBuiltForTeams": "{{plan}} の全機能に、チームでの活用を",
         "exports": "PDF、Excel、Google Docs、Sheets",
         "memberManagement": "メンバー権限と利用パッケージ",
-        "proDetails": "音声：1日 {{requests}} 回、{{minutes}} 分 · メールサポート",
         "projectContext": "チャット間でプロジェクトの文脈を共有",
         "research": "人物検索とリサーチ",
         "sharedWorkflows": "チームで使える再利用可能なワークフロー",
@@ -1147,7 +1166,8 @@
         "credits": "クレジット",
         "date": "日付",
         "expires": "有効期限",
-        "left": "残り"
+        "left": "残り",
+        "overdraft": "以前の超過利用分に {{amount}} クレジットを充当しました。"
       },
       "member": "メンバー",
       "neverExpires": "有効期限はありません",
@@ -2972,6 +2992,12 @@
       "savingEllipsis": "保存中…",
       "uninstall": "アンインストール",
       "uninstalling": "アンインストール中..."
+    },
+    "authorizationWindow": {
+      "description": "本人確認が完了しました。{{connector}} が新しいウィンドウで開きます。サインインしてアクセスを許可すると完了です。",
+      "open": "{{connector}} を開く",
+      "titleConnect": "{{connector}} の接続を続ける",
+      "titleReconnect": "{{connector}} の再接続を続ける"
     },
     "callback": {
       "connected": "{{connector}} が接続されました",
@@ -5212,7 +5238,7 @@
     "sharingHelp": "メンバーはデスクトップを表示し、操作できます。メンバーは自分のエージェントにコマンド実行、ファイルへのアクセス、このコンピュータから接続できる任意の TCP ポートの転送を許可できます。共有を管理できるのはあなただけです。 メンバーはローカルシェルを開き、既存の端末を閲覧、操作、終了できます。 取り消し後は全チャットで新規アクセスが停止します。既存の WebRTC 接続は続く場合があります。",
     "specificMembers": "指定したメンバー",
     "stopAndAsk": "停止して次回確認する",
-    "stopForwarding": "ポート転送の許可を取り消す",
+    "stopNetworkAccess": "ネットワークアクセスを停止",
     "taskHint": "このコンピュータで何をしますか？",
     "title": "リモートデバイス",
     "unavailable": "このデバイスは利用できません。",

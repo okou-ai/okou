@@ -28,4 +28,7 @@
     <string name="workflow_discard">捨棄變更</string>
     <string name="workflow_discard_detail">你在這部裝置上對「%1$s」尚未儲存的變更將被捨棄。</string>
     <string name="workflow_discard_title">捨棄變更？</string>
+    <string name="settings_timezone_format">%1$s（UTC%2$s）</string>
+    <string name="settings_timezone_utc">世界協調時間</string>
+    <string name="workflow_keep_editing">繼續編輯</string>
 </resources>

@@ -74,8 +74,9 @@ pnpm -F @okouai/db db:migrate
 pnpm -F api db:dev-seed
 ```
 
-Start the App and API from `turbo` with `pnpm dev`. Add `--full` for public
-callbacks, as described in the Runner section below. For CLI work, run
+Start the development stack from `turbo` with `pnpm dev`. It always runs the
+App, the API, the public tunnel, webhook listeners and core cron jobs, so it
+needs the Runner settings described below. For CLI work, run
 `pnpm -F @okouai/cli dev` in another terminal to rebuild on change. The proxy
 routes the local surfaces as follows:
 
@@ -97,7 +98,7 @@ alive. Vercel owns its separate function lifecycle; this policy does not change 
 
 ### Browser on the host
 
-Use the host browser for both local modes.
+Use the host browser to open the App.
 The container publishes only Caddy on `127.0.0.1:8443`. Make sure the two
 development names below resolve to loopback on the host. With a trusted
 [mkcert](https://github.com/FiloSottile/mkcert) CA on the host, generate the
@@ -118,7 +119,8 @@ Set both Clerk publishable keys in the Platform environment file.
 `scripts/sync-env.sh` resolves the latest uploaded Okou Browser extension.
 For manual setup, set `OKOU_BROWSER_USE_EXTENSION_ID` as described in the
 [extension guide](turbo/apps/browser-extension/README.md). After database
-setup, start the App and API without a public tunnel or webhook listeners:
+setup and the
+[Runner settings](#end-to-end-chat-with-a-development-runner), start the stack:
 
 ```bash
 cd /workspaces/vm0/turbo
@@ -157,7 +159,7 @@ set the same `RUNNER_DEFAULT_GROUP` (`vm0/local-<user>-<machine>`) and random
 `turbo/apps/api/.env.local`. Check the development host, Cloudflare and R2
 settings in [the scripts template](scripts/.env.local.tpl).
 
-1. Stop any existing local stack. From `turbo/`, run `pnpm dev --full`.
+1. Stop any existing local stack. From `turbo/`, run `pnpm dev`.
    This exposes the development API through a named Cloudflare tunnel to
    Caddy on loopback port 3043. Startup requires the Stripe CLI with a
    sandbox key, the workspace Clerk CLI and the local Pipe Worker. The API

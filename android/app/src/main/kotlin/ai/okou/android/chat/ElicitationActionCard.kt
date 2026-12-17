@@ -3,12 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.R
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
@@ -46,22 +48,23 @@ internal fun ElicitationActionCard(
     ) {
         request.payload.source?.let { ConversationActionText(it) }
         ConversationActionText(request.payload.message)
+        val actionsEnabled = state.editor == null && entry.canSend
+        if (!entry.isReceipt && choice != null) {
+            ElicitationActionField(
+                key = choice.key,
+                field = choice.value,
+                value = answer[choice.key],
+                text = null,
+                required = true,
+                enabled = actionsEnabled,
+                issue = null,
+                change = { value -> model.selectInlineChoice(request, value) },
+                toggleOption = { _, _ -> },
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
         ElicitationStatus(entry)
         if (!entry.isReceipt) {
-            val actionsEnabled = state.editor == null && entry.canSend
-            if (choice != null) {
-                ElicitationActionField(
-                    key = choice.key,
-                    field = choice.value,
-                    value = answer[choice.key],
-                    text = null,
-                    required = true,
-                    enabled = actionsEnabled,
-                    issue = null,
-                    change = { value -> model.selectInlineChoice(request, value) },
-                    toggleOption = { _, _ -> },
-                )
-            }
             val sending = entry == FollowupState.Sending
             ConversationActionButtons {
                 OkouActionButton(

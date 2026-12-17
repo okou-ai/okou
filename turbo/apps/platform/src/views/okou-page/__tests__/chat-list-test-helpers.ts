@@ -154,8 +154,10 @@ export function installChatListStream(
   context.mocks.api(chatThreadsContract.indicators, ({ respond }) => {
     return respond(200, { threads: {}, unreadAt: {} });
   });
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, { hosts: [] });
+  context.mocks.api(computerUseHostsContract.get, ({ respond }) => {
+    return respond(404, {
+      error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+    });
   });
   return {
     setEvents(events) {
@@ -218,8 +220,15 @@ export function installActiveChatBoundaries(
       error: { code: "NOT_FOUND", message: "Browser session not found" },
     });
   });
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, { hosts: [...(options.hosts ?? [])] });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    const host = options.hosts?.find((candidate) => {
+      return candidate.id === params.hostId;
+    });
+    return host
+      ? respond(200, host)
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+        });
   });
   context.mocks.api(remotesContract.overview, ({ respond }) => {
     return respond(200, {

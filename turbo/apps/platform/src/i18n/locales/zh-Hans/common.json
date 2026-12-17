@@ -963,6 +963,26 @@
       "downgradesOn": "将于{{date}}降级为{{plan}}",
       "downgradeTo": "降级到{{plan}}",
       "endsOn": "{{date}}结束",
+      "enterprise": {
+        "billingSummary": "批量采购与年度账单",
+        "compliance": "支持 HIPAA · SOC 2 Type II · GDPR 与 CCPA/CPRA",
+        "contactSales": "联系销售",
+        "description": "进阶安全、定制额度与专属支持。",
+        "everythingInTeam": "包含 {{plan}} 全部功能，以及",
+        "highlights": {
+          "auditLogsZdr": "审计日志与零数据留存（ZDR）",
+          "bringOwnLlm": "支持自有 LLM 密钥（BYOK）",
+          "customScale": "定制积分额度与云电脑数量",
+          "dedicatedSupport": "专属支持与 SLA",
+          "frontierModelManagement": "前沿 AI 模型统一管理（Claude、ChatGPT）",
+          "granularAccessControl": "细粒度访问权限控制",
+          "privateHosting": "私有化部署（VPC 与本地部署）",
+          "ssoRbacMfa": "企业级 SSO、RBAC 权限与高级 MFA"
+        },
+        "name": "Enterprise",
+        "price": "定制方案",
+        "priceSummary": "按组织用量、安全合规与结算需求量身定制。"
+      },
       "free": {
         "name": "免费版"
       },
@@ -977,7 +997,6 @@
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支持团队协作",
         "exports": "PDF、Excel、Google Docs 和 Sheets",
         "memberManagement": "成员角色与用量包",
-        "proDetails": "语音：每天 {{requests}} 次、{{minutes}} 分钟 · 邮件支持",
         "projectContext": "跨对话共享项目上下文",
         "research": "找人和调研",
         "sharedWorkflows": "团队共享工作流",
@@ -1147,7 +1166,8 @@
         "credits": "积分",
         "date": "日期",
         "expires": "到期日期",
-        "left": "剩余"
+        "left": "剩余",
+        "overdraft": "其中 {{amount}} 积分用于抵扣此前的透支。"
       },
       "member": "成员",
       "neverExpires": "永不过期",
@@ -2972,6 +2992,12 @@
       "savingEllipsis": "正在保存…",
       "uninstall": "卸载",
       "uninstalling": "正在卸载…"
+    },
+    "authorizationWindow": {
+      "description": "身份已验证。{{connector}} 会在新窗口打开，登录并完成授权即可。",
+      "open": "打开 {{connector}}",
+      "titleConnect": "继续连接 {{connector}}",
+      "titleReconnect": "继续重新连接 {{connector}}"
     },
     "callback": {
       "connected": "{{connector}}已连接",
@@ -5212,7 +5238,7 @@
     "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台电脑上执行命令、访问文件和转发这台电脑能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
     "specificMembers": "指定成员",
     "stopAndAsk": "停止访问，以后每次先问我",
-    "stopForwarding": "撤销端口转发权限",
+    "stopNetworkAccess": "停止网络访问",
     "taskHint": "想在这台电脑上做什么？",
     "title": "远程设备",
     "unavailable": "此设备不可用。",

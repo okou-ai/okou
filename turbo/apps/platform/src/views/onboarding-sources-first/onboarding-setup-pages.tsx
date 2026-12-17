@@ -287,7 +287,6 @@ function SubscriptionConnect({
             <ProductMark
               name={provider === "codex" ? "openai" : "anthropic"}
               size="mark"
-              invertInDarkMode={provider === "codex"}
             />
           </span>
         )}
@@ -315,7 +314,6 @@ function SubscriptionPlanCard({
         <ProductMark
           name={provider === "codex" ? "openai" : "anthropic"}
           size="choice"
-          invertInDarkMode={provider === "codex"}
         />
       }
       title={providerName}

@@ -106,7 +106,7 @@ Back from preview returns to its original catalog, search or message.
 
 Opening a document, video, or PDF preview from a conversation or Resources and
 following a preview's source conversation use
-[horizontal shared-axis motion](../shared/components.md#motion).
+[horizontal slide-over page motion](../shared/components.md#motion).
 Back restores the source. Image routes use the treatment below.
 
 ## Continuous browsing
@@ -143,9 +143,15 @@ the source list in place.
 
 Use Compose `HorizontalPager` and an independently scrollable preview.
 Drag within the content while showing the adjacent page continuously.
-Let zoomed images, horizontally scrolling tables and code, and player
-progress handle their own gestures. After returning to fit, the next
-independent drag can turn a page. Keep vertical scroll with its reader.
+Let zoomed images, zoomed or selecting PDFs, horizontally scrollable content
+(tables, code cards, wide display math, CSV/TSV, JSON, and hosted HTML
+presentations), and player progress handle their own gestures. For horizontally
+scrollable previews and blocks, a gesture that starts while content can scroll
+in the drag direction stays owned by that scroll container across its limits;
+a fresh horizontal swipe started at either scroll boundary (or when content
+does not overflow) hands off to `HorizontalPager`. After returning a zoomed
+image or PDF to fit, the next independent drag can turn a page. Keep vertical
+scroll with its reader.
 Use accessible previous and next actions where available and arrow
 keys from the pager region. Focused editing or horizontal content
 retains its own keys.
@@ -165,9 +171,13 @@ code or media overlay.
 
 Use the conversation code card with highlighting, Copy and a 12-line
 preview. Full Code replaces the document in its current pane, with the
-same expand and collapse controls on wide screens. Keep horizontal drags
-inside overflowing tables and code, even at either end. Swiping elsewhere
-can still change pages. Mermaid diagrams toggle source and open the
+same expand and collapse controls on wide screens. Overflowing tables, code
+cards, and wide display math use per-gesture horizontal boundary handoff:
+a gesture that starts scrolling horizontally keeps ownership across either
+limit so dragging or flinging to an edge never accidentally turns a page,
+while a fresh horizontal swipe started at either limit hands off to
+`HorizontalPager`. Swiping elsewhere in the document always changes pages.
+Mermaid diagrams toggle source and open the
 zoomable diagram viewer on tap. Preserve each diagram's source visibility
 on return and reuse cached diagram bitmaps on the first layout so the
 content below stays in place.
@@ -224,9 +234,11 @@ empty MIME types fall back to the filename extension.
   showing `CSV` or `TSV` and `Copy table` (copying tab-separated rows with
   standard clipboard feedback), content-aware 64dp–240dp column widths, a
   `SurfaceContainerHigh` SemiBold header row, alternating `SurfaceContainerLow`
-  rows, dividers, text selection, and horizontal scroll ownership inside
-  `HorizontalPager`. Fall back to raw selectable text when empty, malformed,
-  ragged, or over budget.
+  rows, dividers, text selection, and per-gesture horizontal boundary handoff
+  inside `HorizontalPager` (an inward drag or fling owns the entire gesture
+  across both edges, while a fresh swipe started at either horizontal limit
+  hands off to the pager). Fall back to raw selectable text when empty,
+  malformed, ragged, or over budget.
 - **Formatted JSON**: Iteratively validate and 2-space pretty-print RFC 8259
   JSON off the main thread (objects, arrays, and root primitives, preserving key
   order, duplicate keys, and exact numeric/string tokens, keeping empty `{}` and
@@ -237,8 +249,9 @@ empty MIME types fall back to the filename extension.
   feedback), LTR monospace text without wrapping, `>= 4.5:1` contrast syntax
   highlighting distinguishing object keys, string values, signed/exponent
   numbers, and `true`/`false`/`null` literals across light and dark palettes,
-  text selection, and horizontal scroll ownership inside `HorizontalPager`. Fall
-  back to raw selectable text when invalid or over budget.
+  text selection, and per-gesture horizontal boundary handoff inside
+  `HorizontalPager`. Fall back to raw selectable text when invalid or over
+  budget.
 
 ### Loading neighboring results
 
@@ -563,6 +576,15 @@ Share, and link controls.
   full-viewport failure view. While a document remains visible, report
   background refresh failures in the bottom `SurfaceContainerHigh` overlay pill
   and dismiss that pill if the document subsequently fails.
+- **Sequence paging**: In mixed `HorizontalPager` sequences, coordinate
+  `WebView` touch interception per gesture against `canScrollHorizontally(-1)`
+  and `canScrollHorizontally(1)`. When the hosted presentation has no
+  horizontal overflow, horizontal swipes hand off to `HorizontalPager` while
+  vertical scrolling and multi-touch pinch gestures remain with the `WebView`.
+  When horizontally scrollable (including while zoomed), horizontal drags that
+  start in a scrollable direction stay owned by the `WebView` for the full
+  gesture, while a fresh drag started at either horizontal boundary releases
+  interception so `HorizontalPager` can turn the page.
 
 ## Sharing and access
 
@@ -701,8 +723,10 @@ cancelling system UI restores item, zoom, scroll and focus.
   sequence, and restored cold start. Verify 0dp stage fill below the 64dp
   toolbar, blank-then-250ms 16:9 skeleton before `onPageCommitVisible`,
   `WebView` scroll preservation across foreground refresh, bottom refresh-error
-  pill clearing on terminal document failure, and Back / `more_vert` focus
-  continuity.
+  pill clearing on terminal document failure, per-gesture horizontal boundary
+  handoff between `WebView` and `HorizontalPager` (non-overflowing pager
+  swipes, in-bounds horizontal/vertical/pinch retention, edge-start pager
+  handoff), and Back / `more_vert` focus continuity.
 - Open a video `Avatar` artifact from the catalog, workspace search, and chat
   resources (single view and mixed sequence). Verify it retains its `Avatar`
   label and `videocam` icon in lists, forwards its poster thumbnail and
@@ -714,10 +738,11 @@ cancelling system UI restores item, zoom, scroll and focus.
   alternating rows, content-aware column widths, `Copy table` TSV clipboard and
   Snackbar feedback) and 2-space formatted, syntax-highlighted LTR JSON cards
   (`Copy code` clipboard and Snackbar feedback), clean fallback to raw
-  selectable text on malformed or over-budget inputs, horizontal scroll
-  ownership inside `HorizontalPager` without accidental page swipes, passive
-  neighbor non-interactivity, and readable layout at 320dp, 200% font scale,
-  light/dark themes, and RTL locales.
+  selectable text on malformed or over-budget inputs, per-gesture horizontal
+  boundary handoff inside `HorizontalPager` (mid-drag/fling containment without
+  accidental page swipes, fresh edge-start swipe handoff to adjacent items in
+  LTR and RTL), passive neighbor non-interactivity, and readable layout at
+  320dp, 200% font scale, light/dark themes, and RTL locales.
 - Open an Image-kind result in the Images filter and file-kind
   media from All and Files. Check the loaded order and pagination,
   selection and toolbar stability and original entry restoration.

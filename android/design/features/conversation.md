@@ -1399,7 +1399,7 @@ and vertical gaps even when the controls wrap onto separate rows.
 For a first read without usable data, reserve the content slot and apply the
 [shared skeleton geometry](../shared/state-and-feedback.md#skeleton-and-progress-geometry)
 and [250ms delay](../shared/state-and-feedback.md#content-reads). Use a static
-`ChatSkeletonBlock` with a localized accessibility label for the pending read.
+`OkouSkeletonBlock` with a localized accessibility label for the pending read.
 The slot stays blank until the delay elapses. The block stays static at every
 animation scale. Keep usable details visible while refreshing.
 
@@ -2503,7 +2503,7 @@ Background sync retains the search snapshot and focus for the visit.
 
 ## Conversation resources
 
-Use [horizontal shared-axis motion](../shared/components.md#motion) when
+Use [horizontal slide-over page motion](../shared/components.md#motion) when
 opening Resources, full code, document or video previews, or a contextual
 destination such as a linked conversation, and reverse on Back. Use the
 [200ms centered fade and scale](artifacts-and-sharing.md#gesture-and-component-behavior)

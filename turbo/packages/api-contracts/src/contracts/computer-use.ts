@@ -153,7 +153,13 @@ export const computerUseHostCommandNextResponseSchema = object({
   status: literal("idle"),
 });
 
+const hostPathParamsSchema = object({ hostId: uuid() });
+
 export const computerUseHostsContract = c.router({
+  /**
+   * Inventory only. `status` reflects registration state and never waits on a
+   * presence provider; read `get` for one host's live presence.
+   */
   list: {
     method: "GET",
     path: "/api/computer-use/hosts",
@@ -165,6 +171,20 @@ export const computerUseHostsContract = c.router({
       403: apiErrorSchema,
     },
     summary: "List linked desktop computer-use hosts",
+  },
+  get: {
+    method: "GET",
+    path: "/api/computer-use/hosts/:hostId",
+    headers: authHeadersSchema,
+    pathParams: hostPathParamsSchema,
+    responses: {
+      503: apiErrorSchema,
+      200: computerUseHostSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary: "Read one linked computer-use host with live presence",
   },
 });
 

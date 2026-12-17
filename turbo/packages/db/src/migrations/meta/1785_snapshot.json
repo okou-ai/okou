@@ -1,5 +1,5 @@
 {
-  "id": "bb7044ba-e366-48db-9c50-5ee0ab53a7ce",
+  "id": "d18dfc39-d684-46f5-95eb-a0c3539e4514",
   "prevId": "b2c6983c-e987-4d84-8b87-324b5a0ff41e",
   "version": "7",
   "dialect": "postgresql",
@@ -9011,12 +9011,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "iroh_transport": {
-          "name": "iroh_transport",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "personal_skills": {
           "name": "personal_skills",
           "type": "jsonb",
@@ -11104,6 +11098,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "overdraft_applied": {
+          "name": "overdraft_applied",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "expires_at": {
           "name": "expires_at",
@@ -27676,12 +27676,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "iroh_transport": {
-          "name": "iroh_transport",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "claimed": {
           "name": "claimed",
           "type": "boolean",
@@ -27763,12 +27757,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
-        },
-        "iroh_transport": {
-          "name": "iroh_transport",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "claimed": {
           "name": "claimed",

@@ -409,7 +409,7 @@ internal fun ImageViewerToolbar(
                     add(
                         WorkspaceMenuItem(
                             stringResource(R.string.artifact_open_website),
-                            R.drawable.ic_open_in_new,
+                            UiR.drawable.okou_ic_open_in_new,
                             onClick = onOpenInBrowser,
                         ),
                     )
@@ -420,7 +420,7 @@ internal fun ImageViewerToolbar(
                                 if (imageActions) R.string.artifact_share_image
                                 else R.string.artifact_share_file,
                             ),
-                            R.drawable.ic_share,
+                            UiR.drawable.okou_ic_share,
                             enabled = saveEnabled,
                             onClick = onShare,
                         ),
