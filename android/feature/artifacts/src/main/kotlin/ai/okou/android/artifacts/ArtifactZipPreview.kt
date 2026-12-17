@@ -3,11 +3,11 @@ package ai.okou.android.artifacts
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouSegmentedItem
-import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceToolDirectoryMedia
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -43,7 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
+fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
     val context = LocalContext.current
     val countLabel =
         pluralStringResource(
@@ -67,23 +67,23 @@ internal fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
 }
 
 @DrawableRes
-internal fun ZipArchiveEntry.iconRes(): Int =
+fun ZipArchiveEntry.iconRes(): Int =
     if (isEncrypted) {
         R.drawable.ic_lock
     } else {
         when (kind) {
-            ZipEntryKind.Image -> R.drawable.ic_image
+            ZipEntryKind.Image -> UiR.drawable.okou_ic_image
             ZipEntryKind.Pdf,
             ZipEntryKind.Document,
             ZipEntryKind.Other -> UiR.drawable.okou_ic_description
             ZipEntryKind.Video -> MediaR.drawable.ic_videocam
-            ZipEntryKind.Audio -> R.drawable.ic_audio_file
-            ZipEntryKind.Zip -> R.drawable.ic_folder_zip
+            ZipEntryKind.Audio -> UiR.drawable.okou_ic_audio_file
+            ZipEntryKind.Zip -> UiR.drawable.okou_ic_folder_zip
         }
     }
 
 @StringRes
-internal fun ZipArchiveEntry.typeLabelRes(): Int =
+fun ZipArchiveEntry.typeLabelRes(): Int =
     if (isEncrypted) {
         R.string.artifact_zip_encrypted_label
     } else {
@@ -99,7 +99,7 @@ internal fun ZipArchiveEntry.typeLabelRes(): Int =
     }
 
 @Composable
-internal fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
+fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
     val sizeLabel = Formatter.formatShortFileSize(LocalContext.current, entry.uncompressedSize)
     return stringResource(
         UiR.string.artifact_metadata,
@@ -109,7 +109,7 @@ internal fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
 }
 
 @Composable
-internal fun ArtifactZipArchiveBody(
+fun ArtifactZipArchiveBody(
     index: ZipArchiveIndex,
     active: Boolean,
     onOpenEntry: (Int) -> Unit,
@@ -150,7 +150,7 @@ internal fun ArtifactZipArchiveBody(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            painterResource(R.drawable.ic_folder),
+                            painterResource(UiR.drawable.okou_ic_folder),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                             tint = colors.onSurfaceVariant,

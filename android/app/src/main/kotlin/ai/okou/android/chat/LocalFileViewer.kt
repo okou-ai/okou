@@ -1098,7 +1098,7 @@ private fun LocalZipPreviewPage(
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
-                icon = R.drawable.ic_folder_zip,
+                icon = UiR.drawable.okou_ic_folder_zip,
                 title = filename,
                 metadata = attachmentSummary(mediaType, size),
             ),
@@ -1124,12 +1124,13 @@ private fun LocalZipPreviewPage(
             LocalZipLoadState.Unavailable ->
                 Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
             LocalZipLoadState.Oversized ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_too_large) }
-            LocalZipLoadState.Empty -> Box(surface) { PreviewStatus(R.string.artifact_zip_empty) }
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_too_large) }
+            LocalZipLoadState.Empty ->
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_empty) }
             LocalZipLoadState.TooManyEntries ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_too_many_entries) }
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_too_many_entries) }
             LocalZipLoadState.Invalid ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_invalid) }
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_invalid) }
             LocalZipLoadState.Loading ->
                 if (showLoading) {
                     Box(surface) {

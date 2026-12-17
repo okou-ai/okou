@@ -263,6 +263,7 @@ class ArtifactService(
 
     fun createZipExtractDir(layerId: Long): File =
         (context().applicationContext as ArtifactMediaHost).createZipExtractDir(layerId)
+
     // Only visuals uploaded in this session may render before server authorization confirms access.
     private val sessionUploadedVisuals = linkedMapOf<String, String>()
 

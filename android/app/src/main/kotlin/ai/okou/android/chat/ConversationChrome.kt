@@ -133,7 +133,7 @@ internal fun ConversationToolbarActions(
                         openResources?.let { open ->
                             WorkspaceMenuItem(
                                 stringResource(R.string.chat_resources),
-                                R.drawable.ic_folder,
+                                UiR.drawable.okou_ic_folder,
                             ) {
                                 menu = false
                                 open(restoreFocus)

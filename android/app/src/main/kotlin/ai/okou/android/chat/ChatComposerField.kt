@@ -12,6 +12,7 @@ import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.ConnectorAccountTarget
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
@@ -459,7 +460,7 @@ internal fun ChatComposerField(
                         when {
                             selectedDestination.projectName != null ->
                                 R.drawable.ic_create_new_folder
-                            projectId != null -> R.drawable.ic_folder
+                            projectId != null -> UiR.drawable.okou_ic_folder
                             else -> null
                         },
                         onSelect = openDestination,

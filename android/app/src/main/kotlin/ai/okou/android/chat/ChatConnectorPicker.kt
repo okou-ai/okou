@@ -679,7 +679,7 @@ internal fun ChatConnectorOptionsButton(
                             },
                             modifier = Modifier.testTag("chat-options-files"),
                             enabled = canPickAttachments,
-                            icon = R.drawable.ic_folder,
+                            icon = UiR.drawable.okou_ic_folder,
                             chevron = false,
                         )
                         if (recordVoice != null) {

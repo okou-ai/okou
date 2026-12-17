@@ -1905,7 +1905,9 @@ private fun ProjectRowContent(
     val colors = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(
-            painterResource(if (collapsed) R.drawable.ic_folder else R.drawable.ic_folder_open),
+            painterResource(
+                if (collapsed) UiR.drawable.okou_ic_folder else R.drawable.ic_folder_open,
+            ),
             contentDescription = null,
             tint = colors.onSurfaceVariant,
             modifier = Modifier.size(ChatListLeadingIconSize),

@@ -639,7 +639,7 @@ internal fun attachmentSummary(type: String, size: Long?): String {
                 type.isAttachmentAudio -> ArtifactsR.string.artifact_audio
                 type.isAttachmentImage -> R.string.chat_attachment_type_image
                 type.isAttachmentPdf -> R.string.chat_attachment_type_pdf
-                type.isAttachmentZip -> R.string.artifact_zip
+                type.isAttachmentZip -> ArtifactsR.string.artifact_zip
                 type.startsWith("text/", ignoreCase = true) -> R.string.chat_attachment_type_text
                 else -> R.string.chat_attachment_type_file
             },
@@ -659,8 +659,8 @@ internal fun attachmentIcon(type: String) =
         type.isAttachmentAudio -> UiR.drawable.okou_ic_audio_file
         type.isAttachmentImage -> UiR.drawable.okou_ic_image
         type.isAttachmentPdf -> UiR.drawable.okou_ic_description
-        type.isAttachmentZip -> R.drawable.ic_folder_zip
-        else -> R.drawable.ic_folder
+        type.isAttachmentZip -> UiR.drawable.okou_ic_folder_zip
+        else -> UiR.drawable.okou_ic_folder
     }
 
 private const val AttachmentExportKey = "attachment"

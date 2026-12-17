@@ -94,7 +94,7 @@ internal fun ConversationForkHost(
             ComposerDestination(
                 projects.firstOrNull { it.id == id }?.name
                     ?: stringResource(R.string.chat_project_name),
-                R.drawable.ic_folder,
+                UiR.drawable.okou_ic_folder,
             )
         }
     val forkSnackbar = remember(target.key) { SnackbarHostState() }
