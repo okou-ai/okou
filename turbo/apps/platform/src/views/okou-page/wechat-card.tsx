@@ -23,11 +23,12 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ConnectedIndicator } from "./components/connected-indicator.tsx";
 import { ProviderCardMenu } from "./components/provider-card-menu.tsx";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 
 import { WechatConnectForm } from "./wechat-connect-form.tsx";
 
-const wechatIconImg = settingsIconAssetUrl("wechat");
+const wechatIcon = settingsIcon("wechat");
 
 export function WechatCard() {
   const { t } = useTranslation();
@@ -63,7 +64,7 @@ export function WechatCard() {
           loading={statusLoadable.state === "loading"}
           actionsPlacement={connected ? "footer" : "header"}
           showDescription={!connected || !status.configured}
-          icon={<img src={wechatIconImg} alt="" className="size-5" />}
+          icon={<ConnectorIcon icon={wechatIcon} size={20} />}
           title={t(($) => {
             return $.works.wechat.name;
           })}

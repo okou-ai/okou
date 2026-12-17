@@ -11,7 +11,7 @@ import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 const context = testContext();
 const filename = "private-recording.mp4",
   size = 5 * 1024 * 1024;
-function storage() {
+function storage(host = "upload.example.org") {
   const record = {
     id: crypto.randomUUID(),
     filename,
@@ -19,8 +19,7 @@ function storage() {
     size,
     url: "https://cdn.example.org/video",
   };
-  const endpoint =
-    "https://upload.example.org/confidential/private-object?X-Amz-Signature=private-signature";
+  const endpoint = `https://${host}/confidential/private-object?X-Amz-Signature=private-signature`;
   context.mocks.api(uploadsContract.prepare, ({ respond }) => {
     return respond(200, {
       ...record,
@@ -111,10 +110,46 @@ test("chat-upload-diagnostics-001 A storage outage leaves the named video failed
           attempt: 5,
           request_event: "error",
           response_status: 0,
-          target_origin: "https://upload.example.org",
+          target_origin: "other",
+          target_protocol: "https",
+          network_observation: "no_readable_response",
+          upload_completed: expect.any(Boolean),
           with_credentials: false,
         }),
       }),
     );
+  });
+});
+
+test("chat-upload-diagnostics-003 a storage refusal reports the HTTP status without the signed target", async () => {
+  const host = "private-account.r2.cloudflarestorage.com";
+  const telemetry = storage(host);
+  context.mocks.http.put(`https://${host}/*`, () => {
+    return new HttpResponse(null, { status: 403 });
+  });
+  await attach();
+  await screen.findByText("Failed to upload " + filename + ".");
+  await waitFor(() => {
+    const exceptions = telemetry.reports.filter((report) => {
+      return report.type === "exception";
+    });
+    expect(exceptions).toContainEqual(
+      expect.objectContaining({
+        error: expect.objectContaining({
+          diagnostics: expect.objectContaining({
+            attempt: 1,
+            request_event: "load",
+            response_status: 403,
+            target_origin: "cloudflare_r2",
+            network_observation: "http_response",
+          }),
+        }),
+      }),
+    );
+    for (const report of exceptions) {
+      expect(JSON.stringify(report.error)).not.toMatch(
+        /private-account|private-object|private-signature|private-recording/,
+      );
+    }
   });
 });

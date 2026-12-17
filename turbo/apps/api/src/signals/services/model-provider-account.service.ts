@@ -35,12 +35,15 @@ import {
 } from "drizzle-orm";
 import { badRequestMessage, conflict, notFound } from "../../lib/error";
 import { isUniqueViolation, safeSqlStateCode } from "../../lib/pg-errors";
-import { nowDate } from "../../lib/time";
+import { now, nowDate } from "../../lib/time";
 import { alias, QueryBuilder, type AnyPgColumn } from "drizzle-orm/pg-core";
 import { db$, writeDb$ } from "../external/db";
 import { publishPersonalModelProvidersChangedSafely } from "../external/realtime";
 import { settle } from "../utils";
-import { fetchClaudeCodeProfileMetadata } from "./claude-code-usage.service";
+import {
+  claudeCodeUsageRetryAfterMs,
+  fetchClaudeCodeProfileMetadata,
+} from "./claude-code-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import {
   decryptStoredSecretValue,
@@ -446,15 +449,22 @@ async function resolveConnectionIdentityMetadata(
   if (
     args.type !== CLAUDE_CODE_TYPE ||
     !accessToken ||
-    args.metadata?.accountEmail
+    args.metadata !== undefined
   ) {
     return args.metadata;
   }
   const profile = await settle(
     fetchClaudeCodeProfileMetadata({ accessToken }, signal),
+    signal,
   );
   signal.throwIfAborted();
-  return profile.ok ? { ...args.metadata, ...profile.value } : args.metadata;
+  if (profile.ok) {
+    return profile.value;
+  }
+  const usageRetryAfterMs = claudeCodeUsageRetryAfterMs(profile.error, now());
+  return usageRetryAfterMs !== undefined
+    ? { subscriptionUsageCache: { usageRetryAfterMs } }
+    : undefined;
 }
 
 function invalidateAccountExpiry(
@@ -1079,6 +1089,7 @@ const prepareClaudeAccountIdentities$ = command(
       signal.throwIfAborted();
       const result = await settle(
         fetchClaudeCodeProfileMetadata({ accessToken }, signal),
+        signal,
       );
       signal.throwIfAborted();
       if (result.ok && hasClaudeIdentity(result.value)) {

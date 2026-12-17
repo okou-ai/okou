@@ -1162,7 +1162,8 @@
         "credits": "Créditos",
         "date": "Fecha",
         "expires": "Vencimiento",
-        "left": "Restante"
+        "left": "Restante",
+        "overdraft": "Se usaron {{amount}} créditos para cubrir un saldo negativo anterior."
       },
       "member": "Miembro",
       "neverExpires": "Nunca caduca",

@@ -1162,7 +1162,8 @@
         "credits": "Crédits",
         "date": "Date",
         "expires": "Expiration",
-        "left": "Restant"
+        "left": "Restant",
+        "overdraft": "{{amount}} crédits ont couvert un découvert antérieur."
       },
       "member": "Membre",
       "neverExpires": "N'expire jamais",

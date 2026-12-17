@@ -20,10 +20,10 @@ import {
 } from "./antigravity-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
+import { usageAuthRetryAfterMs } from "./subscription-usage-backoff";
 import {
   storedSubscription,
   subscriptionCacheUpdate,
-  usageAuthRetryAfterMs,
   type ObservedSubscription,
 } from "./subscription-usage-cache";
 

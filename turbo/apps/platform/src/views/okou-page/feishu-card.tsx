@@ -111,9 +111,10 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
 import { FeishuSetupGuide } from "./feishu-setup-guide.tsx";
 import { FeishuSetupProgress } from "./feishu-setup-progress.tsx";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 
-const feishuIconImg = settingsIconAssetUrl("lark");
+const feishuIcon = settingsIcon("lark");
 type FeishuSetupData = FeishuBotInstallation;
 
 function CopyButton({ value, label }: { value: string; label: string }) {
@@ -1200,7 +1201,7 @@ export function FeishuCard({
               <WorksChannelCardContent
                 loading={connection.state === "loading"}
                 actionsPlacement={connected ? "footer" : "header"}
-                icon={<img src={feishuIconImg} alt="" className="size-5" />}
+                icon={<ConnectorIcon icon={feishuIcon} size={20} />}
                 title={title}
                 description={
                   platform === "lark"
@@ -1403,24 +1404,27 @@ function FeishuBotRow({
     <div className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:px-5">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px]">
-          <img
-            src={bot.botAvatarUrl ?? feishuIconImg}
-            alt={t(
-              ($) => {
-                return $.connectors.providerSettings.feishuLark.botIconAlt;
-              },
-              { bot: title },
-            )}
-            className={
-              bot.botAvatarUrl
-                ? "h-10 w-10 rounded-[10px] object-cover"
-                : "h-7 w-7"
-            }
-            onError={(event) => {
-              event.currentTarget.src = feishuIconImg;
-              event.currentTarget.className = "h-7 w-7";
-            }}
-          />
+          {bot.botAvatarUrl ? (
+            <img
+              src={bot.botAvatarUrl}
+              alt={t(
+                ($) => {
+                  return $.connectors.providerSettings.feishuLark.botIconAlt;
+                },
+                { bot: title },
+              )}
+              className="h-10 w-10 rounded-[10px] object-cover"
+              onError={(event) => {
+                event.currentTarget.src = feishuIcon.url;
+                event.currentTarget.className = cn(
+                  "h-7 w-7",
+                  feishuIcon.invertInDarkMode && "dark:invert",
+                );
+              }}
+            />
+          ) : (
+            <ConnectorIcon icon={feishuIcon} size={28} />
+          )}
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -1472,7 +1476,7 @@ function FeishuBotList({
     return (
       <div className="px-6 py-12 text-center">
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl bg-muted/40">
-          <img src={feishuIconImg} alt="" className="h-8 w-8" />
+          <ConnectorIcon icon={feishuIcon} size={32} />
         </div>
         <div className="text-sm font-medium text-foreground">
           {t(
@@ -1917,7 +1921,7 @@ function FeishuPageHeader({
               guide ? "size-8" : "size-10 bg-muted/40",
             )}
           >
-            <img src={feishuIconImg} alt="" className="h-7 w-7" />
+            <ConnectorIcon icon={feishuIcon} size={28} />
           </span>
           <div className="min-w-0">
             <h1

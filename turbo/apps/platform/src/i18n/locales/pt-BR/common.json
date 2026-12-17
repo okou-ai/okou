@@ -1162,7 +1162,8 @@
         "credits": "Créditos",
         "date": "Data",
         "expires": "Validade",
-        "left": "Restante"
+        "left": "Restante",
+        "overdraft": "{{amount}} créditos cobriram um saldo negativo anterior."
       },
       "member": "Membro",
       "neverExpires": "Nunca expira",

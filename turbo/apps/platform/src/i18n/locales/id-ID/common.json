@@ -1147,7 +1147,8 @@
         "credits": "Kredit",
         "date": "Tanggal",
         "expires": "Kedaluwarsa",
-        "left": "Sisa"
+        "left": "Sisa",
+        "overdraft": "{{amount}} kredit digunakan untuk menutup saldo negatif sebelumnya."
       },
       "member": "Anggota",
       "neverExpires": "Tidak pernah kedaluwarsa",
