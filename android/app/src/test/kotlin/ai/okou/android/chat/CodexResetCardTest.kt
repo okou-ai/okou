@@ -6,6 +6,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -43,10 +44,12 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.job
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -57,6 +60,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -69,10 +73,11 @@ class CodexResetCardTest {
     private val resetKey = "33333333-3333-4333-8333-333333333333"
     private val identity = "codex-team-account@example.test"
     private val resetLink = "/subscriptions/$accountId/reset?idempotencyKey=$resetKey"
+    private val activeCardsJob = AtomicReference<Job?>(null)
 
     @Test
     fun narrowLargeTextResetConfirmsTheExactAccountAndRechecksWithTheOriginalKey() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val writes = CopyOnWriteArrayList<Pair<String, String>>()
             val credits = AtomicInteger(1)
             val releaseRetry = CountDownLatch(1)
@@ -149,7 +154,7 @@ class CodexResetCardTest {
 
     @Test
     fun resetKeepsAccountVisibleThroughReadFailureAndRecoversOnForeground() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val reads = AtomicInteger()
             val releaseRefresh = CountDownLatch(1)
             val replacement = "updated@example.test"
@@ -198,7 +203,7 @@ class CodexResetCardTest {
 
     @Test
     fun resetAsksForConfirmationAgainWhenTheLiveAccountLabelChanges() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val email = AtomicReference(identity)
             val writes = AtomicInteger()
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -243,7 +248,7 @@ class CodexResetCardTest {
 
     @Test
     fun visibleResetRefreshesCreditsWhenAnotherClientUsesTheAccount() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val credits = AtomicInteger(1)
             val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             fixture.commandResponse = { request ->
@@ -265,7 +270,7 @@ class CodexResetCardTest {
 
     @Test
     fun completedResetRefreshesQuotaAndCreditsWithoutLosingTheOutcome() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val writes = AtomicInteger()
             val credits = AtomicInteger(1)
             val remaining = AtomicInteger(62)
@@ -304,7 +309,7 @@ class CodexResetCardTest {
 
     @Test
     fun nonCodexResetLinkShowsUnsupportedEvenWhenTheAccountReportsCredits() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             fixture.commandResponse = { request ->
                 if (request.path == "/api/me/subscriptions/$accountId")
                     subscriptionResponse(
@@ -323,7 +328,7 @@ class CodexResetCardTest {
 
     @Test
     fun refreshPreservesWarningNoticesAndApplyingKeepsDisabledButton() {
-        ChatListApiFixture().use { fixture ->
+        withFixture { fixture ->
             val credits = AtomicInteger(0)
             val reads = AtomicInteger()
             val refreshEntered = CountDownLatch(1)
@@ -377,6 +382,7 @@ class CodexResetCardTest {
                 releaseApply.countDown()
             }
             waitFor("Codex usage reset")
+            waitFor("0")
         }
     }
 
@@ -386,7 +392,7 @@ class CodexResetCardTest {
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
-            ChatListApiFixture().use { fixture ->
+            withFixture { fixture ->
                 val writes = AtomicInteger()
                 val retryEntered = CountDownLatch(1)
                 val releaseRetry = CountDownLatch(1)
@@ -433,6 +439,27 @@ class CodexResetCardTest {
         compose.onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
     }
 
+    private fun withFixture(block: (ChatListApiFixture) -> Unit) {
+        ChatListApiFixture().use { fixture ->
+            activeCardsJob.set(null)
+            try {
+                block(fixture)
+            } finally {
+                try {
+                    compose.activityRule.scenario.close()
+                } finally {
+                    activeCardsJob.getAndSet(null)?.let { job ->
+                        compose.runOnUiThread { job.cancel() }
+                        compose.waitUntil("codex reset cards cancellation to complete", 10_000) {
+                            shadowOf(Looper.getMainLooper()).idle()
+                            job.isCompleted
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun render(
         fixture: ChatListApiFixture,
         markdown: String,
@@ -445,6 +472,7 @@ class CodexResetCardTest {
                 ConversationActionCards.forTesting(
                     invalidations.map { ChatChanges(runModels = true) },
                 ) { scope ->
+                    activeCardsJob.set(scope.coroutineContext.job)
                     ConversationActionCardStores(
                         codexResets =
                             CodexResetModel(fixture.service.conversationActions, {}, scope),
