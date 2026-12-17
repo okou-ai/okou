@@ -1,3 +1,4 @@
+import { readCatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import {
@@ -56,7 +57,6 @@ import {
   connectorCatalogSkillSourceVersionId,
   connectorCatalogSkillPublicationColumns,
   hasPreparedConnectorCatalogSkill,
-  materializeConnectorCatalogExecutionRow,
   type ConnectorCatalogExecutionConnector,
 } from "./connector-catalog-columns";
 import {
@@ -346,13 +346,10 @@ function capturedEntries(
       if ("current" in row) {
         captured = row.current;
         if (row.entry !== null) {
-          entries.set(
-            row.entry.slug,
-            materializeConnectorCatalogExecutionRow(row.entry),
-          );
+          entries.set(row.entry.slug, readCatalogEntry(row.entry));
         }
       } else {
-        entries.set(row.slug, materializeConnectorCatalogExecutionRow(row));
+        entries.set(row.slug, readCatalogEntry(row));
       }
     }
     return {
@@ -520,7 +517,7 @@ export interface RunConnectorCatalogCapture {
 }
 
 interface FetchedRunCatalogRow {
-  readonly entry: Parameters<typeof materializeConnectorCatalogExecutionRow>[0];
+  readonly entry: ConnectorCatalogExecutionConnector;
   readonly skillPublication: CatalogSkillPublication;
 }
 
@@ -560,25 +557,16 @@ function populateGenerationCacheFromRows(args: {
 }): void {
   const { generation, missingSlugs, fetchedRows, capability, resolvedBySlug } =
     args;
-  const materializedRows = fetchedRows.map(({ entry, skillPublication }) => {
-    const execution = materializeConnectorCatalogExecutionRow(entry);
-    return {
-      execution,
-      skillPublication:
-        skillPublication.sourceVersionId !== null ? skillPublication : null,
-    };
+  const connectors = fetchedRows.map(({ entry }) => {
+    return entry;
   });
   const fetchedSlugs = new Set<ConnectorSlug>(
-    materializedRows.map(({ execution }) => {
-      return execution.slug;
+    connectors.map(({ slug }) => {
+      return slug;
     }),
   );
   const filtered = evaluateConnectorCatalogCompatibility({
-    artifact: {
-      connectors: materializedRows.map(({ execution }) => {
-        return execution;
-      }),
-    },
+    artifact: { connectors },
     capability,
   });
   const filteredMethodKeys = new Set(
@@ -586,7 +574,12 @@ function populateGenerationCacheFromRows(args: {
       return `${method.connectorSlug}\0${method.authMethodId}`;
     }),
   );
-  for (const { execution, skillPublication } of materializedRows) {
+  for (const {
+    entry: execution,
+    skillPublication: publication,
+  } of fetchedRows) {
+    const skillPublication =
+      publication.sourceVersionId !== null ? publication : null;
     const cachedEntry: CachedRunCatalogEntry = {
       execution,
       runtimeConnector: runtimeConnector(

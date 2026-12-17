@@ -1,8 +1,8 @@
-import type { CatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import {
-  serviceServers,
-  mcpEndpointFirewallBase,
-} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
+  readCatalogEntry,
+  type CatalogEntry,
+} from "@okouai/connectors/connector-catalog/entry-columns";
+import { mcpEndpointFirewallBase } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { isDeepStrictEqual } from "node:util";
 import { command } from "ccstate";
 import { eq, sql } from "drizzle-orm";
@@ -30,9 +30,7 @@ import { prepareImmutableCatalogEntries$ } from "./connector-catalog-immutable.s
 import { prepareConnectorCatalogSkillBundles$ } from "./connector-catalog-skill-bundles.service";
 import { publishRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 
-type ServiceEntry = Pick<CatalogEntry, "firewall"> & {
-  mcp?: CatalogEntry["mcp"] | null;
-};
+type ServiceEntry = Pick<CatalogEntry, "firewall" | "mcp">;
 
 function serviceRoute(entry: ServiceEntry, endpoint: string) {
   const network =
@@ -49,8 +47,8 @@ function serviceRoute(entry: ServiceEntry, endpoint: string) {
 // Keep existing resource URLs (including queries) and credential templates
 // intact when the candidate adds more routes to an existing account.
 function retainsServices(old: ServiceEntry, candidate: ServiceEntry) {
-  const current = serviceServers(candidate.mcp);
-  return serviceServers(old.mcp).every(({ endpoint }) => {
+  const current = candidate.mcp?.servers ?? [];
+  return (old.mcp?.servers ?? []).every(({ endpoint }) => {
     return (
       current.some((target) => {
         return target.endpoint === endpoint;
@@ -104,7 +102,7 @@ const prepareCatalog$ = command(
     signal.throwIfAborted();
     const prior = new Map(
       rows.map((row) => {
-        return [row.slug, row];
+        return [row.slug, readCatalogEntry(row)];
       }),
     );
     for (const connector of candidate.entries) {
@@ -122,12 +120,8 @@ const prepareCatalog$ = command(
       if (connector.firewall.kind === "mcp" || connector.mcp) {
         continue;
       }
-      const priorFirewall =
-        old.firewall.kind === "generated"
-          ? { ...old.firewall, kind: "http" }
-          : old.firewall;
       if (
-        !isDeepStrictEqual(priorFirewall, connector.firewall) ||
+        !isDeepStrictEqual(old.firewall, connector.firewall) ||
         !isDeepStrictEqual(old.skill, connector.skill)
       ) {
         return null;

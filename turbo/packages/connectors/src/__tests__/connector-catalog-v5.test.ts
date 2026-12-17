@@ -1,7 +1,4 @@
-import {
-  serviceServers,
-  serviceResource,
-} from "../connector-catalog/artifacts/mcp-endpoint";
+import { serviceResource } from "../connector-catalog/artifacts/mcp-endpoint";
 import { matchFirewallRequestDecision } from "../firewall-rule-matcher";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -14,19 +11,27 @@ import {
 import {
   parseConnectorCatalogActivePointer,
   validateCatalogV5Candidate,
+  validateConnectorCatalogCandidateBytes,
 } from "../connector-catalog/artifacts/loader";
 import { projectRunnerConnectorFirewall } from "../firewall-metadata/runner-runtime-catalog";
-import { connectorCatalogEntryColumns } from "../connector-catalog/entry-columns";
+import {
+  connectorCatalogEntryColumns,
+  readCatalogEntry,
+} from "../connector-catalog/entry-columns";
 import { eligiblePresets } from "../connector-catalog/artifacts/tool-policy";
 
-function catalog() {
+function publishedCatalog() {
   const value: unknown = JSON.parse(
     readFileSync(
       new URL("./fixtures/published-v4-catalog.json", import.meta.url),
       "utf8",
     ),
   );
-  const current = connectorCatalogArtifactSchema.parse(value);
+  return connectorCatalogArtifactSchema.parse(value);
+}
+
+function catalog() {
+  const current = publishedCatalog();
   return {
     ...current,
     artifactSchemaVersion: 5,
@@ -89,13 +94,14 @@ function toolEntry() {
 function release(artifact: {
   catalogVersion: string;
   connectors: readonly unknown[];
+  artifactSchemaVersion: number;
 }) {
   const rawBytes = Buffer.from(JSON.stringify(artifact));
   const { catalogVersion } = artifact;
   const bytes = Buffer.from(
     JSON.stringify({
       catalogVersion,
-      catalogKey: "connectors/v5/releases/" + catalogVersion + "/catalog.json",
+      catalogKey: `connectors/v${artifact.artifactSchemaVersion}/releases/${catalogVersion}/catalog.json`,
       catalogDigest:
         "sha256:" + createHash("sha256").update(rawBytes).digest("hex"),
     }),
@@ -107,10 +113,49 @@ function prepare(entry: unknown) {
   const pointer = parseConnectorCatalogActivePointer(bytes, 5);
   const [prepared] = validateCatalogV5Candidate({ pointer, rawBytes }).entries;
   if (!prepared) throw new Error("Missing prepared connector");
-  return connectorCatalogEntryColumns(prepared);
+  return readCatalogEntry(connectorCatalogEntryColumns(prepared));
 }
 
 describe("Catalog v5", () => {
+  it("projects equivalent published catalogs and immutable rows to identical execution entries", () => {
+    const previous = release(publishedCatalog());
+    const current = release(catalog());
+    const v4 = validateConnectorCatalogCandidateBytes({
+      pointer: parseConnectorCatalogActivePointer(previous.bytes, 4),
+      rawBytes: previous.rawBytes,
+    });
+    const v5 = validateCatalogV5Candidate({
+      pointer: parseConnectorCatalogActivePointer(current.bytes, 5),
+      rawBytes: current.rawBytes,
+    });
+    expect(v4.entries).toStrictEqual(v5.entries);
+    const stored = v4.artifact.connectors.map(connectorCatalogEntryColumns);
+    expect(
+      stored.map((row) => {
+        return readCatalogEntry(row);
+      }),
+    ).toStrictEqual(
+      v5.entries.map((entry) => {
+        return readCatalogEntry(connectorCatalogEntryColumns(entry));
+      }),
+    );
+    // Reconstruct the old wire format from the exact columns used on rollback.
+    const connectors = v4.artifact.connectors.map((connector) => {
+      const {
+        mcp,
+        permissionSummary: _summary,
+        ...columns
+      } = connectorCatalogEntryColumns(connector);
+      return { slug: connector.slug, ...columns, ...(mcp ? { mcp } : {}) };
+    });
+    expect(
+      connectorCatalogArtifactSchema.parse({ ...v4.artifact, connectors }),
+    ).toStrictEqual(v4.artifact);
+    expect(v4.entries.map(projectRunnerConnectorFirewall)).toStrictEqual(
+      v5.entries.map(projectRunnerConnectorFirewall),
+    );
+  });
+
   it("verifies the release digest without interpreting a v5 pointer as a v4 upgrade", () => {
     const artifact = catalog();
     const { rawBytes, bytes } = release(artifact);
@@ -132,9 +177,7 @@ describe("Catalog v5", () => {
       return e.firewall.kind === "http" && e.mcp !== undefined;
     });
     if (!direct) throw new Error("Missing service connector");
-    expect(serviceServers(direct.mcp)[0]?.endpoint).toBe(
-      "https://mcp.plaud.ai/mcp",
-    );
+    expect(direct.mcp?.servers[0]?.endpoint).toBe("https://mcp.plaud.ai/mcp");
     expect(() => {
       return validateCatalogV5Candidate({
         pointer,
@@ -219,7 +262,7 @@ describe("Catalog v5", () => {
     expect(serviceResource(stored.mcp ?? undefined)?.endpoint).toBe(
       authenticated.endpoint,
     );
-    expect(serviceServers(stored.mcp)).toHaveLength(2);
+    expect(stored.mcp?.servers).toHaveLength(2);
     expect(() => {
       return prepare({
         ...entry,
@@ -250,7 +293,7 @@ describe("Catalog v5", () => {
         },
       ],
     };
-    expect(serviceServers(prepare(publicService).mcp)[0]?.endpoint).toBe(
+    expect(prepare(publicService).mcp?.servers[0]?.endpoint).toBe(
       "https://mcp.plaud.ai/mcp",
     );
     const server = {
@@ -492,7 +535,7 @@ describe("Catalog v5", () => {
       },
     });
     expect(
-      serviceServers(stored.mcp).map(({ id }) => {
+      stored.mcp?.servers.map(({ id }) => {
         return id;
       }),
     ).toStrictEqual(["docs", "files", "slides", "tasks"]);
@@ -553,7 +596,7 @@ describe("Catalog v5", () => {
       ...entry,
       firewall: { servers: [tasks, files] },
     });
-    expect(serviceServers(serviceOnly.mcp)).toHaveLength(2);
+    expect(serviceOnly.mcp?.servers).toHaveLength(2);
     expect(serviceOnly.permissionSummary.hasPermissions).toBe(false);
     // A member may still have an HTTP fallback override after a catalog switch.
     for (const storedEntry of [serviceOnly, prepare(entry)]) {
@@ -561,7 +604,7 @@ describe("Catalog v5", () => {
         ...storedEntry,
         slug: entry.slug,
       });
-      for (const { endpoint } of serviceServers(storedEntry.mcp)) {
+      for (const { endpoint } of storedEntry.mcp?.servers ?? []) {
         for (const method of ["GET", "POST", "DELETE"]) {
           expect(
             matchFirewallRequestDecision([mcpOnly], method, endpoint, policies)

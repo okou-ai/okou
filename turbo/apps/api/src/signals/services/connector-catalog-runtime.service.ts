@@ -1,7 +1,7 @@
 import type { CatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import {
   serviceResource,
-  serviceServers,
+  type CatalogMcp,
   onlyServiceRoutes,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import type {
@@ -73,7 +73,7 @@ export type ConnectorRuntimeCatalogDetail = Pick<
 >;
 
 interface ConnectorRuntimeCatalogConnector {
-  readonly services: ReturnType<typeof serviceServers>;
+  readonly services: CatalogMcp["servers"];
   readonly connectorSlug: ConnectorSlug;
   readonly catalogConnector: ConnectorRuntimeCatalogDetail;
   readonly methods: ReadonlyMap<ConnectorAuthMethodId, ConnectorRuntimeMethod>;
@@ -94,7 +94,7 @@ export interface ConnectorRuntimeAuthLookup {
   readonly connectors: ReadonlyMap<
     ConnectorSlug,
     {
-      readonly services: ReturnType<typeof serviceServers>;
+      readonly services: CatalogMcp["servers"];
       readonly catalogConnector: Pick<
         PublicConnectorCatalogDetail,
         "authMethods" | "mcp"
@@ -593,7 +593,7 @@ export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
 ): ConnectorRuntimeConnector<Detail> {
   return {
     connectorSlug: connector.slug,
-    services: serviceServers(connector.mcp),
+    services: connector.mcp?.servers ?? [],
     catalogConnector,
     ...runtimeConnectorMethods(
       connector,
@@ -623,7 +623,7 @@ function runtimeCatalogConnector(
   const catalogConnector = connectorRuntimeCatalogDetail(connector);
   return {
     connectorSlug: connector.slug,
-    services: serviceServers(connector.mcp),
+    services: connector.mcp?.servers ?? [],
     catalogConnector,
     ...runtimeConnectorMethods(
       connector,
@@ -655,7 +655,7 @@ export function materializeConnectorRuntimeAuthLookup(args: {
         return [
           connector.slug,
           {
-            services: serviceServers(connector.mcp),
+            services: connector.mcp?.servers ?? [],
             catalogConnector: {
               authMethods,
               mcp: serviceResource(connector.mcp),

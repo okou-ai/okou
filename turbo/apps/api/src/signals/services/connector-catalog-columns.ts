@@ -1,4 +1,8 @@
-import { catalogMcpSchema } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
+import {
+  readCatalogMcp,
+  storedMcpSchema,
+  type StoredMcp,
+} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { toolPolicyCondition } from "./connector-tool-route";
 import { servingCatalogCondition } from "./catalog-generation";
 import {
@@ -6,12 +10,14 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  catalogHttpFirewallSchema,
+  storedHttpFirewallSchema,
   connectorCatalogArtifactConnectorSchema,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import type {
-  CatalogEntry,
-  ConnectorCatalogPermissionSummary,
+import {
+  readCatalogEntry,
+  type CatalogEntry,
+  type NetworkFirewall,
+  type ConnectorCatalogPermissionSummary,
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { asc, eq, sql } from "drizzle-orm";
@@ -27,19 +33,25 @@ const entry = connectorCatalogEntries;
 
 const { slug, authMethods, label } =
   connectorCatalogArtifactConnectorSchema.shape;
-export const runCatalogEntrySchema = object({
+export const storedRunCatalogEntrySchema = object({
   slug,
   authMethods,
-  mcp: catalogMcpSchema.nullable(),
+  mcp: storedMcpSchema.nullable(),
   label,
-  firewall: catalogHttpFirewallSchema,
+  firewall: storedHttpFirewallSchema,
   skillSourceVersionId: string().nullable(),
 });
 
-export const nullableHttpFirewallSchema = catalogHttpFirewallSchema.nullable();
+export const runCatalogEntrySchema = storedRunCatalogEntrySchema.transform(
+  (entry) => {
+    return readCatalogEntry(entry);
+  },
+);
+
+export const nullableHttpFirewallSchema = storedHttpFirewallSchema.nullable();
 const httpFirewall = sql`case when ${toolPolicyCondition}
   then coalesce(${entry.firewall}->'http', '{"kind":"none"}'::jsonb) else ${entry.firewall} end`.mapWith(
-  zodDriverValueDecoder(catalogHttpFirewallSchema),
+  zodDriverValueDecoder(storedHttpFirewallSchema),
 );
 
 export const connectorCatalogCompatibilityColumns = Object.freeze({
@@ -119,14 +131,12 @@ export type ConnectorCatalogResolutionConnector = Omit<
   "skill" | "firewall"
 > & {
   readonly skillSourceVersionId: string | null;
-  readonly firewall: Infer<typeof catalogHttpFirewallSchema>;
+  readonly firewall: NetworkFirewall;
 };
 
-export type ConnectorCatalogExecutionConnector = Omit<
-  Infer<typeof runCatalogEntrySchema>,
-  "mcp"
-> &
-  Pick<ConnectorCatalogResolutionConnector, "mcp">;
+export type ConnectorCatalogExecutionConnector = Infer<
+  typeof runCatalogEntrySchema
+>;
 
 // Catalog-wide diagnostics and change detection do not consume display copy or skills.
 const catalogRuntimeColumns = Object.freeze({
@@ -183,48 +193,28 @@ export type ConnectorCatalogDisplayConnector = Pick<
   | "mcp"
 > & { readonly permissionSummary: ConnectorCatalogPermissionSummary };
 
-type ColumnRow<T extends CompatibilityConnector> = Omit<T, "mcp"> & {
-  readonly mcp: NonNullable<T["mcp"]> | null;
+type ColumnRow<T> = Omit<T, "mcp"> & {
+  readonly mcp: StoredMcp | null;
 };
+type NetworkRow<T> = ColumnRow<Omit<T, "firewall">> & {
+  readonly firewall: Infer<typeof storedHttpFirewallSchema>;
+};
+
+export function readCatalogMetadata<T extends { mcp: StoredMcp | null }>({
+  mcp,
+  ...fields
+}: T) {
+  return { ...fields, ...(mcp ? { mcp: readCatalogMcp(mcp) } : {}) };
+}
 
 export function materializeConnectorCatalogCompatibilityRow(
   row: ColumnRow<CompatibilityConnector>,
 ): CompatibilityConnector {
-  const { mcp, ...fields } = row;
-  return { ...fields, ...(mcp === null ? {} : { mcp }) };
-}
-
-export function materializeConnectorCatalogDisplayRow(
-  row: ColumnRow<ConnectorCatalogDisplayConnector>,
-): ConnectorCatalogDisplayConnector {
-  const { mcp, ...fields } = row;
-  return { ...fields, ...(mcp === null ? {} : { mcp }) };
-}
-
-export function materializeConnectorCatalogSearchRow(
-  row: ColumnRow<ConnectorCatalogSearchConnector>,
-): ConnectorCatalogSearchConnector {
-  const { mcp, ...fields } = row;
-  return { ...fields, ...(mcp === null ? {} : { mcp }) };
+  return readCatalogMetadata(row);
 }
 
 export function materializeConnectorCatalogRuntimeRow(
-  row: ColumnRow<ConnectorCatalogResolutionConnector>,
+  row: NetworkRow<ConnectorCatalogResolutionConnector>,
 ): ConnectorCatalogResolutionConnector {
-  const { mcp, ...fields } = row;
-  return { ...fields, ...(mcp === null ? {} : { mcp }) };
-}
-
-export function materializeConnectorCatalogExecutionRow(
-  row: ColumnRow<ConnectorCatalogExecutionConnector>,
-): ConnectorCatalogExecutionConnector {
-  const { mcp, ...fields } = row;
-  return { ...fields, ...(mcp === null ? {} : { mcp }) };
-}
-
-export function materializeConnectorCatalogRuntimeMetadataRow(
-  row: ColumnRow<ConnectorCatalogRuntimeConnector>,
-): ConnectorCatalogRuntimeConnector {
-  const { mcp, ...fields } = row;
-  return { ...fields, ...(mcp === null ? {} : { mcp }) };
+  return readCatalogEntry(row);
 }

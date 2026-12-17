@@ -1,4 +1,4 @@
-import type { CatalogValidationConnector, CatalogValidationView } from "./v5";
+import type { CatalogEntry, CatalogValidationView } from "../entry-columns";
 import type { ConnectorCatalogAuthMethod } from "./artifacts";
 import {
   isPrivateTokenLikeKey,
@@ -79,7 +79,7 @@ function addAccessSensitiveValues(
 }
 
 function connectorCatalogSensitiveValues(
-  connector: CatalogValidationConnector,
+  connector: CatalogEntry,
 ): ReadonlySet<string> {
   const values = new Set<string>();
   if (connector.skill.kind === "bundled") {
@@ -213,7 +213,7 @@ function assertPublicValueHasNoPrivateFields(
   }
 }
 
-function publicFirewall(connector: CatalogValidationConnector): unknown {
+function publicFirewall(connector: CatalogEntry): unknown {
   if (connector.firewall.kind === "none") {
     return connector.firewall;
   }
@@ -284,7 +284,7 @@ function publicGrant(method: ConnectorCatalogAuthMethod) {
   }
 }
 
-function publicConnector(connector: CatalogValidationConnector) {
+function publicConnector(connector: CatalogEntry) {
   return {
     slug: connector.slug,
     label: connector.label,

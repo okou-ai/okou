@@ -137,7 +137,6 @@ import {
   currentRunCatalogBootstrapCapture,
   type RunCatalogBootstrapCapture,
 } from "./connector-catalog-entries.service";
-import { warmRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 import {
   resolveRunSelectionModel,
   type ModelSelectionBootstrap,
@@ -2749,10 +2748,6 @@ const startNormalSendReads$ = command(
     signal: AbortSignal,
   ): NormalSendBootstrap => {
     signal.throwIfAborted();
-    const catalogWarmup = set(warmRunCatalogSnapshot$);
-    if (catalogWarmup !== undefined) {
-      waitUntil(catalogWarmup);
-    }
     const { body, auth } = args;
     // Shared input and template reads match PostgreSQL's canonical UUID form.
     const inputId = body.clientEventId?.toLowerCase() ?? randomUUID();

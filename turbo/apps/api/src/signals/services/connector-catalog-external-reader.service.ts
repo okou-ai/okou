@@ -31,6 +31,7 @@ import { db$ } from "../external/db";
 import type { ConnectorCatalogAuthMethod } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   compactConnectorCatalogDefaultPolicy,
+  readCatalogEntry,
   connectorCatalogPermissionSummary,
   type CatalogEntry,
   type CatalogFirewall,
@@ -39,9 +40,7 @@ import { withToolPermissions } from "./connector-tool-policy";
 import {
   acceptedCatalogIdentityReadPlan,
   acceptedCatalogEntriesReadPlan,
-  materializeConnectorCatalogDisplayRow,
-  materializeConnectorCatalogSearchRow,
-  materializeConnectorCatalogRuntimeMetadataRow,
+  readCatalogMetadata,
   type ConnectorCatalogDisplayConnector,
   type ConnectorCatalogResolutionConnector,
   type ConnectorCatalogSearchConnector,
@@ -303,7 +302,7 @@ export const loadAcceptedDisplayConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(materializeConnectorCatalogDisplayRow),
+      connectors: rows.map(readCatalogMetadata),
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -344,7 +343,7 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(materializeConnectorCatalogSearchRow),
+      connectors: rows.map(readCatalogMetadata),
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -378,7 +377,9 @@ export const loadAcceptedConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(materializeConnectorCatalogRuntimeMetadataRow),
+      connectors: rows.map((row) => {
+        return readCatalogEntry(row);
+      }),
     });
     cache.completed = { key, catalog };
     return catalog;

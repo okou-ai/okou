@@ -1,5 +1,8 @@
 import { array, string } from "zod";
-import { serviceServers } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
+import {
+  readCatalogMcp,
+  type CatalogMcp,
+} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { servingCatalogCondition } from "./catalog-generation";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
@@ -74,9 +77,9 @@ const grantColumns = Object.freeze({
   expiresAt: grants.expiresAt,
 });
 
-function protectedServers(mcp: Parameters<typeof serviceServers>[0]) {
-  return serviceServers(mcp).flatMap(({ id, endpoint, toolPermissions }) => {
-    return id && toolPermissions ? [{ id, endpoint, toolPermissions }] : [];
+function protectedServers(mcp: CatalogMcp) {
+  return mcp.servers.flatMap(({ id, endpoint, toolPermissions }) => {
+    return toolPermissions ? [{ id, endpoint, toolPermissions }] : [];
   });
 }
 
@@ -156,7 +159,7 @@ export const runningToolAccount$ = command(
     }
     return {
       view: {
-        servers: protectedServers(row.mcp),
+        servers: protectedServers(readCatalogMcp(row.mcp)),
         binding: row.binding,
         catalogHash: row.catalogHash,
       },

@@ -177,14 +177,12 @@ const connectorCatalogFirewallSchema = discriminatedUnion("kind", [
 ]);
 
 // #56599 removes the v4 spelling after the last v4 catalog has drained.
-export const catalogHttpFirewallSchema = discriminatedUnion("kind", [
+export const storedHttpFirewallSchema = discriminatedUnion("kind", [
   ...connectorCatalogFirewallSchema.options,
   httpFirewallSchema,
 ]);
-export type HttpFirewall = Exclude<
-  zInfer<typeof catalogHttpFirewallSchema>,
-  { kind: "none" }
->;
+export type HttpFirewall = zInfer<typeof httpFirewallSchema>;
+export type StoredHttpFirewall = zInfer<typeof storedHttpFirewallSchema>;
 
 export const artifactConnectorFields = object({
   slug: connectorSlugSchema,

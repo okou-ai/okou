@@ -34,7 +34,7 @@ import type { RouteEntry } from "../route-entry";
 import { builtinConnectorAccountSlugs } from "../services/connector-account-lifecycle.service";
 import {
   connectorCatalogDisplayColumns,
-  materializeConnectorCatalogDisplayRow,
+  readCatalogMetadata,
 } from "../services/connector-catalog-columns";
 import { connectorBriefsFromSource } from "../services/connector-catalog-external-reader.service";
 import { isConnectorCatalogUnavailableError } from "../services/connector-catalog-reader.service";
@@ -94,10 +94,7 @@ function connectedConnectorBriefs(
         rows.map((row) => {
           return {
             current: row.current,
-            entry:
-              row.entry === null
-                ? null
-                : materializeConnectorCatalogDisplayRow(row.entry),
+            entry: row.entry === null ? null : readCatalogMetadata(row.entry),
           };
         }),
         slugs,

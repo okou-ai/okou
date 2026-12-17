@@ -1,9 +1,6 @@
-import {
-  mcpEndpointFirewallBase,
-  serviceServers,
-} from "../connector-catalog/artifacts/mcp-endpoint";
+import { mcpEndpointFirewallBase } from "../connector-catalog/artifacts/mcp-endpoint";
 import { createHash } from "node:crypto";
-import type { CatalogValidationConnector } from "../connector-catalog/artifacts/v5";
+import type { CatalogEntry } from "../connector-catalog/entry-columns";
 import { connectorCatalogFirewallConfig } from "../connector-catalog/artifacts/relationships";
 import { canonicalJsonValue } from "../connector-catalog/entry-payload";
 import { extractSecretNamesFromApis } from "../firewall-types";
@@ -75,23 +72,21 @@ export function projectRunnerRuntimeFirewall(
 }
 
 export function projectRunnerConnectorFirewall(
-  connector: Pick<CatalogValidationConnector, "slug" | "firewall"> & {
-    readonly mcp?: CatalogValidationConnector["mcp"] | null;
-  },
+  connector: Pick<CatalogEntry, "slug" | "firewall" | "mcp">,
 ): RunnerBuiltinFirewall | null {
   const firewall = connectorCatalogFirewallConfig(connector);
   if (firewall === null) {
     return null;
   }
   const projected = projectRunnerRuntimeFirewall(firewall);
-  if (connector.mcp === null || connector.mcp === undefined) {
+  if (!connector.mcp) {
     return projected;
   }
 
   // Only the host sees the protected endpoint marker. The wire method alone
   // cannot decide which MCP tool the request invokes.
   const services = new Map(
-    serviceServers(connector.mcp).map((server) => {
+    connector.mcp.servers.map((server) => {
       return [mcpEndpointFirewallBase(server.endpoint), server] as const;
     }),
   );

@@ -24,7 +24,7 @@ import {
 } from "../services/connector-catalog-reader.service";
 import {
   connectorCatalogDisplayColumns,
-  materializeConnectorCatalogDisplayRow,
+  readCatalogMetadata,
   type ConnectorCatalogDisplayConnector,
 } from "../services/connector-catalog-columns";
 import {
@@ -188,10 +188,7 @@ const loadDisplayCatalogSlugs$ = command(
       rows.map((row) => {
         return {
           current: row.current,
-          entry:
-            row.entry === null
-              ? null
-              : materializeConnectorCatalogDisplayRow(row.entry),
+          entry: row.entry === null ? null : readCatalogMetadata(row.entry),
         };
       }),
       slugs,

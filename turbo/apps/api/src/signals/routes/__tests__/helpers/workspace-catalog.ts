@@ -221,6 +221,7 @@ export function workspaceCatalog(context: TestContext) {
   const prefix =
     endpoint + "/" + env("R2_USER_STORAGES_BUCKET_NAME") + "/connectors/";
   const objects = new Map<string, Buffer>();
+  const snapshotReads: string[] = [];
   function publish(artifact: typeof baseline | typeof candidate) {
     const { catalogVersion, artifactSchemaVersion } = artifact;
     const bytes = Buffer.from(JSON.stringify(artifact));
@@ -264,7 +265,11 @@ export function workspaceCatalog(context: TestContext) {
   }
   server.use(
     http.get(prefix + "*", ({ request }) => {
-      const buffer = objects.get(storageKey(request.url));
+      const key = storageKey(request.url);
+      if (key.includes("/run-snapshots/")) {
+        snapshotReads.push(key);
+      }
+      const buffer = objects.get(key);
       return buffer
         ? new HttpResponse(new Uint8Array(buffer), {
             headers: { "Content-Length": String(buffer.length) },
@@ -290,6 +295,7 @@ export function workspaceCatalog(context: TestContext) {
     baselineHash,
     catalogHash,
     baselineSize: baseline.connectors.length,
+    snapshotReads,
     runSnapshot: (): unknown => {
       const bytes = objects.get(
         "connectors/v5/run-snapshots/v1/" + catalogHash + ".json.gz",

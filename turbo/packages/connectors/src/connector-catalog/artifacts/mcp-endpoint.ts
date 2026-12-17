@@ -20,40 +20,35 @@ export const namedServerSchema = connectorMcpSchema.extend({
   id: serverIdSchema,
 });
 
-// Immutable single-endpoint rows and new service collections share the same
-// reader. Only restricted servers carry a map of preset names to defaults.
-export const catalogMcpSchema = union([
-  connectorMcpSchema,
-  object({
-    servers: array(
-      namedServerSchema.extend({
-        toolPermissions: record(string(), zEnum(["allow", "deny"])).optional(),
-      }),
-    ).min(1),
-    hasHttp: boolean(),
-    oauthServer: serverIdSchema.optional(),
-  }).strict(),
-]);
-type CatalogMcp = Infer<typeof catalogMcpSchema>;
+const servicesSchema = object({
+  servers: array(
+    namedServerSchema.extend({
+      toolPermissions: record(string(), zEnum(["allow", "deny"])).optional(),
+    }),
+  ).min(1),
+  hasHttp: boolean(),
+  oauthServer: serverIdSchema.optional(),
+}).strict();
+export type CatalogMcp = Infer<typeof servicesSchema>;
 
-export function serviceServers(mcp: CatalogMcp | null | undefined): (Infer<
-  typeof connectorMcpSchema
-> & {
-  id?: string;
-  toolPermissions?: Record<string, "allow" | "deny">;
-})[] {
-  if (!mcp) return [];
-  return "servers" in mcp ? mcp.servers : [mcp];
+// #56599 retires the single-endpoint encoding after v4 rows and snapshots drain.
+export const storedMcpSchema = union([servicesSchema, connectorMcpSchema]);
+export type StoredMcp = Infer<typeof storedMcpSchema>;
+
+export function readCatalogMcp(mcp: StoredMcp): CatalogMcp {
+  if ("servers" in mcp) return mcp;
+  // Match the single-server conversion used when publishing the same resource.
+  return { servers: [{ ...mcp, id: "primary" }], hasHttp: false };
 }
 
 export function onlyServiceRoutes(mcp: CatalogMcp | undefined) {
-  return mcp !== undefined && (!("servers" in mcp) || !mcp.hasHttp);
+  return mcp !== undefined && !mcp.hasHttp;
 }
 
 // Automatic OAuth is bound to an exact resource. Never infer its audience
 // from catalog order when there are additional public services.
 export function serviceResource(mcp: CatalogMcp | undefined) {
-  if (!mcp || !("servers" in mcp)) return mcp;
+  if (!mcp) return undefined;
   const service =
     mcp.servers.length === 1
       ? mcp.servers[0]

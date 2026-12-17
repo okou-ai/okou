@@ -1,12 +1,70 @@
-import { onlyServiceRoutes } from "./artifacts/mcp-endpoint";
-import type { HttpFirewall } from "./artifacts/artifacts";
+import {
+  onlyServiceRoutes,
+  readCatalogMcp,
+  type CatalogMcp,
+  type StoredMcp,
+} from "./artifacts/mcp-endpoint";
+import type {
+  ConnectorCatalogArtifact,
+  ConnectorCatalogArtifactConnector,
+  HttpFirewall,
+  StoredHttpFirewall,
+} from "./artifacts/artifacts";
 import { deriveConnectorCatalogFirewallPermissions } from "./artifacts/relationships";
-import type { CatalogValidationConnector } from "./artifacts/v5";
-import { eligiblePresets } from "./artifacts/tool-policy";
+import { eligiblePresets, type ToolPolicy } from "./artifacts/tool-policy";
 
-// #56599 retires the v4 writer once v5 is the only published format.
-export type CatalogEntry = CatalogValidationConnector;
-export type CatalogFirewall = CatalogEntry["firewall"];
+export type NetworkFirewall = HttpFirewall | { kind: "none" };
+export type CatalogFirewall = NetworkFirewall | ToolPolicy;
+export type CatalogEntry = Omit<
+  ConnectorCatalogArtifactConnector,
+  "mcp" | "firewall"
+> & {
+  mcp?: CatalogMcp;
+  firewall: CatalogFirewall;
+};
+export type CatalogValidationView = Pick<
+  ConnectorCatalogArtifact,
+  "catalogVersion" | "categoryMetadata"
+> & {
+  artifactSchemaVersion: number;
+  connectors: CatalogEntry[];
+};
+
+// Existing immutable rows and snapshots must remain readable by rollback APIs.
+// Keep the source representation at the storage boundary until #56599.
+export type StoredCatalogEntry =
+  ConnectorCatalogArtifactConnector | CatalogEntry;
+
+type StoredRoutes = {
+  mcp?: StoredMcp | null;
+  firewall: StoredHttpFirewall | ToolPolicy;
+};
+
+export function readCatalogEntry<
+  T extends StoredRoutes & { firewall: StoredHttpFirewall },
+>(
+  row: T,
+): Omit<T, "mcp" | "firewall"> & {
+  mcp?: CatalogMcp;
+  firewall: NetworkFirewall;
+};
+export function readCatalogEntry<T extends StoredRoutes>(
+  row: T,
+): Omit<T, "mcp" | "firewall"> & Pick<CatalogEntry, "mcp" | "firewall">;
+export function readCatalogEntry<T extends StoredRoutes>({
+  mcp,
+  firewall,
+  ...entry
+}: T) {
+  return {
+    ...entry,
+    ...(mcp ? { mcp: readCatalogMcp(mcp) } : {}),
+    firewall:
+      firewall.kind === "generated"
+        ? { ...firewall, kind: "http" as const }
+        : firewall,
+  };
+}
 
 export interface ConnectorCatalogPermissionSummary {
   readonly hasToolPolicy?: true;
@@ -105,7 +163,7 @@ export function connectorCatalogPermissionSummary({
 }
 
 /** The transport column contains endpoints and no credential material. */
-export function connectorCatalogEntryColumns(connector: CatalogEntry) {
+export function connectorCatalogEntryColumns(connector: StoredCatalogEntry) {
   return {
     label: connector.label,
     description: connector.description,
@@ -117,6 +175,8 @@ export function connectorCatalogEntryColumns(connector: CatalogEntry) {
     mcp: connector.mcp ?? null,
     skill: connector.skill,
     firewall: connector.firewall,
-    permissionSummary: connectorCatalogPermissionSummary(connector),
+    permissionSummary: connectorCatalogPermissionSummary(
+      readCatalogEntry(connector),
+    ),
   };
 }

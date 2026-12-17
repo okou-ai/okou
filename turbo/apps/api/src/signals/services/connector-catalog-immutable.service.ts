@@ -1,7 +1,7 @@
 import { servingCatalogCondition } from "./catalog-generation";
 import {
   connectorCatalogEntryColumns,
-  type CatalogEntry,
+  type StoredCatalogEntry,
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import { command } from "ccstate";
 import { eq, sql } from "drizzle-orm";
@@ -33,7 +33,7 @@ export const prepareImmutableCatalogEntries$ = command(
   async (
     { set },
     args: {
-      readonly artifact: { readonly connectors: readonly CatalogEntry[] };
+      readonly artifact: { readonly connectors: readonly StoredCatalogEntry[] };
       readonly hash: string;
     },
     signal: AbortSignal,

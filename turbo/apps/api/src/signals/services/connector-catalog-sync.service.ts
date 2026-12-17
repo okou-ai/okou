@@ -453,7 +453,7 @@ export const syncConnectorCatalog$ = command(
     });
     if (published.switched) {
       await set(publishCatalogRuntimeWakeups$, {
-        currentArtifact: candidate.artifact,
+        currentArtifact: { connectors: candidate.entries },
         previousSnapshot: previousSnapshotResult.ok
           ? previousSnapshotResult.value
           : undefined,

@@ -258,6 +258,7 @@ describe("builtin MCP Run admission", () => {
           }),
           expect.objectContaining({
             slug: "manual-mcp",
+            server: "primary",
             connectionId: secondManualId,
             runtimeAvailable: true,
           }),

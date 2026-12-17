@@ -7,7 +7,7 @@ import {
   type FirewallConfig,
 } from "../../firewall-types";
 
-import type { CatalogValidationConnector, CatalogValidationView } from "./v5";
+import type { CatalogEntry, CatalogValidationView } from "../entry-columns";
 import type { HttpFirewall, ConnectorCatalogAuthMethod } from "./artifacts";
 import {
   firewallAuthInjectsCredentials,
@@ -31,7 +31,6 @@ import {
 } from "./mcp-auth";
 import {
   mcpEndpointFirewallBase,
-  serviceServers,
   onlyServiceRoutes,
   serviceResource,
 } from "./mcp-endpoint";
@@ -230,7 +229,7 @@ function validateConnectorSemantics(artifact: CatalogValidationView): void {
 }
 
 export function connectorCatalogFirewallConfig(
-  connector: Pick<CatalogValidationConnector, "slug" | "firewall">,
+  connector: Pick<CatalogEntry, "slug" | "firewall">,
 ): FirewallConfig | null {
   const http =
     connector.firewall.kind === "mcp"
@@ -241,7 +240,7 @@ export function connectorCatalogFirewallConfig(
 }
 
 function validateFirewallBindings(args: {
-  readonly connector: CatalogValidationConnector;
+  readonly connector: CatalogEntry;
   readonly firewall: FirewallConfig;
 }): void {
   const knownEnvironmentNames = new Set<string>();
@@ -425,11 +424,11 @@ function validateServiceDefaults(
 }
 
 function validateMcpFirewall(
-  connector: CatalogValidationConnector,
+  connector: CatalogEntry,
   http: HttpFirewall | undefined,
 ): void {
   if (!connector.mcp) return;
-  const services = serviceServers(connector.mcp);
+  const services = connector.mcp.servers;
   const automatic = connector.authMethods.some((method) => {
     return method.grant.kind === "automatic";
   });

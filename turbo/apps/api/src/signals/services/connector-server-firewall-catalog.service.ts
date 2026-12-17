@@ -1,6 +1,6 @@
 import {
   onlyServiceRoutes,
-  serviceServers,
+  type CatalogMcp,
 } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { isDeepStrictEqual } from "node:util";
 
@@ -48,7 +48,7 @@ interface AcceptedServerFirewall {
 }
 
 export interface ConnectorServerFirewallPermissionIndex {
-  readonly services: ReturnType<typeof serviceServers>;
+  readonly services: CatalogMcp["servers"];
   readonly connectorSlug: ConnectorSlug;
   readonly label: string;
   readonly permissionNames: ReadonlySet<string>;
@@ -197,7 +197,7 @@ function sortedStringRecord(
 
 function acceptedPermissionIndex(
   firewall: AcceptedServerFirewall,
-  services: ReturnType<typeof serviceServers>,
+  services: CatalogMcp["servers"],
 ): ConnectorServerFirewallPermissionIndex {
   const derivedPermissions = deriveConnectorCatalogFirewallPermissions(
     firewall.firewall.apis,
@@ -388,7 +388,7 @@ function acceptedRoutingMetadata(args: {
 function hasServerFirewall(
   connector: ConnectorServerFirewallSource,
 ): connector is AcceptedConnectorServerFirewallEntry["connector"] {
-  return "config" in connector.firewall;
+  return connector.firewall.kind === "http";
 }
 
 function acceptedEntries(args: {
@@ -499,7 +499,7 @@ function acceptedEntryPermissionIndex(
     shared?.permissionIndex ??
     acceptedPermissionIndex(
       acceptedEntryFirewall(entry),
-      serviceServers(entry.connector.mcp),
+      entry.connector.mcp?.servers ?? [],
     );
   entry.permissionIndex = permissionIndex;
   if (shared) {

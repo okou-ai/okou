@@ -803,11 +803,16 @@ describe("connector catalog v4 preparation", () => {
         },
       ]);
       expect(catalogStorage.readUploadedSnapshot(initialDigest)).toMatchObject({
+        schemaVersion: 4,
         hash: initialDigest,
         absentSlugs: ["runtime"],
         entries: [
           {
-            entry: { slug: "figma", skillSourceVersionId: null },
+            entry: {
+              slug: "figma",
+              firewall: { kind: "generated" },
+              skillSourceVersionId: null,
+            },
             skillPublication: { bundle: null, sourceVersionId: null },
           },
         ],
@@ -1415,6 +1420,8 @@ describe("Connector tool catalog promotion", () => {
       schemaVersion: 5,
       catalogDigest: setup.catalogHash,
     });
+    // A cold API must warm the serving snapshot even while both pointers exist.
+    mockOptionalEnv("VERCEL_REGION", "iad1");
     const builtinFirewalls = setupApp({ context, routes: runnersRoutes })(
       runnersBuiltinFirewallCatalogContract,
     );
@@ -1426,6 +1433,10 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
+    await flushWaitUntilForTest();
+    expect(setup.snapshotReads).toStrictEqual([
+      "connectors/v5/run-snapshots/v1/" + setup.catalogHash + ".json.gz",
+    ]);
     const { firewalls } = catalogResponse.body;
     expect(firewalls.gmail?.apis).toMatchObject([
       { mcpEndpoint: "https://gmailmcp.googleapis.com/mcp/v1" },

@@ -2,25 +2,20 @@ import { array, literal, object, union, type infer as Infer } from "zod";
 import {
   artifactConnectorFields,
   httpFirewallSchema,
-  noFirewallSchema,
   validSkillStorage,
   connectorCatalogArtifactSchema,
-  type ConnectorCatalogArtifact,
 } from "./artifacts";
 import {
   connectorSourceSchema,
   validateConnectorProtocolSemantics,
 } from "./source";
 
+import type { CatalogEntry } from "../entry-columns";
 import { attempt } from "../safe";
 import { automaticMcpRuntimeFirewallAuthKind } from "./mcp-auth";
 import { firewallAuthSchema } from "./firewall";
 import { deriveConnectorCatalogFirewallPermissions } from "./relationships";
-import {
-  catalogMcpSchema,
-  namedServerSchema,
-  mcpEndpointFirewallBase,
-} from "./mcp-endpoint";
+import { namedServerSchema, mcpEndpointFirewallBase } from "./mcp-endpoint";
 import {
   productAllowsTool,
   toolNameSchema,
@@ -184,14 +179,6 @@ export const catalogV5Schema = object({
 
 export type CatalogV5Connector = Infer<typeof connectorArtifactV5Schema>;
 
-type PreparedConnector = Omit<CatalogV5Connector, "firewall"> & {
-  mcp?: Infer<typeof catalogMcpSchema>;
-  firewall:
-    | Infer<typeof noFirewallSchema>
-    | Infer<typeof httpFirewallSchema>
-    | ToolPolicy;
-};
-
 function prepareHttp(
   firewall: Infer<typeof http>,
 ): Infer<typeof httpFirewallSchema> {
@@ -271,7 +258,7 @@ function prepareServices(services: Server[], hasHttp: boolean) {
 function prepareConnector({
   firewall,
   ...entry
-}: CatalogV5Connector): PreparedConnector {
+}: CatalogV5Connector): CatalogEntry {
   const targets = [...(firewall.servers ?? [])].sort((a, b) => {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
@@ -314,8 +301,3 @@ function prepareConnector({
 export function prepareCatalogV5(artifact: Infer<typeof catalogV5Schema>) {
   return { ...artifact, connectors: artifact.connectors.map(prepareConnector) };
 }
-
-export type CatalogValidationView =
-  ConnectorCatalogArtifact | ReturnType<typeof prepareCatalogV5>;
-export type CatalogValidationConnector =
-  CatalogValidationView["connectors"][number];

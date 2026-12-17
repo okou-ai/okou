@@ -178,7 +178,7 @@ function builtinMcpConnectors(
       return connector.services.map((mcp): McpRuntimeConnector => {
         return {
           target: { kind: "builtin", connectorSlug: row.slug },
-          ...(mcp.id ? { server: mcp.id } : {}),
+          server: mcp.id,
           ...(mcp.toolPermissions
             ? {
                 toolPermissions: {

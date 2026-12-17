@@ -1,3 +1,4 @@
+import { readCatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { asc } from "drizzle-orm";
@@ -63,10 +64,9 @@ export function publicConnectorCatalogPermissionDetail(
         if (row.entry === null) {
           return { current: row.current, entry: null };
         }
-        const { mcp, ...fields } = row.entry;
         return {
           current: row.current,
-          entry: { ...fields, ...(mcp === null ? {} : { mcp }) },
+          entry: readCatalogEntry(row.entry),
         };
       }),
       [args.connectorSlug],
