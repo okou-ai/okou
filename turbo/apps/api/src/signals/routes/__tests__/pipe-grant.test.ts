@@ -14,7 +14,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { mockOptionalEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { settleIncludingAbort } from "../../utils";
 import { featureSwitchesRoutes } from "../feature-switches";
@@ -924,8 +924,8 @@ describe("Node tunnel grants", () => {
       .export({ format: "der", type: "pkcs8" })
       .subarray(-32)
       .toString("base64url");
-    mockOptionalEnv("OKOU_RELAY_ENV", "preview");
-    mockOptionalEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", relaySigningSeed);
+    mockEnv("OKOU_RELAY_ENV", "preview");
+    mockEnv("OKOU_RELAY_TOKEN_PRIVATE_KEY", relaySigningSeed);
     server.use(
       http.get("https://relay.okou.site/v1/relays", () => {
         return HttpResponse.json({
