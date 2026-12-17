@@ -4,6 +4,7 @@ import ai.okou.android.ConfirmedShareLink
 import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveTransitionContent
+import ai.okou.android.OkouLinearProgressIndicator
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -37,7 +39,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -101,7 +102,11 @@ internal fun ConversationShareChoice(
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
             .heightIn(min = 48.dp)
-            .updateFocusOutline(MaterialTheme.shapes.medium, colors.onSurface, keyboardOnly = true)
+            .updateFocusOutline(
+                MaterialTheme.shapes.medium,
+                if (selected) colors.onSecondaryContainer else colors.onSurface,
+                keyboardOnly = true,
+            )
             .toggleable(value = selected, role = Role.Checkbox, onValueChange = { onClick() })
             .testTag("conversation_share_choice_${message.id}"),
         color = if (selected) colors.secondaryContainer else colors.background,
@@ -239,8 +244,8 @@ internal fun ConversationShareActions(
     Column(Modifier.widthIn(max = ConversationContentMaxWidth).fillMaxWidth()) {
         HorizontalDivider()
         if (state.progress == ConversationShareProgress.Preparing) {
-            LinearProgressIndicator(
-                Modifier.fillMaxWidth().semantics {
+            OkouLinearProgressIndicator(
+                Modifier.fillMaxWidth().height(4.dp).semantics {
                     liveRegion = LiveRegionMode.Polite
                 },
             )

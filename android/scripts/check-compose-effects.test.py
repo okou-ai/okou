@@ -307,6 +307,104 @@ class CheckComposeEffectsTest(unittest.TestCase):
             self.assertEqual(4, len(findings))
             self.assertTrue(all("OkouConfirmationDialog" in item for item in findings))
 
+    def test_rejects_raw_converged_ui_primitives_outside_allowlists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadPrimitives.kt",
+                "fun A() { CircularProgressIndicator() }\n"
+                "fun B() { ModalBottomSheet(onDismissRequest = {}) {} }\n"
+                "fun C() { DropdownMenu(expanded = true, onDismissRequest = {}) {} }\n"
+                "fun D() { SegmentedListItem(onClick = {}) {} }\n"
+                "fun E() { SnackbarHost(state) }\n"
+                "fun F() { Toast.makeText(ctx, \"hi\", Toast.LENGTH_SHORT).show() }\n"
+                "suspend fun G() { snackbar.showSnackbar(\"hi\") }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(8, len(findings))
+            self.assertTrue(any("OkouCircularProgressIndicator" in item for item in findings))
+            self.assertTrue(any("SettingsSheet" in item for item in findings))
+            self.assertTrue(any("WorkspaceMenu" in item for item in findings))
+            self.assertTrue(any("OkouSegmentedItem" in item for item in findings))
+            self.assertTrue(any("WorkspaceFeedbackHost" in item for item in findings))
+            self.assertTrue(any("Android Toast" in item for item in findings))
+            self.assertTrue(any("showFeedbackAction" in item for item in findings))
+
+    def test_allows_converged_ui_primitives_in_allowlists_and_distinct_types(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OkouCircularProgressIndicator.kt",
+                "fun OkouCircularProgressIndicator() { CircularProgressIndicator() }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt",
+                "fun SettingsSheet() { ModalBottomSheet(onDismissRequest = {}) {} }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/WorkspaceToolDirectoryRow.kt",
+                "fun OkouSegmentedItem() { SegmentedListItem(onClick = {}) {} }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt",
+                "fun WorkspaceFeedbackHost(s: SnackbarHostState) { SnackbarHost(s) }\n"
+                "suspend fun SnackbarHostState.showFeedbackAction(m: String) { showSnackbar(m) }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt",
+                "suspend fun showUndo(s: SnackbarHostState) { s.showSnackbar(v) }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/Feature.kt",
+                "fun Feature(s: SnackbarHostState) {\n"
+                "    OkouCircularProgressIndicator()\n"
+                "    DropdownMenuPopup(expanded = false, onDismissRequest = {}) {}\n"
+                "    ModalBottomSheetProperties()\n"
+                "}\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+
+    def test_rejects_indeterminate_linear_progress_but_allows_determinate_and_wrapper(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/ContentReadProgress.kt",
+                "import androidx.compose.material3.LinearProgressIndicator\n"
+                "fun OkouLinearProgressIndicator() { LinearProgressIndicator(Modifier) }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/Determinate.kt",
+                "import androidx.compose.material3.LinearProgressIndicator\n"
+                "fun UploadBar(pct: Float) {\n"
+                "    LinearProgressIndicator(\n"
+                "        progress = { pct },\n"
+                "        modifier = Modifier.fillMaxWidth(),\n"
+                "    )\n"
+                "    LinearProgressIndicator({ pct }, Modifier.fillMaxWidth())\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/Indeterminate.kt",
+                "import androidx.compose.material3.LinearProgressIndicator as RawBar\n"
+                "fun BadA() { LinearProgressIndicator() }\n"
+                "fun BadB() { LinearProgressIndicator(Modifier.fillMaxWidth()) }\n"
+                "fun BadC() { LinearProgressIndicator(modifier = Modifier, color = Red) }\n"
+                "fun BadD() { `LinearProgressIndicator`(Modifier) }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(5, len(findings))
+            self.assertTrue(all("OkouLinearProgressIndicator" in item for item in findings))
+
 
 if __name__ == "__main__":
     unittest.main()
