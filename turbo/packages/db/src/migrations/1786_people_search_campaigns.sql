@@ -52,12 +52,12 @@ CREATE TABLE "campaigns" (
 	"org_id" text NOT NULL,
 	"user_id" text NOT NULL,
 	"title" text NOT NULL,
-	"status" text DEFAULT 'draft' NOT NULL,
+	"status" text DEFAULT 'sourcing' NOT NULL,
 	"persona" jsonb,
 	"email_strategy_id" uuid,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
-	CONSTRAINT "chk_campaigns_status" CHECK ("campaigns"."status" IN ('draft', 'running', 'paused', 'completed'))
+	CONSTRAINT "chk_campaigns_status" CHECK ("campaigns"."status" IN ('sourcing', 'draft', 'running', 'paused', 'completed'))
 );
 --> statement-breakpoint
 CREATE TABLE "people_forms" (

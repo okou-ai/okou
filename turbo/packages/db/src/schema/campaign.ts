@@ -25,6 +25,7 @@ import { connectors } from "./connector";
 import { mailDrafts } from "./mail-draft";
 
 export const CAMPAIGN_STATUSES = [
+  "sourcing",
   "draft",
   "running",
   "paused",
@@ -126,9 +127,10 @@ export const campaignEmailStrategies = pgTable(
 
 /**
  * Top-level people search & outreach campaign owned by `(org_id, user_id)`.
- * Created silently as `draft` when sourcing begins and flipped to `running`
- * once the user starts the campaign. Linked to chat threads via
- * `campaign_chat_threads` so deleting a thread never deletes a campaign.
+ * Created silently as `sourcing` when finding people begins, promoted to
+ * `draft` when the user clicks Create campaign, and switched to `running` on
+ * Launch campaign. Linked to chat threads via `campaign_chat_threads` so
+ * deleting a thread never deletes a campaign.
  */
 export const campaigns = pgTable(
   "campaigns",
@@ -137,7 +139,10 @@ export const campaigns = pgTable(
     orgId: text("org_id").notNull(),
     userId: text("user_id").notNull(),
     title: text("title").notNull(),
-    status: text("status").$type<CampaignStatus>().default("draft").notNull(),
+    status: text("status")
+      .$type<CampaignStatus>()
+      .default("sourcing")
+      .notNull(),
     persona: jsonb("persona").$type<CampaignPersona>(),
     emailStrategyId: uuid("email_strategy_id").references(
       () => {
@@ -157,7 +162,7 @@ export const campaigns = pgTable(
       ),
       check(
         "chk_campaigns_status",
-        sql`${table.status} IN ('draft', 'running', 'paused', 'completed')`,
+        sql`${table.status} IN ('sourcing', 'draft', 'running', 'paused', 'completed')`,
       ),
     ];
   },

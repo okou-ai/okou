@@ -1,5 +1,5 @@
 {
-  "id": "59f01e0b-168c-4462-bb21-c4ae149190f4",
+  "id": "9c54cb55-1a7a-4e5b-b36e-da22c647f022",
   "prevId": "d18dfc39-d684-46f5-95eb-a0c3539e4514",
   "version": "7",
   "dialect": "postgresql",
@@ -5766,7 +5766,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'draft'"
+          "default": "'sourcing'"
         },
         "persona": {
           "name": "persona",
@@ -5845,7 +5845,7 @@
       "checkConstraints": {
         "chk_campaigns_status": {
           "name": "chk_campaigns_status",
-          "value": "\"campaigns\".\"status\" IN ('draft', 'running', 'paused', 'completed')"
+          "value": "\"campaigns\".\"status\" IN ('sourcing', 'draft', 'running', 'paused', 'completed')"
         }
       },
       "isRLSEnabled": false
