@@ -3,16 +3,14 @@ import type {
   ConnectorAccountSelection,
   ConnectorAccountTarget,
 } from "@okouai/api-contracts/contracts/connector-accounts";
-import {
-  type ConnectorAuthMethodId,
-  type ConnectorSlug,
-  connectorSlugSchema,
-} from "@okouai/api-contracts/contracts/connector-identity";
+import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { isIntegrationManagedCustomConnectorProviderAdapter } from "@okouai/api-contracts/contracts/custom-connectors";
 import {
-  connectorAuthMethodRuntimeMetadata,
-  type ConnectorRuntimeBindingEntry,
-} from "@okouai/connectors/connector-auth-method";
+  resolveBuiltinRuntimeConfiguration,
+  type BuiltinRuntimeConfiguration,
+  type BuiltinRuntimeValues,
+  type BuiltinTargetTiming,
+} from "./builtin-connector-runtime-configuration";
 import { computed, type Computed } from "ccstate";
 
 import { badRequestMessage } from "../../lib/error";
@@ -32,7 +30,10 @@ import {
   type BuiltinConnectorCredentialAccess,
   resolveBuiltinConnectorCredentialAccess,
 } from "./builtin-connector-credential-access.service";
-import { connectorAccountTargetKey } from "./connector-account-resolution.service";
+import {
+  connectorAccountTargetKey,
+  connectorAccountTargetFromRow,
+} from "./connector-account-resolution.service";
 import {
   type ConnectorRuntimeMethod,
   type ConnectorExecutionRuntimeSelection,
@@ -45,7 +46,6 @@ import {
 } from "./connector-credential-status.service";
 import {
   buildCustomConnectorRuntimeContext,
-  compactRecord,
   type CustomConnectorRuntimeContext,
   type CustomConnectorRuntimeDataRows,
   loadEffectiveCustomConnectorPermissionBundle,
@@ -186,9 +186,6 @@ function createConnectorMaterialization(
         }
         return {
           storedConnectorSnapshot,
-          storedConnectorMetadataContext: storedConnectorContextFromSnapshot(
-            storedConnectorSnapshot,
-          ),
           customConnectorContext,
         };
       })().finally(() => {
@@ -321,7 +318,7 @@ function createThreadAccountSignals(inputs: ConnectorInputSignals) {
         .map((row) => {
           return {
             connectionId: row.connectorId,
-            target: runConnectorTargetFromRow(row),
+            target: connectorAccountTargetFromRow(row),
           };
         })
         .filter((selection) => {
@@ -353,7 +350,8 @@ function createThreadAccountSignals(inputs: ConnectorInputSignals) {
         const key = connectorAccountTargetKey(selection.target);
         if (
           row !== undefined &&
-          connectorAccountTargetKey(runConnectorTargetFromRow(row)) === key &&
+          connectorAccountTargetKey(connectorAccountTargetFromRow(row)) ===
+            key &&
           (row.customConnectorId === null ||
             (row.customDefinitionId !== null &&
               !isIntegrationManagedCustomConnectorProviderAdapter(
@@ -365,7 +363,7 @@ function createThreadAccountSignals(inputs: ConnectorInputSignals) {
       }
       const defaults = new Map<string, string>();
       for (const row of accountRows) {
-        const target = runConnectorTargetFromRow(row);
+        const target = connectorAccountTargetFromRow(row);
         if (!runConnectorTargetIsAuthorized(scope, target)) {
           continue;
         }
@@ -530,7 +528,15 @@ function createStoredConnectorRowSignals(
       const runtime = selectedIds.has(row.connectorId)
         ? allowedById.get(row.connectorId)
         : undefined;
-      return runtime ? [{ stored: row, runtime }] : [];
+      return runtime
+        ? [
+            {
+              stored: row,
+              runtime,
+              firewalls: args.connectorCatalogSnapshot.serverFirewalls,
+            },
+          ]
+        : [];
     });
   });
   return { selectedStoredConnectorRows$ };
@@ -542,16 +548,6 @@ function createStoredConnectorSnapshotSignals(
 ) {
   const { connectorInput$ } = inputs;
   const { selectedStoredConnectorRows$ } = storedRows;
-  const selectedStoredConnectorAccounts$ = computed(
-    async (get): Promise<readonly SelectedStoredConnectorAccount[]> => {
-      const selected = await get(selectedStoredConnectorRows$);
-      return selected && !isConnectedAccountsError(selected)
-        ? selected.map((entry) => {
-            return entry.stored;
-          })
-        : [];
-    },
-  );
   const storedConnectorSnapshot$ = computed(
     async (
       get,
@@ -566,6 +562,16 @@ function createStoredConnectorSnapshotSignals(
         selected,
         (await get(connectorInput$)).timing,
       );
+    },
+  );
+  const selectedStoredConnectorAccounts$ = computed(
+    async (get): Promise<readonly SelectedStoredConnectorAccount[]> => {
+      const snapshot = await get(storedConnectorSnapshot$);
+      return snapshot && !isConnectedAccountsError(snapshot)
+        ? snapshot.bindingSets.map(({ account }) => {
+            return account;
+          })
+        : [];
     },
   );
   return { selectedStoredConnectorAccounts$, storedConnectorSnapshot$ };
@@ -828,19 +834,10 @@ function emptyCustomConnectorRuntimeContext(): CustomConnectorRuntimeContext {
   };
 }
 
-export interface BuiltinConnectorRuntimeContext {
-  readonly vars: Record<string, string> | undefined;
-  readonly connectorSlugs: readonly ConnectorSlug[];
-  readonly mcpConnectorSlugs: readonly ConnectorSlug[];
-  readonly connectorSourceIdBySlug: Readonly<Record<string, string>>;
-}
-
 interface StoredConnectorRuntimeRow {
   readonly automaticAuthType: "none" | "oauth" | null;
   readonly access: BuiltinConnectorCredentialAccess;
   readonly connectorSlug: ConnectorSlug;
-  readonly connectorStateRevision: bigint;
-  readonly authMethod: ConnectorAuthMethodId;
   readonly runtimeMethod: ConnectorRuntimeMethod;
   readonly isMcp: boolean;
   readonly mcpOnly: boolean;
@@ -853,7 +850,6 @@ interface StoredConnectorRuntimeRowCandidate {
   readonly connectorId: string;
   readonly connectorSlug: string;
   readonly authMethod: string;
-  readonly connectorStateRevision: bigint;
   readonly needsReconnect: boolean;
   readonly orgId: string;
   readonly storageVersion: number;
@@ -864,43 +860,20 @@ interface StoredConnectorRuntimeRowCandidate {
 interface StoredConnectorMaterializationSnapshotRow
   extends
     StoredConnectorRuntimeRowCandidate,
-    Pick<BootstrapConnectorAccount, "externalEmail" | "displayName"> {
-  readonly secretNames: readonly string[];
-  readonly variableValues: Readonly<Record<string, string>>;
-}
+    BuiltinRuntimeValues,
+    Pick<BootstrapConnectorAccount, "externalEmail" | "displayName"> {}
 
-export interface ConnectorEnvBindingSet {
-  readonly access: BuiltinConnectorCredentialAccess;
+export interface ConnectorEnvBindingSet extends BuiltinRuntimeConfiguration {
   readonly connectorSlug: ConnectorSlug;
-  readonly connectorStateRevision: bigint;
-  readonly authMethod: ConnectorAuthMethodId;
-  readonly runtimeBindings: readonly ConnectorRuntimeBindingEntry[];
+  readonly account: SelectedStoredConnectorAccount;
+  readonly secretNames: readonly string[];
+  readonly isMcp: boolean;
   readonly mcpOnly: boolean;
 }
 
-interface StoredConnectorRequirements {
-  readonly secretNames: Set<string>;
-  readonly variableNames: Set<string>;
-}
-
-export interface StoredConnectorSecretRow {
-  readonly name: string;
-}
-
 export interface StoredConnectorMaterializationSnapshot {
-  readonly allowedConnectorRows: readonly StoredConnectorRuntimeRow[];
   readonly bindingSets: readonly ConnectorEnvBindingSet[];
-  readonly secretRows: readonly StoredConnectorSecretRow[];
-  readonly variableValues: Record<string, string>;
-}
-
-function emptyBuiltinConnectorRuntimeContext(): BuiltinConnectorRuntimeContext {
-  return {
-    vars: undefined,
-    connectorSlugs: [],
-    mcpConnectorSlugs: [],
-    connectorSourceIdBySlug: {},
-  };
+  readonly timing: BuiltinTargetTiming;
 }
 
 function allowedStoredConnectorRows(
@@ -931,8 +904,6 @@ function allowedStoredConnectorRows(
       {
         access,
         connectorSlug: access.runtimeMethod.connectorSlug,
-        connectorStateRevision: row.connectorStateRevision,
-        authMethod: access.runtimeMethod.authMethodId,
         automaticAuthType: row.automaticAuthType,
         runtimeMethod: access.runtimeMethod,
         isMcp: connector?.isMcp === true,
@@ -963,176 +934,47 @@ function storedConnectorRuntimeCredentialStatus(
   });
 }
 
-function storedConnectorCredentialNames(args: {
-  readonly runtimeBindings: readonly ConnectorRuntimeBindingEntry[];
-  readonly kind: "secret" | "variable";
-}): readonly string[] {
-  return [
-    ...new Set(
-      args.runtimeBindings.flatMap(({ source }) => {
-        if (
-          (args.kind === "secret" && source.kind !== "connector-secret") ||
-          (args.kind === "variable" && source.kind !== "connector-variable")
-        ) {
-          return [];
-        }
-        return [source.name];
-      }),
-    ),
-  ];
-}
-
-function storedConnectorRequirementsByConnector(
-  bindingSets: readonly ConnectorEnvBindingSet[],
-): ReadonlyMap<string, StoredConnectorRequirements> {
-  return new Map(
-    bindingSets.map((bindingSet) => {
-      return [
-        bindingSet.access.connectorId,
-        {
-          secretNames: new Set(
-            storedConnectorCredentialNames({
-              runtimeBindings: bindingSet.runtimeBindings,
-              kind: "secret",
-            }),
-          ),
-          variableNames: new Set(
-            storedConnectorCredentialNames({
-              runtimeBindings: bindingSet.runtimeBindings,
-              kind: "variable",
-            }),
-          ),
-        },
-      ] as const;
-    }),
-  );
-}
-
-function storedConnectorRuntimeVariables(
-  bindingSets: readonly ConnectorEnvBindingSet[],
-  connectorVariables: Record<string, string>,
-): Record<string, string> {
-  const vars: Record<string, string> = {};
-  for (const { runtimeBindings } of bindingSets) {
-    for (const { envName, source } of runtimeBindings) {
-      if (source.kind !== "connector-variable") {
-        continue;
-      }
-      const value = connectorVariables[source.name];
-      if (value !== undefined) {
-        vars[envName] = value;
-      }
-    }
-  }
-  return vars;
-}
-
-function connectorSourceIdsBySlug(
-  bindingSets: readonly ConnectorEnvBindingSet[],
-): Readonly<Record<string, string>> {
-  return Object.fromEntries(
-    bindingSets.map((bindingSet) => {
-      return [bindingSet.connectorSlug, bindingSet.access.connectorId];
-    }),
-  );
-}
-
-function storedConnectorContextFromSnapshot(
-  snapshot: StoredConnectorMaterializationSnapshot | null,
-): BuiltinConnectorRuntimeContext {
-  if (!snapshot) {
-    return emptyBuiltinConnectorRuntimeContext();
-  }
-  return {
-    vars: compactRecord(
-      storedConnectorRuntimeVariables(
-        snapshot.bindingSets,
-        snapshot.variableValues,
-      ),
-    ),
-    connectorSlugs: snapshot.allowedConnectorRows.map((row) => {
-      return row.connectorSlug;
-    }),
-    mcpConnectorSlugs: snapshot.allowedConnectorRows.flatMap((row) => {
-      return row.isMcp ? [row.connectorSlug] : [];
-    }),
-    connectorSourceIdBySlug: connectorSourceIdsBySlug(snapshot.bindingSets),
-  };
-}
-
 function materializeStoredConnectorSnapshotRows(
   entries: readonly {
     readonly stored: StoredConnectorMaterializationSnapshotRow;
     readonly runtime: StoredConnectorRuntimeRow;
+    readonly firewalls: ConnectorExecutionRuntimeSelection["serverFirewalls"];
   }[],
   timing?: ApiDispatchTimingCollector,
 ): StoredConnectorMaterializationSnapshot | null {
   const startedAt = now();
   const result = safeSync(() => {
-    const allowedConnectorRows: StoredConnectorRuntimeRow[] = [];
+    const targetTiming = { metadataLookupMs: 0, baseUrlValidationMs: 0 };
     const bindingSets: ConnectorEnvBindingSet[] = [];
-    for (const { stored, runtime } of entries) {
-      const { runtimeBindings } = connectorAuthMethodRuntimeMetadata(
-        runtime.runtimeMethod.method,
+    for (const { stored, runtime, firewalls } of entries) {
+      const configuration = resolveBuiltinRuntimeConfiguration(
+        runtime.runtimeMethod,
+        stored,
+        firewalls,
+        targetTiming,
       );
-      const hasMissingVariable = runtimeBindings.some(
-        ({ optional, source }) => {
-          return (
-            !optional &&
-            source.kind === "connector-variable" &&
-            stored.variableValues[source.name] === undefined
-          );
-        },
-      );
-      if (hasMissingVariable) {
+      if ("reason" in configuration) {
         log.warn("Connector excluded from Run admission", {
           connectorSlug: runtime.connectorSlug,
-          sourceId: runtime.access.connectorId,
-          reason: "missing_required_variable",
+          sourceId: stored.connectorId,
+          reason: configuration.reason,
         });
         continue;
       }
-      allowedConnectorRows.push(runtime);
       bindingSets.push({
-        access: runtime.access,
+        ...configuration,
+        account: stored,
+        secretNames: stored.secretNames.filter((name) => {
+          return configuration.runtimeBindings.some(({ source }) => {
+            return source.kind === "connector-secret" && source.name === name;
+          });
+        }),
         connectorSlug: runtime.connectorSlug,
-        connectorStateRevision: runtime.connectorStateRevision,
-        authMethod: runtime.authMethod,
-        runtimeBindings,
+        isMcp: runtime.isMcp,
         mcpOnly: runtime.mcpOnly,
       });
     }
-    if (allowedConnectorRows.length === 0) {
-      return null;
-    }
-
-    const requirementsByConnector =
-      storedConnectorRequirementsByConnector(bindingSets);
-    const secretRows: StoredConnectorSecretRow[] = [];
-    const variableValues: Record<string, string> = {};
-    for (const { stored } of entries) {
-      const requirements = requirementsByConnector.get(stored.connectorId);
-      if (!requirements) {
-        continue;
-      }
-      for (const name of stored.secretNames) {
-        if (requirements.secretNames.has(name)) {
-          secretRows.push({ name });
-        }
-      }
-      for (const [name, value] of Object.entries(stored.variableValues)) {
-        if (requirements.variableNames.has(name)) {
-          variableValues[name] = value;
-        }
-      }
-    }
-
-    return {
-      allowedConnectorRows,
-      bindingSets,
-      secretRows,
-      variableValues,
-    } satisfies StoredConnectorMaterializationSnapshot;
+    return { bindingSets, timing: targetTiming };
   });
   if ("error" in result) {
     timing?.recordElapsed(
@@ -1154,11 +996,11 @@ function materializeStoredConnectorSnapshotRows(
     now(),
     {
       stored_connector_candidate_count_bucket: countBucket(entries.length),
-      stored_connector_count_bucket: countBucket(
-        snapshot?.allowedConnectorRows.length ?? 0,
-      ),
+      stored_connector_count_bucket: countBucket(snapshot.bindingSets.length),
       stored_connector_secret_count_bucket: countBucket(
-        snapshot?.secretRows.length ?? 0,
+        snapshot.bindingSets.reduce((count, entry) => {
+          return count + entry.secretNames.length;
+        }, 0),
       ),
     },
   );
@@ -1293,7 +1135,6 @@ export interface RunConnectorSelection {
 
 export interface RunConnectorContextSnapshot {
   readonly storedConnectorSnapshot: StoredConnectorMaterializationSnapshot | null;
-  readonly storedConnectorMetadataContext: BuiltinConnectorRuntimeContext;
   readonly customConnectorContext: CustomConnectorRuntimeContext;
 }
 
@@ -1308,38 +1149,13 @@ interface RunConnectorPreparation {
   } | null;
 }
 
-interface RunThreadConnectorSelectionRow {
-  readonly connectorId: string;
-  readonly connectorSlug: string | null;
-  readonly customConnectorId: string | null;
-}
-
-function runConnectorTargetFromRow(
-  row: Pick<
-    RunThreadConnectorSelectionRow,
-    "connectorSlug" | "customConnectorId"
-  >,
-): ConnectorAccountTarget {
-  if (row.connectorSlug !== null && row.customConnectorId === null) {
-    return {
-      kind: "builtin",
-      connectorSlug: connectorSlugSchema.parse(row.connectorSlug),
-    };
-  }
-  if (row.customConnectorId !== null && row.connectorSlug === null) {
-    return { kind: "custom", customConnectorId: row.customConnectorId };
-  }
-  throw new Error("Expected exactly one thread connector selection target");
-}
-
 function runConnectorTargetIsAuthorized(
   scope: RunConnectorScope,
   target: ConnectorAccountTarget,
 ): boolean {
+  // The scope already contains only validated slugs. Ignore stale identities.
   return target.kind === "builtin"
-    ? scope.allowedConnectorSlugs.includes(
-        connectorSlugSchema.parse(target.connectorSlug),
-      )
+    ? scope.allowedConnectorSlugs.includes(target.connectorSlug)
     : scope.allowedCustomConnectorIds.includes(target.customConnectorId);
 }
 

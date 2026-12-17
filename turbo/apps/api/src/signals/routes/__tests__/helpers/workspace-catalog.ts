@@ -48,13 +48,45 @@ function catalogs() {
     return (
       targets.has(entry.slug) ||
       entry.slug === "google-calendar" ||
-      entry.slug === "automatic-mcp-query"
+      entry.slug === "automatic-mcp-query" ||
+      entry.slug === "jira" ||
+      entry.slug === "figma"
     );
   });
   const baseline = {
     ...API_TEST_CONNECTOR_CATALOG,
     catalogVersion: "tools-previous",
     connectors: entries.map((entry) => {
+      if (entry.slug === "jira" || entry.slug === "figma") {
+        // Simulate accounts created before a required storage key changed.
+        const changed = structuredClone(entry);
+        const method = changed.authMethods.find((item) => {
+          return item.id === "api-token";
+        });
+        if (
+          method?.grant.kind !== "manual" ||
+          method.access.kind !== "static"
+        ) {
+          throw new Error("Missing manual connector fixture");
+        }
+        const secret = entry.slug === "figma";
+        const key = secret ? "FIGMA_TOKEN" : "JIRA_DOMAIN";
+        const next = key + "_NEW";
+        const field = method.grant.fields.find((item) => {
+          return item.privateName === key;
+        });
+        if (!field) {
+          throw new Error("Missing manual connector field");
+        }
+        field.privateName = next;
+        const column = secret ? "secrets" : "variables";
+        method.storage[column] = method.storage[column].map((name) => {
+          return name === key ? next : name;
+        });
+        method.access.envBindings[key] =
+          (secret ? "$secrets." : "$vars.") + next;
+        return changed;
+      }
       if (!targets.has(entry.slug)) {
         return entry;
       }
@@ -167,7 +199,7 @@ function catalogs() {
               base: "https://api." + varTemplate("DATADOG_DOMAIN"),
               hostPolicy: {
                 kind: "providerOwned",
-                suffixes: ["datadoghq.com"],
+                suffixes: ["us3.datadoghq.com"],
               },
               auth: tokenAuth("DATADOG_TOKEN"),
               permissions: [{ name: "read_logs", rules: ["GET /logs"] }],

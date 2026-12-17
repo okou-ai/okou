@@ -498,6 +498,7 @@
     "src/signals/services/artifact-mention.service.ts",
     "src/signals/services/workspace-mention.service.ts",
     "src/signals/services/connector-account-resolution.service.ts",
+    "src/signals/services/builtin-connector-runtime-configuration.ts",
     "src/signals/services/connector-runtime-preparation.service.ts",
     "src/signals/services/discord-access.service.ts",
     "src/signals/services/discord-api-response.ts",

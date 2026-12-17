@@ -100,7 +100,13 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       fixture,
       runnerGroup,
     }: Awaited<ReturnType<typeof prepareWorkspace>>,
-    { mixedConnectors = false }: { mixedConnectors?: boolean } = {},
+    {
+      mixedConnectors = false,
+      datadogDomain = "us3.datadoghq.com",
+    }: {
+      mixedConnectors?: boolean;
+      datadogDomain?: "us3.datadoghq.com" | "us5.datadoghq.com";
+    } = {},
   ) {
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
     // Restore the active member for Clerk reads after the membership cache expires.
@@ -113,7 +119,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       );
       mockNotionConnectorOAuth();
       await createWorkflowsBddApi(context).connectConnector(actor, "notion");
-      mockDatadogConnectorOAuth();
+      mockDatadogConnectorOAuth(datadogDomain);
       const connectors = createConnectorBddApi(context);
       const started = await connectors.startOauth(actor, "datadog", "oauth");
       const state = new URL(started.authorizationUrl).searchParams.get("state");
@@ -123,7 +129,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       await connectors.completeOauthCallback("datadog", {
         code: "dd-auth-code",
         state,
-        domain: "us3.datadoghq.com",
+        domain: datadogDomain,
       });
     }
     const run = await owner.run(() => {

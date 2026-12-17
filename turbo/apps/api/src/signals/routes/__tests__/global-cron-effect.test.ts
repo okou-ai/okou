@@ -131,6 +131,7 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
+  createConnectorBddApi,
   manualHttpCustomConnectorCreateBody,
   mockGmailConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
@@ -143,7 +144,10 @@ import { MINUTE, START } from "./helpers/browser-fixture";
 import { createBrowserInvalidationFixture } from "./helpers/browser-invalidation-fixture";
 import { createCatalogPublicationFixture } from "./helpers/catalog-publication-fixture";
 import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
-import { createChatEventsFixture } from "./helpers/chat-events-fixture";
+import {
+  createChatEventsFixture,
+  executionEnvironment,
+} from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createImageResponseFixture } from "./helpers/image-response-fixture";
@@ -1264,6 +1268,99 @@ describe("Connector tool catalog promotion", () => {
     createWorkspaceToolsFixture(context);
   type ToolRun = Awaited<ReturnType<typeof startTools>>;
 
+  async function prepareLegacyAccounts() {
+    const workspace = await prepareWorkspace();
+    const connectors = createConnectorBddApi(context);
+    await connectors.requestManualGrant(
+      workspace.actor,
+      "jira",
+      "api-token",
+      {
+        apiToken: "jira-token",
+        domain: "acme.atlassian.net",
+        email: "jira@example.test",
+      },
+      { statuses: [200] },
+    );
+    await connectors.requestManualGrant(
+      workspace.actor,
+      "figma",
+      "api-token",
+      {
+        accessToken: "figma-token",
+      },
+      { statuses: [200] },
+    );
+    return workspace;
+  }
+
+  async function checkAccountIsolation(
+    workspace: Awaited<ReturnType<typeof prepareWorkspace>>,
+  ) {
+    // The new catalog no longer accepts this account's region. The other
+    // accounts predate its required field names.
+    const run = await startTools(workspace, {
+      mixedConnectors: true,
+      datadogDomain: "us5.datadoghq.com",
+    });
+    const { execution } = run;
+    const invalid = ["jira", "figma", "datadog"];
+    for (const slug of invalid) {
+      expect(execution.connectorRuntimeTargets).not.toContainEqual(
+        expect.objectContaining({ connectorSlug: slug }),
+      );
+      expect(execution.firewalls).not.toContainEqual(
+        expect.objectContaining({ name: slug }),
+      );
+      expect(execution.networkPolicies?.[slug]).toBeUndefined();
+      expect(Object.values(execution.secretConnectorMap ?? {})).not.toContain(
+        slug,
+      );
+    }
+    for (const key of [
+      "DATADOG_TOKEN",
+      "DATADOG_DOMAIN",
+      "JIRA_API_TOKEN",
+      "JIRA_DOMAIN",
+      "JIRA_EMAIL",
+      "FIGMA_TOKEN",
+    ]) {
+      expect(executionEnvironment(execution)).not.toHaveProperty(key);
+      expect(execution.vars?.[key]).toBeUndefined();
+      expect(execution.secretConnectorMetadataMap?.[key]).toBeUndefined();
+    }
+    expect(run.connectors).not.toContainEqual(
+      expect.objectContaining({ slug: "datadog", runtimeAvailable: true }),
+    );
+    const results = await workspace.owner.run(() => {
+      return createRunsApi(context).syncConnectorRuntime(run.runId, {
+        targets: [...invalid, "gmail"].map((connectorSlug) => {
+          return { kind: "builtin" as const, connectorSlug };
+        }),
+      });
+    });
+    expect(
+      results.map((item) => {
+        return item.state;
+      }),
+    ).toStrictEqual(["absent", "absent", "absent", "available"]);
+    await run.firewallGmail(undefined, [200]);
+    await createWebhookCallbackApi(context).requestAgentComplete(
+      { runId: run.runId, exitCode: 0, completion: { storageOutputs: [] } },
+      { authorization: "Bearer " + execution.sandboxToken },
+      [200],
+    );
+    await flushWaitUntilForTest();
+    const outcome = await workspace.owner.run(() => {
+      return workspace.fixture.api.readThreadRunOutcome(
+        run.actor,
+        run.threadId,
+        run.runId,
+      );
+    });
+    expect(outcome.status).toBe("completed");
+  }
+
   // Exercise restoration on the same v4 generation used for tool promotion.
   async function restorePrunedBaseline(
     setup: ReturnType<typeof workspaceCatalog>,
@@ -1336,6 +1433,7 @@ describe("Connector tool catalog promotion", () => {
     mockGmailConnectorOAuth({ subject: "other", email: "other@example.test" });
     await createWorkflowsBddApi(context).connectConnector(second, "gmail");
     const sessions = createRouteMocks(context).clerk;
+    const legacyAccounts = await prepareLegacyAccounts();
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const setup = workspaceCatalog(context);
     const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
@@ -1366,7 +1464,7 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(legacy.body.grants).toHaveLength(3);
-    // All three Runs must use the same promotion, including workspaces with
+    // All Runs must use the same promotion, including workspaces with
     // HTTP grants whose names match the new tools.
     const mixed = await prepareWorkspace();
     const legacyOwner = await prepareWorkspace({ legacyGrant: true });
@@ -1680,6 +1778,8 @@ describe("Connector tool catalog promotion", () => {
     await checkCredentialRenewal(await startTools(legacyOwner), setup);
     clearMockNow();
     await checkTeamApprovals(await startTools(team));
+    clearMockNow();
+    await checkAccountIsolation(legacyAccounts);
 
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     expect((await read()).grants).toStrictEqual(permanent.body.grants);

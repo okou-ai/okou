@@ -6,6 +6,7 @@ import {
   type ConnectorAccountConnection,
 } from "@okouai/api-contracts/contracts/connector-accounts";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
+import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
 import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
@@ -21,11 +22,17 @@ import { nowDate } from "../../lib/time";
 import { getConnectorRuntimeConnector } from "./connector-catalog-runtime.service";
 import { builtinConnectorCredentialStatusWithMethod } from "./connector-credential-status.service";
 import { builtinConnectorCredentialStorageIsCompatible } from "./builtin-connector-credential-access.service";
-import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
+import { resolveBuiltinRuntimeConfiguration } from "./builtin-connector-runtime-configuration";
+import { builtinRuntimeValueColumns } from "./builtin-connector-runtime-values";
+import {
+  customConnectorExecutionDefinitionSelection,
+  customConnectorExecutionOAuthSelection,
+} from "./custom-connector-definition-selection";
 import { currentCustomConnectorStoredValues } from "./custom-connector-credential-access.service";
+import { parseCustomMcpEndpoint } from "./custom-mcp-endpoint";
 import { connectorAccountsByIds } from "./connector-account-lifecycle.service";
 import {
-  normaliseCustomConnectorRow,
+  customConnectorDefinitionForRun,
   customConnectorIsConnected,
   customConnectorMissingRequiredFieldKeys,
 } from "./custom-connector.service";
@@ -72,10 +79,8 @@ async function readToolOverrides(
   return permissionGrantsToFirewallPolicies(rows);
 }
 
-function builtinMcpConnectors(
-  scope$: Computed<Promise<RunMcpConnectorScope>>,
-): Computed<Promise<readonly McpRuntimeConnector[]>> {
-  const admitted$ = computed(async (get) => {
+function builtinMcpAccounts(scope$: Computed<Promise<RunMcpConnectorScope>>) {
+  return computed(async (get) => {
     const args = await get(scope$);
     const sourceIds = args.builtinConnectorSourceIds ?? {};
     if (Object.keys(sourceIds).length === 0) {
@@ -90,9 +95,9 @@ function builtinMcpConnectors(
         storageVersion: connectors.storageVersion,
         needsReconnect: connectors.needsReconnect,
         tokenExpiresAt: connectors.tokenExpiresAt,
+        ...builtinRuntimeValueColumns(args),
       })
       .from(activeAgentRuns)
-
       .innerJoin(
         connectors,
         and(
@@ -114,6 +119,12 @@ function builtinMcpConnectors(
         : [];
     });
   });
+}
+
+function builtinMcpConnectors(
+  scope$: Computed<Promise<RunMcpConnectorScope>>,
+): Computed<Promise<readonly McpRuntimeConnector[]>> {
+  const admitted$ = builtinMcpAccounts(scope$);
   const catalogRequest$ = computed(async (get) => {
     const admitted = await get(admitted$);
     return admitted.length === 0
@@ -165,6 +176,14 @@ function builtinMcpConnectors(
           storageVersion: row.storageVersion,
         })
       ) {
+        return [];
+      }
+      const configuration = resolveBuiltinRuntimeConfiguration(
+        runtimeMethod,
+        row,
+        snapshot.serverFirewalls,
+      );
+      if ("reason" in configuration) {
         return [];
       }
       const runtimeAvailable =
@@ -279,27 +298,40 @@ function runCustomMcpScope(scope$: Computed<Promise<RunMcpConnectorScope>>) {
   });
 }
 
-export function runMcpConnectorList(
-  scope$: Computed<Promise<RunMcpConnectorScope>>,
-): Computed<Promise<readonly McpConnector[]>> {
-  const builtin$ = builtinMcpConnectors(scope$);
-  const customScope$ = runCustomMcpScope(scope$);
-  const customDefinitions$ = computed(async (get) => {
+function customMcpDefinitions(
+  customScope$: ReturnType<typeof runCustomMcpScope>,
+) {
+  return computed(async (get) => {
     const args = await get(customScope$);
     const { connectorIds } = args;
     if (connectorIds.length === 0) {
       return [];
     }
-    return await get(db$)
-      .select({ connector: customConnectorDefinitionSelection() })
+    const rows = await get(db$)
+      .select({
+        connector: {
+          ...customConnectorExecutionDefinitionSelection(),
+          orgId: orgCustomConnectors.orgId,
+        },
+        oauthConfig: customConnectorExecutionOAuthSelection(),
+      })
       .from(activeAgentRuns)
-
       .innerJoin(
         orgCustomConnectors,
         and(
           eq(orgCustomConnectors.orgId, activeAgentRuns.orgId),
           customConnectorVisibleTo(activeAgentRuns.userId),
           inArray(orgCustomConnectors.id, connectorIds),
+        ),
+      )
+      .leftJoin(
+        orgCustomConnectorOauthConfigs,
+        and(
+          eq(
+            orgCustomConnectorOauthConfigs.connectorId,
+            orgCustomConnectors.id,
+          ),
+          eq(orgCustomConnectorOauthConfigs.orgId, orgCustomConnectors.orgId),
         ),
       )
       .where(
@@ -312,11 +344,32 @@ export function runMcpConnectorList(
         ),
       )
       .orderBy(orgCustomConnectors.slug);
+    return rows.flatMap(({ connector, oauthConfig }) => {
+      const definition = customConnectorDefinitionForRun(
+        connector,
+        oauthConfig,
+      );
+      if (
+        definition?.kind !== "mcp" ||
+        "error" in parseCustomMcpEndpoint(definition.endpoint)
+      ) {
+        return [];
+      }
+      return [definition];
+    });
   });
+}
+
+export function runMcpConnectorList(
+  scope$: Computed<Promise<RunMcpConnectorScope>>,
+): Computed<Promise<readonly McpConnector[]>> {
+  const builtin$ = builtinMcpConnectors(scope$);
+  const customScope$ = runCustomMcpScope(scope$);
+  const customDefinitions$ = customMcpDefinitions(customScope$);
   const storageScope$ = computed(async (get) => {
     const args = await get(customScope$);
     const rows = await get(customDefinitions$);
-    const definitions = rows.flatMap(({ connector }) => {
+    const definitions = rows.flatMap((connector) => {
       return connector.authMode === "none"
         ? []
         : [
@@ -354,7 +407,7 @@ export function runMcpConnectorList(
     }
     const rows = await get(customDefinitions$);
     const storage = await get(storage$);
-    const custom = rows.map(({ connector }): McpRuntimeConnector => {
+    const custom = rows.map((connector): McpRuntimeConnector => {
       const connectionId = memberConnectorIdsByCustomConnectorId.get(
         connector.id,
       );
@@ -378,12 +431,8 @@ export function runMcpConnectorList(
             ]
           : [];
       });
-      const definition = normaliseCustomConnectorRow(connector);
-      if (definition.kind !== "mcp") {
-        throw new Error("Run MCP connector query returned a non-MCP connector");
-      }
       const runtimeAvailable = customConnectorIsConnected({
-        row: definition,
+        row: connector,
         connectedAccountId:
           connector.authMode === "none"
             ? connectionId
@@ -391,17 +440,17 @@ export function runMcpConnectorList(
               ? access.memberConnectorId
               : null,
         missingRequiredFields: customConnectorMissingRequiredFieldKeys({
-          fields: definition.fields,
+          fields: connector.fields,
           markers: valueMarkers,
         }),
       });
       return {
-        target: { kind: "custom", customConnectorId: definition.id },
+        target: { kind: "custom", customConnectorId: connector.id },
         connectionId,
-        slug: definition.slug,
-        displayName: definition.displayName,
-        transport: definition.transport,
-        endpoint: definition.endpoint,
+        slug: connector.slug,
+        displayName: connector.displayName,
+        transport: connector.transport,
+        endpoint: connector.endpoint,
         runtimeAvailable,
       };
     });
