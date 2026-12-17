@@ -4964,6 +4964,13 @@
       "when": 1797501181542,
       "tag": "1787_model_provider_account_hide_identity",
       "breakpoints": true
+    },
+    {
+      "idx": 1788,
+      "version": "7",
+      "when": 1797508138905,
+      "tag": "1788_drop_people_search_campaigns",
+      "breakpoints": true
     }
   ]
 }
