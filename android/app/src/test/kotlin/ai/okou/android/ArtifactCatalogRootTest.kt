@@ -397,10 +397,10 @@ private fun ArtifactCatalogRootTestFixture.openChatAction(label: String) {
 }
 
 private val DpRect.cx
-    get() = left.value + right.value
+    get() = (left.value + right.value) / 2f
 
 private val DpRect.cy
-    get() = top.value + bottom.value
+    get() = (top.value + bottom.value) / 2f
 
 private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 
@@ -2085,7 +2085,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         val title = text("No matching artifacts", useUnmergedTree = true).bounds()
         val list = tag("artifact_list").bounds()
         val art = tag("content-empty-illustration").assertIsDisplayed().bounds()
-        assertEquals(list.cx, title.cx, 2f)
+        assertEquals(list.cx, title.cx, 1f)
         assertEquals(16f, (title.top - art.bottom).value, 1f)
         clickCatalogEmptyAction("Clear keyword")
         awaitText(fixture.checklist.title)
@@ -2875,11 +2875,11 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
                 val skeleton = loading.bounds()
                 assertEquals(260.dp, skeleton.width)
                 assertEquals(195.dp, skeleton.height)
-                assertEquals(loadingFrame.cx, skeleton.cx, 1f)
-                assertEquals(pending.cy, skeleton.cy, 1f)
+                assertEquals(loadingFrame.cx, skeleton.cx, 0.5f)
+                assertEquals(pending.cy, skeleton.cy, 0.5f)
                 assertEquals(pending.height, loadingFrame.height)
                 assertEquals(pending.width.value, loadingFrame.width.value, 1f)
-                assertEquals(pending.cx, loadingFrame.cx, 1f)
+                assertEquals(pending.cx, loadingFrame.cx, 0.5f)
                 compose.mainClock.autoAdvance = true
                 waitDesc("Image actions")
                 assertToolbarButtonSize("Back to artifacts")
@@ -2918,7 +2918,7 @@ internal class ArtifactPreviewRootTest : ArtifactCatalogRootTestFixture() {
         )
         assertToolbarButtonSize("Back to artifacts")
         val heading = tag("artifact_preview_scope_title").assertTextEquals("Artifacts")
-        assertEquals(pane.cx / 2f, heading.bounds().cx / 2f, 1f)
+        assertEquals(pane.cx, heading.bounds().cx, 1f)
         val headingLayout = heading.assertTypography(14.sp, 20.sp, FontWeight.Medium).layoutInput
         assertEquals(1, headingLayout.maxLines)
         assertEquals(TextOverflow.Ellipsis, headingLayout.overflow)

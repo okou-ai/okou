@@ -408,7 +408,9 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         for (sig in listOf(2, 3)) {
             val targetUrl = signedVideoUrl(sig)
             compose.runOnIdle { player.emitHttpError(403) }
-            waitIdle { player.currentUriString == targetUrl }
+            waitIdle("player switches to sig=$sig ($targetUrl)") {
+                player.currentUriString == targetUrl
+            }
         }
         compose.runOnIdle {
             assertEquals(3, grant.get())
@@ -515,9 +517,13 @@ internal class ArtifactVideoWidePaneRootTest : ArtifactCatalogRootTestFixture() 
             .forEach { (action, next) ->
                 desc(action).performClick()
                 waitExists(hasContentDescription(next))
-                waitIdle { players.current != null }
-                assertEquals(positionMs, compose.runOnIdle { players.current?.currentPosition })
-                assertEquals(1, players.maxActiveCount)
+                waitIdle("player ready after $action") { players.current != null }
+                assertEquals(
+                    "position after $action",
+                    positionMs,
+                    compose.runOnIdle { players.current?.currentPosition },
+                )
+                assertEquals("maxActiveCount after $action", 1, players.maxActiveCount)
             }
     }
 }
@@ -776,8 +782,15 @@ private fun ArtifactCatalogRootTestFixture.registerPlayers(autoReady: Boolean = 
         listApp.mediaPlayerFactory = it.factory()
     }
 
-private fun ArtifactCatalogRootTestFixture.waitIdle(condition: () -> Boolean) =
-    compose.waitUntil(10_000) { compose.runOnIdle(condition) }
+private fun ArtifactCatalogRootTestFixture.waitIdle(
+    description: String? = null,
+    condition: () -> Boolean,
+) =
+    if (description == null) {
+        compose.waitUntil(10_000) { compose.runOnIdle(condition) }
+    } else {
+        compose.waitUntil(description, 10_000) { compose.runOnIdle(condition) }
+    }
 
 private fun ArtifactCatalogRootTestFixture.waitExists(
     matcher: SemanticsMatcher,
