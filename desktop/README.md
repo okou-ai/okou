@@ -149,6 +149,21 @@ retain Foundation's termination reason and status. Deadline enforcement and
 sleep-interrupted permission handling belong to the transport; telemetry only
 formats the resulting summary.
 
+A launch that cannot start emits one `Desktop startup failed` error with a fixed
+`startupPhase` (`configuration`, `profile`, `instance_lock`, or `updater`) and a
+`startupFailureCode`: the `DesktopFailure` code, or `domain#code` for other errors.
+Error descriptions are not sent because they can contain local paths. Every event
+carries `readOnlyVolume`, which is `true` when the running bundle is on a read-only
+volume, such as its mounted DMG, where Sparkle cannot update it.
+
+One copy runs per profile. A launch that finds another live copy holding the
+profile lock emits an info event, `Desktop startup found another running copy`,
+with `otherCopyReadOnlyVolume` and a numeric `otherCopyVersion`, instead of the
+startup error, then offers to replace that copy or switches to it. A launch from
+a read-only volume offers to move into `/Applications`, or to open an Applications
+copy that is at least as new. The moved copy drops its quarantine attribute so
+Gatekeeper does not translocate it back to a read-only location.
+
 `--auth-smoke-test` separately initializes the real Clerk SDK and reports its
 Keychain namespace and whether a session was restored, without opening a login
 window or registering a host. On the first Electron-to-native upgrade it must
