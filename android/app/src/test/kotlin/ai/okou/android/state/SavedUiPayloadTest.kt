@@ -13,12 +13,15 @@ import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationFindTarget
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.DraftInput
+import ai.okou.android.chat.FollowUpDraft
 import ai.okou.android.chat.ProjectCreationEditor
 import ai.okou.android.chat.ProjectNameLimit
 import ai.okou.android.chat.SearchMessageAnchor
 import android.os.Bundle
 import android.os.Parcel
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import androidx.compose.foundation.text.input.setTextAndSelectAll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,6 +37,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextRange
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -46,6 +50,74 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], application = TestOkouApplication::class)
 class SavedUiPayloadTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun externalResultsFollowTheLiveDraftWhenConfirmationComesAfterRecreation() {
+        lateinit var selection: MutableState<AttachmentPickerSelection?>
+        lateinit var camera: MutableState<PendingCameraCapture?>
+        fun attach() {
+            compose.activityRule.scenario.onActivity { activity ->
+                activity.setContent {
+                    val pickerState = rememberAttachmentPickerSelection()
+                    val cameraState = rememberPendingCameraCapture()
+                    SideEffect {
+                        selection = pickerState
+                        camera = cameraState
+                    }
+                }
+            }
+        }
+        val followUp = FollowUpDraft("new:project")
+        val draft = DraftInput("new:", "new:project").apply { bind(null, followUp) }
+        attach()
+        compose.runOnIdle {
+            selection.value = AttachmentPickerSelection(draft, "replace")
+            camera.value = PendingCameraCapture("workspace", draft, "photo", "image.jpg")
+        }
+        val previous = selection
+        compose.activityRule.scenario.recreate()
+        attach()
+        compose.runOnIdle {
+            assertNotSame(previous, selection)
+            followUp.moveTo("created")
+            assertEquals("thread:created", selection.value?.draft?.key)
+            assertEquals("replace", selection.value?.replacing)
+            assertEquals("thread:created", camera.value?.draft?.key)
+            assertEquals("photo", camera.value?.captureId)
+        }
+    }
+
+    @Test
+    fun externalResultsRestoreFromSavedKeysWithoutALiveComposer() {
+        val restoration = StateRestorationTester(compose)
+        lateinit var selection: MutableState<AttachmentPickerSelection?>
+        lateinit var camera: MutableState<PendingCameraCapture?>
+        restoration.setContent {
+            ThroughParcel {
+                selection = rememberAttachmentPickerSelection()
+                camera = rememberPendingCameraCapture()
+            }
+        }
+        val followUp = FollowUpDraft("new:project")
+        val draft = DraftInput("new:", "new:project").apply { bind(null, followUp) }
+        compose.runOnIdle {
+            selection.value = AttachmentPickerSelection(draft, null)
+            camera.value = PendingCameraCapture("workspace", draft, "photo", "image.jpg", true)
+            followUp.moveTo("created")
+        }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            val file = checkNotNull(selection.value)
+            val photo = checkNotNull(camera.value)
+            for (restored in listOf(file.draft, photo.draft)) {
+                assertNotSame(draft, restored)
+                assertEquals("thread:created", restored.key)
+                assertEquals("new:project", restored.source)
+            }
+            assertNull(file.replacing)
+            assertTrue(photo.captured)
+        }
+    }
 
     @Test
     fun navigationAndReturnRecordsRoundTripNestedFieldsThroughParcel() {

@@ -696,6 +696,7 @@ private fun ArtifactPreviewSequenceContent(
                                         preview?.content == null && preview?.problem != null
                                     val restoringDocument =
                                         actions?.restoring == true ||
+                                            model.previewStore.hasPendingZipReturn(entry.source) ||
                                             (allowDocumentOverlay &&
                                                 (model.previewStore.hasPendingDocumentReturn(
                                                     entry.source,
@@ -749,6 +750,12 @@ private fun ArtifactPreviewSequenceContent(
                                     localFile = entry.localFile,
                                     sourceId = entry.source,
                                 )
+                            val pendingZipReturn =
+                                model.previewStore.zipReturnFocus?.takeIf {
+                                    active &&
+                                        it.targetArtifactId == entry.source &&
+                                        it.targetOverlayId == null
+                                }
                             ArtifactPreview(
                                 source = previewSource,
                                 position = position,
@@ -765,6 +772,25 @@ private fun ArtifactPreviewSequenceContent(
                                 paging = pager.isScrollInProgress,
                                 documentActions = actions,
                                 mediaState = audioMediaState,
+                                onOpenZipEntry = { archiveName, zipIndex, entryIndex ->
+                                    if (
+                                        model.previewStore.openRootZipEntry(
+                                            artifactId = entry.source,
+                                            archiveName = archiveName,
+                                            index = zipIndex,
+                                            entryIndex = entryIndex,
+                                            initiallyExpanded = expanded.value,
+                                        )
+                                    ) {
+                                        export.leavePreview()
+                                    }
+                                },
+                                zipReturnFocusKey = pendingZipReturn?.entryKey,
+                                onConsumeZipReturnFocus = {
+                                    if (pendingZipReturn != null) {
+                                        model.previewStore.consumeZipReturnFocus(pendingZipReturn)
+                                    }
+                                },
                             )
                         }
                         if (showEdgeFeedback && entryMode != ArtifactPreviewMode.Video) {

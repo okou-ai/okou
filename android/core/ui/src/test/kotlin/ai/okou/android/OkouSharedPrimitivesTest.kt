@@ -5,14 +5,17 @@ import ai.okou.android.core.ui.R as UiR
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -199,5 +202,41 @@ class OkouSharedPrimitivesTest {
 
         val measuredBounds = compose.onNodeWithTag("measured_slot").getUnclippedBoundsInRoot()
         assertTrue(measuredBounds.bottom - measuredBounds.top >= 14.dp)
+    }
+
+    @Test
+    fun okouLinearProgressIndicatorReducedMotionHasDefaultHeightAndDrawsIndicator() {
+        var expectedTrack = Color.Unspecified
+        var expectedIndicator = Color.Unspecified
+        compose.setContent {
+            OkouTheme(dark = false) {
+                expectedTrack = ProgressIndicatorDefaults.linearTrackColor
+                expectedIndicator = ProgressIndicatorDefaults.linearColor
+                Surface {
+                    Column(Modifier.width(200.dp)) {
+                        OkouLinearProgressIndicator(
+                            Modifier.fillMaxWidth().testTag("default_bar"),
+                            reducedMotion = true,
+                        )
+                        OkouLinearProgressIndicator(
+                            Modifier.fillMaxWidth().height(2.dp).testTag("thin_bar"),
+                            reducedMotion = true,
+                        )
+                    }
+                }
+            }
+        }
+
+        val defaultBar = compose.onNodeWithTag("default_bar")
+        val defaultBounds = defaultBar.getUnclippedBoundsInRoot()
+        assertEquals(4.dp, defaultBounds.bottom - defaultBounds.top)
+
+        val thinBounds = compose.onNodeWithTag("thin_bar").getUnclippedBoundsInRoot()
+        assertEquals(2.dp, thinBounds.bottom - thinBounds.top)
+
+        val pixels = defaultBar.captureToImage().toPixelMap()
+        val midY = pixels.height / 2
+        assertEquals(expectedIndicator, pixels[pixels.width * 15 / 100, midY])
+        assertEquals(expectedTrack, pixels[pixels.width * 60 / 100, midY])
     }
 }

@@ -106,7 +106,8 @@ internal class OkouNavDisplayMotionTest {
         }
 
         fun measurePopParallax(widthDp: Float): Float {
-            // Standard pop slides opaque page 1 right while returning page 0 from -10% to 0.
+            // Symmetric standard pop slides opaque page 1 right while returning page 0 from -25%
+            // to 0.
             val settledLeft = unclippedBounds("motion-page-1").left.value
             compose.mainClock.autoAdvance = false
             try {
@@ -117,6 +118,13 @@ internal class OkouNavDisplayMotionTest {
                 compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                     compose.onAllNodesWithTag("motion-page-0").fetchSemanticsNodes().isNotEmpty()
                 }
+                val initialUnderlayOffset =
+                    settledLeft - unclippedBounds("motion-page-0").left.value
+                assertTrue(
+                    "Expected returning underlay to start near 25% of ${widthDp}dp during pop, " +
+                        "saw ${initialUnderlayOffset}dp",
+                    initialUnderlayOffset in (widthDp * 0.15f)..(widthDp * 0.255f),
+                )
                 compose.mainClock.advanceTimeBy(48)
                 val exitingTopOffset =
                     compose
@@ -132,9 +140,11 @@ internal class OkouNavDisplayMotionTest {
                     exitingTopOffset > 100f,
                 )
                 assertTrue(
-                    "Expected returning underlay to parallax within 10% of ${widthDp}dp during " +
-                        "pop, saw ${returningUnderlayShift}dp",
-                    returningUnderlayShift in 1f..(widthDp * 0.105f),
+                    "Expected returning underlay to parallax within 25% of ${widthDp}dp toward " +
+                        "rest during pop, saw ${returningUnderlayShift}dp " +
+                        "(initial=${initialUnderlayOffset}dp)",
+                    returningUnderlayShift in 5f..(widthDp * 0.255f) &&
+                        returningUnderlayShift < initialUnderlayOffset,
                 )
                 val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
                 assertTrue(
@@ -156,11 +166,6 @@ internal class OkouNavDisplayMotionTest {
             narrowEnter in 220f..301f,
         )
         val narrowPopParallax = measurePopParallax(300f)
-        assertTrue(
-            "Expected 10% pop underlay parallax to be smaller than 25% push parallax " +
-                "(pop=${narrowPopParallax}dp, push=${narrowPushParallax}dp)",
-            narrowPopParallax < narrowPushParallax - 10f,
-        )
 
         compose.runOnIdle { containerWidth = 400.dp }
         compose.onNodeWithTag("motion-page-0").assertIsDisplayed()
@@ -178,14 +183,14 @@ internal class OkouNavDisplayMotionTest {
         )
         val widePopParallax = measurePopParallax(400f)
         assertTrue(
-            "Expected wider container to scale 10% pop underlay parallax, " +
+            "Expected wider container to scale 25% pop underlay parallax, " +
                 "saw narrow=${narrowPopParallax}dp wide=${widePopParallax}dp",
-            widePopParallax > narrowPopParallax + 1f,
+            widePopParallax > narrowPopParallax + 2f,
         )
     }
 
     @Test
-    fun predictiveBackSlidesFullWidthWithTenPercentUnderlayParallaxAndScrimAcrossWidths() {
+    fun predictiveBackSlidesFullWidthWithUnderlayParallaxAndScrimAcrossWidths() {
         render()
         backStack = listOf(0, 1)
         compose.onNodeWithTag("motion-page-1").assertIsDisplayed()
@@ -198,7 +203,7 @@ internal class OkouNavDisplayMotionTest {
                 .getUnclippedBoundsInRoot()
                 .left
                 .value
-        assertEquals(24f, narrowInitial.left.value - narrowUnderlayAt02, 2f)
+        assertEquals(60f, narrowInitial.left.value - narrowUnderlayAt02, 2f)
         compose.runOnIdle {
             backInput.backProgressed(
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f),
@@ -214,11 +219,11 @@ internal class OkouNavDisplayMotionTest {
                 .value
         val narrowUnderlayShift = narrowInitial.left.value - narrowUnderlayAt05
         assertEquals(150f, narrowTravel, 2f)
-        assertEquals(15f, narrowUnderlayShift, 2f)
+        assertEquals(37.5f, narrowUnderlayShift, 2f)
         assertTrue(
             "Expected EDGE_LEFT underlay to move right toward rest as progress increases " +
                 "(at0.2=$narrowUnderlayAt02, at0.5=$narrowUnderlayAt05)",
-            narrowUnderlayAt05 > narrowUnderlayAt02 + 5f,
+            narrowUnderlayAt05 > narrowUnderlayAt02 + 15f,
         )
         val narrowFrame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
         val narrowUnderlay =
@@ -248,13 +253,13 @@ internal class OkouNavDisplayMotionTest {
                         .left)
                 .value
         assertEquals(200f, wideTravel, 2f)
-        assertEquals(20f, wideUnderlayShift, 2f)
+        assertEquals(50f, wideUnderlayShift, 2f)
         compose.runOnIdle { backInput.backCancelled() }
         compose.waitForIdle()
     }
 
     @Test
-    fun predictiveBackFromRightEdgeSlidesLeftWithMirroredTenPercentUnderlayParallax() {
+    fun predictiveBackFromRightEdgeSlidesLeftWithMirroredUnderlayParallax() {
         render()
         backStack = listOf(0, 1)
         compose.onNodeWithTag("motion-page-1").assertIsDisplayed()
@@ -267,7 +272,7 @@ internal class OkouNavDisplayMotionTest {
                 .getUnclippedBoundsInRoot()
                 .left
                 .value
-        assertEquals(24f, underlayAt02 - initial.left.value, 2f)
+        assertEquals(60f, underlayAt02 - initial.left.value, 2f)
         compose.runOnIdle {
             backInput.backProgressed(
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.5f),
@@ -283,11 +288,11 @@ internal class OkouNavDisplayMotionTest {
                 .value
         val underlayShiftRight = underlayAt05 - initial.left.value
         assertEquals(150f, topShiftLeft, 2f)
-        assertEquals(15f, underlayShiftRight, 2f)
+        assertEquals(37.5f, underlayShiftRight, 2f)
         assertTrue(
             "Expected EDGE_RIGHT underlay to move left toward rest as progress increases " +
                 "(at0.2=$underlayAt02, at0.5=$underlayAt05)",
-            underlayAt05 < underlayAt02 - 5f,
+            underlayAt05 < underlayAt02 - 15f,
         )
         val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
         assertEquals(Color.Blue, frame[(frame.width * 0.25f).toInt(), frame.height / 2])
@@ -360,8 +365,8 @@ internal class OkouNavDisplayMotionTest {
             )
             assertTrue(
                 "Expected RTL returning underlay to parallax from right of $initialLeft within " +
-                    "10%, saw $popUnderlayLeft",
-                (popUnderlayLeft - initialLeft) in 1f..30.5f,
+                    "25%, saw $popUnderlayLeft",
+                (popUnderlayLeft - initialLeft) in 5f..75.5f,
             )
             compose.mainClock.advanceTimeBy(300)
             assertEquals(initialLeft, unclippedBounds("motion-page-0").left.value, 0.5f)
@@ -370,7 +375,7 @@ internal class OkouNavDisplayMotionTest {
         }
 
         // Physical predictive-back swipe edges still drive opposite underlay parallax directions
-        // in RTL (EDGE_LEFT moves right from -10%, EDGE_RIGHT moves left from +10%).
+        // in RTL (EDGE_LEFT moves right from -25%, EDGE_RIGHT moves left from +25%).
         backStack = listOf(0, 1)
         compose.onNodeWithTag("motion-page-1").assertIsDisplayed()
         drag(progress = 0.5f, edge = NavigationEvent.EDGE_LEFT)
@@ -381,7 +386,7 @@ internal class OkouNavDisplayMotionTest {
                     .getUnclippedBoundsInRoot()
                     .left
                     .value
-        assertEquals(15f, rtlLeftEdgeUnderlayShift, 2f)
+        assertEquals(37.5f, rtlLeftEdgeUnderlayShift, 2f)
         compose.runOnIdle { backInput.backCancelled() }
         compose.waitForIdle()
 
@@ -392,7 +397,7 @@ internal class OkouNavDisplayMotionTest {
                 .getUnclippedBoundsInRoot()
                 .left
                 .value - initialLeft
-        assertEquals(15f, rtlRightEdgeUnderlayShift, 2f)
+        assertEquals(37.5f, rtlRightEdgeUnderlayShift, 2f)
         compose.runOnIdle { backInput.backCancelled() }
         compose.waitForIdle()
     }
@@ -447,8 +452,8 @@ internal class OkouNavDisplayMotionTest {
             )
             assertTrue(
                 "Expected returning underlay to parallax from left of ${initial.left} within " +
-                    "10%, saw $returningLeft",
-                (initial.left - returningLeft).value in 1f..30.5f,
+                    "25%, saw $returningLeft",
+                (initial.left - returningLeft).value in 5f..75.5f,
             )
             val popFrame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
             val leftEdge = popFrame[(popFrame.width * 0.02f).toInt(), popFrame.height / 2]
@@ -488,7 +493,7 @@ internal class OkouNavDisplayMotionTest {
     }
 
     @Test
-    fun nonPrefixStandardPopSlidesReturningPageFullWidthOverTenPercentUnderlay() {
+    fun nonPrefixStandardPopSlidesReturningPageFullWidthOverParallaxedUnderlay() {
         backStack = listOf(1, 2)
         render()
         compose.onNodeWithTag("motion-page-2").assertIsDisplayed()
@@ -517,9 +522,9 @@ internal class OkouNavDisplayMotionTest {
                 enteringLeft < initialLeft - 20f,
             )
             assertTrue(
-                "Expected departing underlay to parallax right of $initialLeft within 10%, " +
+                "Expected departing underlay to parallax right of $initialLeft within 25%, " +
                     "saw $exitingUnderlayLeft",
-                (exitingUnderlayLeft - initialLeft) in 1f..30.5f,
+                (exitingUnderlayLeft - initialLeft) in 5f..75.5f,
             )
             val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
             val midY = frame.height / 2
@@ -577,9 +582,9 @@ internal class OkouNavDisplayMotionTest {
                 exitingTopOffset > 75f,
             )
             assertTrue(
-                "Expected returning underlay to stay within 10% parallax after host " +
+                "Expected returning underlay to stay within 25% parallax after host " +
                     "recomposition, saw ${returningUnderlayShift}dp",
-                returningUnderlayShift in 1f..30.5f,
+                returningUnderlayShift in 1f..75.5f,
             )
             val frame = compose.onNodeWithTag("motion-container").captureToImage().toPixelMap()
             val midY = frame.height / 2

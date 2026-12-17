@@ -1998,6 +1998,11 @@
       "composerPlaceholder": "Ajouter un message",
       "title": "Transférer vers"
     },
+    "gmailAttachment": {
+      "hint": "Sélectionnez un fichier et vérifiez-le dans le chat avant l’envoi.",
+      "pick": "Choisir un fichier",
+      "title": "Ajouter une pièce jointe Gmail"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Présence validée",
@@ -2716,7 +2721,9 @@
       "previewTemplate": "Aperçu du modèle {{title}}",
       "removeTemplate": "Supprimer le modèle {{title}}",
       "removeWebsite": "Supprimer le modèle de site web {{title}}",
-      "removeWorkflow": "Supprimer le modèle de workflow {{title}}"
+      "removeWorkflow": "Supprimer le modèle de workflow {{title}}",
+      "use": "Utiliser",
+      "useTemplate": "Utiliser le modèle {{title}}"
     },
     "thread": {
       "ariaLabel": "Fil de discussion",

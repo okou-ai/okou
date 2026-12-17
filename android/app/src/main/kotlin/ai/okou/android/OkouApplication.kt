@@ -52,6 +52,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.svg.SvgDecoder
 import coil3.video.VideoFrameDecoder
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -80,6 +81,11 @@ open class OkouApplication :
     private val pdfReadDirectory by lazy {
         cacheDir.resolve("pdf_reads").apply { deleteRecursively() }
     }
+    // Process-scoped working directory avoids racing startup cleanup against active ZIP views.
+    private val zipRunDirName = "run-${UUID.randomUUID()}"
+    private val zipRunDirectory: File
+        get() = File(cacheDir.resolve("zip_reads"), zipRunDirName)
+
     private val pdfDiskCacheLazy = lazy {
         DiskCache.Builder()
             .directory(pdfCacheDirectory().toOkioPath())
@@ -93,6 +99,21 @@ open class OkouApplication :
 
     internal fun shutdownPdfDiskCacheIfInitialized() {
         if (pdfDiskCacheLazy.isInitialized()) pdfDiskCacheLazy.value.shutdown()
+    }
+
+    private val zipDiskCacheLazy = lazy {
+        DiskCache.Builder()
+            .directory(zipCacheDirectory().toOkioPath())
+            .maxSizeBytes(128L * 1024 * 1024)
+            .build()
+    }
+    override val zipDiskCache: DiskCache
+        get() = zipDiskCacheLazy.value
+
+    protected open fun zipCacheDirectory(): File = cacheDir.resolve("zip_cache")
+
+    internal fun shutdownZipDiskCacheIfInitialized() {
+        if (zipDiskCacheLazy.isInitialized()) zipDiskCacheLazy.value.shutdown()
     }
 
     private val imageLoader by lazy {
@@ -143,6 +164,14 @@ open class OkouApplication :
         pdfReadDirectory.mkdirs()
         return File.createTempFile("read-", ".pdf", pdfReadDirectory)
     }
+
+    override fun createZipReadFile(): File {
+        // Android can reclaim the directory between transfers in the same process.
+        zipRunDirectory.mkdirs()
+        return File.createTempFile("read-", ".zip", zipRunDirectory)
+    }
+
+    override fun createZipExtractDir(layerId: Long): File = File(zipRunDirectory, "layer-$layerId")
 
     open val updates by lazy {
         AppUpdates(
@@ -278,6 +307,9 @@ open class OkouApplication :
             cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()
             cacheDir.resolve("artifact-image-reads").deleteRecursively()
             cacheDir.resolve("coil3_disk_cache").deleteRecursively()
+            cacheDir.resolve("zip_reads").listFiles()?.forEach { child ->
+                if (child.name != zipRunDirName) child.deleteRecursively()
+            }
             chatCache.removeLegacyReadingAnchors()
         }
         startCrashReporting()

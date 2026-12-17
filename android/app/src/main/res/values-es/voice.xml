@@ -25,4 +25,8 @@
     <string name="voice_no_speech">No se detectó voz. Se guardó la grabación.</string>
     <string name="voice_dictation_failed">Error al transcribir. Se guardó la grabación.</string>
     <string name="voice_changed">El texto cambió. Se guardó la grabación.</string>
+    <string name="dictation_quota">Límite de dictado alcanzado.</string>
+    <string name="dictation_no_speech">No se detectó voz.</string>
+    <string name="dictation_failed">Error al transcribir.</string>
+    <string name="dictation_changed">El texto cambió.</string>
 </resources>

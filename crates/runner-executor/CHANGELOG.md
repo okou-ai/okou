@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.36.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.36.1...runner-executor-v0.36.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **runner:** defer and classify antigravity local firewall auth failures ([#57352](https://github.com/okou-ai/okou/issues/57352)) ([1b1022b](https://github.com/okou-ai/okou/commit/1b1022bdd1de3e666a2534cb338b2df6838158ec))
+
+## [0.36.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.36.0...runner-executor-v0.36.1) (2026-12-17)
+
 ## [0.36.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.35.8...runner-executor-v0.36.0) (2026-12-17)
 
 

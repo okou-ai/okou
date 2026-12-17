@@ -1,5 +1,5 @@
 {
-  "id": "f5c8273a-196b-4421-bf08-2f3b04fcd2ec",
+  "id": "372ba22f-9518-452f-9941-149f38ded8ec",
   "prevId": "36925b5e-8092-48de-a45c-872b8620c8f1",
   "version": "7",
   "dialect": "postgresql",
@@ -9841,12 +9841,6 @@
         "local_token": {
           "name": "local_token",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "iroh_transport": {
-          "name": "iroh_transport",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -22176,6 +22170,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "hide_account_identity": {
+          "name": "hide_account_identity",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "plan_type": {
           "name": "plan_type",
           "type": "varchar(32)",
@@ -28515,12 +28516,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "iroh_transport": {
-          "name": "iroh_transport",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "claimed": {
           "name": "claimed",
           "type": "boolean",
@@ -28602,12 +28597,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
-        },
-        "iroh_transport": {
-          "name": "iroh_transport",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "claimed": {
           "name": "claimed",

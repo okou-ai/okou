@@ -275,7 +275,7 @@ internal fun ChatConnectorOptionsButton(
         modifier = Modifier.focusRequester(buttonFocus).size(48.dp).testTag("chat-options-button"),
     ) {
         Icon(
-            painterResource(R.drawable.ic_add),
+            painterResource(UiR.drawable.okou_ic_add),
             stringResource(R.string.chat_options_title),
             modifier = Modifier.size(24.dp),
         )
@@ -710,7 +710,7 @@ internal fun ChatConnectorOptionsButton(
                                 Modifier.focusRequester(workflowFocus)
                                     .testTag("chat-options-workflows"),
                             enabled = canBrowseWorkflows,
-                            icon = R.drawable.ic_account_tree,
+                            icon = UiR.drawable.okou_ic_account_tree,
                         )
                         if (showModel || showConnectors)
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
@@ -840,7 +840,7 @@ internal fun ChatConnectorOptionsButton(
                 if (pageRows == null || pageSummary == null) {
                     ChatConnectorReadPlaceholder(
                         pageColdFailure,
-                        ConnectorsR.string.connector_accounts_failed,
+                        UiR.string.connector_accounts_failed,
                     ) {
                         ConnectorSkeleton(
                             stringResource(ConnectorsR.string.connector_loading_accounts),

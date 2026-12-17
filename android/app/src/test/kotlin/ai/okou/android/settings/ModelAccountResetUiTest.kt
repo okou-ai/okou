@@ -729,6 +729,45 @@ class ModelAccountResetUiTest {
         }
     }
 
+    @Test
+    fun accountWithoutVisibleIdentityOmitsFallbackNameWhileKeepingControls() {
+        val hiddenCodex =
+            account(
+                id = "codex-hidden",
+                email = null,
+                active = true,
+                resetSupported = true,
+                resetCredits = 2L,
+            )
+        val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(hiddenCodex)))
+
+        compose.setContent {
+            OkouTheme(dark = false) {
+                Column(Modifier.width(360.dp)) {
+                    ModelAccounts(
+                        workspace = "Test workspace",
+                        state = state,
+                        viewportHeight = 800.dp,
+                        activateAccount = {},
+                        openOnWeb = {},
+                        nowMillis = { fixedNowMillis },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Account 1").assertDoesNotExist()
+        compose.onNodeWithText("codex-hidden").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Account 1").assertIsDisplayed()
+        compose.onNodeWithText("Pro").assertIsDisplayed()
+        compose.onNodeWithText("Reset usage").assertIsDisplayed().performClick()
+        compose
+            .onNodeWithText(
+                "Use 1 reset credit to reset current usage windows for ChatGPT (2 remaining). This cannot be undone.",
+            )
+            .assertIsDisplayed()
+    }
+
     private fun waitUntilMainIdle(
         conditionDescription: String,
         timeoutMillis: Long,
@@ -742,7 +781,7 @@ class ModelAccountResetUiTest {
 
     private fun account(
         id: String,
-        email: String,
+        email: String?,
         type: RecoverySubscriptionsSubscriptionsItemType =
             RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
         framework: RecoverySubscriptionsSubscriptionsItemFramework =

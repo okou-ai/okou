@@ -94,4 +94,22 @@
     <string name="artifact_pdf_link_title">Buka tautan?</string>
     <string name="artifact_pdf_link_open">Buka</string>
     <string name="artifact_pdf_link_unsupported">Tautan ini tidak dapat dibuka.</string>
+    <string name="artifact_zip">Arsip ZIP</string>
+    <plurals name="artifact_zip_file_count">
+        <item quantity="other">%d file</item>
+    </plurals>
+    <plurals name="artifact_zip_encrypted_count">
+        <item quantity="other">%d terenkripsi</item>
+    </plurals>
+    <string name="artifact_zip_encrypted_label">Terenkripsi</string>
+    <string name="artifact_zip_all_encrypted_notice">Semua file dalam arsip ini terenkripsi dan tidak dapat dipratinjau.</string>
+    <string name="artifact_zip_entry_encrypted">File ini terenkripsi dan tidak dapat dipratinjau</string>
+    <string name="artifact_zip_empty">Arsip ini kosong</string>
+    <string name="artifact_zip_too_large">Arsip di atas 32 MB tidak dapat dipratinjau</string>
+    <string name="artifact_zip_invalid">Arsip ZIP ini tidak dapat dibuka</string>
+    <string name="artifact_zip_too_many_entries">Arsip ini memiliki terlalu banyak file untuk dipratinjau</string>
+    <string name="artifact_zip_entry_too_large">File ini terlalu besar untuk dipratinjau</string>
+    <string name="artifact_zip_entry_unsafe">File ini tidak dapat dipratinjau dengan aman</string>
+    <string name="artifact_zip_entry_load_failed">File ini tidak dapat dibuka</string>
+    <string name="artifact_zip_back">Kembali ke arsip</string>
 </resources>

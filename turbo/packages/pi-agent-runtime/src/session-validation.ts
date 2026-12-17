@@ -30,6 +30,9 @@ function assertStrictJsonl(jsonl: string): void {
 export function validatePiSessionEntries(
   entries: readonly SessionEntry[],
 ): void {
+  if (entries.length === 0) {
+    return;
+  }
   const parents = new Map<string, string | null>();
   for (const entry of entries) {
     if (typeof entry.id !== "string" || entry.id.length === 0) {

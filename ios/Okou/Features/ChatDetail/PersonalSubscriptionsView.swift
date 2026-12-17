@@ -123,14 +123,16 @@ private struct PersonalSubscriptionsContent: View {
   private func accountSection(
     _ account: PersonalSubscription, type: PersonalSubscriptionType, showsProvider: Bool
   ) -> some View {
+    let presentation = identityPresentation(for: account)
+    let hasIdentityOrMetadata =
+      presentation.visibleIdentity != nil || presentation.plan != nil
+      || account.isActive != false || presentation.detailWorkspace != nil
     Section {
-      identityRow(account, type: type)
-      if account.needsReconnect {
-        // Without a valid sign-in there is no usage to show; one row says what to do.
+      if account.needsReconnect && !hasIdentityOrMetadata {
         HStack(spacing: OkouSpace.md) {
           Text("Sign-in expired").foregroundStyle(OkouColor.destructive)
+          Spacer(minLength: OkouSpace.sm)
           if type.supportsDeviceAuth {
-            Spacer(minLength: OkouSpace.sm)
             Button("Reconnect") {
               store.start(type: type, accountID: account.id)
               showsAuth = true
@@ -139,8 +141,28 @@ private struct PersonalSubscriptionsContent: View {
             .foregroundStyle(OkouColor.foreground)
             .font(.okou(.body).weight(.medium))
           }
+          accountMenu(account, type: type)
         }
       } else {
+        identityRow(account, presentation: presentation, type: type)
+        if account.needsReconnect {
+          // Without a valid sign-in there is no usage to show; one row says what to do.
+          HStack(spacing: OkouSpace.md) {
+            Text("Sign-in expired").foregroundStyle(OkouColor.destructive)
+            if type.supportsDeviceAuth {
+              Spacer(minLength: OkouSpace.sm)
+              Button("Reconnect") {
+                store.start(type: type, accountID: account.id)
+                showsAuth = true
+              }
+              .buttonStyle(.borderless)
+              .foregroundStyle(OkouColor.foreground)
+              .font(.okou(.body).weight(.medium))
+            }
+          }
+        }
+      }
+      if !account.needsReconnect {
         let meters = account.displayUsageWindows.filter { $0.window.remaining != nil }
         if meters.isEmpty {
           VStack(alignment: .leading, spacing: OkouSpace.two) {
@@ -204,54 +226,93 @@ private struct PersonalSubscriptionsContent: View {
     }
   }
 
+  private struct IdentityPresentation {
+    let visibleIdentity: String?
+    let plan: String?
+    let detailWorkspace: String?
+  }
+
+  private func trimmedNonEmpty(_ value: String?) -> String? {
+    guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty
+    else { return nil }
+    return trimmed
+  }
+
+  private func identityPresentation(for account: PersonalSubscription) -> IdentityPresentation {
+    let email = trimmedNonEmpty(account.accountEmail)
+    let workspace = trimmedNonEmpty(account.workspaceName)
+    let visibleIdentity = email ?? workspace
+    let detailWorkspace = workspace == visibleIdentity ? nil : workspace
+    return IdentityPresentation(
+      visibleIdentity: visibleIdentity, plan: trimmedNonEmpty(account.planType),
+      detailWorkspace: detailWorkspace)
+  }
+
   /// Email, plan and state on one row; account actions live in its menu.
-  private func identityRow(_ account: PersonalSubscription, type: PersonalSubscriptionType)
-    -> some View
-  {
-    HStack(spacing: OkouSpace.md) {
+  private func identityRow(
+    _ account: PersonalSubscription, presentation: IdentityPresentation,
+    type: PersonalSubscriptionType
+  ) -> some View {
+    let showsMetadata =
+      presentation.plan != nil || account.isActive != false || presentation.detailWorkspace != nil
+    return HStack(spacing: OkouSpace.md) {
       VStack(alignment: .leading, spacing: OkouSpace.two) {
-        Text(account.accountEmail ?? account.workspaceName ?? providerTitle(type))
-          .font(.okou(.body).weight(.medium))
-          .lineLimit(1)
-          .truncationMode(.middle)
-          .textSelection(.enabled)
-        HStack(spacing: OkouSpace.six) {
-          if let plan = account.planType, !plan.isEmpty {
-            Text(plan.prefix(1).uppercased() + plan.dropFirst())
-              .font(.okou(.caption).weight(.medium))
-              .padding(.horizontal, OkouSpace.six)
-              .padding(.vertical, OkouSpace.one)
-              .background(OkouColor.nestedFill, in: Capsule())
+        if let visibleIdentity = presentation.visibleIdentity {
+          Text(visibleIdentity)
+            .font(.okou(.body).weight(.medium))
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .textSelection(.enabled)
+        }
+        if showsMetadata {
+          HStack(spacing: OkouSpace.six) {
+            if let plan = presentation.plan {
+              Text(plan.prefix(1).uppercased() + plan.dropFirst())
+                .font(.okou(.caption).weight(.medium))
+                .padding(.horizontal, OkouSpace.six)
+                .padding(.vertical, OkouSpace.one)
+                .background(OkouColor.nestedFill, in: Capsule())
+            }
+            if account.isActive != false {
+              Text("Active").font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+            }
+            if let workspace = presentation.detailWorkspace {
+              Text(workspace).font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+                .lineLimit(1)
+            }
           }
-          if account.isActive != false {
-            Text("Active").font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-          }
-          if let workspace = account.workspaceName, workspace != account.accountEmail {
-            Text(workspace).font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-              .lineLimit(1)
-          }
+        } else if presentation.visibleIdentity == nil {
+          Text("Connected")
+            .font(.okou(.caption))
+            .foregroundStyle(OkouColor.mutedForeground)
         }
       }
       Spacer(minLength: OkouSpace.sm)
-      Menu {
-        if account.isActive == false {
-          Button("Use account", okouSymbol: "check") { Task { await store.activate(account) } }
-        }
-        if type.supportsDeviceAuth {
-          Button("Reconnect", okouSymbol: "refresh-cw") {
-            store.start(type: type, accountID: account.id)
-            showsAuth = true
-          }
-        }
-        Button("Disconnect", okouSymbol: "log-out", role: .destructive) { disconnecting = account }
-      } label: {
-        OkouIcon("ellipsis", size: OkouIconSize.standard)
-          .foregroundStyle(OkouColor.mutedForeground)
-          .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-          .contentShape(Rectangle())
-      }
-      .accessibilityLabel("Account actions")
+      accountMenu(account, type: type)
     }
+  }
+
+  private func accountMenu(_ account: PersonalSubscription, type: PersonalSubscriptionType)
+    -> some View
+  {
+    Menu {
+      if account.isActive == false {
+        Button("Use account", okouSymbol: "check") { Task { await store.activate(account) } }
+      }
+      if type.supportsDeviceAuth {
+        Button("Reconnect", okouSymbol: "refresh-cw") {
+          store.start(type: type, accountID: account.id)
+          showsAuth = true
+        }
+      }
+      Button("Disconnect", okouSymbol: "log-out", role: .destructive) { disconnecting = account }
+    } label: {
+      OkouIcon("ellipsis", size: OkouIconSize.standard)
+        .foregroundStyle(OkouColor.mutedForeground)
+        .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
+        .contentShape(Rectangle())
+    }
+    .accessibilityLabel("Account actions")
   }
 }
 

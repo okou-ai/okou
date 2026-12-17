@@ -90,12 +90,28 @@ when space above the keyboard is limited.
 
 ## Voice input
 
-In Home, Project New Chat and conversation replies, share the trailing
+In Home, Project New Chat, conversation replies, reply forks and
+[For You directions](for-you.md#directions-and-send-outcomes), share the trailing
 48dp action slot between a Material Symbols Outlined microphone and Send.
 Any text, mention, file or voice clip restores Send. Keep Send disabled
 while the previous submission awaits confirmation. Never add a second
 trailing action or reduce the text width. Record voice also appears in
 Chat Options so the user can add to a draft without clearing it.
+
+In a reply fork, keep voice clips in the sheet's temporary draft until
+submission. Dismissing an unsent fork also discards unfinished recordings.
+Allow recording and dictation wherever the next chat draft is editable,
+including a newly opened fork while its chat list row is still loading.
+If a hold begins while waiting for a receipt or for the chat to appear
+in the list, keep Send hidden for that entire gesture. Keep recording in
+the same editor when the first message establishes the new chat. If the
+receipt arrives as the user releases over To text, restore the keyboard
+for that editor even if the transcript is still pending. A late
+recording or transcript follows the local follow-up draft even if a second
+new chat is confirmed before recording finishes. After navigation releases
+the editor, keep any interrupted recording with that draft.
+For You supports dictation only. The voice draft and send actions below
+apply to chats and forks.
 
 Ask for microphone permission only after an explicit action. A tap starts
 inline recording without changing keyboard visibility. Stop keeps a draft
@@ -143,6 +159,10 @@ the private attachment staging and retry lifecycle, with up to 32 clips and
 from ordinary file parts and draft attachments. When inserting a suggestion,
 prepend its clips and preserve every occurrence in the existing draft.
 Clips that reference the same recording remain independently removable.
+If a rejected first message and a follow-up recording together exceed the
+message limit, keep all clips in the local draft. Show the limit and pause
+Send and draft sync until removing a clip or converting it to text brings
+the message back within the limit.
 Apply the [attachment upload
 and skip rules](#attachments) to recordings too. Show the inline retry action
 in the waveform area, keeping the play, To text and delete buttons in place.
@@ -209,6 +229,20 @@ Explicit entry chooses a default destination and reentry to the same edit
 restores its selected destination. Retain input, cursor or selection,
 scroll and keyboard across resize, Back and returns from other surfaces.
 
+- When the first message opens a conversation, move any follow-up text,
+  recording, file selection and camera capture together, including results
+  still in progress. Keep file and camera results bound to the same draft
+  across rotation while the system picker or camera is open.
+  Keep the whole follow-up in New Chat if the conversation already has a
+  draft or the user edited the shared draft from another New Chat entry
+  while waiting. An unfinished recording, transcription, file selection or
+  camera capture from that other entry counts as an edit at confirmation.
+  Simply opening another entry or cancelling there before confirmation
+  does not count. Once confirmed, keep the draft in its chosen location
+  even if the user cancels an unfinished input. A later first message cannot
+  claim an earlier recording, file or photo. If creation fails, keep the follow-up
+  with the restored first message. Apply a transcript only if its original
+  editor text, mentions and selection still match.
 - Update existing chat draft indicators at edit, clear and send. Meaningful
   text, mentions, or attachments count in local edits, while confirmed
   indicators for unsupported remote drafts remain until changed. Pending or
@@ -264,8 +298,8 @@ or tap Send directly.
 
 Open the shared sheet titled `Fork chat` over the source conversation.
 Label the source `Forked from <chat title>` beside the `fork_right` icon.
-Show the original Project if present and the standard composer with model
-and attachment controls. Focus the editor and keep Send reachable with
+Show the original Project if present and the standard composer with model,
+attachment and voice controls. Focus the editor and keep Send reachable with
 the keyboard and at large text sizes.
 Keep this visit's editor and model separate from both saved drafts.
 

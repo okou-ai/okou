@@ -25,4 +25,8 @@
     <string name="voice_no_speech">Nenhuma fala detectada. Gravação salva.</string>
     <string name="voice_dictation_failed">Falha na transcrição. Gravação salva.</string>
     <string name="voice_changed">O texto mudou. Gravação salva.</string>
+    <string name="dictation_quota">Limite de ditado atingido.</string>
+    <string name="dictation_no_speech">Nenhuma fala detectada.</string>
+    <string name="dictation_failed">Falha na transcrição.</string>
+    <string name="dictation_changed">O texto mudou.</string>
 </resources>

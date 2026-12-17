@@ -1931,6 +1931,23 @@ if ! git merge-base --is-ancestor "$artifact_url_scanner_floor" "$TARGET_COMMIT"
   fail "Rollback API target predates the artifact URL scanner fix: ${artifact_url_scanner_floor}."
 fi
 
+# Migration 1788 drops the six people-search campaign tables created by #57298.
+# PR #57310 (shipped in #57349) read and wrote those tables, and #57367 removed
+# all campaign API/CLI callers and the peopleCampaign feature switch. Pin the
+# floor to #57367 so rollback cannot select an API that still queries them.
+if ! campaign_tables_dropped_floor=$(git show origin/main:.github/rollback-floors/campaign-tables-dropped-api); then
+  fail "Cannot read the campaign tables dropped rollback floor from main."
+fi
+if [[ ! "$campaign_tables_dropped_floor" =~ ^[0-9a-f]{40}$ ]]; then
+  fail "Missing or invalid campaign tables dropped rollback floor."
+fi
+if ! git merge-base --is-ancestor "$campaign_tables_dropped_floor" origin/main; then
+  fail "Campaign tables dropped rollback floor is not on main."
+fi
+if ! git merge-base --is-ancestor "$campaign_tables_dropped_floor" "$TARGET_COMMIT"; then
+  fail "Rollback API target predates the campaign table retirement: ${campaign_tables_dropped_floor}."
+fi
+
 deployments=$(curl -fsS --get "https://api.vercel.com/v6/deployments" \
   -H "Authorization: Bearer ${VERCEL_TOKEN}" \
   --data-urlencode "teamId=${VERCEL_ORG_ID}" \

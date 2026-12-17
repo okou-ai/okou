@@ -60,7 +60,7 @@ internal enum class WorkspaceSearchDirectory(
 ) {
     Workflows(
         WorkspaceSearchType.Workflows,
-        R.drawable.ic_account_tree,
+        UiR.drawable.okou_ic_account_tree,
         R.string.chat_search_directory_workflows,
     ),
     Connectors(

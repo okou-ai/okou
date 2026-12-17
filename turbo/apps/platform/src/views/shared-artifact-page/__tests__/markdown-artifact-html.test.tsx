@@ -139,6 +139,20 @@ test("Shared Markdown reports embed closed HTML blocks without changing ordinary
   ).toBe("<div>Example source</div>");
 });
 
+test("Shared Markdown keeps embedded images and drops unsupported media sources", async () => {
+  const image = "data:image/png;base64," + IMAGE_BASE64;
+  const report = await openReport(
+    [
+      `<img alt="Chart" src="${image}" srcset="/large.png 2x">`,
+      '<img alt="Notes" src="data:text/plain,notes">',
+    ].join("\n\n"),
+  );
+  const chart = await report.findByAltText("Chart");
+  expect(chart).toHaveAttribute("src", image);
+  expect(chart).not.toHaveAttribute("srcset");
+  expect(report.getByAltText("Notes")).not.toHaveAttribute("src");
+});
+
 test("An incomplete HTML fence remains readable source in a truncated report", async () => {
   const document = await openReport(
     "# In progress\n\n```html-preview\n<div>Partial section</div>",

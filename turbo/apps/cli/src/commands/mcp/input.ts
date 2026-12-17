@@ -57,6 +57,22 @@ export async function readMcpInputFile(
   }
 }
 
+export function parseJsonObjectArg(
+  raw: string,
+  flagName: string,
+): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error(`${flagName} must be valid JSON`);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${flagName} must be a JSON object`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
 function parseToolInput(rawInput: string): JSONObject {
   if (Buffer.byteLength(rawInput, "utf8") > MAX_TOOL_INPUT_BYTES) {
     throw new InputTooLargeError();

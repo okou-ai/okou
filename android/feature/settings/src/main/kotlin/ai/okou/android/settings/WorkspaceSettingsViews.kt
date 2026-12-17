@@ -510,11 +510,10 @@ fun ModelAccounts(
     }
     if (confirmResetAccount != null && confirmResetCredits != null) {
         val provider = confirmResetAccount.provider
-        val accountIndex =
-            accounts
-                .filter { it.provider == provider }
-                .indexOfFirst { it.id == confirmResetAccount.id } + 1
-        val accountName = accountDisplayName(confirmResetAccount, accountIndex)
+        val accountName =
+            accountVisibleName(confirmResetAccount)
+                ?: provider?.let { stringResource(it.title) }
+                ?: stringResource(R.string.settings_model_accounts)
         val remaining =
             NumberFormat.getIntegerInstance(LocalLocale.current.platformLocale)
                 .format(confirmResetCredits)
@@ -632,14 +631,16 @@ fun ModelAccounts(
     }
 }
 
+private fun accountVisibleName(account: RecoverySubscriptionsSubscriptionsItem): String? =
+    account.accountEmail?.takeIf(String::isNotBlank)
+        ?: account.workspaceName?.takeIf(String::isNotBlank)
+
 @Composable
 private fun accountDisplayName(
     account: RecoverySubscriptionsSubscriptionsItem,
     index: Int,
 ): String =
-    account.accountEmail?.takeIf(String::isNotBlank)
-        ?: account.workspaceName?.takeIf(String::isNotBlank)
-        ?: stringResource(R.string.settings_model_account_fallback, index)
+    accountVisibleName(account) ?: stringResource(R.string.settings_model_account_fallback, index)
 
 @Composable
 private fun ModelAccountRow(
@@ -658,7 +659,8 @@ private fun ModelAccountRow(
     onResetFocusRestored: () -> Unit,
     nowMillis: () -> Long,
 ) {
-    val name = accountDisplayName(account, index)
+    val visibleName = accountVisibleName(account)
+    val accessibleName = accountDisplayName(account, index)
     val isActive = account.isActive == true
     val plan =
         account.planType?.trim()?.takeIf(String::isNotEmpty)?.replaceFirstChar { it.titlecase() }
@@ -704,7 +706,12 @@ private fun ModelAccountRow(
         Row(
             Modifier.fillMaxWidth()
                 .focusRequester(rowFocus)
-                .semantics { if (groupSwitching) disabled() }
+                .semantics {
+                    if (groupSwitching) disabled()
+                    if (visibleName == null) {
+                        contentDescription = accessibleName
+                    }
+                }
                 .updateFocusOutline(RoundedCornerShape(12.dp), foreground, keyboardOnly = true)
                 .selectable(
                     selected = isActive,
@@ -720,7 +727,13 @@ private fun ModelAccountRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Text(name, color = foreground, style = MaterialTheme.typography.bodyLarge)
+                if (visibleName != null) {
+                    Text(
+                        visibleName,
+                        color = foreground,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
                 if (plan != null || statusText != null) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         plan?.let {

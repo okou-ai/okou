@@ -68,10 +68,13 @@ data class PendingText(
 }
 
 @Serializable
-data class PendingFirstInput(
+@ConsistentCopyVisibility
+data class PendingFirstInput
+internal constructor(
     val request: SendRequestVariant4,
     val draft: EditableComposerDraft,
     val confirmationOnly: Boolean = false,
+    @Transient internal val followUp: FollowUpDraft? = null,
 )
 
 internal fun PendingFirstInput.canReplayAt(wallMillis: Long): Boolean {
@@ -157,6 +160,10 @@ data class ComposerJournal(
 )
 
 @Serializable data class NewProjectChild(val threadId: String, val name: String)
+
+// Home and Project share one editable draft while a single first message is pending.
+internal val ComposerJournal.followUp: FollowUpDraft?
+    get() = entries.values.firstNotNullOfOrNull { it.pending?.firstInput?.followUp }
 
 internal fun ComposerJournal.unconfirmedProjectChildren(): Map<String, NewProjectChild> =
     entries.values
@@ -247,14 +254,6 @@ internal sealed interface OpeningComposerAction {
     data class BeginNew(val target: ComposerTarget) : OpeningComposerAction
 }
 
-class PendingAttachmentSelection(val draftKey: String, val source: String) {
-    internal fun destination(journal: ComposerJournal?): String {
-        // A new-chat send can move an editable draft while Android owns the picker.
-        val created = journal?.entries?.get(source)?.createdThreadId
-        return if (draftKey == "new:" && created != null) "thread:$created" else draftKey
-    }
-}
-
 enum class ComposerPersistence {
     Loading,
     Pending,
@@ -283,6 +282,9 @@ internal data class AttachmentSkip(
     val attachments: List<DraftChatAttachment>,
 )
 
+// Each read has its own place in the queue, even for repeated selections in the same draft.
+internal class AttachmentRead
+
 @ConsistentCopyVisibility
 data class ComposerState
 internal constructor(
@@ -298,7 +300,7 @@ internal constructor(
     val synchronization: Map<String, ComposerSync> = emptyMap(),
     internal val receiptMessages: Map<String, ComposerMessagePreview> = emptyMap(),
     internal val attachmentProgress: Map<String, Int> = emptyMap(),
-    internal val readingAttachmentSelections: List<PendingAttachmentSelection> = emptyList(),
+    internal val readingAttachmentKeys: Map<AttachmentRead, String> = emptyMap(),
 ) {
     fun draftKey(target: ComposerTarget) = target.draftKey(journal)
 
@@ -363,10 +365,7 @@ internal constructor(
             (target.fork != null || !firstInputPending)
 
     internal val firstInputPending: Boolean
-        get() =
-            journal?.entries?.any { (key, entry) ->
-                key.startsWith("new:") && entry.pending?.firstInput != null
-            } == true
+        get() = journal?.followUp != null
 
     internal val canReceiveShare: Boolean
         get() {
@@ -422,10 +421,10 @@ internal constructor(
             ?.takeIf { it.startsWith("new:") }
             ?.let { ComposerTarget(projectId = it.removePrefix("new:").ifEmpty { null }) }
 
-    fun canSend(target: ComposerTarget): Boolean {
-        val entry = entry(target)
-        val draftKey = draftKey(target)
-        val attachments = journal?.drafts?.get(draftKey)?.attachments.orEmpty()
+    internal fun canStartSend(
+        target: ComposerTarget,
+        entry: ComposerEntry,
+    ): Boolean {
         return journal != null &&
             (target.fork == null || target.key in journal.drafts) &&
             (target.key !in busy || target.key in checking) &&
@@ -436,13 +435,22 @@ internal constructor(
                 target.fork != null ||
                 !firstInputPending) &&
             target.threadId?.let(::pendingFirstInputKey) == null &&
-            (entry.createdThreadId == null || target.suggestionId != null) &&
-            readingAttachmentSelections.none { it.destination(journal) == draftKey } &&
+            (entry.createdThreadId == null || target.suggestionId != null)
+    }
+
+    fun canSend(target: ComposerTarget): Boolean {
+        val entry = entry(target)
+        if (!canStartSend(target, entry)) return false
+        val draftKey = draftKey(target)
+        val draft = journal?.drafts?.get(draftKey)
+        val attachments = draft?.attachments.orEmpty()
+        return draftKey !in readingAttachmentKeys.values &&
             attachments.all { it.reference != null || it.failure != null } &&
+            !attachments.voiceOverLimit &&
             (!entry.text.isBlankWebDraft() ||
                 mentions(target).isNotEmpty() ||
                 attachments.any { it.reference != null } ||
-                journal.drafts[draftKey]?.hasStructuredContent == true)
+                draft?.hasStructuredContent == true)
     }
 }
 

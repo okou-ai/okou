@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -38,6 +39,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -92,38 +94,21 @@ internal class ComposerSuggestionPopupMotionTest {
         var lastRenderedLabel: String? = null
         var lastRenderedInteractive: Boolean? = null
         var clicks = 0
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    val editor = rememberTextFieldState()
-                    Box {
-                        BasicTextField(
-                            state = editor,
-                            modifier = Modifier.focusRequester(editorFocus).testTag("editor"),
-                        )
-                        ComposerSuggestionPopup(
-                            state = active,
-                            anchor = IntRect(16, 420, 360, 500),
-                            heightLimit = 200,
-                            tag = TestSuggestion::tag,
-                        ) { suggestion, interactive ->
-                            SideEffect {
-                                lastRenderedLabel = suggestion.label
-                                lastRenderedInteractive = interactive
-                            }
-                            Text(
-                                suggestion.label,
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .height(56.dp)
-                                        .then(
-                                            if (interactive) Modifier.clickable { clicks++ }
-                                            else Modifier,
-                                        ),
-                            )
-                        }
-                    }
-                }
+        setScaledContent {
+            val editor = rememberTextFieldState()
+            Box {
+                BasicTextField(
+                    state = editor,
+                    modifier = Modifier.focusRequester(editorFocus).testTag("editor"),
+                )
+                TestPopup(
+                    state = active,
+                    onClick = { clicks++ },
+                    onRender = { suggestion, interactive ->
+                        lastRenderedLabel = suggestion.label
+                        lastRenderedInteractive = interactive
+                    },
+                )
             }
         }
 
@@ -131,32 +116,28 @@ internal class ComposerSuggestionPopupMotionTest {
         compose.onNodeWithTag("editor").assertIsFocused()
         assertTrue(popupWindows().isEmpty())
 
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             trigger { active = TestSuggestion.Workflow("/release-check") }
             drawFrame()
             compose.onNodeWithTag("editor").assertIsFocused()
             val openWindow = popupWindows().single()
-            val openFlags = popupFlags(openWindow)
             assertTrue(
                 "Suggestion popup must remain non-focusable",
-                (openFlags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0,
+                openWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE),
             )
-            assertEquals(
+            assertFalse(
                 "Open suggestion popup must remain touchable",
-                0,
-                openFlags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                openWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             )
             val popupNode = compose.onNodeWithTag("composer-workflow-popup")
-            val midEnterBottom = popupNode.fetchSemanticsNode().boundsInWindow.bottom
+            val midEnterBottom = popupNode.bottomInWindow()
             assertTrue(
                 "Translated popup bottom ($midEnterBottom) must fit inside popup height (${openWindow.height})",
                 midEnterBottom <= openWindow.height.toFloat() + 0.5f,
             )
 
-            compose.mainClock.advanceTimeBy(OkouMotion.Short3.toLong() + 32)
-            compose.waitForIdle()
-            val restingBottom = popupNode.fetchSemanticsNode().boundsInWindow.bottom
+            settleMotion()
+            val restingBottom = popupNode.bottomInWindow()
             val gapPx = with(compose.density) { 8.dp.toPx() }
             assertTrue(
                 "Popup should lift upward from mid-enter ($midEnterBottom) to rest ($restingBottom)",
@@ -175,14 +156,13 @@ internal class ComposerSuggestionPopupMotionTest {
             compose.onNodeWithText("/release-check").assertDoesNotExist()
             compose.onNodeWithTag("editor").assertIsFocused()
             val exitingWindow = popupWindows().single()
-            val exitingFlags = popupFlags(exitingWindow)
             assertTrue(
                 "Exiting suggestion popup must stay non-focusable",
-                (exitingFlags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0,
+                exitingWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE),
             )
             assertTrue(
                 "Exiting suggestion popup must immediately become non-touchable",
-                (exitingFlags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0,
+                exitingWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             )
             assertEquals(
                 "Exiting popup must retain the last rendered snapshot instead of flashing empty",
@@ -191,15 +171,12 @@ internal class ComposerSuggestionPopupMotionTest {
             )
             assertEquals(false, lastRenderedInteractive)
 
-            compose.mainClock.advanceTimeBy(OkouMotion.Short3.toLong() + 32)
-            compose.waitForIdle()
+            settleMotion()
             assertTrue(
                 "Exiting suggestion popup window must tear down after settle",
                 popupWindows().isEmpty(),
             )
             assertEquals(0, clicks)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -207,67 +184,34 @@ internal class ComposerSuggestionPopupMotionTest {
     fun reopeningMidExitReversesSmoothlyFromCurrentProgress() {
         var active by mutableStateOf<TestSuggestion?>(TestSuggestion.Workflow("/first"))
         var clicks = 0
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    ComposerSuggestionPopup(
-                        state = active,
-                        anchor = IntRect(16, 420, 360, 500),
-                        heightLimit = 200,
-                        tag = TestSuggestion::tag,
-                    ) { suggestion, interactive ->
-                        Text(
-                            suggestion.label,
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .height(56.dp)
-                                    .then(
-                                        if (interactive) Modifier.clickable { clicks++ }
-                                        else Modifier,
-                                    ),
-                        )
-                    }
-                }
-            }
-        }
+        setPopup({ active }, onClick = { clicks++ })
 
         val popupNode = compose.onNodeWithTag("composer-workflow-popup")
         popupNode.assertIsDisplayed()
-        val restingBottom = popupNode.fetchSemanticsNode().boundsInWindow.bottom
+        val restingBottom = popupNode.bottomInWindow()
 
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             trigger { active = null }
             repeat(4) { drawFrame() }
             popupNode.assertDoesNotExist()
-            assertEquals(1, popupWindows().size)
             assertTrue(
-                (popupFlags(popupWindows().single()) and
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0,
+                popupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             )
 
             trigger { active = TestSuggestion.Workflow("/second") }
             drawFrame()
-            assertEquals(1, popupWindows().size)
-            assertEquals(
-                0,
-                popupFlags(popupWindows().single()) and
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            assertFalse(
+                popupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             )
             compose.onNodeWithText("/second").assertIsDisplayed()
-            val reversingBottom = popupNode.fetchSemanticsNode().boundsInWindow.bottom
+            val reversingBottom = popupNode.bottomInWindow()
             assertTrue(
                 "Reopened popup should reverse from mid-exit ($reversingBottom > $restingBottom)",
                 reversingBottom > restingBottom + 0.5f,
             )
 
-            compose.mainClock.advanceTimeBy(OkouMotion.Short3.toLong() + 32)
-            compose.waitForIdle()
-            assertTrue(
-                abs(popupNode.fetchSemanticsNode().boundsInWindow.bottom - restingBottom) <= 1f,
-            )
-        } finally {
-            compose.mainClock.autoAdvance = true
+            settleMotion()
+            assertTrue(abs(popupNode.bottomInWindow() - restingBottom) <= 1f)
         }
 
         compose.onNodeWithText("/second").performClick()
@@ -277,26 +221,12 @@ internal class ComposerSuggestionPopupMotionTest {
     @Test
     fun switchingBetweenWorkflowAndMentionUpdatesInPlaceWithoutOverlappingPopups() {
         var active by mutableStateOf<TestSuggestion?>(TestSuggestion.Workflow("/release"))
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    ComposerSuggestionPopup(
-                        state = active,
-                        anchor = IntRect(16, 420, 360, 500),
-                        heightLimit = 200,
-                        tag = TestSuggestion::tag,
-                    ) { suggestion, _ ->
-                        Text(suggestion.label, Modifier.fillMaxWidth().height(56.dp))
-                    }
-                }
-            }
-        }
+        setPopup({ active })
 
         compose.onNodeWithTag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, popupWindows().size)
 
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             trigger { active = TestSuggestion.Mention("@Design") }
             drawFrame()
             assertEquals(
@@ -307,8 +237,6 @@ internal class ComposerSuggestionPopupMotionTest {
             compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
             compose.onNodeWithTag("composer-mention-popup").assertIsDisplayed()
             compose.onNodeWithText("@Design").assertIsDisplayed()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -316,23 +244,9 @@ internal class ComposerSuggestionPopupMotionTest {
     fun reducedMotionOpensAndClosesImmediatelyWithoutExitFrames() {
         scale.floatValue = 0f
         var active by mutableStateOf<TestSuggestion?>(null)
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    ComposerSuggestionPopup(
-                        state = active,
-                        anchor = IntRect(16, 420, 360, 500),
-                        heightLimit = 200,
-                        tag = TestSuggestion::tag,
-                    ) { suggestion, _ ->
-                        Text(suggestion.label, Modifier.fillMaxWidth().height(56.dp))
-                    }
-                }
-            }
-        }
+        setPopup({ active })
 
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             trigger { active = TestSuggestion.Workflow("/instant") }
             drawFrame()
             val window = popupWindows().single()
@@ -341,9 +255,7 @@ internal class ComposerSuggestionPopupMotionTest {
             val gapPx = with(compose.density) { 8.dp.toPx() }
             assertTrue(
                 "Zero animation scale must open directly at resting position",
-                abs(
-                    (window.height - popupNode.fetchSemanticsNode().boundsInWindow.bottom) - gapPx,
-                ) <= 2f,
+                abs((window.height - popupNode.bottomInWindow()) - gapPx) <= 2f,
             )
 
             trigger { active = null }
@@ -353,36 +265,20 @@ internal class ComposerSuggestionPopupMotionTest {
                 "Zero animation scale must drop the suggestion popup immediately",
                 popupWindows().isEmpty(),
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
     fun pausingDestinationDropsSuggestionPopupImmediatelyWithoutExitAnimation() {
         var maxState by mutableStateOf(Lifecycle.State.RESUMED)
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    ScopedEntryLifecycleOwner(maxState) {
-                        ComposerSuggestionPopup(
-                            state = TestSuggestion.Workflow("/paused"),
-                            anchor = IntRect(16, 420, 360, 500),
-                            heightLimit = 200,
-                            tag = TestSuggestion::tag,
-                        ) { suggestion, _ ->
-                            Text(suggestion.label, Modifier.fillMaxWidth().height(56.dp))
-                        }
-                    }
-                }
-            }
+        setScaledContent {
+            ScopedEntryLifecycleOwner(maxState) { TestPopup(TestSuggestion.Workflow("/paused")) }
         }
 
         compose.onNodeWithTag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, popupWindows().size)
 
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             trigger { maxState = Lifecycle.State.STARTED }
             drawFrame()
             compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
@@ -390,8 +286,6 @@ internal class ComposerSuggestionPopupMotionTest {
                 "Leaving RESUMED must drop the suggestion popup immediately",
                 popupWindows().isEmpty(),
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -454,6 +348,65 @@ internal class ComposerSuggestionPopupMotionTest {
         assertFalse(workflowClicks > 0)
         assertFalse(mentionClicks > 0)
     }
+
+    private fun setScaledContent(content: @Composable () -> Unit) {
+        compose.setContent {
+            OkouTheme(false) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) { content() }
+            }
+        }
+    }
+
+    private fun setPopup(
+        state: () -> TestSuggestion?,
+        onClick: (() -> Unit)? = null,
+    ) = setScaledContent { TestPopup(state(), onClick = onClick) }
+
+    @Composable
+    private fun TestPopup(
+        state: TestSuggestion?,
+        onClick: (() -> Unit)? = null,
+        onRender: ((TestSuggestion, Boolean) -> Unit)? = null,
+    ) {
+        ComposerSuggestionPopup(
+            state = state,
+            anchor = IntRect(16, 420, 360, 500),
+            heightLimit = 200,
+            tag = TestSuggestion::tag,
+        ) { suggestion, interactive ->
+            onRender?.let { record -> SideEffect { record(suggestion, interactive) } }
+            Text(
+                suggestion.label,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(56.dp)
+                        .then(
+                            if (interactive && onClick != null)
+                                Modifier.clickable(onClick = onClick)
+                            else Modifier,
+                        ),
+            )
+        }
+    }
+
+    private fun withManualClock(block: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun settleMotion() {
+        compose.mainClock.advanceTimeBy(OkouMotion.Short3.toLong() + 32)
+        compose.waitForIdle()
+    }
+
+    private fun SemanticsNodeInteraction.bottomInWindow(): Float =
+        fetchSemanticsNode().boundsInWindow.bottom
+
+    private fun View.hasFlag(flag: Int): Boolean = (popupFlags(this) and flag) != 0
 
     private fun popupWindows() =
         WindowInspector.getGlobalWindowViews().filter {

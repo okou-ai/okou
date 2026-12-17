@@ -1,0 +1,248 @@
+package ai.okou.android
+
+import ai.okou.android.artifacts.ArtifactDetailPane
+import ai.okou.android.chat.ConversationLink
+import ai.okou.android.connectors.ConnectorDetailHost
+import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.connectors.DirectConnectorDetailScreen
+import ai.okou.android.state.WorkflowDraftAction
+import ai.okou.android.state.WorkflowDraftReturn
+import ai.okou.android.state.WorkflowsRoute
+import ai.okou.android.state.WorkspaceTarget
+import ai.okou.android.workflows.WorkflowDetailHost
+import ai.okou.android.workflows.WorkflowReadFailure
+import ai.okou.android.workflows.WorkflowState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
+@Composable
+internal fun WorkspaceDirectConnectorHost(
+    page: WorkspaceScreen.DirectConnector,
+    state: WorkspaceState,
+    startupRecovery: (@Composable () -> Unit)?,
+) {
+    DirectConnectorDetailScreen(
+        model = state.models.connectors,
+        slug = page.slug,
+        actionsEnabled = state.workspaceReady,
+        startupRecovery = startupRecovery.takeIf { state.models.chats == null },
+        initialAccountId = page.accountId,
+        ownsVisibility = false,
+        initialPermissions = page.openPermissions,
+        permissionTime = state.directPermissionTime,
+        handleSystemBack = false,
+        close = state.actions::leaveDirectConnector,
+    )
+}
+
+@Composable
+internal fun WorkspaceDirectWorkflowHost(
+    route: WorkflowsRoute,
+    state: WorkspaceState,
+    startupRecovery: (@Composable () -> Unit)?,
+) {
+    val models = state.models
+    val chrome = state.chrome
+    val actions = state.actions
+    val input = models.workflows?.state?.collectAsStateWithLifecycle()?.value
+    val linkedWorkflowId = route.id.takeIf { route.triggerSource != null }
+    if (linkedWorkflowId != null) {
+        val workflowState = input ?: WorkflowState()
+        val failure = workflowState.detailFailure.takeIf { workflowState.detail == null }
+        LaunchedWhenInteractive(linkedWorkflowId, failure) {
+            if (failure != null) {
+                if (failure == WorkflowReadFailure.Unavailable) {
+                    chrome.unavailableTriggerLinks += ConversationLink.Workflow(linkedWorkflowId)
+                }
+                val origin = state.workflowOrigin
+                val threadId =
+                    origin.artifacts?.sourceId ?: (origin.target as? WorkspaceTarget.Chat)?.id
+                actions.closeWorkflows()
+                if (threadId != null) {
+                    actions.showConversationNavigationError(
+                        threadId,
+                        state.platform.strings.linkUnavailable,
+                    )
+                }
+            }
+        }
+    }
+    val id = checkNotNull(route.id)
+    chrome.workflowPageState.Content("workflow:$id", retain = { actions.retainWorkflowPage(id) }) {
+        Box(Modifier.fillMaxSize().imePadding()) {
+            WorkflowDetailHost(
+                model = models.workflows,
+                state = input,
+                actionsEnabled = state.workspaceReady,
+                startupRecovery = startupRecovery.takeIf { models.chats == null },
+                workflowId = route.id,
+                tab = route.tab,
+                draftReturn = route.draftReturn,
+                onTab = { actions.changeWorkflowDetailTab(route, it) },
+                positions = chrome.workflowPositions,
+                wide = false,
+                timezone = models.workflowTimezone,
+                handoffPending = state.handoffPending,
+                useError = state.workflowDraftError?.takeIf { it.workflowId == id }?.message,
+                detailReadAnnouncements = chrome.detailReadAnnouncements,
+                detailPaneFeedback = { readErrors, detailSnackbar ->
+                    WorkspaceWorkflowFeedback(
+                        models.chats,
+                        models.listState,
+                        id,
+                        readErrors,
+                        detailSnackbar,
+                    )
+                },
+                onBack = { actions.closeWorkflows() },
+                onUse = { detail, focused ->
+                    actions.workflowDraft(
+                        "/${detail.name} ",
+                        detail.id,
+                        draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, focused),
+                    )
+                },
+                onDraftFocusRestored = actions::clearWorkflowDraftFocus,
+                onViewConnection =
+                    if (state.canOpenConnectors) actions::openWorkflowConnection else null,
+                connectionReturn = state.workflowConnectionReturn,
+                onConnectionFocusRestored = { state.workflowConnectionReturn = null },
+                handleRootBack = false,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceHubDetailHost(
+    kind: HubDetailKind,
+    interactive: Boolean,
+    state: WorkspaceState,
+    frame: WorkspaceFrameSnapshot,
+    startupRecovery: (@Composable () -> Unit)?,
+) {
+    val models = frame.models
+    val chrome = state.chrome
+    val actions = state.actions
+    when (kind) {
+        HubDetailKind.Workflow -> {
+            // Retain hub route across the phone Pop exit after selection clears.
+            val route = retainLivePageContent(interactive, frame.workflowRoute)
+            val workflowId = route.id
+            val workflowContent: @Composable () -> Unit = {
+                WorkflowDetailHost(
+                    model = models.workflows,
+                    state = models.workflows?.state?.collectAsStateWithLifecycle()?.value,
+                    actionsEnabled = frame.workspaceReady,
+                    startupRecovery = startupRecovery.takeIf { models.chats == null },
+                    workflowId = route.id,
+                    tab = route.tab,
+                    draftReturn = route.draftReturn,
+                    onTab = { actions.changeWorkflowDetailTab(route, it) },
+                    positions = frame.workflowPositions,
+                    wide = frame.listWidth != null,
+                    timezone = models.workflowTimezone,
+                    handoffPending = frame.handoffPending,
+                    useError =
+                        frame.workflowDraftError?.takeIf { it.workflowId == workflowId }?.message,
+                    detailReadAnnouncements = chrome.detailReadAnnouncements,
+                    detailPaneFeedback = { readErrors, detailSnackbar ->
+                        WorkspaceWorkflowFeedback(
+                            models.chats,
+                            models.listState,
+                            workflowId,
+                            readErrors,
+                            detailSnackbar,
+                        )
+                    },
+                    onBack = actions::closeHubWorkflowDetail,
+                    onUse = { detail, focused ->
+                        actions.workflowDraft(
+                            "/${detail.name} ",
+                            detail.id,
+                            draftReturn = WorkflowDraftReturn(WorkflowDraftAction.Use, focused),
+                        )
+                    },
+                    onDraftFocusRestored = actions::clearWorkflowDraftFocus,
+                    onViewConnection =
+                        if (frame.canOpenConnectors) actions::openWorkflowConnection else null,
+                    connectionReturn = frame.workflowConnectionReturn,
+                    onConnectionFocusRestored = { state.workflowConnectionReturn = null },
+                    pendingDiscardAction = frame.pendingHubDiscard,
+                    onClearPendingDiscard = { state.pendingHubDiscard = null },
+                    handleSystemBack = frame.backNavigation.hubWorkflowHandlesBack,
+                    handleRootBack = frame.listWidth != null || frame.managingChatConnectors,
+                )
+            }
+            if (workflowId != null) {
+                chrome.workflowPageState.Content(
+                    "workflow:$workflowId",
+                    retain = { actions.retainWorkflowPage(workflowId) },
+                    content = workflowContent,
+                )
+            } else {
+                workflowContent()
+            }
+        }
+        HubDetailKind.Connector -> {
+            // Retain selected connector slug across the phone Pop exit.
+            val selectedConnector =
+                retainLivePageContent(interactive, frame.hub.hubSelectedConnectorSlug)
+            ConnectorDetailHost(
+                model = models.connectors,
+                state =
+                    models.connectors?.uiState?.collectAsStateWithLifecycle()?.value
+                        ?: remember { ConnectorUiState() },
+                selected = selectedConnector,
+                filter = frame.hub.connectorBrowseFilter,
+                connectedOnly = frame.connectorConnectedOnly,
+                wide = frame.listWidth != null,
+                detailAnnouncements = chrome.connectorDetailAnnouncements,
+                actionsEnabled = frame.workspaceReady,
+                startupRecovery = startupRecovery.takeIf { models.chats == null },
+                onBack = actions::closeHubConnectorDetail,
+                pendingPermissionExit = chrome.pendingPermissionExit,
+                dismissPermissionExit = { chrome.pendingPermissionExit = null },
+            )
+        }
+        HubDetailKind.Artifact -> {
+            // Retain opening state across the phone Pop exit after clearing selection because
+            // Compose updates this lambda's captures live.
+            val previewVisit = retainLivePageContent(interactive, frame.artifactVisit)
+            val retainedArtifactId = retainLivePageContent(interactive, frame.detailHubArtifactId)
+            val retainedFromAllSearch =
+                retainLivePageContent(interactive, frame.detailArtifactFromAllSearch)
+            val retainedOpeningMode = retainLivePageContent(interactive, frame.openingHubMode)
+            val artifactContent: @Composable () -> Unit = {
+                ArtifactDetailPane(
+                    model = models.artifacts,
+                    page = previewVisit.page,
+                    selectedId = retainedArtifactId,
+                    fromAllSearch = retainedFromAllSearch,
+                    openingMode = retainedOpeningMode,
+                    wide = frame.listWidth != null,
+                    saveLauncher = frame.artifactSaveLauncher,
+                    threads = models.threadsState.value,
+                    onBack = actions::closeHubArtifactDetail,
+                    onSource = actions::openArtifactSourceFromHub,
+                    startupRecovery = startupRecovery.takeIf { models.chats == null },
+                    chatReturn = chrome.hubChatReturn,
+                )
+            }
+            if (retainedArtifactId != null) {
+                previewVisit.previews.Content(
+                    retainedArtifactId,
+                    retain = { actions.retainHubArtifactPreview(previewVisit, retainedArtifactId) },
+                    content = artifactContent,
+                )
+            } else {
+                artifactContent()
+            }
+        }
+    }
+}

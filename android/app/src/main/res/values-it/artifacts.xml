@@ -94,4 +94,26 @@
     <string name="artifact_pdf_link_title">Aprire il link?</string>
     <string name="artifact_pdf_link_open">Apri</string>
     <string name="artifact_pdf_link_unsupported">Impossibile aprire questo link.</string>
+    <string name="artifact_zip">Archivio ZIP</string>
+    <plurals name="artifact_zip_file_count">
+        <item quantity="one">%d file</item>
+        <item quantity="many">%d file</item>
+        <item quantity="other">%d file</item>
+    </plurals>
+    <plurals name="artifact_zip_encrypted_count">
+        <item quantity="one">%d crittografato</item>
+        <item quantity="many">%d crittografati</item>
+        <item quantity="other">%d crittografati</item>
+    </plurals>
+    <string name="artifact_zip_encrypted_label">Crittografato</string>
+    <string name="artifact_zip_all_encrypted_notice">Tutti i file in questo archivio sono crittografati e non possono essere visualizzati in anteprima.</string>
+    <string name="artifact_zip_entry_encrypted">Questo file è crittografato e non può essere visualizzato in anteprima</string>
+    <string name="artifact_zip_empty">Questo archivio è vuoto</string>
+    <string name="artifact_zip_too_large">Gli archivi superiori a 32 MB non possono essere visualizzati in anteprima</string>
+    <string name="artifact_zip_invalid">Impossibile aprire questo archivio ZIP</string>
+    <string name="artifact_zip_too_many_entries">Questo archivio contiene troppi file per l’anteprima</string>
+    <string name="artifact_zip_entry_too_large">Questo file è troppo grande per l’anteprima</string>
+    <string name="artifact_zip_entry_unsafe">Impossibile visualizzare in anteprima questo file in sicurezza</string>
+    <string name="artifact_zip_entry_load_failed">Impossibile aprire questo file</string>
+    <string name="artifact_zip_back">Torna all’archivio</string>
 </resources>

@@ -23,90 +23,35 @@ class ModelAccountQuotaTest {
 
     @Test
     fun modelWindowsAppearAfterOverallWindowsWithRemainingAndResetAt() {
-        val account =
-            claudeAccount(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                    fiveHour = fiveHour(remainingPercent = 80.0, resetAt = shortReset),
-                    weekly = weekly(remainingPercent = 60.0, resetAt = weekReset),
-                    modelWindows =
-                        listOf(
-                            modelWindow(
-                                key = "fable",
-                                label = "Fable",
-                                remainingPercent = 45.0,
-                                resetAt = fableReset,
-                            ),
-                            modelWindow(
-                                key = "sonnet",
-                                label = "Sonnet",
-                                usedPercent = 30.0,
-                                remainingPercent = null,
-                                resetAt = sonnetReset,
-                            ),
-                        ),
-                ),
+        val quotas =
+            claudeQuotas(
+                fiveHour = 80.0,
+                weekly = 60.0,
+                modelWindow("Fable", remaining = 45.0, resetAt = fableReset),
+                modelWindow("Sonnet", used = 30.0, resetAt = sonnetReset),
             )
 
         assertEquals(
             listOf(
-                ModelAccountQuota(
-                    period = QuotaPeriod.Short,
-                    remaining = 80.0,
-                    resetAt = Instant.parse(shortReset),
-                    windowSeconds = 18_000.0,
-                ),
-                ModelAccountQuota(
-                    period = QuotaPeriod.Week,
-                    remaining = 60.0,
-                    resetAt = Instant.parse(weekReset),
-                    windowSeconds = 604_800.0,
-                ),
-                ModelAccountQuota(
-                    period = QuotaPeriod.ModelWeek,
-                    remaining = 45.0,
-                    resetAt = Instant.parse(fableReset),
-                    windowSeconds = 604_800.0,
-                    modelLabel = "Fable",
-                ),
-                ModelAccountQuota(
-                    period = QuotaPeriod.ModelWeek,
-                    remaining = 70.0,
-                    resetAt = Instant.parse(sonnetReset),
-                    windowSeconds = 604_800.0,
-                    modelLabel = "Sonnet",
-                ),
+                expectedQuota(QuotaPeriod.Short, 80.0, shortReset, 18_000.0),
+                expectedQuota(QuotaPeriod.Week, 60.0, weekReset),
+                expectedQuota(QuotaPeriod.ModelWeek, 45.0, fableReset, modelLabel = "Fable"),
+                expectedQuota(QuotaPeriod.ModelWeek, 70.0, sonnetReset, modelLabel = "Sonnet"),
             ),
-            account.quotas(),
+            quotas,
         )
     }
 
     @Test
     fun exhaustedWeeklyClampsFiveHourAndModelWindowsToZero() {
-        val account =
-            claudeAccount(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                    fiveHour = fiveHour(remainingPercent = 75.0, resetAt = shortReset),
-                    weekly = weekly(remainingPercent = 0.0, resetAt = weekReset),
-                    modelWindows =
-                        listOf(
-                            modelWindow(
-                                key = "fable",
-                                label = "Fable",
-                                remainingPercent = 55.0,
-                                resetAt = fableReset,
-                            ),
-                            modelWindow(
-                                key = "opus",
-                                label = "Opus",
-                                usedPercent = null,
-                                remainingPercent = null,
-                                resetAt = null,
-                            ),
-                        ),
-                ),
+        val quotas =
+            claudeQuotas(
+                fiveHour = 75.0,
+                weekly = 0.0,
+                modelWindow("Fable", remaining = 55.0, resetAt = fableReset),
+                modelWindow("Opus"),
             )
 
-        val quotas = account.quotas()
         assertEquals(
             listOf(
                 QuotaPeriod.Short,
@@ -123,97 +68,46 @@ class ModelAccountQuotaTest {
 
     @Test
     fun exhaustedModelWindowDoesNotClampOverallFiveHourOrWeekly() {
-        val account =
-            claudeAccount(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                    fiveHour = fiveHour(remainingPercent = 80.0, resetAt = shortReset),
-                    weekly = weekly(remainingPercent = 60.0, resetAt = weekReset),
-                    modelWindows =
-                        listOf(
-                            modelWindow(
-                                key = "fable",
-                                label = "Fable",
-                                remainingPercent = 0.0,
-                                resetAt = fableReset,
-                            ),
-                            modelWindow(
-                                key = "sonnet",
-                                label = "Sonnet",
-                                remainingPercent = 40.0,
-                                resetAt = sonnetReset,
-                            ),
-                        ),
-                ),
+        val quotas =
+            claudeQuotas(
+                fiveHour = 80.0,
+                weekly = 60.0,
+                modelWindow("Fable", remaining = 0.0, resetAt = fableReset),
+                modelWindow("Sonnet", remaining = 40.0, resetAt = sonnetReset),
             )
 
-        assertEquals(listOf(80.0, 60.0, 0.0, 40.0), account.quotas().map { it.remaining })
+        assertEquals(listOf(80.0, 60.0, 0.0, 40.0), quotas.map { it.remaining })
     }
 
     @Test
     fun modelWindowPreservesOwnResetAtAndCoercesInvalidPercentages() {
-        val account =
-            claudeAccount(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                    fiveHour = null,
-                    weekly = weekly(remainingPercent = 50.0, resetAt = weekReset),
-                    modelWindows =
-                        listOf(
-                            modelWindow(
-                                key = "fable",
-                                label = "Fable",
-                                remainingPercent = 120.0,
-                                resetAt = "unavailable",
-                            ),
-                            modelWindow(
-                                key = "sonnet",
-                                label = "Sonnet",
-                                remainingPercent = -5.0,
-                                resetAt = null,
-                            ),
-                            modelWindow(
-                                key = "opus",
-                                label = "Opus",
-                                usedPercent = Double.NaN,
-                                remainingPercent = null,
-                                resetAt = sonnetReset,
-                            ),
+        val models =
+            claudeQuotas(
+                    weekly = 50.0,
+                    models =
+                        arrayOf(
+                            modelWindow("Fable", remaining = 120.0, resetAt = "unavailable"),
+                            modelWindow("Sonnet", remaining = -5.0),
+                            modelWindow("Opus", used = Double.NaN, resetAt = sonnetReset),
                         ),
-                ),
-            )
+                )
+                .drop(1)
 
-        val models = account.quotas().drop(1)
         assertEquals(listOf(100.0, 0.0, null), models.map { it.remaining })
         assertEquals(listOf(null, null, Instant.parse(sonnetReset)), models.map { it.resetAt })
     }
 
     @Test
     fun blankLabelsAndEmptyModelWindowsAreSkippedWhenWeeklyIsNotExhausted() {
-        val account =
-            claudeAccount(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                    fiveHour = fiveHour(remainingPercent = 80.0, resetAt = shortReset),
-                    weekly = weekly(remainingPercent = 50.0, resetAt = weekReset),
-                    modelWindows =
-                        listOf(
-                            modelWindow(key = "blank", label = "   ", remainingPercent = 40.0),
-                            modelWindow(
-                                key = "empty",
-                                label = "Empty",
-                                usedPercent = null,
-                                remainingPercent = null,
-                                resetAt = null,
-                            ),
-                            modelWindow(
-                                key = " fable ",
-                                label = "  Fable  ",
-                                remainingPercent = 65.0,
-                                resetAt = fableReset,
-                            ),
-                        ),
-                ),
+        val quotas =
+            claudeQuotas(
+                fiveHour = 80.0,
+                weekly = 50.0,
+                modelWindow("   ", remaining = 40.0, key = "blank"),
+                modelWindow("Empty"),
+                modelWindow("  Fable  ", remaining = 65.0, resetAt = fableReset, key = " fable "),
             )
 
-        val quotas = account.quotas()
         assertEquals(
             listOf(QuotaPeriod.Short, QuotaPeriod.Week, QuotaPeriod.ModelWeek),
             quotas.map { it.period },
@@ -224,27 +118,14 @@ class ModelAccountQuotaTest {
 
     @Test
     fun modelWindowsOnlyAccountDoesNotFallBackToLegacyResetAt() {
-        val account =
-            claudeAccount(
-                usage =
-                    RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                        fiveHour = null,
-                        weekly = null,
-                        modelWindows =
-                            listOf(
-                                modelWindow(
-                                    key = "fable",
-                                    label = "Fable",
-                                    remainingPercent = 45.0,
-                                    resetAt = fableReset,
-                                ),
-                            ),
-                    ),
-                resetPeriod = "weekly",
-                nextResetAt = weekReset,
-            )
+        val quota =
+            claudeQuotas(
+                    models = arrayOf(modelWindow("Fable", remaining = 45.0, resetAt = fableReset)),
+                    resetPeriod = "weekly",
+                    nextResetAt = weekReset,
+                )
+                .single()
 
-        val quota = account.quotas().single()
         assertEquals(QuotaPeriod.ModelWeek, quota.period)
         assertEquals("Fable", quota.modelLabel)
         assertEquals(45.0, quota.remaining)
@@ -287,65 +168,79 @@ class ModelAccountQuotaTest {
         }
     }
 
-    private fun claudeAccount(
-        usage: RecoverySubscriptionsSubscriptionsItemSubscriptionUsage?,
+    private fun claudeQuotas(
+        fiveHour: Double? = null,
+        weekly: Double? = null,
+        vararg models: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem,
         resetPeriod: String? = null,
         nextResetAt: String? = null,
-    ) =
+    ): List<ModelAccountQuota> =
         RecoverySubscriptionsSubscriptionsItem(
-            id = "claude-1",
-            isActive = true,
-            type = RecoverySubscriptionsSubscriptionsItemType.CLAUDE_CODE_OAUTH_TOKEN,
-            framework = RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE,
-            createdAt = "2026-12-01T00:00:00Z",
-            updatedAt = "2026-12-01T00:00:00Z",
-            accountEmail = "claude@example.test",
-            planType = "max",
-            subscriptionResetPeriod = resetPeriod,
-            subscriptionNextResetAt = nextResetAt,
-            subscriptionUsage = usage,
-            needsReconnect = false,
-            lastRefreshErrorCode = null,
-        )
-
-    private fun fiveHour(
-        remainingPercent: Double? = null,
-        usedPercent: Double? = null,
-        resetAt: String? = null,
-    ) =
-        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
-            usedPercent = usedPercent,
-            remainingPercent = remainingPercent,
-            resetAt = resetAt,
-            windowSeconds = 18_000.0,
-        )
-
-    private fun weekly(
-        remainingPercent: Double? = null,
-        usedPercent: Double? = null,
-        resetAt: String? = null,
-    ) =
-        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
-            usedPercent = usedPercent,
-            remainingPercent = remainingPercent,
-            resetAt = resetAt,
-            windowSeconds = 604_800.0,
-        )
+                id = "claude-1",
+                isActive = true,
+                type = RecoverySubscriptionsSubscriptionsItemType.CLAUDE_CODE_OAUTH_TOKEN,
+                framework = RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE,
+                createdAt = "2026-12-01T00:00:00Z",
+                updatedAt = "2026-12-01T00:00:00Z",
+                accountEmail = "claude@example.test",
+                planType = "max",
+                subscriptionResetPeriod = resetPeriod,
+                subscriptionNextResetAt = nextResetAt,
+                subscriptionUsage =
+                    RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
+                        fiveHour =
+                            fiveHour?.let {
+                                RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
+                                    usedPercent = null,
+                                    remainingPercent = it,
+                                    resetAt = shortReset,
+                                    windowSeconds = 18_000.0,
+                                )
+                            },
+                        weekly =
+                            weekly?.let {
+                                RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
+                                    usedPercent = null,
+                                    remainingPercent = it,
+                                    resetAt = weekReset,
+                                    windowSeconds = 604_800.0,
+                                )
+                            },
+                        modelWindows = models.toList(),
+                    ),
+                needsReconnect = false,
+                lastRefreshErrorCode = null,
+            )
+            .quotas()
 
     private fun modelWindow(
-        key: String,
         label: String,
-        remainingPercent: Double? = null,
-        usedPercent: Double? = null,
+        remaining: Double? = null,
+        used: Double? = null,
         resetAt: String? = null,
-        windowSeconds: Double? = 604_800.0,
+        key: String = label.lowercase(),
     ) =
         RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
-            usedPercent = usedPercent,
-            remainingPercent = remainingPercent,
+            usedPercent = used,
+            remainingPercent = remaining,
             resetAt = resetAt,
-            windowSeconds = windowSeconds,
+            windowSeconds = 604_800.0,
             key = key,
             label = label,
+        )
+
+    private fun expectedQuota(
+        period: QuotaPeriod,
+        remaining: Double,
+        resetAt: String,
+        windowSeconds: Double = 604_800.0,
+        modelLabel: String? = null,
+    ) =
+        ModelAccountQuota(
+            period = period,
+            remaining = remaining,
+            resetAt = Instant.parse(resetAt),
+            windowSeconds = windowSeconds,
+            modelLabel = modelLabel,
         )
 }

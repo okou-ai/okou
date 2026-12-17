@@ -435,6 +435,26 @@ class CodexResetCardTest {
         }
     }
 
+    @Test
+    fun resetCardOmitsAccountFactAndUuidWhenAccountIdentityIsHidden() {
+        withFixture { fixture ->
+            fixture.commandResponse = { request ->
+                if (request.path == "/api/me/subscriptions/$accountId") {
+                    subscriptionResponse(1, email = null)
+                } else {
+                    null
+                }
+            }
+            render(fixture, "[Reset usage]($resetLink)")
+            waitFor("Weekly quota")
+            compose.onNodeWithText("Model account").assertDoesNotExist()
+            compose.onNodeWithText(accountId).assertDoesNotExist()
+            tap("Reset usage")
+            waitFor("This uses one reset credit for Model account.")
+            compose.onNodeWithText(accountId, substring = true).assertDoesNotExist()
+        }
+    }
+
     private fun assertStatusColor(text: String, expected: Color) {
         compose.onNodeWithText(text, useUnmergedTree = true).assertTextColor(expected)
     }
@@ -514,12 +534,14 @@ class CodexResetCardTest {
 
     private fun subscriptionResponse(
         credits: Int,
-        email: String = identity,
+        email: String? = identity,
         type: String = "codex-oauth-token",
         framework: String = "codex",
         weeklyRemaining: Int = 62,
-    ): MockResponse =
-        jsonResponse(
-            """{"id":"$accountId","type":"$type","framework":"$framework","accountEmail":"$email","createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":$weeklyRemaining,"usedPercent":${100 - weeklyRemaining},"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
+    ): MockResponse {
+        val emailJson = email?.let { """"$it"""" } ?: "null"
+        return jsonResponse(
+            """{"id":"$accountId","type":"$type","framework":"$framework","accountEmail":$emailJson,"createdAt":"2026-12-07T00:00:00Z","updatedAt":"2026-12-07T00:00:00Z","needsReconnect":false,"lastRefreshErrorCode":null,"subscriptionResetSupported":true,"subscriptionResetCredits":$credits,"subscriptionUsage":{"weekly":{"remainingPercent":$weeklyRemaining,"usedPercent":${100 - weeklyRemaining},"resetAt":null,"windowSeconds":604800},"fiveHour":{"remainingPercent":40,"usedPercent":60,"resetAt":null,"windowSeconds":18000}}}""",
         )
+    }
 }

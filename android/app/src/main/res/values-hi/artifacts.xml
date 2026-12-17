@@ -94,4 +94,24 @@
     <string name="artifact_pdf_link_title">लिंक खोलें?</string>
     <string name="artifact_pdf_link_open">खोलें</string>
     <string name="artifact_pdf_link_unsupported">यह लिंक नहीं खुल सका।</string>
+    <string name="artifact_zip">ZIP संग्रह</string>
+    <plurals name="artifact_zip_file_count">
+        <item quantity="one">%d फ़ाइल</item>
+        <item quantity="other">%d फ़ाइलें</item>
+    </plurals>
+    <plurals name="artifact_zip_encrypted_count">
+        <item quantity="one">%d एन्क्रिप्टेड</item>
+        <item quantity="other">%d एन्क्रिप्टेड</item>
+    </plurals>
+    <string name="artifact_zip_encrypted_label">एन्क्रिप्टेड</string>
+    <string name="artifact_zip_all_encrypted_notice">इस संग्रह की सभी फ़ाइलें एन्क्रिप्टेड हैं और उनका पूर्वावलोकन नहीं किया जा सकता।</string>
+    <string name="artifact_zip_entry_encrypted">यह फ़ाइल एन्क्रिप्टेड है और इसका पूर्वावलोकन नहीं किया जा सकता</string>
+    <string name="artifact_zip_empty">यह संग्रह खाली है</string>
+    <string name="artifact_zip_too_large">32 MB से बड़े संग्रह का पूर्वावलोकन नहीं किया जा सकता</string>
+    <string name="artifact_zip_invalid">यह ZIP संग्रह नहीं खुल सका</string>
+    <string name="artifact_zip_too_many_entries">इस संग्रह में पूर्वावलोकन के लिए बहुत अधिक फ़ाइलें हैं</string>
+    <string name="artifact_zip_entry_too_large">यह फ़ाइल पूर्वावलोकन के लिए बहुत बड़ी है</string>
+    <string name="artifact_zip_entry_unsafe">इस फ़ाइल का सुरक्षित पूर्वावलोकन नहीं किया जा सकता</string>
+    <string name="artifact_zip_entry_load_failed">यह फ़ाइल नहीं खुल सकी</string>
+    <string name="artifact_zip_back">संग्रह पर वापस जाएं</string>
 </resources>

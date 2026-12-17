@@ -1,6 +1,5 @@
 <resources>
     <string name="chat_syncing">Sincronizando conversas…</string>
-    <string name="workspace_workflows">Fluxos de trabalho</string>
     <string name="chat_undo_archived">Conversa arquivada</string>
     <string name="chat_undo_unarchived">Conversa desarquivada</string>
     <string name="chat_undo_marked_read">Conversa marcada como lida</string>
@@ -93,4 +92,8 @@
     <string name="chat_options_model">Modelo</string>
     <string name="chat_connector_manage">Gerenciar conectores</string>
     <string name="chat_connector_policies_failed">Não foi possível carregar as políticas de acesso.</string>
+    <string name="workflow_creation_prompt">Ajude-me a criar um fluxo de trabalho privado. Use a habilidade workflow-setup. Pergunte qual tarefa quero repetir e mostre as instruções para eu confirmar antes de salvar. Crie uma automação só se eu pedir.</string>
+    <string name="workflow_draft_unavailable">Não foi possível abrir o rascunho do novo chat. Seu rascunho atual foi preservado.</string>
+    <string name="workflow_search">Pesquisar fluxos de trabalho</string>
+    <string name="workflow_history_scheduled">Acionamento programado</string>
 </resources>

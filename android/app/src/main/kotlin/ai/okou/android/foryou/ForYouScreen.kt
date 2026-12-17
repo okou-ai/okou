@@ -37,6 +37,8 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.showFeedbackFailure
+import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.ForYouFocusReturn
 import ai.okou.android.state.RecentPageState
 import ai.okou.android.state.rememberForYouFocusReturn
@@ -76,7 +78,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -739,7 +740,7 @@ private fun ForYouDirectionEditor(
                 ComposerDestination(
                     destinationName,
                     if (direction.chat == null) R.drawable.ic_edit_square
-                    else R.drawable.ic_chat_bubble,
+                    else UiR.drawable.okou_ic_chat_bubble,
                     endInset = closeSize,
                 ),
             hostDraftPreviewInRoute = true,
@@ -898,7 +899,8 @@ private fun ForYouFeedbackMessage(
     if (receipt == null || !active) return
     val message = stringResource(receipt.value.message)
     LaunchedEffect(host, receipt, message) {
-        host.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+        if (receipt.value.isFailure) host.showFeedbackFailure(message)
+        else host.showFeedbackResult(message)
         model.dismissNotice(receipt)
     }
 }

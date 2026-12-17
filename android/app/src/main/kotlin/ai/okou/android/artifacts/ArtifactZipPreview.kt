@@ -1,0 +1,226 @@
+package ai.okou.android.artifacts
+
+import ai.okou.android.LaunchedWhenInteractive
+import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouSegmentedItem
+import ai.okou.android.R
+import ai.okou.android.SegmentedRowPosition
+import ai.okou.android.WorkspaceToolDirectoryMedia
+import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
+import android.text.format.Formatter
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
+    val context = LocalContext.current
+    val countLabel =
+        pluralStringResource(
+            R.plurals.artifact_zip_file_count,
+            index.entries.size,
+            index.entries.size,
+        )
+    val sizeLabel = Formatter.formatShortFileSize(context, index.totalUncompressedBytes)
+    val base = stringResource(UiR.string.artifact_metadata, countLabel, sizeLabel)
+    return if (index.encryptedCount > 0) {
+        val encryptedLabel =
+            pluralStringResource(
+                R.plurals.artifact_zip_encrypted_count,
+                index.encryptedCount,
+                index.encryptedCount,
+            )
+        stringResource(UiR.string.artifact_metadata, base, encryptedLabel)
+    } else {
+        base
+    }
+}
+
+@DrawableRes
+internal fun ZipArchiveEntry.iconRes(): Int =
+    if (isEncrypted) {
+        R.drawable.ic_lock
+    } else {
+        when (kind) {
+            ZipEntryKind.Image -> R.drawable.ic_image
+            ZipEntryKind.Pdf,
+            ZipEntryKind.Document,
+            ZipEntryKind.Other -> UiR.drawable.okou_ic_description
+            ZipEntryKind.Video -> MediaR.drawable.ic_videocam
+            ZipEntryKind.Audio -> R.drawable.ic_audio_file
+            ZipEntryKind.Zip -> R.drawable.ic_folder_zip
+        }
+    }
+
+@StringRes
+internal fun ZipArchiveEntry.typeLabelRes(): Int =
+    if (isEncrypted) {
+        R.string.artifact_zip_encrypted_label
+    } else {
+        when (kind) {
+            ZipEntryKind.Image -> R.string.artifact_image
+            ZipEntryKind.Pdf -> R.string.artifact_pdf
+            ZipEntryKind.Video -> MediaR.string.artifact_video
+            ZipEntryKind.Audio -> R.string.artifact_audio
+            ZipEntryKind.Zip -> R.string.artifact_zip
+            ZipEntryKind.Document,
+            ZipEntryKind.Other -> R.string.artifact_file
+        }
+    }
+
+@Composable
+internal fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
+    val sizeLabel = Formatter.formatShortFileSize(LocalContext.current, entry.uncompressedSize)
+    return stringResource(
+        UiR.string.artifact_metadata,
+        stringResource(entry.typeLabelRes()),
+        sizeLabel,
+    )
+}
+
+@Composable
+internal fun ArtifactZipArchiveBody(
+    index: ZipArchiveIndex,
+    active: Boolean,
+    onOpenEntry: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    returnFocusKey: String? = null,
+    onReturnFocusConsumed: () -> Unit = {},
+) {
+    val interactiveActive = active && LocalDestinationInteractive.current
+    val currentOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
+    val flatIndexByKey =
+        remember(index) { index.entries.withIndex().associate { (i, entry) -> entry.key to i } }
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            zipArchiveSummaryText(index),
+            modifier = Modifier.testTag("artifact_zip_summary"),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+        )
+        if (index.allEncrypted) {
+            Text(
+                stringResource(R.string.artifact_zip_all_encrypted_notice),
+                modifier = Modifier.testTag("artifact_zip_all_encrypted_notice"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        for (group in index.groups) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!group.isRoot) {
+                    Row(
+                        modifier =
+                            Modifier.fillMaxWidth()
+                                .padding(top = 4.dp)
+                                .semantics(mergeDescendants = true) { heading() }
+                                .testTag("artifact_zip_dir_${group.directoryPath}"),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_folder),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                            tint = colors.onSurfaceVariant,
+                        )
+                        Text(
+                            group.directoryPath,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+                    group.entries.forEachIndexed { indexInGroup, entry ->
+                        key(entry.key) {
+                            val flatIndex = flatIndexByKey[entry.key] ?: 0
+                            val focusRequester = remember { FocusRequester() }
+                            val bringIntoView = remember { BringIntoViewRequester() }
+                            if (active && returnFocusKey == entry.key) {
+                                LaunchedWhenInteractive(entry.key) {
+                                    bringIntoView.bringIntoView()
+                                    focusRequester.requestFocus()
+                                    currentOnReturnFocusConsumed()
+                                }
+                            }
+                            OkouSegmentedItem(
+                                position = SegmentedRowPosition(indexInGroup, group.entries.size),
+                                onClick = { if (interactiveActive) onOpenEntry(flatIndex) },
+                                modifier =
+                                    Modifier.bringIntoViewRequester(bringIntoView)
+                                        .focusRequester(focusRequester)
+                                        .testTag("artifact_zip_entry_${entry.index}"),
+                                applyRowPadding = false,
+                                leadingContent = {
+                                    WorkspaceToolDirectoryMedia {
+                                        Icon(
+                                            painterResource(entry.iconRes()),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                supportingContent = {
+                                    Text(
+                                        zipEntrySubtitle(entry),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                trailingContent = {
+                                    Icon(
+                                        painterResource(UiR.drawable.okou_ic_chevron_right),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                        tint = colors.onSurfaceVariant,
+                                    )
+                                },
+                            ) {
+                                Text(
+                                    entry.filename,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

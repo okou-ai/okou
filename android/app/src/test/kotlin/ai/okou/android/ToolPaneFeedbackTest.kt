@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.ArtifactExportFeedback
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.connectors.ConnectorReadFeedbackHost
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsRoute
@@ -84,7 +85,7 @@ class ToolPaneFeedbackTest {
     fun connectorPaneShowsBothEligibleReadRoundsInConfirmationOrder() {
         val announcements = PaneReadAnnouncements()
         val older = PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed)
-        val newer = PaneReadNotice(2, ConnectorsR.string.connector_accounts_failed)
+        val newer = PaneReadNotice(2, UiR.string.connector_accounts_failed)
         val notices = mutableStateOf(listOf(newer, older))
         compose.setContent {
             OkouTheme {
@@ -108,7 +109,7 @@ class ToolPaneFeedbackTest {
     fun leavingAConnectorScopeRetiresTheDisplayedAndWaitingReadNotices() {
         val announcements = PaneReadAnnouncements()
         val older = PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed)
-        val newer = PaneReadNotice(2, ConnectorsR.string.connector_accounts_failed)
+        val newer = PaneReadNotice(2, UiR.string.connector_accounts_failed)
         val notices = mutableStateOf(listOf(older, newer))
         val scope = mutableStateOf(0)
         compose.setContent {
@@ -133,7 +134,7 @@ class ToolPaneFeedbackTest {
     fun paneReadFeedbackQueuesNoticesGatedByInteractiveAndRetiresChildScopeWithoutDroppingParentRetain() {
         val announcements = PaneReadAnnouncements()
         val older = PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed)
-        val newer = PaneReadNotice(2, ConnectorsR.string.connector_accounts_failed)
+        val newer = PaneReadNotice(2, UiR.string.connector_accounts_failed)
         val notices = mutableStateOf(listOf(newer, older))
         val interactive = mutableStateOf(false)
         val childScope = mutableStateOf(0)
@@ -268,8 +269,10 @@ class ToolPaneFeedbackTest {
                 WorkflowDetailHost(
                     model = null,
                     state = state.value,
-                    route = route.value,
-                    changeRoute = { route.value = it },
+                    workflowId = route.value.id,
+                    tab = route.value.tab,
+                    draftReturn = route.value.draftReturn,
+                    onTab = { route.value = route.value.copy(tab = it) },
                     positions = positions,
                     wide = false,
                     timezone = "UTC",
@@ -293,7 +296,7 @@ class ToolPaneFeedbackTest {
         }
         val connectionError =
             compose.onNodeWithText(
-                compose.activity.getString(ConnectorsR.string.connector_accounts_failed),
+                compose.activity.getString(UiR.string.connector_accounts_failed),
             )
         connectionError.assertIsDisplayed()
         assertFalse(announcements.value.contains(firstFailure.feedbackOrder))

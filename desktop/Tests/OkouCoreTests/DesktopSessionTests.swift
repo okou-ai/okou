@@ -114,7 +114,7 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
   case "/api/feature-switches/enabled":
     connection.reply(
       .object([
-        "enabled": .array(org == "org_a" ? [.string("_debug")] : []),
+        "enabled": .array(org == "org_a" ? [.string("_debug"), .string("_geminiAntigravity")] : []),
       ]))
   default: XCTFail("Unexpected HTTP request: \(connection.request.url!.path)")
   }
@@ -162,6 +162,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(view.state.signedIn)
     XCTAssertEqual(view.state.organizationName, "Loaded workspace")
     XCTAssertTrue(view.state.developerToolsAvailable)
+    XCTAssertTrue(view.state.antigravityAvailable)
     let renamed = expectation(description: "SDK profile change is displayed")
     view.conditions = [("renamed", { $0.organizationName == "Renamed workspace" }, renamed)]
     for _ in 0..<100 { source.change(source.snapshot) }
@@ -239,6 +240,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.start()
     await fulfillment(of: [verified], timeout: 1)
     XCTAssertFalse(view.state.developerToolsAvailable)
+    XCTAssertFalse(view.state.antigravityAvailable)
     XCTAssertTrue(
       SessionURLProtocol.boundary.captured.allSatisfy {
         $0.value(forHTTPHeaderField: "Authorization") == "Bearer token-b"
@@ -269,9 +271,14 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     await coordinator.start()
     XCTAssertTrue(view.state.signedIn)
     XCTAssertFalse(view.state.developerToolsAvailable)
+    XCTAssertFalse(view.state.antigravityAvailable)
     XCTAssertNotNil(view.state.error)
     view.conditions = [
-      ("recovered", { $0.developerToolsAvailable && $0.error == nil }, recovered)
+      (
+        "recovered",
+        { $0.developerToolsAvailable && $0.antigravityAvailable && $0.error == nil },
+        recovered
+      )
     ]
     await fulfillment(of: [recovered], timeout: 4)
     XCTAssertEqual(SessionURLProtocol.boundary.count("/api/feature-switches/enabled"), 2)
@@ -415,6 +422,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     coordinator.authorityRejected(.authentication)
     await fulfillment(of: [retired, signedOut], timeout: 1)
     XCTAssertFalse(view.state.developerToolsAvailable)
+    XCTAssertFalse(view.state.antigravityAvailable)
     await coordinator.stop()
   }
 
@@ -533,6 +541,7 @@ final class DesktopSessionTests: XCTestCase, @unchecked Sendable {
     XCTAssertTrue(coordinator.state.signedIn)
     XCTAssertTrue(coordinator.state.canAuthenticateHost)
     XCTAssertFalse(coordinator.state.developerToolsAvailable)
+    XCTAssertFalse(coordinator.state.antigravityAvailable)
     let token = try await coordinator.token(forceRefresh: false)
     XCTAssertEqual(token, "token-a")
     await coordinator.stop()

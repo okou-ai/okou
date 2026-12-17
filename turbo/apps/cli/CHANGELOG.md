@@ -1,5 +1,64 @@
 # Changelog
 
+## [11.38.0](https://github.com/okou-ai/okou/compare/cli-v11.37.1...cli-v11.38.0) (2026-12-17)
+
+
+### Features
+
+* support inline chat forms and Codex async questions ([#57375](https://github.com/okou-ai/okou/issues/57375)) ([446062e](https://github.com/okou-ai/okou/commit/446062e5fd806d69d3f023373cf49eb481b25ef2))
+
+
+### Bug Fixes
+
+* clarify connector permission approval guidance in prompt and cli ([#57337](https://github.com/okou-ai/okou/issues/57337)) ([7075909](https://github.com/okou-ai/okou/commit/7075909598b36d56be9755ad5c005712f3f11f9c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.66.0
+    * @okouai/core bumped to 8.991.0
+    * @okouai/pi-agent-runtime bumped to 1.58.2
+
+## [11.37.1](https://github.com/okou-ai/okou/compare/cli-v11.37.0...cli-v11.37.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** prevent generic gmail draft edits from dropping attachments ([#57338](https://github.com/okou-ai/okou/issues/57338)) ([1eb0f44](https://github.com/okou-ai/okou/commit/1eb0f44d8ec133045c071169c6a4e662e2c55546))
+
+
+### Reverts
+
+* **campaign:** remove campaign api endpoints and okou campaign cli ([#57367](https://github.com/okou-ai/okou/issues/57367)) ([fa53d5a](https://github.com/okou-ai/okou/commit/fa53d5a6ad15c20865b15497161af5b2d3efd36e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.65.0
+    * @okouai/core bumped to 8.990.1
+    * @okouai/pi-agent-runtime bumped to 1.58.1
+
+## [11.37.0](https://github.com/okou-ai/okou/compare/cli-v11.36.1...cli-v11.37.0) (2026-12-17)
+
+
+### Features
+
+* **api:** restrict workspace agent credentials and background reads ([#57326](https://github.com/okou-ai/okou/issues/57326)) ([c84df7b](https://github.com/okou-ai/okou/commit/c84df7b2e888d48e1c677a717a22d321fbd07157))
+* **campaign:** add campaign api endpoints and okou campaign cli ([#57310](https://github.com/okou-ai/okou/issues/57310)) ([2603e5e](https://github.com/okou-ai/okou/commit/2603e5e073534d1da823179e844ef916a3cdab08))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.64.0
+    * @okouai/core bumped to 8.990.0
+    * @okouai/pi-agent-runtime bumped to 1.58.0
+
 ## [11.36.1](https://github.com/okou-ai/okou/compare/cli-v11.36.0...cli-v11.36.1) (2026-12-17)
 
 

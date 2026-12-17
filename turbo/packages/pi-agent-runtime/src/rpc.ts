@@ -28,9 +28,15 @@ function resolveSessionManager(args: {
   readonly continueSession?: boolean;
 }): SessionManager {
   if (args.sessionFile === undefined) {
-    return args.continueSession
-      ? SessionManager.continueRecent(args.cwd, args.sessionDir)
-      : SessionManager.create(args.cwd, args.sessionDir);
+    if (!args.continueSession) {
+      return SessionManager.create(args.cwd, args.sessionDir);
+    }
+    const sessionManager = SessionManager.continueRecent(
+      args.cwd,
+      args.sessionDir,
+    );
+    validatePiSessionEntries(sessionManager.getEntries());
+    return sessionManager;
   }
   // Keep the read, validation and SDK open synchronous: opening can migrate
   // and rewrite a legacy file. Reject invalid bytes and identity before that.

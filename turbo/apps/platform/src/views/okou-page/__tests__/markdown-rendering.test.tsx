@@ -36,6 +36,95 @@ test("markdown-content-001 a quoted instruction preserves its literal markup", a
   );
 });
 
+test("Markdown shows raw embeds as text and keeps surrounding formatting", async () => {
+  await read(
+    '<iframe></iframe>\n\n<strong srcdoc="draft">Summary</strong> <embed>',
+  );
+  const label = await screen.findByText("Summary", { selector: "strong" });
+  const reply = label.closest('[data-role="assistant"]')!;
+  expect(reply.querySelector("iframe, embed")).toBeNull();
+  expect(label).not.toHaveAttribute("srcdoc");
+  expect(reply).toHaveTextContent("<iframe> Summary <embed>");
+});
+
+test("Markdown keeps task boxes disabled and shows form controls as text", async () => {
+  await read(
+    [
+      "- [ ] Pending",
+      "",
+      '<input type="checkbox"><input disabled type="text">',
+      "",
+      "<dialog>Review</dialog>",
+      "",
+      "<textarea>Draft</textarea>",
+      "",
+      "<menu>Actions</menu>",
+    ].join("\n"),
+  );
+  const task = await screen.findByText("Pending", { selector: "li" });
+  const reply = task.closest('[data-role="assistant"]')!;
+  expect(task.querySelector('input[type="checkbox"]')).toBeDisabled();
+  expect(reply.querySelectorAll("input")).toHaveLength(1);
+  expect(reply.querySelector("dialog, textarea, menu")).toBeNull();
+  expect(reply).toHaveTextContent("<textarea>Draft</textarea>");
+});
+
+test("Markdown keeps ordinary destinations and strips unsupported URLs and event attributes", async () => {
+  await read(
+    [
+      '<a href="javascript:" onclick="">Example</a>',
+      "[Notes](data:text/plain,notes)",
+      '<a href="/reports?view=full&amp;page=2" onfocus="">Report</a>',
+      "[Call](tel:+15550100)",
+    ].join("\n\n"),
+  );
+  const report = await findAction("link", "Report");
+  expect(report).toHaveAttribute("href", "/reports?view=full&page=2");
+  expect(report).not.toHaveAttribute("onfocus");
+  expect(getAction("link", "Call")).toHaveAttribute("href", "tel:+15550100");
+  expect(screen.getByText("Example")).not.toHaveAttribute("href");
+  expect(screen.getByText("Notes")).not.toHaveAttribute("href");
+});
+
+test("Markdown strips inline styles, arbitrary classes, IDs, rehype-attr comments, and non-markdown tags", async () => {
+  await read(
+    [
+      '<div id="app-root" class="fixed inset-0 z-50" style="position:fixed;inset:0" data-slot="spoof">Notice</div>',
+      "",
+      "Annotated<!--rehype:style=color:red&class=fixed&id=injected-->",
+      "",
+      "<fieldset><legend>Group</legend></fieldset>",
+      "",
+      '<svg><rect width="10" height="10"></rect></svg>',
+      "",
+      "<template><p>Hidden</p></template>",
+      "",
+      '<details open><summary>More</summary><p dir="rtl" lang="ar">Details</p></details>',
+    ].join("\n"),
+  );
+  const notice = await screen.findByText("Notice");
+  const markdown = notice.closest('[data-slot="markdown"]')!;
+  expect(notice).not.toHaveAttribute("id");
+  expect(notice).not.toHaveAttribute("class");
+  expect(notice).not.toHaveAttribute("style");
+  expect(notice).not.toHaveAttribute("data-slot");
+
+  const annotated = screen.getByText("Annotated");
+  expect(annotated).not.toHaveAttribute("style");
+  expect(annotated).not.toHaveAttribute("class");
+  expect(annotated).not.toHaveAttribute("id");
+
+  expect(markdown.querySelector("fieldset, legend, svg, template")).toBeNull();
+  expect(markdown).toHaveTextContent("<fieldset>Group</fieldset>");
+  expect(markdown).toHaveTextContent("<svg>");
+  expect(markdown).toHaveTextContent("<template>");
+
+  const detailsText = screen.getByText("Details");
+  expect(detailsText).toHaveAttribute("dir", "rtl");
+  expect(detailsText).toHaveAttribute("lang", "ar");
+  expect(detailsText.closest("details")).toHaveAttribute("open");
+});
+
 test("markdown-content-002 a completed checklist keeps its formatting and comparison table", async () => {
   await read(
     "**Urgent** *review* ~~obsolete~~\n\n- [x] Signed\n\n| Team | Reviewer |\n|---|---|\n| Finance | Mila |",

@@ -22,12 +22,13 @@ use super::codex_model_catalog_prefetch::{
 };
 use super::diagnostics::{
     AgentBootstrapAbnormalExitLogContext, AgentEnvDiagnostics, AgentStdoutStreamDiagnostics,
-    StdoutDrainReport, build_agent_env_diagnostics, build_agent_env_key_diagnostics,
-    check_host_oom, collect_agent_abnormal_exit_diagnostics, drain_stdout_to_file,
-    enrich_provider_oauth_reconnect, explicit_enospc_evidence, host_oom_evidence_since_now,
-    log_agent_abnormal_exit_env_diagnostics, log_agent_bootstrap_abnormal_exit_diagnostics,
-    log_agent_process_exit_summary, process_exit_code, read_guest_error_file,
-    read_guest_failure_diagnostic_file, should_collect_agent_abnormal_exit_diagnostics,
+    NetworkAuthEnrichment, StdoutDrainReport, build_agent_env_diagnostics,
+    build_agent_env_key_diagnostics, check_host_oom, collect_agent_abnormal_exit_diagnostics,
+    drain_stdout_to_file, enrich_provider_network_auth_failure, explicit_enospc_evidence,
+    host_oom_evidence_since_now, log_agent_abnormal_exit_env_diagnostics,
+    log_agent_bootstrap_abnormal_exit_diagnostics, log_agent_process_exit_summary,
+    process_exit_code, read_guest_error_file, read_guest_failure_diagnostic_file,
+    should_collect_agent_abnormal_exit_diagnostics,
     should_collect_unattributed_sigkill_resource_diagnostics,
     should_log_agent_bootstrap_abnormal_exit_diagnostics,
 };
@@ -2309,6 +2310,10 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         mut env_map,
         ..
     } = bootstrap;
+    let mitm_log_flush = config
+        .mitm_jsonl_flush
+        .as_ref()
+        .map(|handle| handle.for_run(context.run_id, config.log_paths.network_log(context.run_id)));
     let pre_spawn_start = &start;
     let pre_spawn_telemetry = &mut *telemetry;
     let prepared_agent = model_catalog_prefetch
@@ -2844,18 +2849,30 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         None
     };
 
-    if let Some(failure) = failure.as_mut() {
-        enrich_provider_oauth_reconnect(failure, &config.log_paths.network_log(context.run_id))
-            .await;
-    }
+    let network_auth_enrichment = match failure.as_mut() {
+        Some(failure) => {
+            enrich_provider_network_auth_failure(
+                failure,
+                &config.log_paths.network_log(context.run_id),
+                mitm_log_flush.as_ref(),
+            )
+            .await
+        }
+        None => NetworkAuthEnrichment::Ineligible,
+    };
 
     // The ordinary trailer saves a Guest read. A missing or truncated log
     // cannot tell us whether the Guest left a result for this assignment.
     let owner = stdout_drain_report
         .completion_owner
         .filter(|_| !exit.stream_overflowed);
-    if super::env::home_completion_enabled(context, &config.api_url)
+    let can_decode_deferred_completion =
+        !config.api_url.is_empty() && !context.sandbox_token.is_empty();
+    if can_decode_deferred_completion
         && owner != Some(CompletionOwner::Guest)
+        && (super::env::home_completion_enabled(context, &config.api_url)
+            || owner == Some(CompletionOwner::Runner)
+            || network_auth_enrichment != NetworkAuthEnrichment::Ineligible)
     {
         lifecycle.deferred_completion = match sandbox
             .read_file(&result_path(), MAX_RESULT_BYTES as u64)
@@ -2876,6 +2893,17 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
                 }))
             }
         };
+        if let NetworkAuthEnrichment::Reclassified(reason) = network_auth_enrichment
+            && let Some(DeferredCompletion::Guest {
+                exit_code,
+                failure_reason,
+                ..
+            }) = lifecycle.deferred_completion.as_mut()
+            && *exit_code != 0
+            && failure_reason.is_some()
+        {
+            *failure_reason = Some(reason.into());
+        }
     }
 
     let sandbox_reuse_disposition =

@@ -26,7 +26,6 @@ import {
   MCP_ELICITATION_MAX_SOURCE_LENGTH,
   buildElicitationActionUrl,
   mcpElicitationActionSchema,
-  mcpElicitationPayloadSchema,
   normalizeRequestedSchema,
   truncateUtf16Safe,
   type McpElicitationRequestedSchema,
@@ -35,6 +34,7 @@ import { Command, Option } from "commander";
 import { apiErrorSchema } from "@okouai/api-contracts/contracts/errors";
 import { uuid } from "zod";
 
+import { createFormCommand } from "../shared/chat-form";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import {
   getClientConfig,
@@ -56,12 +56,11 @@ import {
   DEFAULT_TIMEOUT_SECONDS,
   parseMcpTimeoutSeconds,
   resolveMcpToolInput,
-  readMcpInputFile,
+  parseJsonObjectArg,
 } from "./input";
 import { resolveRunMcpConnectors } from "./run-connectors";
 
 const CHAT_THREAD_ID_SCHEMA = uuid();
-const MAX_SCHEMA_FILE_BYTES = 64 * 1024;
 
 interface JsonOptions {
   readonly json?: boolean;
@@ -78,14 +77,6 @@ interface CallOptions extends ServerOptions {
   readonly elicitationAction?: string;
   readonly elicitationContent?: string;
   readonly timeout: number;
-}
-
-interface ElicitationUrlOptions extends JsonOptions {
-  readonly message: string;
-  readonly title?: string;
-  readonly source?: string;
-  readonly schema?: string;
-  readonly schemaFile?: string;
 }
 
 interface McpJsonElicitationRequired {
@@ -168,22 +159,6 @@ function resolveCurrentChatThreadId(): string {
     );
   }
   return parsed.data.toLowerCase();
-}
-
-function parseJsonObjectArg(
-  raw: string,
-  flagName: string,
-): Record<string, unknown> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new Error(`${flagName} must be valid JSON`);
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`${flagName} must be a JSON object`);
-  }
-  return parsed as Record<string, unknown>;
 }
 
 async function resolveCallReplayOrInput(
@@ -393,26 +368,6 @@ async function emitPendingElicitation(
     "Return the exact action URL above verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn.",
   );
   console.log(`When the user responds, resume with: ${resumeCommand}`);
-}
-
-async function readRawSchemaOption(
-  options: ElicitationUrlOptions,
-): Promise<unknown> {
-  if (options.schema === undefined && options.schemaFile === undefined) {
-    throw new Error("Provide either --schema or --schema-file");
-  }
-  const rawText =
-    options.schema !== undefined
-      ? options.schema
-      : await readMcpInputFile(
-          options.schemaFile!,
-          MAX_SCHEMA_FILE_BYTES,
-          "schema",
-        );
-  return parseJsonObjectArg(
-    rawText,
-    options.schema !== undefined ? "--schema" : "--schema-file",
-  );
 }
 
 function printToolResult(result: CallToolResult, jsonOutput: boolean) {
@@ -912,88 +867,13 @@ const callCommand = new Command()
     ),
   );
 
-const schemaOption = new Option(
-  "--schema <json>",
-  "Flat MCP form requestedSchema as a JSON object",
-).conflicts("schemaFile");
-const schemaFileOption = new Option(
-  "--schema-file <path>",
-  "Read the flat MCP form requestedSchema JSON from a file",
-).conflicts("schema");
-
-const elicitationUrlCommand = new Command()
-  .name("elicitation-url")
-  .description(
-    "Generate a validated Okou form elicitation card URL for the current chat",
-  )
-  .requiredOption(
-    "--message <text>",
-    "Human-readable prompt explaining why user input or confirmation is needed",
-  )
-  .option("--title <text>", "Optional short heading for the card")
-  .option("--source <text>", "Optional requesting service or tool display name")
-  .addOption(schemaOption)
-  .addOption(schemaFileOption)
-  .option("--json", "Print compact JSON")
-  .action(
-    withErrorHandler(async (options: ElicitationUrlOptions) => {
-      const threadId = resolveCurrentChatThreadId();
-      const rawSchema = await readRawSchemaOption(options);
-      const parsedPayload = mcpElicitationPayloadSchema.safeParse({
-        v: 1,
-        ...(options.source !== undefined ? { source: options.source } : {}),
-        ...(options.title !== undefined ? { title: options.title } : {}),
-        message: options.message,
-        requestedSchema: rawSchema,
-      });
-      if (!parsedPayload.success) {
-        const issue = parsedPayload.error.issues[0];
-        throw new Error(
-          `Invalid elicitation payload: ${issue?.message ?? "schema validation failed"}`,
-        );
-      }
-
-      const requestId = randomUUID();
-      const actionUrl = buildElicitationActionUrl({
-        origin: await getPlatformOrigin(),
-        requestId,
-        threadId,
-        payload: {
-          ...parsedPayload.data,
-          requestedSchema: normalizeRequestedSchema(
-            parsedPayload.data.requestedSchema,
-          ),
-        },
-      });
-
-      if (options.json) {
-        console.log(
-          JSON.stringify({
-            status: "ok",
-            elicitationId: requestId,
-            actionUrl,
-            nextStep:
-              "Return actionUrl verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn.",
-          }),
-        );
-        return;
-      }
-
-      console.log(actionUrl);
-      console.log("");
-      console.log(
-        "Return the exact action URL above verbatim without rewriting, shortening, or omitting any query parameters, and end the current turn.",
-      );
-    }),
-  );
-
 export const mcpCommand = new Command()
   .name("mcp")
   .description("Use this Chat's current MCP connector accounts")
   .addCommand(listCommand)
   .addCommand(listToolsCommand)
   .addCommand(callCommand)
-  .addCommand(elicitationUrlCommand)
+  .addCommand(createFormCommand("elicitation-url"))
   .addHelpText(
     "after",
     `

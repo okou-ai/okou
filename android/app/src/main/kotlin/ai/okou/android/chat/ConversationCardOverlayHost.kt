@@ -109,6 +109,7 @@ private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
     if (entry.phase == CodexResetModel.Phase.Unavailable) return
     val account = entry.account
     val label = target.account.label()
+    val displayLabel = target.account.visibleLabel() ?: stringResource(R.string.recovery_account)
     OkouConfirmationDialog(
         title = stringResource(R.string.recovery_reset_title),
         confirm = stringResource(R.string.recovery_reset_title),
@@ -121,7 +122,7 @@ private fun ResetConfirmation(cards: ConversationActionCards, target: Reset) {
                 account?.canReset() == true &&
                 account.label() == label,
     ) {
-        Text(stringResource(R.string.recovery_reset_confirmation, label))
+        Text(stringResource(R.string.recovery_reset_confirmation, displayLabel))
     }
 }
 
@@ -157,7 +158,7 @@ private fun RecoveryResetConfirmation(cards: ConversationActionCards, target: Re
         Text(
             stringResource(
                 R.string.recovery_reset_confirmation,
-                target.accountLabel ?: accountId,
+                target.accountLabel ?: stringResource(R.string.recovery_account),
             ),
         )
     }

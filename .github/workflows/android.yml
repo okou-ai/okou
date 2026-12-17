@@ -233,6 +233,7 @@ jobs:
           android/core/ui/build/test-results/testDebugUnitTest
           android/feature/connectors/build/test-results/testDebugUnitTest
           android/feature/settings/build/test-results/testDebugUnitTest
+          android/feature/workflows/build/test-results/testDebugUnitTest
 
   lint:
     needs: detect

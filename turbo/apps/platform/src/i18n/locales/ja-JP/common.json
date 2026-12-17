@@ -1968,6 +1968,11 @@
       "composerPlaceholder": "メッセージを追加",
       "title": "転送先"
     },
+    "gmailAttachment": {
+      "hint": "保存したファイルを選び、チャットで確認してから送信します。",
+      "pick": "ファイルを選択",
+      "title": "Gmail の添付ファイルを追加"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "チェックイン済み",
@@ -2649,7 +2654,9 @@
       "previewTemplate": "プレビュー テンプレート {{title}}",
       "removeTemplate": "テンプレート {{title}} を削除します",
       "removeWebsite": "Web サイト テンプレート {{title}} を削除します",
-      "removeWorkflow": "ワークフロー テンプレート {{title}} を削除します"
+      "removeWorkflow": "ワークフロー テンプレート {{title}} を削除します",
+      "use": "使用",
+      "useTemplate": "テンプレート {{title}} を使用"
     },
     "thread": {
       "ariaLabel": "チャットスレッド",

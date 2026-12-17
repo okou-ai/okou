@@ -95,6 +95,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Send instructions to an active Pi agent and receive subagent results over the Run context stream.",
     enabled: false,
   },
+  [FeatureSwitchKey.ChatForms]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Let agents ask questions with inline forms in chat, including asynchronous Codex questions.",
+    enabled: false,
+  },
   [FeatureSwitchKey.ChatRunActivity]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -126,13 +132,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledUserHashes: ["032a75d8"],
     enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
-  [FeatureSwitchKey.PeopleCampaign]: {
-    maintainer: "bingjie@okou.ai",
-    description:
-      "Create people-search criteria forms, outreach campaigns, contacts, and email sequence strategies.",
-    enabled: false,
-    enabledUserHashes: ["032a75d8"],
   },
   [FeatureSwitchKey.MailBounceStatus]: {
     maintainer: "bingjie@okou.ai",
@@ -192,6 +191,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show who is in control with Take over and Hand back, use a floating loading status instead of the permanent footer, and refine the start button.",
     enabled: false,
+  },
+  [FeatureSwitchKey.PresentationTemplatePage]: {
+    maintainer: "tongx@okou.ai",
+    description:
+      "Open Presentation templates as a full page above the composer. Clicking a template previews it; its hover Use button adds it to the message.",
+    enabled: false,
+    enabledUserHashes: ["4b458f22"],
   },
   [FeatureSwitchKey.EnterprisePlanCard]: {
     maintainer: "ming@okou.ai",

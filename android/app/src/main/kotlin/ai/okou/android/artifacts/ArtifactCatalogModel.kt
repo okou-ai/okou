@@ -65,6 +65,9 @@ internal data class ArtifactPreviewState(
     val isPdf: Boolean
         get() = resolvedKind == ArtifactKind.Pdf
 
+    val isZip: Boolean
+        get() = resolvedKind == ArtifactKind.Zip
+
     val isImage: Boolean
         get() = resolvedKind == ArtifactKind.Image
 
@@ -83,6 +86,8 @@ internal data class ArtifactPreviewState(
                 content is ArtifactContent.Image ||
                 content is ArtifactContent.OriginalImage ||
                 content is ArtifactContent.Pdf ||
+                content is ArtifactContent.Zip ||
+                content is ArtifactContent.LocalZip ||
                 content is ArtifactContent.WebsiteCover
 }
 

@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.chat.DraftInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.foryou.ForYouCard
@@ -1182,7 +1183,7 @@ class ForYouRootTest : ForYouRootFixture() {
         compose.runOnIdle {
             val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
             checkNotNull(session.uiState.value.ready?.composer)
-                .addAttachments(target.key, target.key, listOf(selection))
+                .addAttachments(DraftInput(target.key), listOf(selection))
         }
         val attachment = compose.onNodeWithContentDescription("unavailable.txt")
         val reselect = label(R.string.chat_attachment_reselect)

@@ -62,7 +62,6 @@
     <string name="connector_load_failed">Konektor tidak dapat dimuat.</string>
     <string name="connector_load_failed_title">Konektor tidak dapat dimuat</string>
     <string name="connector_refresh_failed">Konektor tidak dapat diperbarui.</string>
-    <string name="connector_accounts_failed">Akun tidak dapat dimuat.</string>
     <string name="connector_permissions_failed">Izin tidak dapat dimuat.</string>
     <string name="connector_impact_failed">Penggunaan akun ini tidak dapat diperiksa.</string>
     <string name="connector_network_failed">Tidak dapat terhubung ke Okou. Periksa koneksi Anda dan coba lagi.</string>

@@ -756,15 +756,25 @@ async fn complete_execution(
 
     log_info!(LOG_TAG, "▷ Cleanup");
     let published = success && prepared.as_ref().is_ok_and(|f| f.memory_published());
+    let defer_for_host_classification = should_defer_completion_for_host_classification(
+        config,
+        exit_code,
+        user_cancelled,
+        state.failure_diagnostic.as_ref(),
+        failure_message,
+    );
     let (owner, result) = complete::finish_run(
         runtime,
-        exit_code,
-        state
-            .failure_diagnostic
-            .as_ref()
-            .and_then(|d| d.failure_reason),
-        user_cancelled,
-        state.last_event_sequence,
+        complete::RunCompletion {
+            exit_code,
+            failure_reason: state
+                .failure_diagnostic
+                .as_ref()
+                .and_then(|d| d.failure_reason),
+            cancelled: user_cancelled,
+            last_event_sequence: state.last_event_sequence,
+            defer_for_host_classification,
+        },
         prepared,
     )
     .await;
@@ -858,6 +868,24 @@ async fn stop_heartbeat(handle: tokio::task::JoinHandle<()>) {
 
 fn should_finalize_success(exit_code: i32) -> bool {
     exit_code == 0
+}
+
+fn should_defer_completion_for_host_classification(
+    config: &env::GuestConfig,
+    exit_code: i32,
+    user_cancelled: bool,
+    failure_diagnostic: Option<&FailureDiagnostic>,
+    failure_message: Option<&str>,
+) -> bool {
+    exit_code != 0
+        && !user_cancelled
+        && !config.api_url.is_empty()
+        && !config.api_token.is_empty()
+        && failure_diagnostic.is_some_and(|diagnostic| {
+            diagnostic.eligible_for_provider_network_auth_classification(
+                failure_message.unwrap_or_default(),
+            )
+        })
 }
 
 fn setup_working_dir(path: impl AsRef<Path>) -> std::io::Result<()> {

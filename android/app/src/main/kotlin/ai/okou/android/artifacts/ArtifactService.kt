@@ -119,7 +119,11 @@ internal data class ArtifactInfo(
 
     val mediaFileId: String?
         get() =
-            if (item.kind == ArtifactKind.Image || item.kind == ArtifactKind.Pdf)
+            if (
+                item.kind == ArtifactKind.Image ||
+                    item.kind == ArtifactKind.Pdf ||
+                    item.kind == ArtifactKind.Zip
+            )
                 resolvedAccess?.fileId ?: (resource as? ArtifactResource.File)?.fileId
             else null
 }
@@ -131,6 +135,7 @@ internal sealed interface ArtifactResource {
         val type: String,
         val cover: String?,
         val fileId: String? = null,
+        val sizeBytes: Long? = null,
     ) : ArtifactResource
 
     data class Site(val url: HttpUrl) : ArtifactResource
@@ -162,6 +167,24 @@ internal sealed interface ArtifactContent {
     data object LocalPdf : ArtifactContent
 
     data class Pdf(val source: ArtifactPdfFile, val prepared: Boolean = false) : ArtifactContent
+
+    data object PreparedZip : ArtifactContent
+
+    data class LocalZip(val file: java.io.File, val index: ZipArchiveIndex) : ArtifactContent
+
+    data class Zip(
+        val source: ArtifactZipFile,
+        val index: ZipArchiveIndex,
+        val prepared: Boolean = false,
+    ) : ArtifactContent
+
+    data object ZipEmpty : ArtifactContent
+
+    data object ZipOversized : ArtifactContent
+
+    data object ZipTooManyEntries : ArtifactContent
+
+    data object ZipInvalid : ArtifactContent
 
     data class WebsiteCover(val image: Image?) : ArtifactContent {
         val bitmap: Bitmap?
@@ -208,6 +231,7 @@ internal data class ArtifactAccess(
     // Set only for immutable /api/web/file-url uploads; live /artifacts references follow edits
     // while keeping the original target.id.
     val uploadedImageCacheKey: String? = null,
+    val sizeBytes: Long? = null,
 ) {
     fun pointsToSameImage(previous: ArtifactAccess?): Boolean {
         if (url == null || previous?.url == null) return false
@@ -223,6 +247,9 @@ internal data class ArtifactAccess(
 
     val isPdf: Boolean
         get() = url != null && artifactFileType(type, name.fileExtension()) == "application/pdf"
+
+    val isZip: Boolean
+        get() = url != null && isZipFile(type, name)
 }
 
 class ArtifactService
@@ -235,6 +262,11 @@ internal constructor(
     internal val links = ArtifactLinkAccess(api)
     internal val images = ArtifactImageFiles(context, transfers)
     internal val pdfs = ArtifactPdfFiles(context, transfers)
+    internal val zips = ArtifactZipFiles(context, transfers)
+
+    internal fun createZipExtractDir(layerId: Long): File =
+        (context().applicationContext as ArtifactMediaHost).createZipExtractDir(layerId)
+
     // Only visuals uploaded in this session may render before server authorization confirms access.
     private val sessionUploadedVisuals = linkedMapOf<String, String>()
 
@@ -354,6 +386,7 @@ internal constructor(
                         save = ArtifactSave(id, file.filename, saveType),
                         fileId = file.id,
                         uploadedImageCacheKey = uploadedAttachmentImageKey(file.id),
+                        sizeBytes = file.size,
                     )
                 ArtifactInfo(
                     ArtifactItem(id, file.filename, kind, null),
@@ -363,6 +396,7 @@ internal constructor(
                         file.filename,
                         file.contentType,
                         grant.previewImageUrl,
+                        sizeBytes = file.size,
                     ),
                     resolvedAccess = access,
                 )
@@ -492,6 +526,7 @@ internal constructor(
                     (item.catalogImageIdentity ?: file.fileId)?.let { identity ->
                         url?.let { imageVersion(identity, it) }
                     },
+                sizeBytes = file.sizeBytes,
             )
         }
         val resolved = api.resolveArtifactReference(reference)
@@ -520,6 +555,7 @@ internal constructor(
                     resolved.artifactId?.let(ArtifactLinkSource::File)
                 else null,
             fileId = resolved.target.id,
+            sizeBytes = file.sizeBytes,
         )
     }
 
@@ -707,8 +743,10 @@ internal constructor(
             resolvedType?.startsWith("video/") == true ||
                 resolvedType?.startsWith("audio/") == true ||
                 resolvedType == "application/pdf" ||
+                (resolvedType != null && isZipMimeType(resolvedType)) ||
                 externalVideoMimeType(url) != null ||
-                url.pathSegments.lastOrNull()?.fileExtension() == "pdf"
+                url.pathSegments.lastOrNull()?.fileExtension() == "pdf" ||
+                url.pathSegments.lastOrNull()?.fileExtension() == "zip"
         ) {
             return ArtifactThumbnailRead(version)
         }
@@ -1040,7 +1078,10 @@ internal constructor(
         } catch (error: ApiFailure.Http) {
             val fullViewportMedia =
                 fileArtifactKind(file.contentType, file.filename).let {
-                    it == ArtifactKind.Image || it == ArtifactKind.Video || it == ArtifactKind.Pdf
+                    it == ArtifactKind.Image ||
+                        it == ArtifactKind.Video ||
+                        it == ArtifactKind.Pdf ||
+                        it == ArtifactKind.Zip
                 }
             if (fullViewportMedia && error.forbiddenOrMissing) throw ChatAttachmentAccessLost(error)
             throw error
@@ -1181,7 +1222,17 @@ private val mediaExtensionTypes =
         "flac" to "audio/flac",
         "opus" to "audio/opus",
         "pdf" to "application/pdf",
+        "zip" to "application/zip",
     )
+
+private val zipMimeTypes =
+    setOf("application/zip", "application/x-zip-compressed", "application/x-zip")
+
+internal fun isZipMimeType(type: String): Boolean =
+    type.substringBefore(';').trim().lowercase(Locale.ROOT) in zipMimeTypes
+
+internal fun isZipFile(contentType: String, filename: String): Boolean =
+    isZipMimeType(artifactFileType(contentType, filename.fileExtension()))
 
 internal fun externalVideoMimeType(url: HttpUrl): String? {
     val ext = url.pathSegments.lastOrNull()?.fileExtension().orEmpty()
@@ -1214,6 +1265,7 @@ internal fun fileArtifactKind(contentType: String, filename: String): ArtifactKi
         type.startsWith("video/") -> ArtifactKind.Video
         type.startsWith("audio/") -> ArtifactKind.Audio
         type == "application/pdf" -> ArtifactKind.Pdf
+        isZipMimeType(type) -> ArtifactKind.Zip
         extension == "pptx" -> ArtifactKind.PresentationFile
         else -> ArtifactKind.File
     }
@@ -1288,6 +1340,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                     file.contentType,
                     file.previewImageUrl,
                     file.id,
+                    sizeBytes = file.size.takeIf { it.isFinite() && it >= 0.0 }?.toLong(),
                 ),
                 thumbnail = thumbnail?.url,
                 updated = updatedAt,
@@ -1305,6 +1358,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                     file.contentType,
                     file.previewImageUrl,
                     file.id,
+                    sizeBytes = file.size.takeIf { it.isFinite() && it >= 0.0 }?.toLong(),
                 ),
                 thumbnail = thumbnail?.url,
                 updated = updatedAt,
@@ -1322,6 +1376,7 @@ private fun ArtifactDetail.toInfo(): ArtifactInfo {
                     file.contentType,
                     file.previewImageUrl,
                     file.id,
+                    sizeBytes = file.size.takeIf { it.isFinite() && it >= 0.0 }?.toLong(),
                 ),
                 thumbnail = thumbnail?.url,
                 updated = updatedAt,

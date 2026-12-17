@@ -25,4 +25,8 @@
     <string name="voice_no_speech">未识别到语音，已保留录音。</string>
     <string name="voice_dictation_failed">转文字失败，已保留录音。</string>
     <string name="voice_changed">输入内容已变化，已保留录音。</string>
+    <string name="dictation_quota">听写额度已用完。</string>
+    <string name="dictation_no_speech">未识别到语音。</string>
+    <string name="dictation_failed">转文字失败。</string>
+    <string name="dictation_changed">输入内容已变化。</string>
 </resources>

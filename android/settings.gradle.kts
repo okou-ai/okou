@@ -41,3 +41,5 @@ include(":core:ui")
 include(":feature:connectors")
 
 include(":feature:settings")
+
+include(":feature:workflows")

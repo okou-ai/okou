@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.163.0](https://github.com/okou-ai/okou/compare/android-v0.162.3...android-v0.163.0) (2026-12-17)
+
+
+### Features
+
+* add subscription account name visibility toggle ([#57340](https://github.com/okou-ai/okou/issues/57340)) ([c8f9e1b](https://github.com/okou-ai/okou/commit/c8f9e1bc602f8982fa36400b1ea715a2dd6d103c))
+
+## [0.162.3](https://github.com/okou-ai/okou/compare/android-v0.162.2...android-v0.162.3) (2026-12-17)
+
+
+### Refactoring
+
+* **android:** extract :feature:workflows module from :app ([#57316](https://github.com/okou-ai/okou/issues/57316)) ([8777651](https://github.com/okou-ai/okou/commit/877765153958f9bee159e3c9563e0519d6474565))
+* **android:** restore 25% underlay parallax during pop page transitions ([#57364](https://github.com/okou-ai/okou/issues/57364)) ([bbe59a6](https://github.com/okou-ai/okou/commit/bbe59a6b5c3ac74ea28eaae9c396af583392ae8a))
+
+## [0.162.2](https://github.com/okou-ai/okou/compare/android-v0.162.1...android-v0.162.2) (2026-12-17)
+
+
+### CI
+
+* **android:** split debug lint from build checks ([#57325](https://github.com/okou-ai/okou/issues/57325)) ([ed27a68](https://github.com/okou-ai/okou/commit/ed27a68c99b65b2b5f21747791db12752d17b50c))
+
+
+### Refactoring
+
+* **android:** decompose root okou app navigation actions and pane hosts ([#57266](https://github.com/okou-ai/okou/issues/57266)) ([bbfbe5b](https://github.com/okou-ai/okou/commit/bbfbe5bb5b4e098aa9a2cf3059bd89fe4cefca36))
+
 ## [0.162.1](https://github.com/okou-ai/okou/compare/android-v0.162.0...android-v0.162.1) (2026-12-17)
 
 

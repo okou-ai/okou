@@ -192,7 +192,11 @@ import {
 } from "./template-category-filter.tsx";
 import { TemplateCoverImage } from "./website-motion-preview.tsx";
 import { bindAmbientClip$ } from "../../signals/okou-page/website-motion-preview.ts";
-import { ComposerRail } from "./composer-rail.tsx";
+import {
+  ComposerRail,
+  RAIL_ITEM_ENTER,
+  railItemEnterDelay,
+} from "./composer-rail.tsx";
 import {
   TEMPLATE_CARD,
   TemplateCard,
@@ -1103,6 +1107,7 @@ function PresentationTemplateHtmlFrame({
   className,
   loading,
   frameRef,
+  slideIndex,
 }: {
   readonly html: string | null;
   readonly title: string;
@@ -1110,6 +1115,7 @@ function PresentationTemplateHtmlFrame({
   readonly className?: string;
   readonly loading?: "eager" | "lazy";
   readonly frameRef?: RefCallback<HTMLIFrameElement>;
+  readonly slideIndex?: number;
 }) {
   if (html === null) {
     return null;
@@ -1120,6 +1126,7 @@ function PresentationTemplateHtmlFrame({
       ref={frameRef}
       title={title}
       data-testid={dataTestId}
+      data-slide-index={slideIndex}
       srcDoc={html}
       sandbox="allow-same-origin"
       tabIndex={-1}
@@ -1162,6 +1169,13 @@ function TemplatePreviewPage({
     signals.template.openedTemplateSlideDocuments$,
   );
   const setThemedFrameRef = useSet(signals.template.setOpenedTemplateFrameRef$);
+  const setStageFrameRef = useSet(
+    signals.template.setOpenedTemplateStageFrameRef$,
+  );
+  const activeSlideHasBeats = useGet(
+    signals.template.openedTemplateActiveSlideHasBeats$,
+  );
+  const advanceBeat = useSet(signals.template.advanceOpenedTemplateBeat$);
   const setTheme = useSet(signals.template.setPresentationTemplateTheme$);
   const selectDetailPreview = useSet(signals.template.selectOpenedTemplate$);
   const visibleDetailPreview = templateDetailPreviewMatchesItem(
@@ -1265,12 +1279,16 @@ function TemplatePreviewPage({
             title={item.title}
             singleColumn={!hasThemes}
             focusRef={focusPreview}
-            frameRef={setThemedFrameRef}
+            frameRef={setStageFrameRef}
             activeSlideIndex={activeSlideIndex}
             slideCount={detailSlideCount}
             lowResolutionImage={detailLowResolutionImage}
             highResolutionImage={detailHighResolutionImage}
             documents={documents}
+            hasBeats={activeSlideHasBeats}
+            onAdvanceBeat={(delta) => {
+              advanceBeat({ delta, slideCount: detailSlideCount });
+            }}
             onChange={selectDetailSlide}
             onKeyDown={handleDetailSlideKeyDown}
           />
@@ -1368,6 +1386,8 @@ function TemplateDetailStage({
   lowResolutionImage,
   highResolutionImage,
   documents,
+  hasBeats = false,
+  onAdvanceBeat,
   onChange,
   onKeyDown,
 }: {
@@ -1381,6 +1401,8 @@ function TemplateDetailStage({
   readonly highResolutionImage: string;
   readonly documents:
     readonly { readonly id: string; readonly html: string }[] | null;
+  readonly hasBeats?: boolean;
+  readonly onAdvanceBeat?: (delta: 1 | -1) => void;
   readonly onChange: (index: number) => void;
   readonly onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }) {
@@ -1397,6 +1419,21 @@ function TemplateDetailStage({
       )}
       tabIndex={0}
       onKeyDown={onKeyDown}
+      onClick={(event) => {
+        if (
+          !hasBeats ||
+          onAdvanceBeat === undefined ||
+          event.defaultPrevented ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.altKey ||
+          (event.target instanceof Element &&
+            event.target.closest("button,a,input,select,textarea") !== null)
+        ) {
+          return;
+        }
+        onAdvanceBeat(event.shiftKey ? -1 : 1);
+      }}
       className={
         singleColumn
           ? TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN
@@ -1417,6 +1454,7 @@ function TemplateDetailStage({
           <PresentationTemplateHtmlFrame
             key={slideDocument.id}
             html={slideDocument.html}
+            slideIndex={slideIndex}
             frameRef={frameRef}
             title={
               active
@@ -1437,7 +1475,10 @@ function TemplateDetailStage({
                   )
             }
             dataTestId={active ? `${title} detail HTML preview` : undefined}
-            className={cn("z-40", !active && "invisible")}
+            className={cn(
+              "z-40 transition-opacity duration-200 motion-reduce:transition-none",
+              !active && "invisible",
+            )}
           />
         );
       })}
@@ -1701,30 +1742,38 @@ export function TemplateImportCard({
   );
 }
 
+/**
+ * On the shelf a card selects its template and its corner previews it. On the
+ * template page a card opens its preview, and its corner offers Use instead.
+ */
 function ComposerPresentationSuggestion({
   title,
   previewTone,
   children,
   onSelect,
   onPreview,
+  page,
 }: {
   readonly previewTone?: "light" | "dark";
   readonly title: string;
   readonly children: ReactNode;
   readonly onSelect: () => void;
   readonly onPreview: () => void;
+  readonly page: boolean;
 }) {
   return (
     <ComposerTemplateSuggestion
       title={title}
-      onPreview={onPreview}
+      onPreview={page ? undefined : onPreview}
+      onUse={page ? onSelect : undefined}
       previewTone={previewTone}
     >
       <TemplateCard
         title={title}
         label={title}
         ratio="aspect-video"
-        onSelect={onSelect}
+        opensDialog={page}
+        onSelect={page ? onPreview : onSelect}
       >
         {children}
       </TemplateCard>
@@ -1732,26 +1781,25 @@ function ComposerPresentationSuggestion({
   );
 }
 
-export function ComposerPresentationRecommendations({
-  signals,
-  under,
-}: {
-  readonly signals: ComposerSignals;
-  readonly under?: "edge" | "title" | undefined;
-}) {
+/**
+ * The presentation catalog as the shelf and the template page both offer it:
+ * the new templates and their categories under `NewTemplate`, otherwise the
+ * earlier templates in one list.
+ */
+export function usePresentationTemplatePanels() {
   const { t } = useTranslation();
-  const custom = useCustomTemplateRecommendations(signals, "presentation");
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const switches = useLastResolved(featureSwitches$);
   const categorized = switches?.[FeatureSwitchKey.NewTemplate] ?? false;
   const items = catalog?.presentations ?? [];
-  const label = t(($) => {
-    return $.chat.taskChips.presentationTemplates;
+  const all = t(($) => {
+    return $.documentTemplates.categories.all;
   });
   if (!categorized) {
     const visible = items.filter((item) => {
       return (
         !item.slug.startsWith("ambient-") &&
+        !item.slug.startsWith("cmf-") &&
         ![
           "chalkboard",
           "mediterranean",
@@ -1761,31 +1809,17 @@ export function ComposerPresentationRecommendations({
         ].includes(item.slug)
       );
     });
-    return (
-      <CapabilityTrayBody under={under}>
-        <div
-          className="flex min-w-0 flex-col gap-3"
-          role="group"
-          aria-label={label}
-          aria-busy={isLoading || undefined}
-        >
-          <PresentationRail
-            signals={signals}
-            items={visible}
-            custom={custom}
-            all
-            isLoading={isLoading}
-          />
-        </div>
-      </CapabilityTrayBody>
-    );
+    return {
+      categorized,
+      isLoading,
+      items: visible,
+      panels: [{ value: "all", label: all, items: visible }],
+    };
   }
   const panels = [
     {
       value: "all",
-      label: t(($) => {
-        return $.documentTemplates.categories.all;
-      }),
+      label: all,
       items,
     },
     {
@@ -1819,6 +1853,43 @@ export function ComposerPresentationRecommendations({
   ].filter((panel) => {
     return panel.value === "all" || panel.items.length > 0;
   });
+  return { categorized, isLoading, items, panels };
+}
+
+export function ComposerPresentationRecommendations({
+  signals,
+  under,
+}: {
+  readonly signals: ComposerSignals;
+  readonly under?: "edge" | "title" | undefined;
+}) {
+  const { t } = useTranslation();
+  const custom = useCustomTemplateRecommendations(signals, "presentation");
+  const { categorized, isLoading, items, panels } =
+    usePresentationTemplatePanels();
+  const label = t(($) => {
+    return $.chat.taskChips.presentationTemplates;
+  });
+  if (!categorized) {
+    return (
+      <CapabilityTrayBody under={under}>
+        <div
+          className="flex min-w-0 flex-col gap-3"
+          role="group"
+          aria-label={label}
+          aria-busy={isLoading || undefined}
+        >
+          <PresentationRail
+            signals={signals}
+            items={items}
+            custom={custom}
+            all
+            isLoading={isLoading}
+          />
+        </div>
+      </CapabilityTrayBody>
+    );
+  }
   return (
     <div
       className="flex min-w-0 flex-col"
@@ -1859,13 +1930,21 @@ export function ComposerPresentationRecommendations({
   );
 }
 
-function PresentationRail({
+/**
+ * The template page's grid: the same columns the tray's window wraps the
+ * shelf into, resolving in reading order on the shelf's stagger.
+ */
+const TEMPLATE_PAGE_GRID =
+  "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(176px,1fr))] gap-x-3 gap-y-4 @max-sm:grid-cols-2";
+
+export function PresentationRail({
   signals,
   items,
   custom,
   all,
   categorized = false,
   isLoading,
+  layout = "rail",
 }: {
   readonly signals: ComposerSignals;
   readonly items: readonly PresentationTemplateItem[];
@@ -1873,7 +1952,9 @@ function PresentationRail({
   readonly all: boolean;
   readonly categorized?: boolean;
   readonly isLoading: boolean;
+  readonly layout?: "rail" | "page";
 }) {
+  const page = layout === "page";
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
   const previewRecommendation = useSet(signals.template.previewRecommendation$);
@@ -1896,6 +1977,7 @@ function PresentationRail({
             <ComposerPresentationSuggestion
               key={template.id}
               title={template.title}
+              page={page}
               onPreview={() => {
                 previewRecommendation({
                   type: "custom",
@@ -1927,54 +2009,71 @@ function PresentationRail({
         }),
       ]
     : [];
+  const cards = [
+    ...leading,
+    ...(isLoading
+      ? templateCardSkeletons({
+          columns: 4,
+          leadingCount: leading.length,
+          ratio: "aspect-video",
+        })
+      : items.map((item) => {
+          const showcase = categorized ? ambientShowcase(item) : undefined;
+          return (
+            <ComposerPresentationSuggestion
+              key={item.slug}
+              title={item.title}
+              page={page}
+              previewTone={
+                lightPresentationCovers.has(item.slug) ? "light" : "dark"
+              }
+              onPreview={() => {
+                previewRecommendation({
+                  type: "presentation",
+                  selection: presentationSelection(item),
+                });
+              }}
+              onSelect={() => {
+                selection.onChange(toPresentationGenerationTemplate(item));
+              }}
+            >
+              <TemplateCoverImage
+                coverUrl={presentationTemplateCoverImage(item)}
+                previewVideoUrl={previewOpen ? undefined : showcase?.clip}
+                hoverVideoRef={bindClip}
+              />
+              {showcase && all && (
+                <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[rgb(0_0_0/0.55)] px-1.5 py-0.5 text-xs text-[#ffffff]">
+                  {t(($) => {
+                    return $.chat.taskChips.motionBadge;
+                  })}
+                </span>
+              )}
+            </ComposerPresentationSuggestion>
+          );
+        })),
+  ];
+  if (page) {
+    return (
+      <div data-slot="template-page-grid" className={TEMPLATE_PAGE_GRID}>
+        {cards.map((card, index) => {
+          return (
+            <div
+              key={`template-page-item-${String(index)}`}
+              // Each cover's corner control ranks above the cover inside its
+              // own frame, never against the page's sticky line.
+              className={cn("isolate min-w-0", RAIL_ITEM_ENTER)}
+              style={{ animationDelay: railItemEnterDelay(index) }}
+            >
+              {card}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
   return (
-    <ComposerRail
-      rail="templates:presentation"
-      itemWidth={200}
-      items={[
-        ...leading,
-        ...(isLoading
-          ? templateCardSkeletons({
-              columns: 4,
-              leadingCount: leading.length,
-              ratio: "aspect-video",
-            })
-          : items.map((item) => {
-              const showcase = categorized ? ambientShowcase(item) : undefined;
-              return (
-                <ComposerPresentationSuggestion
-                  key={item.slug}
-                  title={item.title}
-                  previewTone={
-                    lightPresentationCovers.has(item.slug) ? "light" : "dark"
-                  }
-                  onPreview={() => {
-                    previewRecommendation({
-                      type: "presentation",
-                      selection: presentationSelection(item),
-                    });
-                  }}
-                  onSelect={() => {
-                    selection.onChange(toPresentationGenerationTemplate(item));
-                  }}
-                >
-                  <TemplateCoverImage
-                    coverUrl={presentationTemplateCoverImage(item)}
-                    previewVideoUrl={previewOpen ? undefined : showcase?.clip}
-                    hoverVideoRef={bindClip}
-                  />
-                  {showcase && all && (
-                    <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[rgb(0_0_0/0.55)] px-1.5 py-0.5 text-xs text-[#ffffff]">
-                      {t(($) => {
-                        return $.chat.taskChips.motionBadge;
-                      })}
-                    </span>
-                  )}
-                </ComposerPresentationSuggestion>
-              );
-            })),
-      ]}
-    />
+    <ComposerRail rail="templates:presentation" itemWidth={200} items={cards} />
   );
 }
 

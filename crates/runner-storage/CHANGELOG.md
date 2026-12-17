@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.13.50](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.49...runner-storage-v0.13.50) (2026-12-17)
+
+## [0.13.49](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.48...runner-storage-v0.13.49) (2026-12-17)
+
+
+### Performance Improvements
+
+* **runner:** batch storage-cache background-fill telemetry reports ([#57318](https://github.com/okou-ai/okou/issues/57318)) ([94b4ca4](https://github.com/okou-ai/okou/commit/94b4ca4639b74142d84a7853cec8ec471333c2a8))
+
 ## [0.13.48](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.47...runner-storage-v0.13.48) (2026-12-17)
 
 ## [0.13.47](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.46...runner-storage-v0.13.47) (2026-12-16)

@@ -14,6 +14,67 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1319.0](https://github.com/okou-ai/okou/compare/app-v0.1318.0...app-v0.1319.0) (2026-12-17)
+
+
+### Features
+
+* add subscription account name visibility toggle ([#57340](https://github.com/okou-ai/okou/issues/57340)) ([c8f9e1b](https://github.com/okou-ai/okou/commit/c8f9e1bc602f8982fa36400b1ea715a2dd6d103c))
+* **api:** extend the team reverification window to 60 minutes ([#57374](https://github.com/okou-ai/okou/issues/57374)) ([eebcc4b](https://github.com/okou-ai/okou/commit/eebcc4b7b5b9f09252176f234941d305987675ea))
+
+
+### Bug Fixes
+
+* **platform:** enforce unified html allowlist in markdown pipeline ([#57372](https://github.com/okou-ai/okou/issues/57372)) ([6a33a41](https://github.com/okou-ai/okou/commit/6a33a4136cff16add66ef24a94d4adfc79991225))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.66.0
+    * @okouai/core bumped to 8.991.0
+    * @okouai/ui bumped to 1.32.2
+
+## [0.1318.0](https://github.com/okou-ai/okou/compare/app-v0.1317.1...app-v0.1318.0) (2026-12-17)
+
+
+### Features
+
+* **platform:** hand off unavailable gmail attachments to the chat file picker ([#57329](https://github.com/okou-ai/okou/issues/57329)) ([17d9111](https://github.com/okou-ai/okou/commit/17d9111038393d9d0043fcbb83e5e55369fe9de3))
+* **platform:** restore unfinished gmail batch selections after reload ([#57343](https://github.com/okou-ai/okou/issues/57343)) ([0cf54e6](https://github.com/okou-ai/okou/commit/0cf54e68f8800473f1d69bf8cfb01220920ea6b6))
+* **platform:** support click-to-reveal beats in presentation template preview ([#57341](https://github.com/okou-ai/okou/issues/57341)) ([e1c961f](https://github.com/okou-ai/okou/commit/e1c961f99c61ffcae5c5d15b56fd4635a3ca2923))
+
+
+### Bug Fixes
+
+* **platform:** restrict embedded content, controls and urls in markdown ([#57345](https://github.com/okou-ai/okou/issues/57345)) ([b8615d1](https://github.com/okou-ai/okou/commit/b8615d132b234d4fb2c366763abeed0de842d59d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.65.0
+    * @okouai/core bumped to 8.990.1
+    * @okouai/ui bumped to 1.32.1
+
+## [0.1317.1](https://github.com/okou-ai/okou/compare/app-v0.1317.0...app-v0.1317.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **platform:** use antigravity logo for antigravity provider icon ([#57328](https://github.com/okou-ai/okou/issues/57328)) ([a3bcbfc](https://github.com/okou-ai/okou/commit/a3bcbfca75d87792b5a27395996c6ea4fb28c788))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.64.0
+    * @okouai/core bumped to 8.990.0
+    * @okouai/ui bumped to 1.32.0
+
 ## [0.1317.0](https://github.com/okou-ai/okou/compare/app-v0.1316.0...app-v0.1317.0) (2026-12-17)
 
 

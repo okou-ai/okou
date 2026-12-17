@@ -861,6 +861,9 @@ function createCardRefRegistrar(
       { type: kind, descriptor }: CardDescriptorBlock,
     ): MarkdownCardRef => {
       switch (kind) {
+        case "gmail-attachment": {
+          return { kind, signals: descriptor.input$ };
+        }
         case "subscription-reset": {
           return {
             kind,
@@ -976,6 +979,7 @@ interface EventBodyIdentity {
   readonly workflowRecap?: "chat" | "mermaid";
   /** Finalizing the same text can complete a URL or enable code highlighting. */
   readonly streaming: boolean;
+  readonly gmailAttachmentEnabled: boolean;
   readonly mailDraftBatchEnabled: boolean;
   readonly footnotesEnabled: boolean;
   readonly htmlPreview: "streaming" | "chat" | false;
@@ -1001,6 +1005,7 @@ function sameEventBody(entry: EventTree | undefined, body: EventBodyIdentity) {
     entry?.content === body.content &&
     entry.workflowRecap === body.workflowRecap &&
     entry.streaming === body.streaming &&
+    entry.gmailAttachmentEnabled === body.gmailAttachmentEnabled &&
     entry.mailDraftBatchEnabled === body.mailDraftBatchEnabled &&
     entry.footnotesEnabled === body.footnotesEnabled &&
     entry.htmlPreview === body.htmlPreview
@@ -1092,6 +1097,7 @@ function needsTreeFeatures(event: ChatEvent): boolean {
   if (
     !content ||
     !(
+      content.includes("#gmail-attachment") ||
       content.includes("/mail/drafts/batch") ||
       content.includes("[^") ||
       (event.eventType === "output.message" &&
@@ -1120,6 +1126,18 @@ function pendingEventTree(
   return { ...body, tree: plainTree ?? undefined };
 }
 
+function allowsGmailAttachment(
+  event: ChatEvent,
+  features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
+  content: string,
+) {
+  return (
+    features?.[FeatureSwitchKey.GoogleOAuthRemediation] === true &&
+    event.eventType === "output.message" &&
+    content.includes("#gmail-attachment")
+  );
+}
+
 function planEventTreeUpdates(
   events: readonly ChatEvent[],
   current: ReadonlyMap<string, EventTree>,
@@ -1145,6 +1163,7 @@ function planEventTreeUpdates(
           ? recapView
           : undefined,
       streaming,
+      gmailAttachmentEnabled: allowsGmailAttachment(event, features, content),
       mailDraftBatchEnabled:
         features?.[FeatureSwitchKey.MailBatchSend] === true &&
         content.includes("/mail/drafts/batch"),
@@ -1160,7 +1179,13 @@ function planEventTreeUpdates(
     if (sameEventBody(current.get(eventId), body)) {
       continue;
     }
-    const plan = planChatEventBody(body, eventId, chatActionContext);
+    const plan = planChatEventBody(
+      body,
+      eventId,
+      body.gmailAttachmentEnabled
+        ? chatActionContext
+        : { threadId: chatActionContext.threadId },
+    );
     const plainTree = createPlainMarkdownTree(plan.treeSource, {
       mathEnabled: true,
     });
@@ -3019,7 +3044,10 @@ export function createChatPanelSignals(
     );
   });
   const messages = createChatThreadMessagePipeline({
-    chatActionContext: { threadId },
+    chatActionContext: {
+      threadId,
+      gmailFileInput$: composer.draft.composerFileInput$,
+    },
     chatEvents,
     driveAccountRevision$,
     activity,

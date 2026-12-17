@@ -731,8 +731,8 @@ internal class OkouNavDisplayTest {
                     .value
             assertTrue(
                 "Expected rewinding underlay to remain parallaxed left of $rewindContainerLeft " +
-                    "within 10%, saw $rewindPage0Left",
-                (rewindContainerLeft - rewindPage0Left) in 1f..30.5f,
+                    "within 25%, saw $rewindPage0Left",
+                (rewindContainerLeft - rewindPage0Left) in 1f..75.5f,
             )
 
             // Non-predictive Push mid-rewind must clear drag-tracking state even before settling.
@@ -906,7 +906,7 @@ internal class OkouNavDisplayTest {
             return frame[(frame.width * xFraction).toInt(), frame.height / 2]
         }
 
-        // During the edge drag, the foreground remains opaque while the 10%-parallaxed red
+        // During the edge drag, the foreground remains opaque while the 25%-parallaxed red
         // underlay appears under a subtle darkening scrim on the left.
         drag(progress = 0.5f)
         val draggedLeft = unclippedPageBounds("nav-page-1").left
@@ -917,8 +917,8 @@ internal class OkouNavDisplayTest {
                 .left
         assertEquals(initial.left.value + containerWidth.value * 0.5f, draggedLeft.value, 2f)
         assertEquals(
-            "Expected underlay to parallax left by 5% at 0.5 progress",
-            initial.left.value - containerWidth.value * 0.05f,
+            "Expected underlay to parallax left by 12.5% at 0.5 progress",
+            initial.left.value - containerWidth.value * 0.125f,
             draggedUnderlayLeft.value,
             2f,
         )

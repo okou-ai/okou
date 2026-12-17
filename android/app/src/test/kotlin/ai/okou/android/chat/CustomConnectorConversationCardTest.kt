@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -67,6 +68,85 @@ class CustomConnectorConversationCardTest {
     private val connectionId = "33333333-3333-4333-8333-333333333333"
     private val secondConnectionId = "55555555-5555-4555-8555-555555555555"
 
+    private val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
+    private val connectButton = hasText("Connect account") and hasClickAction()
+    private val tokenInput =
+        hasTestTag("connector-input") and
+            hasContentDescription("API Token (required)") and
+            hasSetTextAction()
+
+    private fun await(matcher: SemanticsMatcher) {
+        compose.waitUntilAtLeastOneExists(matcher, 10_000)
+    }
+
+    private fun connectBlock(
+        callbackPrompt: String? = null,
+        encodedCallback: String? = null,
+    ): ConversationActionBlock.Connector {
+        val suffix = encodedCallback?.let { "&callbackPrompt=$it" }.orEmpty()
+        return ConversationActionBlock.Connector(
+            "/connectors/_crm/connect?threadId=$threadId$suffix",
+            ConnectorConversationRequest(
+                threadId,
+                callbackPrompt,
+                ConnectorConversationAction.CustomConnect("_crm"),
+            ),
+        )
+    }
+
+    private fun reconnectBlock(
+        callbackPrompt: String? = null,
+        encodedCallback: String? = null,
+    ): ConversationActionBlock.Connector {
+        val suffix = encodedCallback?.let { "&callbackPrompt=$it" }.orEmpty()
+        return ConversationActionBlock.Connector(
+            "/connectors/custom:$customId/reconnect/$connectionId?threadId=$threadId$suffix",
+            ConnectorConversationRequest(
+                threadId,
+                callbackPrompt,
+                ConnectorConversationAction.CustomReconnect(customId, connectionId),
+            ),
+        )
+    }
+
+    private fun approvalBlock(
+        connectorId: String,
+        accountId: String,
+        requestId: String,
+        prompt: String,
+    ) =
+        ConversationActionBlock.Connector(
+            "/connectors/accounts/$accountId/member-approval",
+            ConnectorConversationRequest(
+                threadId,
+                prompt,
+                ConnectorConversationAction.MemberApproval(
+                    connectorId,
+                    custom = true,
+                    accountId,
+                    requestId,
+                ),
+            ),
+        )
+
+    private fun renderCard(
+        service: ConnectorService,
+        block: ConversationActionBlock.Connector,
+        dark: Boolean = false,
+        send: (SendRequestVariant1) -> AcceptedInput = { error("No callback") },
+    ) {
+        renderUi(service, dark = dark, send = send) {
+            ConnectorConversationCard(block, "assistant-message", Modifier)
+        }
+    }
+
+    private fun recordSends(
+        sent: CopyOnWriteArrayList<SendRequestVariant1>,
+    ): (SendRequestVariant1) -> AcceptedInput = {
+        sent += it
+        AcceptedInput(threadId)
+    }
+
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -80,13 +160,7 @@ class CustomConnectorConversationCardTest {
                     """[{"key":"api_token","label":"API Token","description":"From your dashboard","kind":"secret","required":true},{"key":"base_url","label":"Base URL","kind":"variable","required":false}]""",
             ),
         ) { service ->
-            renderUi(
-                service,
-                send = {
-                    sent += it
-                    AcceptedInput(threadId)
-                },
-            ) {
+            renderUi(service, send = recordSends(sent)) {
                 val link =
                     "/connectors/_crm/connect?threadId=$threadId&callbackPrompt=Continue%20with%20CRM"
                 HistoryMarkdown(
@@ -98,27 +172,18 @@ class CustomConnectorConversationCardTest {
                     actionContext = ConversationActionContext(threadId),
                 )
             }
-            val connect = hasText("Connect account") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(connect, 10_000)
-            compose.waitUntilAtLeastOneExists(hasTestTag("custom-connector-icon-image"), 10_000)
-            compose.onNode(connect).performClick()
+            await(connectButton)
+            await(hasTestTag("custom-connector-icon-image"))
+            compose.onNode(connectButton).performClick()
 
-            val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-            compose.waitUntilAtLeastOneExists(
-                hasText("Connect account · Internal CRM") and onSheet,
-                10_000,
-            )
+            await(hasText("Connect account · Internal CRM") and onSheet)
             compose.onNode(hasText("From your dashboard") and onSheet).assertIsDisplayed()
-            val sheetSubmit = connect and onSheet
+            val sheetSubmit = connectButton and onSheet
             compose.onNode(sheetSubmit).assertIsNotEnabled()
 
-            val tokenInput =
-                hasTestTag("connector-input") and
-                    hasContentDescription("API Token (required)") and
-                    hasSetTextAction()
             compose.onNode(tokenInput).performTextReplacement("secret-value")
             compose.onNode(sheetSubmit).assertIsEnabled().performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            await(hasText("Follow-up sent"))
             assertEquals("Continue with CRM", sent.single().prompt)
         }
     }
@@ -139,44 +204,23 @@ class CustomConnectorConversationCardTest {
                 configuredFieldKeys = listOf("base_url"),
             ),
         ) { service ->
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/custom:$customId/reconnect/$connectionId?threadId=$threadId&callbackPrompt=Resume%20reconnect",
-                    ConnectorConversationRequest(
-                        threadId,
-                        "Resume reconnect",
-                        ConnectorConversationAction.CustomReconnect(customId, connectionId),
-                    ),
-                )
-            renderUi(
+            renderCard(
                 service,
-                send = {
-                    sent += it
-                    AcceptedInput(threadId)
-                },
-            ) {
-                ConnectorConversationCard(block, "assistant-message", Modifier)
-            }
+                reconnectBlock("Resume reconnect", "Resume%20reconnect"),
+                send = recordSends(sent),
+            )
             val reauthorize = hasText("Reauthorize") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(reauthorize, 10_000)
+            await(reauthorize)
             compose.onNode(hasTestTag("custom-connector-icon-monogram")).assertIsDisplayed()
             compose.onNodeWithText("Team CRM").assertIsDisplayed()
             compose.onNode(reauthorize).performClick()
 
-            val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-            compose.waitUntilAtLeastOneExists(
-                hasText("Configured · Service endpoint") and onSheet,
-                10_000,
-            )
+            await(hasText("Configured · Service endpoint") and onSheet)
             val sheetSubmit = reauthorize and onSheet
             compose.onNode(sheetSubmit).assertIsNotEnabled()
-            val tokenInput =
-                hasTestTag("connector-input") and
-                    hasContentDescription("API Token (required)") and
-                    hasSetTextAction()
             compose.onNode(tokenInput).performTextReplacement("new-secret")
             compose.onNode(sheetSubmit).assertIsEnabled().performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            await(hasText("Follow-up sent"))
             assertEquals("Resume reconnect", sent.single().prompt)
         }
     }
@@ -185,20 +229,9 @@ class CustomConnectorConversationCardTest {
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun customReconnectDoesNotDisplayRawConnectorIdWhenReadFails() {
         withCustomServer(CustomUiApi(authMode = "manual", failListStatus = 500)) { service ->
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/custom:$customId/reconnect/$connectionId?threadId=$threadId",
-                    ConnectorConversationRequest(
-                        threadId,
-                        null,
-                        ConnectorConversationAction.CustomReconnect(customId, connectionId),
-                    ),
-                )
-            renderUi(service, send = { error("No prompt") }) {
-                ConnectorConversationCard(block, "assistant-message", Modifier)
-            }
+            renderCard(service, reconnectBlock())
             val failedText = compose.activity.getString(R.string.conversation_action_check_failed)
-            compose.waitUntilAtLeastOneExists(hasText(failedText), 10_000)
+            await(hasText(failedText))
             assertTrue(
                 compose
                     .onAllNodes(hasText(customId, substring = true))
@@ -218,27 +251,14 @@ class CustomConnectorConversationCardTest {
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun noneAuthModeWithNoFieldsEnablesConnectImmediatelyAndSettlesConnected() {
         withCustomServer(CustomUiApi(authMode = "none", fieldsJson = "[]")) { service ->
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/_crm/connect?threadId=$threadId",
-                    ConnectorConversationRequest(
-                        threadId,
-                        null,
-                        ConnectorConversationAction.CustomConnect("_crm"),
-                    ),
-                )
-            renderUi(service, send = { error("No prompt") }) {
-                ConnectorConversationCard(block, "assistant-message", Modifier)
-            }
-            val connect = hasText("Connect account") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(connect, 10_000)
-            compose.onNode(connect).performClick()
+            renderCard(service, connectBlock())
+            await(connectButton)
+            compose.onNode(connectButton).performClick()
 
-            val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-            val sheetSubmit = connect and onSheet
-            compose.waitUntilAtLeastOneExists(sheetSubmit, 10_000)
+            val sheetSubmit = connectButton and onSheet
+            await(sheetSubmit)
             compose.onNode(sheetSubmit).assertIsEnabled().performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Connected"), 10_000)
+            await(hasText("Connected"))
         }
     }
 
@@ -249,37 +269,23 @@ class CustomConnectorConversationCardTest {
         withCustomServer(
             CustomUiApi(authMode = "oauth", fieldsJson = "[]", oauthStartResult = "authorization"),
         ) { service ->
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/_crm/connect?threadId=$threadId&callbackPrompt=Continue%20OAuth",
-                    ConnectorConversationRequest(
-                        threadId,
-                        "Continue OAuth",
-                        ConnectorConversationAction.CustomConnect("_crm"),
-                    ),
-                )
-            renderUi(
+            renderCard(
                 service,
-                send = {
-                    sent += it
-                    AcceptedInput(threadId)
-                },
-            ) {
-                ConnectorConversationCard(block, "assistant-message", Modifier)
-            }
-            val connect = hasText("Connect account") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(connect, 10_000)
-            compose.onNode(connect).performClick()
+                connectBlock("Continue OAuth", "Continue%20OAuth"),
+                send = recordSends(sent),
+            )
+            await(connectButton)
+            compose.onNode(connectButton).performClick()
 
             val continueToProvider = hasText("Continue to provider") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(continueToProvider, 10_000)
+            await(continueToProvider)
             compose.onNode(continueToProvider).performClick()
 
             val check = hasText("Check authorization") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(check, 10_000)
+            await(check)
             compose.onNodeWithText("Open provider page").assertIsDisplayed().assertIsEnabled()
             compose.onNode(check).performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            await(hasText("Follow-up sent"))
             assertEquals("Continue OAuth", sent.single().prompt)
         }
     }
@@ -298,55 +304,33 @@ class CustomConnectorConversationCardTest {
                 initialAccountExists = true,
             ),
         ) { service ->
-            val firstReqId = "30000000-0000-4000-8000-000000000051"
-            val secondReqId = "30000000-0000-4000-8000-000000000052"
             val firstBlock =
-                ConversationActionBlock.Connector(
-                    "/connectors/accounts/$connectionId/member-approval",
-                    ConnectorConversationRequest(
-                        threadId,
-                        "Proceed with custom CRM",
-                        ConnectorConversationAction.MemberApproval(
-                            customId,
-                            custom = true,
-                            connectionId,
-                            firstReqId,
-                        ),
-                    ),
+                approvalBlock(
+                    customId,
+                    connectionId,
+                    "30000000-0000-4000-8000-000000000051",
+                    "Proceed with custom CRM",
                 )
             val secondBlock =
-                ConversationActionBlock.Connector(
-                    "/connectors/accounts/$secondConnectionId/member-approval",
-                    ConnectorConversationRequest(
-                        threadId,
-                        "Proceed with broken icon CRM",
-                        ConnectorConversationAction.MemberApproval(
-                            secondCustomId,
-                            custom = true,
-                            secondConnectionId,
-                            secondReqId,
-                        ),
-                    ),
+                approvalBlock(
+                    secondCustomId,
+                    secondConnectionId,
+                    "30000000-0000-4000-8000-000000000052",
+                    "Proceed with broken icon CRM",
                 )
-            renderUi(
-                service,
-                send = {
-                    sent += it
-                    AcceptedInput(threadId)
-                },
-            ) {
+            renderUi(service, send = recordSends(sent)) {
                 Column {
                     ConnectorConversationCard(firstBlock, "msg-1", Modifier)
                     ConnectorConversationCard(secondBlock, "msg-2", Modifier)
                 }
             }
-            compose.waitUntilAtLeastOneExists(hasTestTag("custom-connector-icon-image"), 10_000)
-            compose.waitUntilAtLeastOneExists(hasTestTag("custom-connector-icon-monogram"), 10_000)
+            await(hasTestTag("custom-connector-icon-image"))
+            await(hasTestTag("custom-connector-icon-monogram"))
             compose.onNodeWithText("Internal CRM").assertIsDisplayed()
             compose.onNodeWithText("Fallback CRM").assertIsDisplayed()
 
             compose.onAllNodes(hasText("Allow for 1 hour") and hasClickAction())[0].performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Follow-up sent"), 10_000)
+            await(hasText("Follow-up sent"))
             assertTrue(
                 sent
                     .single()
@@ -363,19 +347,8 @@ class CustomConnectorConversationCardTest {
         withCustomServer(
             CustomUiApi(authMode = "oauth", fieldsJson = "[]", providerAdapter = "feishu"),
         ) { service ->
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/custom:$customId/reconnect/$connectionId?threadId=$threadId",
-                    ConnectorConversationRequest(
-                        threadId,
-                        null,
-                        ConnectorConversationAction.CustomReconnect(customId, connectionId),
-                    ),
-                )
-            renderUi(service, send = { error("No callback") }) {
-                ConnectorConversationCard(block, "assistant-message", Modifier)
-            }
-            compose.waitUntilAtLeastOneExists(hasText("Action unavailable"), 10_000)
+            renderCard(service, reconnectBlock())
+            await(hasText("Action unavailable"))
         }
     }
 
@@ -383,38 +356,21 @@ class CustomConnectorConversationCardTest {
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun cancellingManualSheetClearsSecretInputOnReopen() {
         withCustomServer(CustomUiApi(authMode = "manual")) { service ->
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/_crm/connect?threadId=$threadId",
-                    ConnectorConversationRequest(
-                        threadId,
-                        null,
-                        ConnectorConversationAction.CustomConnect("_crm"),
-                    ),
-                )
-            renderUi(service, send = { error("No callback") }) {
-                ConnectorConversationCard(block, "assistant-message", Modifier)
-            }
-            val connect = hasText("Connect account") and hasClickAction()
-            val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-            compose.waitUntilAtLeastOneExists(connect, 10_000)
-            compose.onNode(connect).performClick()
+            renderCard(service, connectBlock())
+            await(connectButton)
+            compose.onNode(connectButton).performClick()
 
-            val tokenInput =
-                hasTestTag("connector-input") and
-                    hasContentDescription("API Token (required)") and
-                    hasSetTextAction()
-            compose.waitUntilAtLeastOneExists(tokenInput, 10_000)
+            await(tokenInput)
             compose.onNode(tokenInput).performTextReplacement("temporary-secret")
-            compose.onNode(connect and onSheet).assertIsEnabled()
+            compose.onNode(connectButton and onSheet).assertIsEnabled()
             compose.onNode(hasText("Cancel") and onSheet).performClick()
             compose.waitUntil(5_000) {
                 compose.onAllNodes(hasTestTag("connector-sheet")).fetchSemanticsNodes().isEmpty()
             }
 
-            compose.onNode(connect).performClick()
-            compose.waitUntilAtLeastOneExists(tokenInput, 10_000)
-            compose.onNode(connect and onSheet).assertIsNotEnabled()
+            compose.onNode(connectButton).performClick()
+            await(tokenInput)
+            compose.onNode(connectButton and onSheet).assertIsNotEnabled()
         }
     }
 
@@ -422,27 +378,14 @@ class CustomConnectorConversationCardTest {
     @Config(qualifiers = "en-rUS-w320dp-h640dp", fontScale = 2f)
     fun narrowHighFontScaleDarkThemeKeepsCardAndSheetActionsReachable() {
         withCustomServer(CustomUiApi(authMode = "manual", iconDataUrl = VALID_ICON)) { service ->
-            val block =
-                ConversationActionBlock.Connector(
-                    "/connectors/_crm/connect?threadId=$threadId",
-                    ConnectorConversationRequest(
-                        threadId,
-                        null,
-                        ConnectorConversationAction.CustomConnect("_crm"),
-                    ),
-                )
-            renderUi(service, dark = true, send = { error("No callback") }) {
-                ConnectorConversationCard(block, "assistant-message", Modifier)
-            }
-            val connect = hasText("Connect account") and hasClickAction()
-            compose.waitUntilAtLeastOneExists(connect, 10_000)
-            compose.onNode(connect).performClick()
+            renderCard(service, connectBlock(), dark = true)
+            await(connectButton)
+            compose.onNode(connectButton).performClick()
 
-            val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-            compose.waitUntilAtLeastOneExists(hasText("Cancel") and onSheet, 10_000)
+            await(hasText("Cancel") and onSheet)
             val cancelBounds =
                 compose.onNode(hasText("Cancel") and onSheet).getUnclippedBoundsInRoot()
-            val submitBounds = compose.onNode(connect and onSheet).getUnclippedBoundsInRoot()
+            val submitBounds = compose.onNode(connectButton and onSheet).getUnclippedBoundsInRoot()
             assertTrue(cancelBounds.width.value > 0f && cancelBounds.height.value > 0f)
             assertTrue(submitBounds.width.value > 0f && submitBounds.height.value > 0f)
         }

@@ -18,7 +18,6 @@ data class EditableComposerDraft(
     val text: String = "",
     val dirty: Boolean = false,
     val revision: Long = 0,
-    val source: String? = null,
     val attachments: List<DraftChatAttachment> = emptyList(),
     val structuredParts: List<JsonObject>? = null,
     val mentions: List<ComposerInlineMention> = emptyList(),
@@ -26,14 +25,12 @@ data class EditableComposerDraft(
 
 internal fun EditableComposerDraft.editedText(
     text: String,
-    source: String,
     mentions: List<ComposerInlineMention> = emptyList(),
 ) =
     copy(
         text = text,
         dirty = true,
         revision = revision + 1,
-        source = source,
         structuredParts = structuredParts?.replaceDraftText(text),
         mentions = mentions,
     )

@@ -62,7 +62,6 @@
     <string name="connector_load_failed">커넥터를 불러오지 못했습니다.</string>
     <string name="connector_load_failed_title">커넥터를 불러오지 못했습니다</string>
     <string name="connector_refresh_failed">커넥터를 새로고침하지 못했습니다.</string>
-    <string name="connector_accounts_failed">계정을 불러오지 못했습니다.</string>
     <string name="connector_permissions_failed">권한을 불러오지 못했습니다.</string>
     <string name="connector_impact_failed">이 계정의 사용 위치를 확인하지 못했습니다.</string>
     <string name="connector_network_failed">Okou에 연결할 수 없습니다. 네트워크 연결을 확인한 후 다시 시도하세요.</string>

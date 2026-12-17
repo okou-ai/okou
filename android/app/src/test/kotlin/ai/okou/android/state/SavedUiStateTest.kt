@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -126,22 +127,8 @@ class SavedUiStateTest {
     fun searchWaitsForTheImeToCommitTheNewKeyword() {
         val search = ChatSearchState("发")
         val ime = TestImeController()
-        compose.setContent {
-            OkouTheme(false) {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    WorkspaceSearchScreen(
-                        state = ChatListUiState(confirmedAt = 1),
-                        search = search,
-                        focusOnEntry = false,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                    )
-                }
-            }
-        }
-        compose.onNodeWithTag("chat_search_query").performTouchInput { click() }.assertIsFocused()
-        compose.waitUntil(5_000) { ime.connection != null }
+        compose.setContent { TestSearchScreen(search = search, ime = ime) }
+        focusSearchWithIme(ime)
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
         compose.runOnIdle {
             assertEquals("发bu", search.input.text.toString())
@@ -156,37 +143,18 @@ class SavedUiStateTest {
     @Test
     fun searchKeepsPresentedResultsAndSelectionUntilCompositionEnds() {
         val search = ChatSearchState("Release")
-        val date = "2026-11-13T00:00:00Z"
-        val chat =
-            ConfirmedChat(
-                id = "chat",
-                title = "Release before refresh",
-                sortAt = date,
-                createdAt = date,
-                updatedAt = date,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val chat = searchResult("chat", "Release before refresh")
         var row by mutableStateOf(chat)
         val ime = TestImeController()
         compose.setContent {
-            OkouTheme(false) {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    WorkspaceSearchScreen(
-                        state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(row)),
-                        search = search,
-                        focusOnEntry = false,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                    )
-                }
-            }
+            TestSearchScreen(
+                state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(row)),
+                search = search,
+                ime = ime,
+            )
         }
         compose.onNodeWithText(chat.title!!).assertIsDisplayed()
-        compose.onNodeWithTag("chat_search_query").performTouchInput { click() }.assertIsFocused()
-        compose.waitUntil(5_000) { ime.connection != null }
+        focusSearchWithIme(ime)
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
         compose.runOnIdle { row = chat.copy(title = "Release after refresh") }
         compose.onNodeWithText("Release before refresh").assertIsDisplayed()
@@ -204,18 +172,12 @@ class SavedUiStateTest {
         var preparation by mutableStateOf<SearchRead<Nothing>?>(SearchRead.Loading)
         var remote by mutableStateOf<WorkspaceSearchResults?>(null)
         compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote = remote,
-                    workspacePreparation = preparation,
-                )
-            }
+            TestSearchScreen(
+                state = ChatListUiState(),
+                search = search,
+                remote = remote,
+                workspacePreparation = preparation,
+            )
         }
         val noMatches = compose.onNodeWithText("No matching messages")
         val unavailable = compose.onNodeWithText("Couldn’t load")
@@ -227,11 +189,7 @@ class SavedUiStateTest {
         noMatches.assertDoesNotExist()
 
         compose.runOnIdle {
-            remote =
-                WorkspaceSearchResults(
-                    keyword = "Release",
-                    messages = SearchRead.Ready(emptyList()),
-                )
+            remote = WorkspaceSearchResults("Release", messages = SearchRead.Ready(emptyList()))
         }
         unavailable.assertDoesNotExist()
         noMatches.assertIsDisplayed()
@@ -242,12 +200,7 @@ class SavedUiStateTest {
         val search = ChatSearchState("Release", uptimeMillis = { 0L })
         val savedChat = searchResult("release", "Release notes")
         var chats by
-            mutableStateOf(
-                ChatListUiState(
-                    confirmedAt = 1L,
-                    threadsByRecency = listOf(savedChat),
-                ),
-            )
+            mutableStateOf(ChatListUiState(confirmedAt = 1L, threadsByRecency = listOf(savedChat)))
         var remote by
             mutableStateOf(
                 WorkspaceSearchResults(
@@ -257,18 +210,7 @@ class SavedUiStateTest {
                 ),
             )
         compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = chats,
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote = remote,
-                    onOpenArtifact = { _, _ -> },
-                )
-            }
+            TestSearchScreen(state = chats, search = search, remote = remote, openArtifact = true)
         }
         compose.onNodeWithText("Release notes").assertIsDisplayed()
         compose
@@ -291,8 +233,7 @@ class SavedUiStateTest {
             search.commitQuery("Deployment")
             remote = WorkspaceSearchResults(keyword = "Deployment", messages = SearchRead.Retrying)
         }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(280)
+        advanceFeedback()
         compose
             .onNodeWithContentDescription("Searching…")
             .assertIsDisplayed()
@@ -311,8 +252,7 @@ class SavedUiStateTest {
                     messages = SearchRead.Ready(emptyList(), refresh = SearchRefresh.Reading),
                 )
         }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(280)
+        advanceFeedback()
         compose.onNodeWithText("No matching messages").assertIsDisplayed()
         compose.onNodeWithText("Search all types").assertIsDisplayed()
         compose.onNode(searchProgress).assertIsDisplayed()
@@ -338,8 +278,7 @@ class SavedUiStateTest {
                     listReadFailure = ChatListReadFailure.Retrying,
                 )
         }
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(280)
+        advanceFeedback()
         compose.onNodeWithContentDescription("Loading chats…").assertIsDisplayed()
         compose.onNodeWithText("No matching chats").assertDoesNotExist()
         retry.assertDoesNotExist()
@@ -382,19 +321,13 @@ class SavedUiStateTest {
                 WorkspaceSearchResults(keyword = "Release", messages = SearchRead.Loading),
             )
         compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote = remote,
-                    workflowResults = SearchRead.Ready(workflows),
-                    onOpenWorkflow = {},
-                )
-            }
+            TestSearchScreen(
+                state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
+                search = search,
+                remote = remote,
+                workflowResults = SearchRead.Ready(workflows),
+                onOpenWorkflow = {},
+            )
         }
         val progress = compose.onNode(searchProgress)
         val notice = compose.onNodeWithText("Some search results are temporarily unavailable.")
@@ -444,23 +377,17 @@ class SavedUiStateTest {
         var artifactRead by mutableStateOf(SearchRead.Ready(artifacts.take(3)))
         var chats by mutableStateOf(emptyList<ConfirmedChat>())
         compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote =
-                        WorkspaceSearchResults(
-                            keyword = "Release",
-                            messages = SearchRead.Ready(emptyList()),
-                            artifacts = artifactRead,
-                        ),
-                    onOpenArtifact = { _, _ -> },
-                )
-            }
+            TestSearchScreen(
+                state = ChatListUiState(confirmedAt = 1, threadsByRecency = chats),
+                search = search,
+                remote =
+                    WorkspaceSearchResults(
+                        keyword = "Release",
+                        messages = SearchRead.Ready(emptyList()),
+                        artifacts = artifactRead,
+                    ),
+                openArtifact = true,
+            )
         }
         compose.runOnIdle { search.position.requestScrollToItem(0, 8) }
         compose.onNodeWithText("Release file 0").assertIsDisplayed()
@@ -489,18 +416,7 @@ class SavedUiStateTest {
                 artifacts = SearchRead.Ready(listOf(first), "next"),
             )
         compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote = remote,
-                    onOpenArtifact = { _, _ -> },
-                )
-            }
+            TestSearchScreen(search = search, remote = remote, openArtifact = true)
         }
         compose.onNodeWithText(first.title).assertIsDisplayed()
         compose.onNodeWithText("View all").assertIsDisplayed()
@@ -525,26 +441,20 @@ class SavedUiStateTest {
                 ),
             )
         compose.setContent {
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = list,
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    resolveMessageChats = { chatIds ->
-                        catchUps++
-                        assertEquals(setOf(missingChat.id, otherChat.id), chatIds)
-                        resolved.await()
-                    },
-                    remote =
-                        WorkspaceSearchResults(
-                            "Release",
-                            messages = SearchRead.Ready(listOf(message, otherMessage)),
-                        ),
-                )
-            }
+            TestSearchScreen(
+                state = list,
+                search = search,
+                resolveMessageChats = { chatIds ->
+                    catchUps++
+                    assertEquals(setOf(missingChat.id, otherChat.id), chatIds)
+                    resolved.await()
+                },
+                remote =
+                    WorkspaceSearchResults(
+                        "Release",
+                        messages = SearchRead.Ready(listOf(message, otherMessage)),
+                    ),
+            )
         }
         val row = compose.onNodeWithText(knownChat.title!!)
         val top = row.fetchSemanticsNode().boundsInRoot.top
@@ -555,9 +465,7 @@ class SavedUiStateTest {
         progress.assertIsDisplayed()
         assertEquals(top, row.fetchSemanticsNode().boundsInRoot.top)
 
-        compose.runOnIdle {
-            list = list.copy(threadsByRecency = listOf(knownChat, missingChat))
-        }
+        compose.runOnIdle { list = list.copy(threadsByRecency = listOf(knownChat, missingChat)) }
         compose.onNodeWithText(message.content).assertIsDisplayed()
         progress.assertIsDisplayed()
         compose.runOnIdle { assertEquals(1, catchUps) }
@@ -568,10 +476,7 @@ class SavedUiStateTest {
         compose.runOnIdle { assertEquals(1, catchUps) }
 
         compose.runOnIdle {
-            list =
-                list.copy(
-                    threadsByRecency = listOf(knownChat, missingChat, otherChat),
-                )
+            list = list.copy(threadsByRecency = listOf(knownChat, missingChat, otherChat))
         }
         progress.assertDoesNotExist()
         notice.assertDoesNotExist()
@@ -596,41 +501,28 @@ class SavedUiStateTest {
             )
         val ime = TestImeController()
         compose.setContent {
-            OkouTheme(false) {
-                InterceptPlatformTextInput(ime.interceptor) {
-                    WorkspaceSearchScreen(
-                        state = list,
-                        search = search,
-                        focusOnEntry = false,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                        resolveMessageChats = { ids ->
-                            if (firstRead.isCompleted) ids else firstRead.await()
-                        },
-                        remote =
-                            WorkspaceSearchResults(
-                                "Release",
-                                messages = SearchRead.Ready(listOf(hit)),
-                            ),
-                    )
-                }
-            }
+            TestSearchScreen(
+                state = list,
+                search = search,
+                ime = ime,
+                resolveMessageChats = { ids ->
+                    if (firstRead.isCompleted) ids else firstRead.await()
+                },
+                remote =
+                    WorkspaceSearchResults("Release", messages = SearchRead.Ready(listOf(hit))),
+            )
         }
         val progress = compose.onNode(searchProgress)
         compose.mainClock.advanceTimeBy(280)
         progress.assertIsDisplayed()
-        compose.onNodeWithTag("chat_search_query").performTouchInput { click() }.assertIsFocused()
-        compose.waitUntil(5_000) { ime.connection != null }
+        focusSearchWithIme(ime)
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).setComposingText("bu", 1)) }
         compose.runOnIdle {
             list = list.copy(confirmedAt = 2, threadsByRecency = listOf(known, indexed))
         }
         compose.onNodeWithText(hit.content).assertDoesNotExist()
         compose.runOnIdle { firstRead.complete(emptySet()) }
-        compose.runOnIdle {
-            list = list.copy(confirmedAt = 3, threadsByRecency = listOf(known))
-        }
+        compose.runOnIdle { list = list.copy(confirmedAt = 3, threadsByRecency = listOf(known)) }
         progress.assertIsDisplayed()
         compose.runOnIdle { assertTrue(checkNotNull(ime.connection).commitText("", 1)) }
 
@@ -678,17 +570,7 @@ class SavedUiStateTest {
             )
         restoration.setContent {
             val search = rememberChatSearchHost { startedAt.elapsedNow().inWholeMilliseconds }.visit
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state = ChatListUiState(confirmedAt = 1),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                    remote = remote,
-                )
-            }
+            TestSearchScreen(search = search, remote = remote)
         }
 
         val query = compose.onNodeWithTag("chat_search_query")
@@ -715,18 +597,7 @@ class SavedUiStateTest {
     @Test
     fun searchRestoresResultFocusBeforeAnUnrelatedScrollAnchorReloads() {
         val restoration = StateRestorationTester(compose)
-        val date = "2026-11-13T00:00:00Z"
-        val chat =
-            ConfirmedChat(
-                id = "chat",
-                title = "Planning conversation",
-                sortAt = date,
-                createdAt = date,
-                updatedAt = date,
-                pinnedAt = null,
-                archived = false,
-                renamedAt = null,
-            )
+        val chat = searchResult("chat", "Planning conversation")
         val message = SearchMessageHit(chat.id, 1, "Release reply", listOf(0..6))
         val workflow = SearchWorkflowHit("workflow", "release", "Release workflow", null, true)
         val loaded =
@@ -738,22 +609,16 @@ class SavedUiStateTest {
         var detailsOpen by mutableStateOf(false)
         restoration.setContent {
             val search = rememberChatSearchHost().visit
-            OkouTheme(false) {
-                if (detailsOpen) {
-                    Text("Workflow detail")
-                } else {
-                    WorkspaceSearchScreen(
-                        state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
-                        search = search,
-                        focusOnEntry = false,
-                        onFocused = {},
-                        onClose = {},
-                        onOpen = {},
-                        remote = remote,
-                        workflowResults = SearchRead.Ready(listOf(workflow)),
-                        onOpenWorkflow = { detailsOpen = true },
-                    )
-                }
+            if (detailsOpen) {
+                OkouTheme(false) { Text("Workflow detail") }
+            } else {
+                TestSearchScreen(
+                    state = ChatListUiState(confirmedAt = 1, threadsByRecency = listOf(chat)),
+                    search = search,
+                    remote = remote,
+                    workflowResults = SearchRead.Ready(listOf(workflow)),
+                    onOpenWorkflow = { detailsOpen = true },
+                )
             }
         }
 
@@ -806,22 +671,16 @@ class SavedUiStateTest {
             }
             val search = rememberChatSearchHost().visit
             SideEffect { currentSearch = search }
-            OkouTheme(false) {
-                WorkspaceSearchScreen(
-                    state =
-                        ChatListUiState(
-                            listPhase = ChatReadPhase.Ready,
-                            confirmedAt = 1,
-                            source = source,
-                            threadsByRecency = rows,
-                        ),
-                    search = search,
-                    focusOnEntry = false,
-                    onFocused = {},
-                    onClose = {},
-                    onOpen = {},
-                )
-            }
+            TestSearchScreen(
+                state =
+                    ChatListUiState(
+                        listPhase = ChatReadPhase.Ready,
+                        confirmedAt = 1,
+                        source = source,
+                        threadsByRecency = rows,
+                    ),
+                search = search,
+            )
         }
         val results = compose.onNodeWithTag("chat_search_results")
         val field = compose.onNodeWithTag("chat_search_query")
@@ -851,6 +710,49 @@ class SavedUiStateTest {
             compose.onNodeWithText("Recent chats").assertIsDisplayed()
             compose.onNodeWithText("$query newest").assertIsDisplayed()
         }
+    }
+
+    @Composable
+    private fun TestSearchScreen(
+        search: ChatSearchState,
+        state: ChatListUiState = ChatListUiState(confirmedAt = 1),
+        ime: TestImeController? = null,
+        remote: WorkspaceSearchResults? = null,
+        workspacePreparation: SearchRead<Nothing>? = null,
+        workflowResults: SearchRead<SearchWorkflowHit>? = null,
+        resolveMessageChats: suspend (Set<String>) -> Set<String> = { it },
+        openArtifact: Boolean = false,
+        onOpenWorkflow: ((SearchWorkflowHit) -> Unit)? = null,
+    ) {
+        val content: @Composable () -> Unit = {
+            WorkspaceSearchScreen(
+                state = state,
+                search = search,
+                focusOnEntry = false,
+                onFocused = {},
+                onClose = {},
+                onOpen = {},
+                resolveMessageChats = resolveMessageChats,
+                remote = remote,
+                workflowResults = workflowResults,
+                workspacePreparation = workspacePreparation,
+                onOpenWorkflow = onOpenWorkflow,
+                onOpenArtifact = if (openArtifact) ({ _, _ -> }) else null,
+            )
+        }
+        OkouTheme(false) {
+            if (ime != null) InterceptPlatformTextInput(ime.interceptor, content) else content()
+        }
+    }
+
+    private fun focusSearchWithIme(ime: TestImeController) {
+        compose.onNodeWithTag("chat_search_query").performTouchInput { click() }.assertIsFocused()
+        compose.waitUntil(5_000) { ime.connection != null }
+    }
+
+    private fun advanceFeedback(millis: Long = 280) {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(millis)
     }
 
     private fun searchResult(id: String, title: String): ConfirmedChat {
@@ -975,12 +877,7 @@ class SavedUiStateTest {
         compose.onNodeWithText("History row 70").assertIsDisplayed()
         restoration.emulateSavedInstanceStateRestore()
         compose.onNodeWithText("History row 70").assertIsDisplayed()
-        compose.runOnIdle {
-            val saved = Bundle()
-            InstrumentationRegistry.getInstrumentation()
-                .callActivityOnSaveInstanceState(compose.activity, saved)
-            SavedStatePolicy.verify(saved)
-        }
+        compose.runOnIdle { verifySavedState(compose.activity) }
     }
 
     @Test
@@ -1019,12 +916,7 @@ class SavedUiStateTest {
         }
         compose.onNodeWithText("Restore browser focus").assertIsDisplayed()
 
-        compose.runOnIdle {
-            val saved = Bundle()
-            InstrumentationRegistry.getInstrumentation()
-                .callActivityOnSaveInstanceState(compose.activity, saved)
-            SavedStatePolicy.verify(saved)
-        }
+        compose.runOnIdle { verifySavedState(compose.activity) }
     }
 }
 
@@ -1229,12 +1121,7 @@ class HubArtifactNavigationTest {
         }
 
         compose.onNodeWithText("Save document origins").performClick()
-        compose.runOnIdle {
-            val saved = Bundle()
-            InstrumentationRegistry.getInstrumentation()
-                .callActivityOnSaveInstanceState(compose.activity, saved)
-            SavedStatePolicy.verify(saved)
-        }
+        compose.runOnIdle { verifySavedState(compose.activity) }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
             assertEquals(expectedNav, observedNav)
@@ -1251,6 +1138,12 @@ class HubArtifactNavigationTest {
             )
         }
     }
+}
+
+private fun verifySavedState(activity: ComponentActivity) {
+    val saved = Bundle()
+    InstrumentationRegistry.getInstrumentation().callActivityOnSaveInstanceState(activity, saved)
+    SavedStatePolicy.verify(saved)
 }
 
 private class TestImeController {

@@ -75,6 +75,14 @@ internal abstract class ChatComposerModelTestFixture {
         WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a")
     protected val existing = ComposerTarget(threadId = CHAT_PERSONAL)
 
+    // Simulate an immediate picker result through the same draft binding as the system picker.
+    protected fun ChatComposerModel.addAttachments(
+        draftKey: String,
+        source: String,
+        uris: List<Uri>,
+        replacing: String? = null,
+    ) = addAttachments(draftInput(draftKey, source), uris, replacing)
+
     protected class Service : ChatComposerService {
         override var attachmentService: ChatAttachmentService? = null
         val requests = mutableListOf<SendRequestVariant1>()
@@ -221,6 +229,15 @@ internal abstract class ChatComposerModelTestFixture {
         }
 
         fun gate() = CompletableDeferred<Unit>().also { gates += it }
+
+        fun holdFirstInput(): CompletableDeferred<Unit> {
+            val receipt = gate()
+            firstWrite = {
+                receipt.await()
+                AcceptedInput(it.clientThreadId)
+            }
+            return receipt
+        }
     }
 
     protected fun check(
@@ -799,24 +816,149 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             )
         }
 
+    private class StorageGate {
+        var holdNextRead = false
+        private var resumeRead: (() -> Unit)? = null
+
+        fun resume() = checkNotNull(resumeRead).invoke()
+
+        fun wrap(dispatcher: CoroutineDispatcher) =
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    if (holdNextRead) {
+                        holdNextRead = false
+                        resumeRead = { dispatcher.dispatch(context, block) }
+                    } else dispatcher.dispatch(context, block)
+                }
+            }
+    }
+
+    @Test
+    fun projectPickerKeepsTheHomeFollowUpTogetherDuringMetadataRead() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val receipt = service.holdFirstInput()
+            val home = ComposerTarget()
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val model = openModel(create, home)
+            editAndSend(model, home, "First")
+            val id = service.firstInputs.single().clientThreadId
+            val thread = ComposerTarget(id)
+            model.edit(home, "With file")
+            model.open(project)
+            runCurrent()
+            val uri = Uri.parse("content://test-attachment/notes.txt")
+            shadowOf(store.contentResolver).registerInputStream(uri, "notes".byteInputStream())
+            val selection = model.draftInput(model.uiState.value.draftKey(project), project.key)
+            gate.holdNextRead = true
+            model.addAttachments(selection, listOf(uri))
+            try {
+                receipt.complete(Unit)
+                runCurrent()
+                model.acknowledge(id)
+                assertEquals("With file", model.entry(project).text)
+                assertFalse(model.canSend(project))
+                assertTrue(model.entry(thread).text.isEmpty())
+            } finally {
+                gate.resume()
+            }
+            val ready = model.uiState.first { it.canSend(project) }
+            assertEquals("notes.txt", ready.attachments(project).single().filename)
+            assertTrue(ready.attachments(thread).isEmpty())
+        }
+    }
+
+    @Test
+    fun removingAnAttachmentFromHomeKeepsTheRemainingProjectNotesInNewChat() =
+        check { service, store, create ->
+            service.enableAttachments()
+            val receipt = service.holdFirstInput()
+            val home = ComposerTarget()
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val model = openModel(create, project)
+            editAndSend(model, project, "First")
+            val thread = ComposerTarget(service.firstInputs.single().clientThreadId)
+            model.edit(project, "Notes")
+            val uri = Uri.parse("content://test-attachment/notes.txt")
+            shadowOf(store.contentResolver).registerInputStream(uri, "notes".byteInputStream())
+            model.addAttachments(model.uiState.value.draftKey(project), project.key, listOf(uri))
+            val ready =
+                model.uiState.first { it.attachments(project).singleOrNull()?.reference != null }
+            model.open(home)
+            runCurrent()
+            model.removeAttachment(ready.attachments(home).single().key, home.key)
+            receipt.complete(Unit)
+            runCurrent()
+            assertTrue(model.attachments(home).isEmpty())
+            assertEquals("Notes", model.entry(home).text)
+            assertTrue(model.entry(thread).text.isEmpty())
+        }
+
+    @Test
+    fun cancellingAProjectPickerBeforeConfirmationLetsTheHomeFollowUpMove() =
+        check { service, _, create ->
+            service.enableAttachments()
+            val receipt = service.holdFirstInput()
+            val home = ComposerTarget()
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val model = openModel(create, home)
+            editAndSend(model, home, "First")
+            val thread = ComposerTarget(service.firstInputs.single().clientThreadId)
+            model.edit(home, "Still for the first chat")
+            model.open(project)
+            runCurrent()
+            val selection = model.draftInput(model.uiState.value.draftKey(project), project.key)
+            model.addAttachments(selection, emptyList())
+            receipt.complete(Unit)
+            runCurrent()
+            assertEquals("Still for the first chat", model.entry(thread).text)
+            assertTrue(model.entry(project).text.isEmpty())
+        }
+
+    @Test
+    fun fileReadFollowsTheFirstMessageAndOnlyBlocksItsOwnDraft() {
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
+            service.enableAttachments()
+            val receipt = service.holdFirstInput()
+            val model = create(false, identity)
+            val target = ComposerTarget(projectId = CHAT_PROJECT)
+            model.open(target)
+            runCurrent()
+            model.edit(target, "First")
+            model.send(target)
+            runCurrent()
+            val id = service.firstInputs.single().clientThreadId
+            val thread = ComposerTarget(id)
+            model.edit(target, "With file")
+            val state = model.uiState.value
+            val selection = model.draftInput(state.draftKey(target), target.key)
+            val uri = Uri.parse("content://test-attachment/notes.txt")
+            shadowOf(store.contentResolver).registerInputStream(uri, "notes".byteInputStream())
+            gate.holdNextRead = true
+            model.addAttachments(selection, listOf(uri))
+            try {
+                receipt.complete(Unit)
+                runCurrent()
+                model.acknowledge(id)
+                model.edit(target, "Unrelated")
+                assertEquals("With file", model.uiState.value.entry(thread).text)
+                assertFalse(model.uiState.value.canSend(thread))
+                assertTrue(model.uiState.value.canSend(target))
+            } finally {
+                gate.resume()
+            }
+            val ready = model.uiState.first { it.canSend(thread) }
+            assertEquals("notes.txt", ready.attachments(thread).single().filename)
+            assertTrue(ready.attachments(target).isEmpty())
+        }
+    }
+
     @Test
     fun successivePickerResultsKeepTheirOrderWhenMetadataCompletesOutOfOrder() {
-        var holdNextRead = false
-        var resumeFirstRead: (() -> Unit)? = null
-        check(
-            storageDispatcher = { dispatcher ->
-                object : CoroutineDispatcher() {
-                    override fun dispatch(context: CoroutineContext, block: Runnable) {
-                        if (holdNextRead) {
-                            holdNextRead = false
-                            resumeFirstRead = { dispatcher.dispatch(context, block) }
-                        } else {
-                            dispatcher.dispatch(context, block)
-                        }
-                    }
-                }
-            },
-        ) { service, store, create ->
+        val gate = StorageGate()
+        check(storageDispatcher = gate::wrap) { service, store, create ->
             service.enableAttachments()
             val first = Uri.parse("content://test-attachment/first.txt")
             val second = Uri.parse("content://test-attachment/second.txt")
@@ -827,16 +969,15 @@ internal class ChatComposerSendModelTest : ChatComposerModelTestFixture() {
             model.open(existing)
             advanceUntilIdle()
 
-            holdNextRead = true
+            gate.holdNextRead = true
             model.addAttachments(existing.key, existing.key, listOf(first))
-            val resume = checkNotNull(resumeFirstRead)
             try {
                 model.addAttachments(existing.key, existing.key, listOf(second))
                 runCurrent()
                 assertTrue(model.attachments().isEmpty())
                 assertFalse(model.canSend())
             } finally {
-                resume()
+                gate.resume()
             }
 
             val ready = model.uiState.first { it.canSend(existing) }

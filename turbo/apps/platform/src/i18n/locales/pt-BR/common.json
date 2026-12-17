@@ -1998,6 +1998,11 @@
       "composerPlaceholder": "Adicionar uma mensagem",
       "title": "Encaminhar para"
     },
+    "gmailAttachment": {
+      "hint": "Escolha um arquivo salvo e confira no chat antes de enviar.",
+      "pick": "Escolher arquivo",
+      "title": "Adicionar anexo do Gmail"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Check-in feito",
@@ -2716,7 +2721,9 @@
       "previewTemplate": "Visualizar template {{title}}",
       "removeTemplate": "Remover template {{title}}",
       "removeWebsite": "Remover template de site {{title}}",
-      "removeWorkflow": "Remover template de fluxo de trabalho {{title}}"
+      "removeWorkflow": "Remover template de fluxo de trabalho {{title}}",
+      "use": "Usar",
+      "useTemplate": "Usar o template {{title}}"
     },
     "thread": {
       "ariaLabel": "Conversa",

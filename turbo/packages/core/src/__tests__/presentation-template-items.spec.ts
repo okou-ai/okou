@@ -271,9 +271,10 @@ describe("presentation template items", () => {
       ["editorial-luxury", 8],
     ]);
     for (const item of PRESENTATION_TEMPLATE_PICKER_ITEMS) {
-      const count = item.slug.startsWith("ambient-")
-        ? 8
-        : (counts.get(item.slug) ?? 15);
+      const count =
+        item.slug.startsWith("ambient-") || item.slug.startsWith("cmf-")
+          ? 8
+          : (counts.get(item.slug) ?? 15);
       expect(item.slideCount, item.slug).toBe(count);
     }
   });
@@ -435,6 +436,44 @@ describe("presentation template items", () => {
     const pkg = findPresentationRunbookPackage(item.templateId);
     expect(pkg?.fixedColorSystem).toBe(true);
     expect(pkg?.supportedFormats).toEqual(["html"]);
+  });
+
+  it("keeps the 7 CMF fixed-theme picker items aligned with cmf-v1 static assets", () => {
+    const cmfItems = [
+      ["cmf-fluted-glass", "Fluted Glass"],
+      ["cmf-cnc-chamfer", "CNC Chamfer"],
+      ["cmf-celadon-glaze", "Celadon Glaze"],
+      ["cmf-liquid-metal", "Liquid Metal"],
+      ["cmf-anodized-aluminium", "Anodized Aluminium"],
+      ["cmf-smoked-titanium", "Smoked Titanium"],
+      ["cmf-brushed-steel", "Brushed Steel"],
+    ] as const;
+
+    for (const [slug, title] of cmfItems) {
+      const item = PRESENTATION_TEMPLATE_PICKER_ITEMS.find((candidate) => {
+        return candidate.slug === slug;
+      });
+      expect(item, slug).toBeDefined();
+      if (!item) {
+        throw new Error(`missing ${slug} picker item`);
+      }
+      expect(item.title).toBe(title);
+      expect(item.templateId).toBe(`template:html-ppt-${slug}`);
+      expect(item.colorSystemId).toBe(`color-system:${slug}`);
+      expect(item.cardPreviewImagesByTheme).toEqual({});
+      expect(item.slideCount).toBe(8);
+      expect(item.previewImages).toEqual([
+        `https://static.vm0.io/vm0/artifact-templates/presentation/cmf-v1/${slug}.png`,
+      ]);
+      expect(item.previewImage).toBe(item.previewImages[0]);
+      expect(item.embedUrl).toBe(
+        `https://static.vm0.io/vm0/artifact-templates/presentation/cmf-v1/${slug}.html`,
+      );
+      expectStaticPreviewImages(item);
+      const pkg = findPresentationRunbookPackage(item.templateId);
+      expect(pkg?.fixedColorSystem).toBe(true);
+      expect(pkg?.supportedFormats).toEqual(["html"]);
+    }
   });
 
   it("keeps the mediterranean fixed-theme picker item aligned with static assets", () => {

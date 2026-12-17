@@ -161,9 +161,17 @@ private fun ArtifactDocumentOverlay?.usesImageTransition(): Boolean =
         null -> false
     }
 
+private fun documentHostDepth(page: Any): Int =
+    when (page) {
+        RootDocumentPage -> 0
+        is ArtifactDocumentOverlay -> 1
+        is ZipEntryOverlay -> 2 + page.depth
+        else -> 0
+    }
+
 /**
- * Single-level terminal overlay host for readers, viewers and linked artifacts above one document
- * preview.
+ * Overlay host for single-level document readers/viewers and recursive ZIP entry stacks above one
+ * artifact preview.
  */
 @Composable
 internal fun ArtifactDocumentHost(
@@ -173,28 +181,53 @@ internal fun ArtifactDocumentHost(
 ) {
     val interactive = LocalDestinationInteractive.current
     val overlay = retainLivePageContent(interactive, model.previewStore.documentOverlay)
-    val backStack: List<Any> =
-        if (overlay != null) listOf(RootDocumentPage, overlay) else listOf(RootDocumentPage)
+    val zipStack = retainLivePageContent(interactive, model.previewStore.zipEntryStack)
+    val backStack: List<Any> = buildList {
+        add(RootDocumentPage)
+        if (overlay != null) add(overlay)
+        addAll(zipStack)
+    }
     val rootReading = rememberArtifactPageHolder()
+    val topZip = zipStack.lastOrNull()
+    val backHandler: (() -> Unit)? =
+        when {
+            topZip != null -> ({ model.previewStore.popZipOverlay(topZip) })
+            overlay != null -> ({ model.previewStore.closeDocumentOverlay(overlay) })
+            else -> null
+        }
     OkouNavDisplay(
         backStack = backStack,
         modifier = Modifier.fillMaxSize(),
         contentKey = { page ->
-            if (page is ArtifactDocumentOverlay) page.overlayId else RootDocumentPage
+            when (page) {
+                is ArtifactDocumentOverlay -> "doc:${page.overlayId}"
+                is ZipEntryOverlay -> "zip:${page.overlayId}"
+                else -> RootDocumentPage
+            }
         },
-        onBack = overlay?.let { current -> { model.previewStore.closeDocumentOverlay(current) } },
+        onBack = backHandler,
         pauseOnDrag = true,
         transition = { from, to ->
+            val fromDepth = documentHostDepth(from)
+            val toDepth = documentHostDepth(to)
             when {
-                from == RootDocumentPage && to is ArtifactDocumentOverlay ->
+                toDepth > fromDepth ->
                     artifactPreviewTransition(
                         WorkspacePageDirection.Push,
-                        to.usesImageTransition(),
+                        when (to) {
+                            is ArtifactDocumentOverlay -> to.usesImageTransition()
+                            is ZipEntryOverlay -> to.usesImageTransition(settled = false)
+                            else -> false
+                        },
                     )
-                from is ArtifactDocumentOverlay && to == RootDocumentPage ->
+                toDepth < fromDepth ->
                     artifactPreviewTransition(
                         WorkspacePageDirection.Pop,
-                        from.usesImageTransition(),
+                        when (from) {
+                            is ArtifactDocumentOverlay -> from.usesImageTransition()
+                            is ZipEntryOverlay -> from.usesImageTransition(settled = true)
+                            else -> false
+                        },
                     )
                 from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay ->
                     artifactPreviewTransition(
@@ -205,6 +238,44 @@ internal fun ArtifactDocumentHost(
             }
         },
     ) { entry ->
+        if (entry is ZipEntryOverlay) {
+            val preview by
+                remember(model, entry.openerArtifactId) {
+                        model.observePreview(entry.openerArtifactId)
+                    }
+                    .collectAsStateWithLifecycle()
+            val latestPreview by rememberUpdatedState(preview)
+            val effectivePreviewOnly =
+                entry.previewOnly ||
+                    preview?.access?.previewOnly == true ||
+                    preview?.access?.save == null
+            ZipEntrySequenceScreen(
+                overlay = entry,
+                wide = wide,
+                previewOnly = effectivePreviewOnly,
+                onBack = { model.previewStore.popZipOverlay(entry) },
+                onOpenNestedZip = { name, file, index, entryIndex, expanded ->
+                    model.previewStore.pushNestedZipOverlay(
+                        parent = entry,
+                        archiveName = name,
+                        archiveFile = file,
+                        index = index,
+                        entryIndex = entryIndex,
+                        initiallyExpanded = expanded,
+                    )
+                },
+                returnFocus = model.previewStore.zipReturnFocus,
+                onConsumeReturnFocus = model.previewStore::consumeZipReturnFocus,
+                canExportArchive = {
+                    val live = latestPreview
+                    live != null &&
+                        !live.problem.isImageUnavailable &&
+                        live.access?.previewOnly != true &&
+                        live.access?.save != null
+                },
+            )
+            return@OkouNavDisplay
+        }
         if (entry !is ArtifactDocumentOverlay) {
             rootReading.SaveableStateProvider("root") { root() }
             return@OkouNavDisplay

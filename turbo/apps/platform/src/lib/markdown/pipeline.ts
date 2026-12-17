@@ -6,7 +6,6 @@ import type { Data, Element, ElementContent, Root, RootContent } from "hast";
 import { Marked, Renderer, type Token, type Tokens } from "marked";
 import markedFootnote from "marked-footnote";
 import { normalizeUri } from "micromark-util-sanitize-uri";
-import rehypeAttrs from "rehype-attr";
 import rehypeAutolinkHeadings from "rehype-autolink-headings";
 import rehypeIgnore from "rehype-ignore";
 import rehypePrism from "rehype-prism-plus/common";
@@ -26,6 +25,10 @@ import { createBareUrlExtension } from "./bare-url.ts";
 import { findHexRgbColors } from "./hex-rgb-color.ts";
 import { createCjkEmphasisExtension } from "./cjk-emphasis.ts";
 import { createMarkdownMathContext } from "./math.ts";
+import {
+  rehypeSanitizeMarkdown,
+  type MarkdownSanitizeOptions,
+} from "./sanitize.ts";
 import { rehypeRewriteHandle } from "./uiw-nodes.ts";
 
 /**
@@ -61,7 +64,7 @@ declare module "hast" {
  *
  * The rehype plugin order is load-bearing:
  *
- *   slug → autolinkHeadings → ignore → rewrite → attrs → colors → cards → mermaid → prism
+ *   sanitize → slug → autolinkHeadings → ignore → rewrite → colors → cards → mermaid → prism
  */
 
 type MarkdownCard = NonNullable<Data["card"]>;
@@ -134,10 +137,6 @@ function rehypeCards(options: { cards: ReadonlyMap<string, MarkdownCard> }) {
 }
 
 const FENCE_OPENING = /^ {0,3}(`{3,}|~{3,})/u;
-// Marked's `cleanUrl` uses `encodeURI`, which percent-encodes IPv6 host
-// brackets (`[`/`]` → `%5B`/`%5D`) and makes IPv6 destinations unparseable.
-const ENCODED_IPV6_AUTHORITY =
-  /^((?:https?|ftp):\/\/(?:[^/?#@]*@)?)%5B([0-9a-fA-F:.]+)%5D(?=$|[/:?#])/iu;
 
 function isMarkedCodeToken(token: Token): token is Tokens.Code {
   return (
@@ -211,140 +210,10 @@ function createMarkedRenderer(
 }
 
 /**
- * Rewrite callback that:
- * 1. Converts unknown HTML tags to plain text (e.g. <OrganizationSwitcher>)
- * 2. Strips auto-generated heading anchor links whose SVG icons get sanitized
- *    into visible `<svg>` text by rehype-sanitize.
+ * Strips auto-generated heading anchor links (`.anchor` class) added by
+ * `rehypeAutolinkHeadings` and `rehypeRewriteHandle`.
  */
-const VALID_HTML_TAGS: ReadonlySet<string> = new Set([
-  "a",
-  "abbr",
-  "address",
-  "area",
-  "article",
-  "aside",
-  "audio",
-  "b",
-  "bdi",
-  "bdo",
-  "blockquote",
-  "br",
-  "caption",
-  "cite",
-  "code",
-  "col",
-  "colgroup",
-  "data",
-  "dd",
-  "del",
-  "details",
-  "dfn",
-  "dialog",
-  "div",
-  "dl",
-  "dt",
-  "em",
-  "embed",
-  "fieldset",
-  "figcaption",
-  "figure",
-  "footer",
-  "h1",
-  "h2",
-  "h3",
-  "h4",
-  "h5",
-  "h6",
-  "header",
-  "hr",
-  "i",
-  "iframe",
-  "img",
-  "input",
-  "ins",
-  "kbd",
-  "label",
-  "legend",
-  "li",
-  "main",
-  "mark",
-  "menu",
-  "meter",
-  "nav",
-  "ol",
-  "optgroup",
-  "option",
-  "output",
-  "p",
-  "picture",
-  "pre",
-  "progress",
-  "q",
-  "rp",
-  "rt",
-  "ruby",
-  "s",
-  "samp",
-  "section",
-  "small",
-  "source",
-  "span",
-  "strong",
-  "sub",
-  "summary",
-  "sup",
-  "table",
-  "tbody",
-  "td",
-  "template",
-  "textarea",
-  "tfoot",
-  "th",
-  "thead",
-  "time",
-  "tr",
-  "u",
-  "ul",
-  "var",
-  "video",
-  "wbr",
-  // SVG elements (used by code-block copy button icons)
-  "svg",
-  "path",
-  "circle",
-  "rect",
-  "line",
-  "polyline",
-  "polygon",
-  "g",
-]);
-
-const rewriteUnknownTags = rehypeRewriteHandle((node, _index, parent) => {
-  // Raw HTML written at the top level of a document lands directly under the
-  // hast root, so root-level nodes must be rewritten too — otherwise tags like
-  // <style> and <script> survive into the app's DOM, where a generated
-  // `* { margin: 0; padding: 0 }` reset unstyles the whole page.
-  if (
-    node.type === "element" &&
-    !VALID_HTML_TAGS.has(node.tagName) &&
-    (parent?.type === "element" || parent?.type === "root")
-  ) {
-    const inner = collectText(node);
-    const text = inner
-      ? `<${node.tagName}>${inner}</${node.tagName}>`
-      : `<${node.tagName}>`;
-    Object.assign(node, {
-      type: "text",
-      value: text,
-      tagName: undefined,
-      properties: undefined,
-      children: undefined,
-    });
-    return;
-  }
-
-  // Strip heading anchor links (`.anchor` class) that contain escaped `<svg>`
-  // text.
+const stripHeadingAnchor = rehypeRewriteHandle((node) => {
   if (
     node.type === "element" &&
     node.tagName === "a" &&
@@ -445,17 +314,20 @@ function rehypeColorPreviews() {
   };
 }
 
-function rehypePlugins(options: MarkdownParseOptions): PluggableList {
+function rehypePlugins(
+  options: MarkdownParseOptions,
+  sanitizeOptions: MarkdownSanitizeOptions,
+): PluggableList {
   const cardPlugins: PluggableList = options.cards
     ? [[rehypeCards, { cards: options.cards }]]
     : [];
   const mermaidPlugins: PluggableList = options.mermaid ? [rehypeMermaid] : [];
   return [
+    [rehypeSanitizeMarkdown, sanitizeOptions],
     rehypeSlug,
     rehypeAutolinkHeadings,
     rehypeIgnore,
-    [rehypeRewrite, { rewrite: rewriteUnknownTags }],
-    [rehypeAttrs, { properties: "attr" }],
+    [rehypeRewrite, { rewrite: stripHeadingAnchor }],
     rehypeColorPreviews,
     ...cardPlugins,
     ...mermaidPlugins,
@@ -620,63 +492,16 @@ function annotateTableColumnLabels(table: Element): void {
   }
 }
 
-function restoreIpv6AuthorityHref(node: Element): void {
-  if (
-    node.tagName !== "a" ||
-    typeof node.properties.href !== "string" ||
-    !ENCODED_IPV6_AUTHORITY.test(node.properties.href)
-  ) {
-    return;
-  }
-  const restored = node.properties.href.replace(
-    ENCODED_IPV6_AUTHORITY,
-    "$1[$2]",
-  );
-  if (URL.canParse(restored)) {
-    node.properties.href = restored;
-  }
-}
-
-/**
- * `react-markdown` ran this over the tree after the rehype chain, before
- * handing it to `hast-util-to-jsx-runtime`. It drops elements whose tag name
- * is not plain alphanumeric — which is what makes the mermaid placeholder use
- * a `div` — and turns any leftover raw node into text.
- *
- * The url-transform step is deliberately absent: `@uiw/react-markdown-preview`
- * passed an identity transform, so reproducing it would be a no-op.
- */
 function postProcess(
   tree: Root,
   tableExportThreadId: string | undefined,
 ): Root {
   const tables: Element[] = [];
   visit(tree, (node, index, parent) => {
-    // Authored link/image titles and raw HTML must not reintroduce browser hints.
-    // Iframe titles identify embedded documents to assistive technology.
-    if (node.type === "element" && node.tagName !== "iframe") {
-      delete node.properties.title;
-    }
-    if (node.type === "element") {
-      restoreIpv6AuthorityHref(node);
-      if (node.tagName === "table") {
-        tables.push(node);
-        if (tableExportThreadId !== undefined) {
-          node.data = { ...node.data, tableExportThreadId };
-        }
-      }
-      // Authored markup cannot impersonate transcript, feedback-source, or
-      // table-column-label metadata.
-      for (const property of Object.keys(node.properties)) {
-        const normalized = property.replaceAll("-", "").toLowerCase();
-        if (
-          normalized === "datachatthreadcontainerid" ||
-          normalized === "datachatscrollanchoreventid" ||
-          normalized === "datacolumnlabel" ||
-          normalized.startsWith("datafeedbacksource")
-        ) {
-          delete node.properties[property];
-        }
+    if (node.type === "element" && node.tagName === "table") {
+      tables.push(node);
+      if (tableExportThreadId !== undefined) {
+        node.data = { ...node.data, tableExportThreadId };
       }
     }
     if (node.type === "raw" && parent && typeof index === "number") {
@@ -699,6 +524,8 @@ function postProcess(
   }
   return tree;
 }
+
+const FOOTNOTE_BACK_REF_LABEL = "Back to reference";
 
 export function parseMarkdownTree(
   source: string,
@@ -726,16 +553,19 @@ export function parseMarkdownTree(
   }
   const math = options.math ? createMarkdownMathContext() : undefined;
   const htmlBlocks = new Map<string, HtmlPreviewBlock>();
+  const footnotePrefix = options.footnotes
+    ? `footnote-${crypto.randomUUID()}-`
+    : undefined;
   // Tiptap registers editor-only tokenizers on the global marked instance.
   // Keep display parsing independent of which editors have been opened.
   const parser = math ? new Marked(math.extension) : new Marked();
-  if (options.footnotes) {
+  if (footnotePrefix !== undefined) {
     parser.use(
       markedFootnote({
         // Multiple messages and document previews can share the same labels.
-        prefixId: `footnote-${crypto.randomUUID()}-`,
+        prefixId: footnotePrefix,
         // Labels are authored Markdown, not safe HTML attribute content.
-        backRefLabel: "Back to reference",
+        backRefLabel: FOOTNOTE_BACK_REF_LABEL,
       }),
     );
   }
@@ -752,7 +582,15 @@ export function parseMarkdownTree(
     type: "root",
     children: [{ type: "raw", value: html }],
   };
-  const processor = unified().use(rehypeRaw).use(rehypePlugins(options));
+  const sanitizeOptions: MarkdownSanitizeOptions = {
+    footnotePrefix,
+    footnoteBackRefLabel: FOOTNOTE_BACK_REF_LABEL,
+    htmlPreviewSlots: new Set(htmlBlocks.keys()),
+    mermaid: options.mermaid,
+  };
+  const processor = unified()
+    .use(rehypeRaw)
+    .use(rehypePlugins(options, sanitizeOptions));
   const parsed = processor.runSync(tree, source);
   visit(parsed, "element", (node) => {
     const slot = node.properties.dataOkouHtmlPreview;

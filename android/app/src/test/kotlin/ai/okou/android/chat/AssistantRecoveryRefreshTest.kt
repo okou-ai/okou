@@ -170,6 +170,58 @@ class AssistantRecoveryRefreshTest {
         }
     }
 
+    private fun antigravitySubscription(
+        id: String,
+        email: String = "$id@example.test",
+        resetAt: String,
+        isActive: Boolean = true,
+        needsReconnect: Boolean = false,
+        refreshError: String? = null,
+    ): String {
+        val errorJson = refreshError?.let { "\"$it\"" } ?: "null"
+        return """{"id":"$id","type":"antigravity","framework":"codex","isActive":$isActive,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":$needsReconnect,"lastRefreshErrorCode":$errorJson,"accountEmail":"$email","subscriptionUsage":{"fiveHour":null,"weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}"""
+    }
+
+    private fun antigravitySubscriptions(vararg entries: String): String =
+        """{"subscriptions":[${entries.joinToString(",")}]}"""
+
+    private fun countRecoveryReads(api: ChatListApiFixture, counter: AtomicInteger) {
+        val previous = api.commandResponse
+        api.commandResponse = { request ->
+            val path = request.requestUrl?.encodedPath.orEmpty()
+            if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
+                counter.incrementAndGet()
+            }
+            previous(request)
+        }
+    }
+
+    private fun TestScope.revisitConversation(recovery: AssistantRecoveryModel) {
+        recovery.showConversation(false)
+        runCurrent()
+        recovery.showConversation(true)
+    }
+
+    private fun TestScope.cycleForeground(foreground: MutableStateFlow<Boolean>) {
+        foreground.value = false
+        runCurrent()
+        foreground.value = true
+    }
+
+    private suspend fun Fixture.invalidateAndAwaitHistory() {
+        val revision = history.uiState.value.confirmation!!.revision
+        history.invalidate(CHAT_PERSONAL)
+        history.uiState.first {
+            it.phase == HistoryPhase.Ready && (it.confirmation?.revision ?: 0) > revision
+        }
+    }
+
+    private suspend fun Fixture.idle() {
+        composer.uiState.first {
+            target.key !in it.busy && it.persistence != ComposerPersistence.Pending
+        }
+    }
+
     @Test
     fun returningToConversationRefreshesUsageLimitAccountInPlaceWithoutClearingDisplayedData() =
         runTest {
@@ -179,19 +231,10 @@ class AssistantRecoveryRefreshTest {
                 before = { _, remote ->
                     remote.provider = "antigravity"
                     remote.subscriptions =
-                        """
-                        {"subscriptions":[
-                            {"id":"google-a","type":"antigravity","framework":"codex","isActive":true,
-                             "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                             "accountEmail":"google-a@example.test","subscriptionUsage":{"fiveHour":null,
-                             "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetA","windowSeconds":604800}}},
-                            {"id":"google-b","type":"antigravity","framework":"codex","isActive":false,
-                             "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                             "accountEmail":"google-b@example.test","subscriptionUsage":{"fiveHour":null,
-                             "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetB","windowSeconds":604800}}}
-                        ]}
-                        """
-                            .trimIndent()
+                        antigravitySubscriptions(
+                            antigravitySubscription("google-a", resetAt = resetA, isActive = true),
+                            antigravitySubscription("google-b", resetAt = resetB, isActive = false),
+                        )
                 },
             ) { f ->
                 assertEquals(
@@ -209,19 +252,10 @@ class AssistantRecoveryRefreshTest {
                 runCurrent()
 
                 f.remote.subscriptions =
-                    """
-                    {"subscriptions":[
-                        {"id":"google-a","type":"antigravity","framework":"codex","isActive":false,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                         "accountEmail":"google-a@example.test","subscriptionUsage":{"fiveHour":null,
-                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetA","windowSeconds":604800}}},
-                        {"id":"google-b","type":"antigravity","framework":"codex","isActive":true,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                         "accountEmail":"google-b@example.test","subscriptionUsage":{"fiveHour":null,
-                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetB","windowSeconds":604800}}}
-                    ]}
-                    """
-                        .trimIndent()
+                    antigravitySubscriptions(
+                        antigravitySubscription("google-a", resetAt = resetA, isActive = false),
+                        antigravitySubscription("google-b", resetAt = resetB, isActive = true),
+                    )
                 f.recovery.showConversation(true)
                 val updated =
                     f.recovery.uiState.first {
@@ -240,20 +274,21 @@ class AssistantRecoveryRefreshTest {
         runTest {
             val foreground = MutableStateFlow(true)
             val resetAt = "2026-11-20T06:00:00.000Z"
+            val email = "google-reconnected@example.test"
             withRecovery(
                 retryWhenActive = foreground,
                 before = { _, remote ->
                     remote.provider = "antigravity"
                     remote.subscriptions =
-                        """
-                        {"subscriptions":[
-                            {"id":"google-a","type":"antigravity","framework":"codex","isActive":true,
-                             "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":true,"lastRefreshErrorCode":"TOKEN_REFRESH_FAILED",
-                             "accountEmail":"google-reconnected@example.test","subscriptionUsage":{"fiveHour":null,
-                             "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}
-                        ]}
-                        """
-                            .trimIndent()
+                        antigravitySubscriptions(
+                            antigravitySubscription(
+                                "google-a",
+                                email = email,
+                                resetAt = resetAt,
+                                needsReconnect = true,
+                                refreshError = "TOKEN_REFRESH_FAILED",
+                            ),
+                        )
                 },
             ) { f ->
                 assertNull(f.recovery.uiState.value.data?.account)
@@ -261,39 +296,24 @@ class AssistantRecoveryRefreshTest {
                 foreground.value = false
                 runCurrent()
                 f.remote.subscriptions =
-                    """
-                    {"subscriptions":[
-                        {"id":"google-a","type":"antigravity","framework":"codex","isActive":true,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                         "accountEmail":"google-reconnected@example.test","subscriptionUsage":{"fiveHour":null,
-                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"$resetAt","windowSeconds":604800}}}
-                    ]}
-                    """
-                        .trimIndent()
+                    antigravitySubscriptions(
+                        antigravitySubscription("google-a", email = email, resetAt = resetAt),
+                    )
                 foreground.value = true
                 val reconnected =
-                    f.recovery.uiState.first {
-                        it.data?.account?.accountEmail == "google-reconnected@example.test"
-                    }
+                    f.recovery.uiState.first { it.data?.account?.accountEmail == email }
                 assertEquals(listOf(resetAt), reconnected.data?.resetTimes)
 
                 // A transient 503 during in-place refresh preserves the previously displayed data.
                 f.remote.readStatus = 503
-                foreground.value = false
-                runCurrent()
-                foreground.value = true
+                cycleForeground(foreground)
                 advanceUntilIdle()
                 assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
-                assertEquals(
-                    "google-reconnected@example.test",
-                    f.recovery.uiState.value.data?.account?.accountEmail,
-                )
+                assertEquals(email, f.recovery.uiState.value.data?.account?.accountEmail)
 
                 // A 401 during in-place refresh still retires the workspace session.
                 f.remote.readStatus = 401
-                foreground.value = false
-                runCurrent()
-                foreground.value = true
+                cycleForeground(foreground)
                 f.retired.await()
                 assertFalse(f.auth.get())
             }
@@ -363,9 +383,7 @@ class AssistantRecoveryRefreshTest {
                 }
             }
             f.composer.recover(target, RecoveryApiFixture.FAILURE)
-            f.composer.uiState.first {
-                target.key !in it.busy && it.persistence != ComposerPersistence.Pending
-            }
+            f.idle()
             assertTrue(rejected.get())
             assertTrue(f.remote.inputs.isEmpty())
             assertTrue(f.remote.resets.isEmpty())
@@ -398,9 +416,7 @@ class AssistantRecoveryRefreshTest {
                 entered.await()
 
                 f.remote.credits = 1
-                f.recovery.showConversation(false)
-                runCurrent()
-                f.recovery.showConversation(true)
+                revisitConversation(f.recovery)
                 val refreshedMidRecover =
                     f.recovery.uiState.first {
                         it.data?.account?.subscriptionResetCredits == 1L
@@ -409,9 +425,7 @@ class AssistantRecoveryRefreshTest {
                 assertEquals(initialGeneration, f.recovery.generation)
 
                 release.countDown()
-                f.composer.uiState.first {
-                    target.key !in it.busy && it.persistence != ComposerPersistence.Pending
-                }
+                f.idle()
                 assertEquals(1, f.remote.inputs.size)
                 assertEquals(1L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
             } finally {
@@ -431,26 +445,15 @@ class AssistantRecoveryRefreshTest {
                     RecoveryApiFixture.input(),
                     RecoveryApiFixture.failure("reconnect_required"),
                 )
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    val path = request.requestUrl?.encodedPath.orEmpty()
-                    if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
-                        recoveryReads.incrementAndGet()
-                    }
-                    previous(request)
-                }
+                countRecoveryReads(api, recoveryReads)
             },
         ) { f ->
             assertEquals(FailureKind.Settings, f.recovery.uiState.value.data?.classification?.kind)
             assertEquals(0, recoveryReads.get())
 
-            f.recovery.showConversation(false)
-            runCurrent()
-            f.recovery.showConversation(true)
+            revisitConversation(f.recovery)
             advanceUntilIdle()
-            foreground.value = false
-            runCurrent()
-            foreground.value = true
+            cycleForeground(foreground)
             advanceUntilIdle()
             assertEquals(0, recoveryReads.get())
 
@@ -467,11 +470,7 @@ class AssistantRecoveryRefreshTest {
                     run = retryableRun,
                 ),
             )
-            val revision = f.history.uiState.value.confirmation!!.revision
-            f.history.invalidate(CHAT_PERSONAL)
-            f.history.uiState.first {
-                it.phase == HistoryPhase.Ready && (it.confirmation?.revision ?: 0) > revision
-            }
+            f.invalidateAndAwaitHistory()
             f.recovery.uiState.first {
                 it.phase == ChatReadPhase.Ready &&
                     it.data?.classification?.kind == FailureKind.Retryable
@@ -479,9 +478,7 @@ class AssistantRecoveryRefreshTest {
             val readsAfterInitial = recoveryReads.get()
             assertTrue(readsAfterInitial > 0)
 
-            f.recovery.showConversation(false)
-            runCurrent()
-            f.recovery.showConversation(true)
+            revisitConversation(f.recovery)
             advanceUntilIdle()
             assertEquals(readsAfterInitial, recoveryReads.get())
         }
@@ -496,23 +493,10 @@ class AssistantRecoveryRefreshTest {
             before = { api, remote ->
                 remote.provider = "antigravity"
                 remote.subscriptions =
-                    """
-                    {"subscriptions":[
-                        {"id":"google-a","type":"antigravity","framework":"codex","isActive":true,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                         "accountEmail":"google-a@example.test","subscriptionUsage":{"fiveHour":null,
-                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-18T00:00:00.000Z","windowSeconds":604800}}}
-                    ]}
-                    """
-                        .trimIndent()
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    val path = request.requestUrl?.encodedPath.orEmpty()
-                    if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
-                        recoveryReads.incrementAndGet()
-                    }
-                    previous(request)
-                }
+                    antigravitySubscriptions(
+                        antigravitySubscription("google-a", resetAt = "2026-11-18T00:00:00.000Z"),
+                    )
+                countRecoveryReads(api, recoveryReads)
             },
         ) { f ->
             assertEquals(
@@ -537,11 +521,7 @@ class AssistantRecoveryRefreshTest {
                     run = secondRun,
                 ),
             )
-            val revision = f.history.uiState.value.confirmation!!.revision
-            f.history.invalidate(CHAT_PERSONAL)
-            f.history.uiState.first {
-                it.phase == HistoryPhase.Ready && (it.confirmation?.revision ?: 0) > revision
-            }
+            f.invalidateAndAwaitHistory()
             advanceUntilIdle()
             assertEquals(initialReads, recoveryReads.get())
             assertEquals(ChatReadPhase.Loading, f.recovery.uiState.value.phase)
@@ -568,18 +548,10 @@ class AssistantRecoveryRefreshTest {
             }
             try {
                 f.remote.subscriptions =
-                    """
-                    {"subscriptions":[
-                        {"id":"google-b","type":"antigravity","framework":"codex","isActive":true,
-                         "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null,
-                         "accountEmail":"google-b@example.test","subscriptionUsage":{"fiveHour":null,
-                         "weekly":{"usedPercent":100,"remainingPercent":0,"resetAt":"2026-11-19T00:00:00.000Z","windowSeconds":604800}}}
-                    ]}
-                    """
-                        .trimIndent()
-                f.recovery.showConversation(false)
-                runCurrent()
-                f.recovery.showConversation(true)
+                    antigravitySubscriptions(
+                        antigravitySubscription("google-b", resetAt = "2026-11-19T00:00:00.000Z"),
+                    )
+                revisitConversation(f.recovery)
                 refreshEntered.await()
 
                 foreground.value = false
@@ -613,16 +585,7 @@ class AssistantRecoveryRefreshTest {
         withRecovery(
             retryWhenActive = foreground,
             waitForRecovery = false,
-            before = { api, _ ->
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    val path = request.requestUrl?.encodedPath.orEmpty()
-                    if (path == "/api/v2/models" || path == "/api/me/3rd-party-subscriptions") {
-                        recoveryReads.incrementAndGet()
-                    }
-                    previous(request)
-                }
-            },
+            before = { api, _ -> countRecoveryReads(api, recoveryReads) },
         ) { f ->
             advanceUntilIdle()
             assertEquals(0, recoveryReads.get())
@@ -638,12 +601,6 @@ class AssistantRecoveryRefreshTest {
             foreground.value = true
             val ready = f.recovery.uiState.first { it.phase == ChatReadPhase.Ready }
             assertEquals(RecoveryApiFixture.FAILURE, ready.selection?.failureId)
-        }
-    }
-
-    private suspend fun Fixture.idle() {
-        composer.uiState.first {
-            target.key !in it.busy && it.persistence != ComposerPersistence.Pending
         }
     }
 

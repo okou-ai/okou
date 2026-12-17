@@ -335,7 +335,12 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
                 .copy(
                     attachments =
                         listOf(
-                            MailDraftAttachment("bundle.zip", "application/zip", 64L, "zip-1"),
+                            MailDraftAttachment(
+                                "bundle.bin",
+                                "application/octet-stream",
+                                64L,
+                                "bin-1",
+                            ),
                             MailDraftAttachment(
                                 "huge.txt",
                                 "text/plain",
@@ -353,7 +358,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
         val fixture = Fixture(batchEnabled = false, draft = draft)
         fixture.downloadPartHandler = { _, partId, file, _ ->
             when (partId) {
-                "zip-1" -> file.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+                "bin-1" -> file.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
                 "big-txt" -> file.writeText("oversized text body")
                 else -> error("Should not download oversized attachment $partId")
             }
@@ -362,7 +367,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             content(fixture)
             compose.onNodeWithTag("mail-review-card").performClick()
 
-            compose.onNodeWithText("bundle.zip").performScrollTo().performClick()
+            compose.onNodeWithText("bundle.bin").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasText("Open with"), 5_000)
             compose.onNodeWithText("Save").assertIsDisplayed()
             compose.onNodeWithTag("artifact_image_toolbar").assertDoesNotExist()
@@ -405,8 +410,18 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
                 .copy(
                     attachments =
                         listOf(
-                            MailDraftAttachment("bundle.zip", "application/zip", 64L, "zip-1"),
-                            MailDraftAttachment("broken.zip", "application/zip", 64L, "zip-2"),
+                            MailDraftAttachment(
+                                "bundle.bin",
+                                "application/octet-stream",
+                                64L,
+                                "bin-1",
+                            ),
+                            MailDraftAttachment(
+                                "broken.bin",
+                                "application/octet-stream",
+                                64L,
+                                "bin-2",
+                            ),
                         ),
                 )
         val readyStarted = AtomicReference<File?>()
@@ -416,12 +431,12 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
         val fixture = Fixture(batchEnabled = false, draft = draft)
         fixture.downloadPartHandler = { _, partId, file, _ ->
             when (partId) {
-                "zip-1" -> {
+                "bin-1" -> {
                     readyStarted.set(file)
                     readyGate.await()
-                    file.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+                    file.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
                 }
-                "zip-2" -> {
+                "bin-2" -> {
                     failStarted.set(file)
                     failGate.await()
                     throw ApiFailure.IncompatibleResponse()
@@ -444,13 +459,13 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             val panelDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
 
             // Loading -> Ready keeps the same SettingsSheet dialog mounted.
-            compose.onNodeWithText("bundle.zip").performScrollTo().performClick()
+            compose.onNodeWithText("bundle.bin").performScrollTo().performClick()
             compose.waitUntil(5_000) { readyStarted.get() != null }
             compose.waitUntilExactlyOneExists(
                 hasTestTag("mail-part-skeleton") and inAttachmentSheet,
                 5_000,
             )
-            compose.onNode(hasText("bundle.zip") and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("bundle.bin") and inAttachmentSheet).assertIsDisplayed()
             compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
             compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
             compose.onNode(hasText("Save") and inAttachmentSheet).assertDoesNotExist()
@@ -476,13 +491,13 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             compose.onNodeWithTag("mail-review-panel").assertIsDisplayed()
 
             // Loading -> Unavailable also keeps the same SettingsSheet dialog mounted.
-            compose.onNodeWithText("broken.zip").performScrollTo().performClick()
+            compose.onNodeWithText("broken.bin").performScrollTo().performClick()
             compose.waitUntil(5_000) { failStarted.get() != null }
             compose.waitUntilExactlyOneExists(
                 hasTestTag("mail-part-skeleton") and inAttachmentSheet,
                 5_000,
             )
-            compose.onNode(hasText("broken.zip") and inAttachmentSheet).assertIsDisplayed()
+            compose.onNode(hasText("broken.bin") and inAttachmentSheet).assertIsDisplayed()
             compose.onNode(hasText(fileSummary) and inAttachmentSheet).assertIsDisplayed()
             compose.onNode(hasText("Close") and inAttachmentSheet).assertIsDisplayed()
             val failingDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }

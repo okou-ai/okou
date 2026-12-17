@@ -150,6 +150,11 @@ public enum ApiRoutes {
       path: "/api/remote-devices/\(pathSegment(deviceId))/service-access")
   }
 
+  /// Create or update a personal model provider for the requesting user
+  public static let personalModelProviderUpsert = ApiRoute(
+    method: "POST", path: "/api/me/model-providers"
+  )
+
   private static let pathSegmentAllowed = CharacterSet.urlPathAllowed.subtracting(
     CharacterSet(charactersIn: "/"))
 

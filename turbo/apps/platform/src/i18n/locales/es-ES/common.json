@@ -1998,6 +1998,11 @@
       "composerPlaceholder": "Añadir un mensaje",
       "title": "Reenviar a"
     },
+    "gmailAttachment": {
+      "hint": "Elige un archivo guardado y revísalo en el chat antes de enviarlo.",
+      "pick": "Elegir archivo",
+      "title": "Añadir adjunto de Gmail"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Visita registrada",
@@ -2716,7 +2721,9 @@
       "previewTemplate": "Plantilla de vista previa {{title}}",
       "removeTemplate": "Eliminar la plantilla {{title}}",
       "removeWebsite": "Eliminar la plantilla de sitio web {{title}}",
-      "removeWorkflow": "Eliminar la plantilla de flujo de trabajo {{title}}"
+      "removeWorkflow": "Eliminar la plantilla de flujo de trabajo {{title}}",
+      "use": "Usar",
+      "useTemplate": "Usar la plantilla {{title}}"
     },
     "thread": {
       "ariaLabel": "Hilo de chat",
