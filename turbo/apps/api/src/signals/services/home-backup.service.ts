@@ -267,17 +267,15 @@ const commit$ = command(
     if (await set(stillAuthorized$, input, scope, signal)) {
       return receipt;
     }
-    if (publication.ok) {
-      // A delete may have purged the key while completion was in flight.
-      // A newer Run uses this same key, so never purge on generation change.
-      const [thread] = await get(db$)
-        .select({ id: chatThreads.id })
-        .from(chatThreads)
-        .where(eq(chatThreads.id, scope.threadId));
-      signal.throwIfAborted();
-      if (!thread) {
-        await set(deleteThreadHomeBackup$, scope, signal);
-      }
+    // Deletion can race a commit confirmed by either completion or HEAD.
+    // A newer Run uses this same key, so never purge on generation change.
+    const [thread] = await get(db$)
+      .select({ id: chatThreads.id })
+      .from(chatThreads)
+      .where(eq(chatThreads.id, scope.threadId));
+    signal.throwIfAborted();
+    if (!thread) {
+      await set(deleteThreadHomeBackup$, scope, signal);
     }
     return unavailable;
   },

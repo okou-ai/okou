@@ -363,7 +363,7 @@ async function completedHome(entitled: EntitledChatActor) {
   };
 }
 
-function pauseCompletion() {
+function pauseCompletion(retryAfterCommit = false) {
   const storage = context.mocks.s3.send.getMockImplementation()!;
   const started = createDeferredPromise<void>(context.signal);
   const resume = createDeferredPromise<void>(context.signal);
@@ -373,6 +373,10 @@ function pauseCompletion() {
       pending = false;
       started.resolve();
       await resume.promise;
+      if (retryAfterCommit) {
+        // R2 commits, but the SDK loses the response and repeats the command.
+        await storage(cmd);
+      }
     }
     return storage(cmd);
   });
@@ -774,15 +778,15 @@ describe("Runner Home backups", () => {
     },
   );
 
-  it(
-    "deletion wins while R2 completes the object and a late part cannot publish it",
+  it.each([{ retryAfterCommit: false }, { retryAfterCommit: true }])(
+    "deletion wins during completion and blocks late parts (SDK retry: $retryAfterCommit)",
     { timeout: TEST_WITH_SINGLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-    async () => {
+    async ({ retryAfterCommit }) => {
       const home = await completedHome(entitled);
       const file = await home.upload();
       const late = await home.upload();
       file.finish();
-      const gate = pauseCompletion();
+      const gate = pauseCompletion(retryAfterCommit);
       const pending = access(file.commit);
       await gate.started;
       await home.remove().finally(gate.resume);
