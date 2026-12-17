@@ -196,7 +196,7 @@ internal class ReplyPreviewTest {
             val card = compose.onNodeWithText("Clip").fetchSemanticsNode()
             val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
             compose.runOnIdle {
-                tap()
+                assertTrue(tap())
                 replies += reply("final", "[Download]($archive)")
             }
             val (_, key) = awaitVisit(listOf(chart, clip), 1)
@@ -238,7 +238,7 @@ internal class ReplyPreviewTest {
             compose.runOnIdle {
                 replies =
                     replies.dropLast(1) + reply("latest", "$row\n| --- |\n| [Frames]($chart) |")
-                tap()
+                assertTrue(tap())
             }
             awaitVisit(listOf(clip), 0)
             compose.waitUntilExactlyOneExists(hasText("Frames"), 5_000)
