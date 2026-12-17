@@ -214,8 +214,8 @@ internal fun ArtifactOverflowMenu(
 ) {
     ViewerOverflowMenu(
         label = label,
-        overflowActions = links?.toViewerOverflowActions() ?: ViewerOverflowActions.None,
         modifier = modifier,
+        overflowActions = links?.toViewerOverflowActions() ?: ViewerOverflowActions.None,
         focus = focus,
         previewItems = previewItems,
         iconColor = iconColor,

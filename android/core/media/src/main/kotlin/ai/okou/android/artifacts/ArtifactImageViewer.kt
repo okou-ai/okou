@@ -431,8 +431,8 @@ fun ImageViewerToolbar(
             ViewerOverflowMenu(
                 if (imageActions) R.string.artifact_image_actions
                 else R.string.artifact_more_actions,
-                overflowActions = overflowActions,
                 modifier = Modifier.focusProperties { canFocus = true },
+                overflowActions = overflowActions,
                 focus = actionsFocus,
                 previewItems = previewItems,
                 iconColor = colors.onSurfaceVariant,
@@ -446,8 +446,8 @@ fun ImageViewerToolbar(
 @Composable
 fun ViewerOverflowMenu(
     @StringRes label: Int,
-    overflowActions: ViewerOverflowActions = ViewerOverflowActions.None,
     modifier: Modifier = Modifier,
+    overflowActions: ViewerOverflowActions = ViewerOverflowActions.None,
     focus: FocusRequester = remember { FocusRequester() },
     previewItems: List<WorkspaceMenuItem> = emptyList(),
     iconColor: Color = Color.Unspecified,
