@@ -18,7 +18,6 @@ final class GeneratedBindingsTests: XCTestCase {
     XCTAssertEqual(ApiConstants.desktopUpdateLineOkou, "ai-okou-desktop")
     XCTAssertEqual(ApiConstants.computerUseWorkspacesChangedEvent, "workspacesChanged")
     XCTAssertEqual(ApiConstants.computerUseAccessChangedEvent, "accessChanged")
-    XCTAssertEqual(ApiConstants.computerUsePipeWakeEvent, "pipeWake")
   }
 
   func testRoutesResolveAgainstTheAPIOriginWithEncodedSegments() throws {
@@ -42,9 +41,6 @@ final class GeneratedBindingsTests: XCTestCase {
         product: ApiConstants.desktopUpdateLineOkou, channel: "stable", platform: "darwin",
         arch: "arm64"
       ).path, "/api/desktop/updates/ai-okou-desktop/stable/darwin/arm64/dmg")
-    XCTAssertEqual(ApiRoutes.platformRealtimeToken.path, "/api/realtime/token")
-    XCTAssertEqual(ApiRoutes.platformRealtimeJwt.method, "GET")
-    XCTAssertEqual(ApiRoutes.platformRealtimeJwt.path, "/api/realtime/token")
     XCTAssertEqual(ApiRoutes.authMe.path, "/api/auth/me")
     XCTAssertEqual(ApiRoutes.org.path, "/api/org")
     XCTAssertEqual(ApiRoutes.featureSwitches.path, "/api/feature-switches")
@@ -58,20 +54,19 @@ final class GeneratedBindingsTests: XCTestCase {
       "/api/remote-devices/dev%201/access")
   }
 
-  func testRegistrationDecodesItsNotificationSubscription() throws {
+  func testRegistrationDecodesRendezvous() throws {
     let registration = try decode(
       ComputerUseHostRegistration.self,
       #"{"hostId":"00000000-0000-0000-0000-000000000001","connectionGeneration":3,"#
-        + #""commandNotifications":{"channelName":"channel","eventName":"commandsChanged"}}"#)
+        + #""rendezvous":true}"#)
     XCTAssertEqual(registration.connectionGeneration, 3)
-    XCTAssertEqual(registration.commandNotifications.channelName, "channel")
-    XCTAssertEqual(registration.commandNotifications.eventName, "commandsChanged")
+    XCTAssertTrue(registration.rendezvous)
   }
 
-  func testHeartbeatAndUpgradeRequiredDecode() throws {
-    let heartbeat = try decode(
-      ComputerUseHostHeartbeat.self, #"{"ok":true,"hostId":"host","hasPendingCommands":true}"#)
-    XCTAssertTrue(heartbeat.hasPendingCommands)
+  func testStateAndUpgradeRequiredDecode() throws {
+    let state = try decode(
+      ComputerUseHostState.self, #"{"ok":true,"hostId":"host"}"#)
+    XCTAssertTrue(state.ok)
     let upgrade = try decode(
       DesktopUpgradeRequired.self,
       #"{"error":{"code":"DESKTOP_UPDATE_REQUIRED","message":"Update"},"#
@@ -106,7 +101,7 @@ final class GeneratedBindingsTests: XCTestCase {
   }
 
   func testDecodeFailuresNameTheMissingField() {
-    XCTAssertThrowsError(try decode(ComputerUseHostHeartbeat.self, #"{"ok":true}"#)) { error in
+    XCTAssertThrowsError(try decode(ComputerUseHostState.self, #"{"ok":true}"#)) { error in
       XCTAssertEqual((error as? DesktopFailure)?.code, "invalid_response")
       XCTAssertTrue((error as? DesktopFailure)?.message.contains("missing hostId") == true)
     }

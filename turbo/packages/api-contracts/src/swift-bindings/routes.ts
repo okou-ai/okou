@@ -3,7 +3,6 @@ import { computerUseSessionHostsContract } from "../contracts/computer-use";
 import { desktopUpdatesContract } from "../contracts/desktop-updates";
 import { featureSwitchesContract } from "../contracts/feature-switches";
 import { orgContract } from "../contracts/org-routes";
-import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { remoteDevicesContract } from "../contracts/remote-devices";
 
 export interface SwiftRouteLike {
@@ -28,10 +27,6 @@ export const swiftRouteBindings = [
     route: computerUseSessionHostsContract.register,
   },
   {
-    swiftName: "computerUseHostHeartbeat",
-    route: computerUseSessionHostsContract.heartbeat,
-  },
-  {
     swiftName: "computerUseHostState",
     route: computerUseSessionHostsContract.state,
   },
@@ -40,23 +35,8 @@ export const swiftRouteBindings = [
     route: computerUseSessionHostsContract.rendezvous,
   },
   {
-    swiftName: "computerUseHostRealtimeToken",
-    route: computerUseSessionHostsContract.realtimeToken,
-  },
-  {
-    swiftName: "computerUseHostConnectionEvent",
-    route: computerUseSessionHostsContract.connectionEvent,
-  },
-  {
     swiftName: "computerUseHostStop",
     route: computerUseSessionHostsContract.stop,
-  },
-  // Retain the installed 1.6.0 idle-shim route in the compatibility inventory
-  // until Release 3 raises the supported Desktop floor past 1.6.0; the current
-  // native runtime never polls commands/next.
-  {
-    swiftName: "computerUseHostCommandNext",
-    route: computerUseSessionHostsContract.next,
   },
   {
     swiftName: "computerUseHostWorkspaces",
@@ -77,16 +57,6 @@ export const swiftRouteBindings = [
   {
     swiftName: "desktopProductDmgDownload",
     route: desktopUpdatesContract.productDmgDownload,
-  },
-  // Retain the legacy route in the compatibility inventory until the supported
-  // Desktop floor excludes builds calling POST /api/realtime/token.
-  {
-    swiftName: "platformRealtimeToken",
-    route: platformRealtimeTokenContract.create,
-  },
-  {
-    swiftName: "platformRealtimeJwt",
-    route: platformRealtimeTokenContract.get,
   },
   { swiftName: "authMe", route: authContract.me },
   { swiftName: "org", route: orgContract.get },

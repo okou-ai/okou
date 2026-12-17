@@ -30,9 +30,9 @@ export const swiftTypeBindings = [
     doc: ["`POST /api/computer-use/hosts/register` success body."],
   },
   {
-    schema: computerUseSessionHostsContract.heartbeat.responses[200],
-    swiftTypeName: "ComputerUseHostHeartbeat",
-    doc: ["`POST /api/computer-use/hosts/:hostId/heartbeat` success body."],
+    schema: computerUseSessionHostsContract.state.responses[200],
+    swiftTypeName: "ComputerUseHostState",
+    doc: ["`POST /api/computer-use/hosts/:hostId/state` success body."],
   },
   {
     schema: computerUseSessionHostsContract.workspaces.responses[200],

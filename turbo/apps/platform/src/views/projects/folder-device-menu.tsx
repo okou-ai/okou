@@ -147,13 +147,6 @@ function DeviceMenuContent({
           >
             {identity}
             <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-              {host?.ablyLatencyMs !== undefined &&
-                t(
-                  ($) => {
-                    return $.remoteDevices.latencyMs;
-                  },
-                  { ms: host.ablyLatencyMs },
-                )}
               <ChevronRight size={14} aria-hidden />
             </span>
           </PopoverClose>

@@ -1,9 +1,8 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ably_subscriber::protocol::{
-    AblyMessage, ConnectionDetails, ProtocolMessage, action, decode_msg, encode_msg, flags,
-};
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use httpmock::prelude::*;
@@ -15,7 +14,7 @@ use uuid::Uuid;
 
 use okou_node::api::{ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager};
 use okou_node::config::NodeConfig;
-use okou_node::runtime::{ACCESS_REVOKED_EVENT, NodeRuntimeOptions, PIPE_WAKE_EVENT, run_node};
+use okou_node::runtime::{NodeRuntimeOptions, run_node};
 
 #[tokio::test]
 async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
@@ -238,12 +237,7 @@ async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
             then.status(200).json_body(json!({
                 "hostId": host_id_reg,
                 "connectionGeneration": 1,
-                "livenessMode": "presence",
-                "presenceOnly": true,
-                "commandNotifications": {
-                    "channelName": "ch-1",
-                    "eventName": "commandsChanged"
-                }
+                "rendezvous": true
             }));
         })
         .await;
@@ -311,26 +305,9 @@ async fn discover_oauth_rejects_cross_origin_token_endpoint() {
 }
 
 #[tokio::test]
-async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
-    async fn send_channel_message(
-        ws: &mut tokio_tungstenite::WebSocketStream<tokio::net::TcpStream>,
-        channel: &str,
-        message: AblyMessage,
-    ) {
-        let protocol = ProtocolMessage {
-            action: action::MESSAGE,
-            channel: Some(channel.to_string()),
-            messages: Some(vec![message]),
-            ..Default::default()
-        };
-        ws.send(WsMessage::Binary(encode_msg(&protocol).unwrap().into()))
-            .await
-            .unwrap();
-    }
-
+async fn rendezvous_tunnel_wakes_close_as_revoked_or_shutdown() {
     let temp_home = tempfile::tempdir().unwrap();
     let host_id = Uuid::new_v4().to_string();
-    let channel_name = format!("computer-use-host:user_1:org_1:{host_id}:1");
     let future_exp = (Utc::now().timestamp() + 600) as u64;
     let shutdown = CancellationToken::new();
 
@@ -373,26 +350,27 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
         }
     });
 
-    let ably_rest = MockServer::start_async().await;
-    ably_rest
-        .mock_async(|when, then| {
-            when.method(POST).path("/keys/test.key/requestToken");
-            then.status(200).json_body(json!({
-                "token": "ably-access-token",
-                "expires": (Utc::now().timestamp_millis() + 3_600_000),
-                "issued": Utc::now().timestamp_millis(),
-                "capability": "{}",
-                "clientId": "user_1"
-            }));
-        })
-        .await;
-
     let ws_listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let ws_port = ws_listener.local_addr().unwrap().port();
-    let channel_for_ws = channel_name.clone();
-    let tunnel_wake = move |pipe: &str| AblyMessage {
-        name: Some(PIPE_WAKE_EVENT.to_string()),
-        data: Some(json!({
+    let key = [9u8; 32];
+    let cipher = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, &key).unwrap());
+    let event = move |sequence: u8, name: &str, data: Value| {
+        let nonce = [sequence; 12];
+        let mut body = serde_json::to_vec(&json!({
+            "name": name, "data": data, "until": future_exp,
+        }))
+        .unwrap();
+        cipher
+            .seal_in_place_append_tag(Nonce::assume_unique_for_key(nonce), Aad::empty(), &mut body)
+            .unwrap();
+        WsMessage::Text(
+            URL_SAFE_NO_PAD
+                .encode([nonce.as_slice(), &body].concat())
+                .into(),
+        )
+    };
+    let tunnel_wake = move |pipe: &str| {
+        json!({
             "pipeId": pipe.repeat(43),
             "sub": "org_1:user_1",
             "port": 1,
@@ -400,8 +378,7 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
             "hostSig": "s".repeat(43),
             "mode": "tunnel",
             "relayUrl": format!("ws://127.0.0.1:{relay_port}"),
-        })),
-        ..Default::default()
+        })
     };
     let config_path = temp_home.path().join("node.json");
     let live_config = config_path.clone();
@@ -409,76 +386,27 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
     let ws_task = tokio::spawn(async move {
         let (tcp, _) = ws_listener.accept().await.unwrap();
         let mut ws = tokio_tungstenite::accept_async(tcp).await.unwrap();
-        let connected = ProtocolMessage {
-            action: action::CONNECTED,
-            connection_id: Some("conn-tunnel".to_string()),
-            connection_key: Some("conn-tunnel!key".to_string()),
-            connection_details: Some(ConnectionDetails {
-                client_id: Some("user_1".to_string()),
-                max_idle_interval: Some(15_000),
-                connection_state_ttl: Some(120_000),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        ws.send(WsMessage::Binary(encode_msg(&connected).unwrap().into()))
+        ws.send(event(1, "pipeWake", tunnel_wake("a")))
             .await
             .unwrap();
-
-        let mut revoked_reason = None;
-        while let Some(Ok(frame)) = ws.next().await {
-            let WsMessage::Binary(bytes) = frame else {
-                continue;
-            };
-            let msg = decode_msg(&bytes).unwrap();
-            if msg.action == action::ATTACH {
-                let attached = ProtocolMessage {
-                    action: action::ATTACHED,
-                    channel: Some(channel_for_ws.clone()),
-                    channel_serial: Some("ser-tunnel".to_string()),
-                    flags: Some(flags::HAS_PRESENCE),
-                    ..Default::default()
-                };
-                ws.send(WsMessage::Binary(encode_msg(&attached).unwrap().into()))
-                    .await
-                    .unwrap();
-            } else if msg.action == action::PRESENCE {
-                let ack = ProtocolMessage {
-                    action: action::ACK,
-                    msg_serial: msg.msg_serial,
-                    ..Default::default()
-                };
-                ws.send(WsMessage::Binary(encode_msg(&ack).unwrap().into()))
-                    .await
-                    .unwrap();
-                if revoked_reason.is_some() {
-                    continue;
-                }
-                // Revoke access under the first tunnel, then stop the
-                // Node under a second one.
-                send_channel_message(&mut ws, &channel_for_ws, tunnel_wake("a")).await;
-                up_rx.recv().await.unwrap();
-                let revoked = AblyMessage {
-                    name: Some(ACCESS_REVOKED_EVENT.to_string()),
-                    data: None,
-                    ..Default::default()
-                };
-                send_channel_message(&mut ws, &channel_for_ws, revoked).await;
-                revoked_reason = closed_rx.recv().await;
-                send_channel_message(&mut ws, &channel_for_ws, tunnel_wake("b")).await;
-                up_rx.recv().await.unwrap();
-                assert!(
-                    okou_node::instance::status(&live_config)
-                        .unwrap()
-                        .unwrap()
-                        .connected
-                );
-                stop_node.cancel();
-            } else if msg.action == action::CLOSE {
-                break;
-            }
-        }
-        (revoked_reason, closed_rx)
+        up_rx.recv().await.unwrap();
+        ws.send(event(2, "accessRevoked", Value::Null))
+            .await
+            .unwrap();
+        let revoked_reason = closed_rx.recv().await;
+        ws.send(event(3, "pipeWake", tunnel_wake("b")))
+            .await
+            .unwrap();
+        up_rx.recv().await.unwrap();
+        assert!(
+            okou_node::instance::status(&live_config)
+                .unwrap()
+                .unwrap()
+                .connected
+        );
+        stop_node.cancel();
+        // Keep the control socket alive until the host initiates shutdown.
+        (revoked_reason, closed_rx.recv().await)
     });
 
     let api_server = MockServer::start_async().await;
@@ -489,35 +417,20 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
             then.status(200).json_body(json!({
                 "hostId": host_id_reg,
                 "connectionGeneration": 1,
-                "livenessMode": "presence",
-                "presenceOnly": true,
-                "commandNotifications": {
-                    "channelName": channel_name,
-                    "eventName": "commandsChanged"
-                }
+                "rendezvous": true
             }));
         })
         .await;
-    let rt_path = format!("/api/computer-use/hosts/{host_id}/realtime-token");
+    let path = format!("/api/computer-use/hosts/{host_id}/rendezvous");
     api_server
         .mock_async(move |when, then| {
-            when.method(POST).path(rt_path.as_str());
+            when.method(POST)
+                .path(path.as_str())
+                .json_body(json!({"connectionGeneration": 1}));
             then.status(200).json_body(json!({
-                "keyName": "test.key",
-                "timestamp": Utc::now().timestamp_millis(),
-                "nonce": "nonce-tunnel",
-                "mac": "mac-tunnel",
-                "capability": "{}",
-                "ttl": 3600000,
-                "clientId": "user_1"
+                "url": format!("ws://127.0.0.1:{ws_port}/host"),
+                "key": URL_SAFE_NO_PAD.encode(key),
             }));
-        })
-        .await;
-    let conn_evt_path = format!("/api/computer-use/hosts/{host_id}/connection-events");
-    api_server
-        .mock_async(move |when, then| {
-            when.method(POST).path(conn_evt_path.as_str());
-            then.status(204);
         })
         .await;
     let stop_path = format!("/api/computer-use/hosts/{host_id}/stop");
@@ -541,8 +454,6 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
                 installation_id: Uuid::new_v4().to_string(),
                 host_name: "Tunnel Box".to_string(),
                 home_dir: temp_home.path().to_path_buf(),
-                ably_host: Some(format!("127.0.0.1:{ws_port}")),
-                ably_rest_host: Some(format!("127.0.0.1:{}", ably_rest.port())),
                 shareable: false,
             },
             shutdown,
@@ -553,11 +464,11 @@ async fn ably_tunnel_wake_sessions_close_as_revoked_or_shutdown() {
     assert!(run_res.is_ok(), "unexpected error: {run_res:?}");
 
     assert!(okou_node::instance::status(&config_path).unwrap().is_none());
-    let (revoked_reason, mut closed_rx) = ws_task.await.unwrap();
-    assert_eq!(revoked_reason.as_deref(), Some("access_revoked"));
-    let stopped_reason = tokio::time::timeout(Duration::from_secs(5), closed_rx.recv())
+    let (revoked, stopped) = tokio::time::timeout(Duration::from_secs(5), ws_task)
         .await
-        .expect("the second tunnel should close when the Node stops");
-    assert_eq!(stopped_reason.as_deref(), Some("shutdown"));
-    let _ = relay_task.await;
+        .unwrap()
+        .unwrap();
+    assert_eq!(revoked.as_deref(), Some("access_revoked"));
+    assert_eq!(stopped.as_deref(), Some("shutdown"));
+    relay_task.await.unwrap();
 }

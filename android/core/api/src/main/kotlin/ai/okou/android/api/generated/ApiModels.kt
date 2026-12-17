@@ -16253,7 +16253,6 @@ data class SettledRunUsage(
 @Serializable
 data class RealtimeJwt(
     val `token`: String,
-    val `rtcSession`: String? = null,
 )
 
 @Serializable

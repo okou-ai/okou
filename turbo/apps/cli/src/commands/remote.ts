@@ -3,7 +3,6 @@ import {
   hasComputerUpdate,
   stableComputerVersion,
 } from "@okouai/api-contracts/validators/computer-version";
-import { networkQuality } from "@okouai/core/node-tunnel/network-quality";
 import { nodeTunnelServicesSchema } from "@okouai/api-contracts/contracts/node-tunnel";
 import { delegateNodePipe } from "../lib/api/domains/node-tunnel";
 
@@ -86,7 +85,6 @@ async function readDirectory(inspect?: string) {
       sharedWithMe,
       sharing,
       status,
-      ablyLatencyMs,
     } = readDirectoryItem(item);
     return {
       id,
@@ -96,9 +94,6 @@ async function readDirectory(inspect?: string) {
       displayName: connection.displayName,
       lastSeenAt: connection.lastSeenAt,
       status,
-      ...(status === "online" && ablyLatencyMs !== undefined
-        ? { ablyLatencyMs, networkQuality: networkQuality(ablyLatencyMs) }
-        : {}),
       sharing,
       accessAllowed,
       accessExpiresAt,
@@ -342,15 +337,12 @@ function daemonService(connection: ResolvedConnection) {
 }
 
 function describeConnection(device: ResolvedConnection) {
-  const { displayName, id, status, ablyLatencyMs, networkQuality, sharing } =
-    device;
+  const { displayName, id, status, sharing } = device;
   const parts = [`${displayName} (${id})`];
   if (status) parts.push(status);
   if (device.software) {
     parts.push(`${device.software.product} v${device.software.version}`);
   }
-  if (ablyLatencyMs !== undefined)
-    parts.push(`Ably ${ablyLatencyMs} ms (${networkQuality})`);
   if (device.sharedWithMe) parts.push("shared with me");
   if (sharing) {
     parts.push(
@@ -545,7 +537,7 @@ export function createRemoteCommand(): Command {
   remote
     .command("list")
     .description(
-      "List connections available to this Run with status, latency and sharing when available",
+      "List connections available to this Run with status and sharing when available",
     )
     .option("--json", "Print connection inventory as JSON")
     .action(
@@ -627,9 +619,7 @@ export function createRemoteCommand(): Command {
     );
   remote
     .command("show")
-    .description(
-      "Show connection access, status, latency and sharing when available",
-    )
+    .description("Show connection access, status and sharing when available")
     .argument("<connection-id>")
     .option("--json")
     .action(

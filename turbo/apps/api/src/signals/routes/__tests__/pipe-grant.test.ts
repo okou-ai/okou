@@ -6,7 +6,6 @@ import {
   nodeTunnelContract,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -26,7 +25,8 @@ import {
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { createPublicComputerUseHosts } from "./helpers/public-computer-use-hosts";
 import { captureConnectorExternalState } from "./helpers/public-connector-actor";
-import { publishedChannelMessages } from "./helpers/realtime-publications";
+import { recordNodeEvents } from "./helpers/node-events";
+import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { createRouteMocks } from "./helpers/route-test";
 
 const PIPE_GRANT_TTL_SECONDS = 60 * 60;
@@ -508,6 +508,10 @@ describe("Node tunnel grants", () => {
         ],
       },
     );
+    const events = recordNodeEvents(
+      (await createComputerUseBddApi(context).rendezvous(directHost.connection))
+        .body,
+    );
     mocks.clerk.session(memberIdentity.userId, memberIdentity.orgId);
     const devicesList = await accept(
       remoteDevices.list({
@@ -632,9 +636,7 @@ describe("Node tunnel grants", () => {
         ];
       }),
     );
-    expect(
-      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent),
-    ).toHaveLength(0);
+    expect(events.messages("pipeWake")).toHaveLength(0);
 
     const grantTimeMs = now();
     acceptedTime = grantTimeMs;
@@ -663,12 +665,9 @@ describe("Node tunnel grants", () => {
       exp: Math.floor(grantTimeMs / 1000) + PIPE_GRANT_TTL_SECONDS,
       relayUrl: "wss://pipe.okou.site",
     });
-    const tunnelWakes = publishedChannelMessages(
-      context.mocks,
-      computerUsePipeWakeEvent,
-    );
+    const tunnelWakes = events.messages("pipeWake");
     expect(tunnelWakes).toHaveLength(1);
-    expect(tunnelWakes[0]?.payload).toMatchObject({
+    expect(tunnelWakes[0]).toMatchObject({
       pipeId: tunnelPipe.body.pipeId,
       exp: tunnelPipe.body.exp,
       mode: "tunnel",

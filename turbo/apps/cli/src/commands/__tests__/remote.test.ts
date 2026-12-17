@@ -998,7 +998,7 @@ it.each([
   },
 );
 
-it("reports the owner's audience and live Ably quality in list and show", async () => {
+it("reports the owner's audience in list and show", async () => {
   vi.stubEnv("OKOU_TOKEN", "remote-device-run-token");
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const sharing = { scope: "members", userIds: ["user_alice", "user_bob"] };
@@ -1016,7 +1016,6 @@ it("reports the owner's audience and live Ably quality in list and show", async 
               ...devices[0],
               sharing,
               status: "online",
-              ablyLatencyMs: inspect === "all" ? 100 : 0,
             },
             devices[1],
           ],
@@ -1033,15 +1032,13 @@ it("reports the owner's audience and live Ably quality in list and show", async 
         ...connections[0],
         sharing,
         status: "online",
-        ablyLatencyMs: 100,
-        networkQuality: "fair",
       },
       connections[1],
     ],
   });
   await remote.parseAsync(["show", desktopConnectionId], { from: "user" });
   expect(log.mock.lastCall?.[0]).toContain(
-    "online · Ably 0 ms (fast) · shared with: user_alice, user_bob",
+    "online · shared with: user_alice, user_bob",
   );
 });
 
@@ -1060,9 +1057,8 @@ it("keeps incoming shares distinct from private and organization-wide hosts", as
       {
         sharing: { scope: "organization" },
         status: "online",
-        ablyLatencyMs: 200,
       },
-      "online · Ably 200 ms (slow) · sharing: organization",
+      "online · sharing: organization",
     ],
   ] as const) {
     server.use(

@@ -432,8 +432,6 @@ async fn start_node(
             installation_id: cfg.installation_id,
             host_name,
             home_dir: home,
-            ably_host: None,
-            ably_rest_host: None,
         },
         shutdown,
         service.then_some(exe),

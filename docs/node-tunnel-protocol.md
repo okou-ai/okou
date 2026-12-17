@@ -81,7 +81,7 @@ listeners can still use loopback addresses.
 - The client asks the API for a tunnel pipe for one Remote Device connection.
   The API creates a relay pairing grant (the existing HMAC grant between API and
   `pipe-worker`) and publishes a private `pipeWake` with `mode: "tunnel"` on the
-  node's host channel. Only nodes that advertise the `node.tunnel.v2`
+  node's authenticated rendezvous socket. Only nodes that advertise the `node.tunnel.v2`
   capability receive `mode: "tunnel"`.
 - The node dials `wss://pipe.okou.site/v1/pipes/{pipeId}?mode=tunnel&role=host&...`; the
   client dials the same pipe with `role=client`. The relay pairs them and
@@ -132,9 +132,8 @@ An interrupted stream cannot recall data or guarantee a remote process stopped.
 
 ### Node rendezvous
 
-A capable host requests `rendezvous: true` at registration. Only an API that
-accepts the opt-in persists `node.rendezvous.v1` and echoes the flag. The
-host includes this capability in subsequent state reports only after acceptance. The authenticated host exchanges its current generation at
+Hosts register with `rendezvous: true`. The API records `node.rendezvous.v1`
+for that generation and confirms it in the response. The host includes the capability in state updates. The authenticated host exchanges its current generation at
 `POST /api/computer-use/hosts/:hostId/rendezvous` for a short-lived WebSocket
 URL and a generation-specific event key. Desktop passes both on child stdin.
 The Pipe Worker routes by host ID to one `NodeRendezvous` Durable Object.
@@ -163,48 +162,7 @@ For a negotiated Control wake with `directOnly: true`, the host waits for
 the prepared connection without dialing Pipe. If direct setup fails before
 any operation, the browser requests a new relay-only grant and wake. That
 request rechecks access. Both sides dial the new pipe once per pairing attempt.
-Older viewers can use Pipe with new hosts. A failed DO operation never
-dispatches a second wake through Ably.
-
-### Legacy host WebRTC signaling
-
-Desktop and standalone Node advertise `node.webrtc.v1`. Ordinary sessions on
-`node.team.v1` also require `node.webrtc.managed.v1` because older managed
-hosts reject the entire wake if it carries a signaling token. The host
-derives the same signed member and service binding from the private wake for
-both links. Hello, reauthentication and HTTP bearer checks enforce it. The
-managed direct link ends at the grant deadline. When both peers support realtime signaling, the API
-includes a different short-lived Ably JWT in each half of the authorized
-pipe grant.
-
-The browser tries WebRTC once per connection when both peers support it.
-The grant still wakes the host and lets it wait for a possible Pipe client.
-A browser with an active Ably session can include the optional `rtcSession`
-from its realtime token response when requesting a wake. Local offer creation
-and ICE gathering start alongside authorization when the user opens a device.
-The API returns `rtcChannels` to both peers only for a browser session
-with a host advertising `node.webrtc.trickle.v1`. Desktop
-advertises this capability only after its node reports support.
-
-Each channel name binds the direction and the unique Pipe for one negotiation.
-The host subscribes to `rtc-host:{hostId}:{generation}:{pipeId}` and the
-browser to `rtc-client:{orgId}:{userId}:{rtcSession}:{pipeId}`. Both use
-their existing Ably connections with a 30-second rewind on initial attach.
-The realtime tokens scope reads to the respective host generation or browser
-session. Each short-lived Pipe JWT allows REST publication only to the exact
-opposite channel for at most 30 seconds. No history polling is needed.
-
-Messages named `rtc` contain `{seq, kind, value}`. Sequence zero carries the
-`offer` or `answer` SDP including the DTLS fingerprint. Subsequent messages
-carry one `candidate` string for the single data m-line or `end-of-candidates`
-with an empty string. Each peer buffers out-of-order messages, ignores
-duplicates and accepts sequence numbers 0 through 127. Neither peer waits
-for ICE gathering to finish. Desktop forwards frames over stdin by Pipe ID.
-Subscriptions end when negotiation finishes or is abandoned.
-
-Without realtime signaling, the API issues a Pipe grant without WebRTC
-credentials. CLI sessions use Pipe. Browsers also use Pipe when an older
-API returns a token without `rtcChannels`, releasing any prepared peer.
+Viewers without direct support and CLI clients use Pipe. Failure to deliver a wake fails the request.
 
 Peers can learn each other's network addresses. ICE uses host candidates and
 Cloudflare STUN, with no TURN. A failed or timed-out negotiation leaves Pipe
@@ -217,14 +175,12 @@ the selected session opens streams and renews. A disconnect ends the session.
 A new connection selects its own carrier and never replays prior requests.
 
 Delegated clients use only their signed Pipe. Keeping that session open is
-required for revocation. Hosts still support older clients that establish
-a direct child after pairing.
+required for revocation.
 
 Revocation prevents new grants and renewals. Worker confirmation covers Pipe
 only. An ordinary direct channel can remain open until expiry or local
 cancellation. There is no extra Worker polling or lease refresh. Delegated
-pipes retain their existing dependency on a paired relay and close the
-associated direct link when it closes.
+pipes close when their paired relay closes.
 
 ## L2 Yamux
 

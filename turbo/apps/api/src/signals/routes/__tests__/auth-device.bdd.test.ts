@@ -200,7 +200,6 @@ describe("AUTH-02: platform realtime token", () => {
     if (orgJwt.status !== 200) {
       throw new Error("Expected org-scoped realtime JWT");
     }
-    expect(orgJwt.body.rtcSession).toBeTruthy();
     expect(orgJwt.headers.get("cache-control")).toBe("private, no-store");
     expect(context.mocks.ably.createTokenRequest).not.toHaveBeenCalled();
     expect(decodeProtectedHeader(orgJwt.body.token)).toStrictEqual({
@@ -223,10 +222,7 @@ describe("AUTH-02: platform realtime token", () => {
       [`user-org-foreground:${orgUser.userId}:${orgUser.orgId}`]: ["presence"],
       [`org:${orgUser.orgId}`]: ["subscribe"],
       [`run-output:${orgUser.userId}:${orgUser.orgId}:*`]: ["subscribe"],
-      [`computer-use-host:${orgUser.userId}:${orgUser.orgId}:*`]: ["subscribe"],
       [`phone-use:${orgUser.orgId}:${orgUser.userId}:*`]: ["subscribe"],
-      [`rtc-client:${orgUser.orgId}:${orgUser.userId}:${orgJwt.body.rtcSession}:*`]:
-        ["subscribe", "history"],
     });
 
     const personalUser = newUser({ orgId: null });

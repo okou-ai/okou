@@ -1,7 +1,5 @@
 import { pairBrowserStream$ } from "./pair-browser-stream.ts";
 import { reverify$ } from "./reverification.ts";
-import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
-import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import { openBrowserService } from "@okouai/core/node-tunnel/browser";
 import {
@@ -56,14 +54,12 @@ const openTerminal$ = command(
       signal,
     );
     signal.throwIfAborted();
-    using rtc = paired ? undefined : prepareTrickle(get(rtcSignaling$), signal);
     const response =
       paired ??
       (await accept(
         issue.openTerminal({
           query: {
             rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
-            rtcSession: rtc?.session,
           },
           body: { connectionId },
           fetchOptions: { signal },
@@ -81,7 +77,6 @@ const openTerminal$ = command(
         ? response.body.paired
         : await openBrowserService({
             ...response.body,
-            rtc,
             target: "svc:terminal",
             version: __OKOU_APP_VERSION__,
             signal,

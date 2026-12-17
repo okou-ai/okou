@@ -179,7 +179,7 @@ impl NodeContext {
         }
     }
 
-    /// Why a cancelled session token ended: node shutdown or Ably `accessRevoked`.
+    /// Why a cancelled session token ended: node shutdown or rendezvous `accessRevoked`.
     pub fn cancel_reason(&self) -> &'static str {
         if self.shutdown.is_cancelled() {
             "shutdown"

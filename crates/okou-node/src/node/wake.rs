@@ -99,33 +99,6 @@ fn parse_wake_request(
     Ok(request)
 }
 
-/// Legacy compatibility entry point backing `control::start_pipe`.
-pub(crate) fn start_detached_pipe(
-    ctx: &Arc<NodeContext>,
-    payload: &serde_json::Value,
-    seen: &mut HashSet<String>,
-) {
-    let Ok(mut request) = parse_wake_request(payload, false) else {
-        return;
-    };
-    if !seen.insert(request.pipe_id.clone()) {
-        return;
-    }
-    if seen.len() > DEFAULT_MAX_RECENT_PIPE_IDS {
-        seen.clear();
-        seen.insert(request.pipe_id.clone());
-    }
-    if let Some(pairing) = request.desktop.take() {
-        ctx.desktops.register(pairing);
-    }
-    let ctx = ctx.clone();
-    let cancel = ctx.session_token();
-    tokio::spawn(async move {
-        let reason = link_relay::run_woken_tunnel(request, ctx, cancel, None).await;
-        tracing::info!(%reason, "Relay tunnel session closed");
-    });
-}
-
 /// Coordinates `pipeWake` validation, active + bounded FIFO deduplication,
 /// shareable rejection policy, Desktop pairing registration, and tunnel task lifecycle.
 pub(crate) struct WakeDispatcher {
@@ -158,21 +131,6 @@ impl WakeDispatcher {
         self.tasks.is_empty()
     }
 
-    pub(crate) fn dispatch(
-        &mut self,
-        payload: &serde_json::Value,
-        subscribe: impl FnOnce(String, String, mpsc::Sender<serde_json::Value>),
-    ) {
-        let _ = self.dispatch_with(payload, |request, ctx, cancel| {
-            let inbox = request.rtc_channels.as_ref().map(|channels| {
-                let (tx, rx) = mpsc::channel(128);
-                subscribe(request.pipe_id.clone(), channels.offer.clone(), tx);
-                rx
-            });
-            link_relay::run_woken_tunnel(request, ctx, cancel, inbox)
-        });
-    }
-
     pub(crate) fn rendezvous(
         &mut self,
         payload: &serde_json::Value,
@@ -200,10 +158,10 @@ impl WakeDispatcher {
                     cancel.clone(),
                     inbox,
                 );
-                let relay = link_relay::run_woken_tunnel(request, ctx, cancel, None);
+                let relay = link_relay::run_woken_tunnel(request, ctx, cancel);
                 tokio::join!(relay, direct).0
             } else {
-                link_relay::run_woken_tunnel(request, ctx, cancel, None).await
+                link_relay::run_woken_tunnel(request, ctx, cancel).await
             }
         });
     }

@@ -778,12 +778,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return conflict("Refresh the computer list or update on the computer.");
   }
-  const availability = await set(
-    computerUseHostAvailability$,
-    host,
-    nowDate(),
-    signal,
-  );
+  const availability = await set(computerUseHostAvailability$, host, signal);
   signal.throwIfAborted();
   if (!availability.online) {
     return conflict("The computer is offline");

@@ -76,11 +76,8 @@ describe("Computer Use host START", () => {
     ).slice(notificationsBeforeRestart);
 
     const listedAfterRestart = await api.listComputerUseHosts(owner);
-    const oldHeartbeat = await api.requestComputerUseHeartbeat(
-      first.connection,
-      [409],
-    );
-    const newHeartbeat = await api.requestComputerUseHeartbeat(
+    const oldState = await api.requestComputerUseState(first.connection, [409]);
+    const newState = await api.requestComputerUseState(
       restarted.connection,
       [200],
     );
@@ -97,12 +94,12 @@ describe("Computer Use host START", () => {
       displayName: "Updated Desktop",
       appVersion: "1.9.2",
       osVersion: "macOS 15",
-      supportedCapabilities: ["apps.list", "app.state"],
+      supportedCapabilities: ["apps.list", "app.state", "node.rendezvous.v1"],
       permissions: { accessibility: true, screenRecording: false },
       createdAt,
     });
-    expect(oldHeartbeat.status).toBe(409);
-    expect(newHeartbeat.status).toBe(200);
+    expect(oldState.status).toBe(409);
+    expect(newState.status).toBe(200);
 
     await api.stopComputerUseHost(restarted.connection);
 
@@ -160,18 +157,16 @@ describe("Computer Use host START", () => {
 
     expect(concurrentA.hostId).toBe(concurrentB.hostId);
 
-    const heartbeatA = await api.requestComputerUseHeartbeat(
+    const stateA = await api.requestComputerUseState(
       concurrentA.connection,
       [200, 409],
     );
-    const heartbeatB = await api.requestComputerUseHeartbeat(
+    const stateB = await api.requestComputerUseState(
       concurrentB.connection,
       [200, 409],
     );
 
-    expect([heartbeatA.status, heartbeatB.status].sort()).toStrictEqual([
-      200, 409,
-    ]);
+    expect([stateA.status, stateB.status].sort()).toStrictEqual([200, 409]);
   });
 
   it(
@@ -205,7 +200,11 @@ describe("Computer Use host START", () => {
           hostName: "Release Desktop",
           appVersion: "1.9.3",
           osVersion: "macOS 15.1",
-          supportedCapabilities: ["apps.list", "app.state"],
+          supportedCapabilities: [
+            "apps.list",
+            "app.state",
+            "node.rendezvous.v1",
+          ],
           permissions: expect.objectContaining(input.permissions),
         }),
       ]);

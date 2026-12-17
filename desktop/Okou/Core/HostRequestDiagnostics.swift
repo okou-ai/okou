@@ -2,16 +2,6 @@ import Foundation
 
 /// Each host request loop owns its diagnostics so concurrent calls cannot overwrite evidence.
 struct HostRequestDiagnostics {
-  enum Request: String {
-    case heartbeat, state
-
-    var label: String {
-      switch self {
-      case .heartbeat: return "heartbeat"
-      case .state: return "state synchronization"
-      }
-    }
-  }
   enum Outcome: String {
     case failed, recovered, stopped
     case authorityRejected = "authority_rejected"
@@ -59,17 +49,14 @@ struct HostRequestDiagnostics {
     }
   }
 
-  private let request: Request
   private let now: @Sendable () -> ContinuousClock.Instant
   private let awakeNow: @Sendable () -> SuspendingClock.Instant
   private var episode: Episode?
 
   init(
-    request: Request = .heartbeat,
     now: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
     awakeNow: @escaping @Sendable () -> SuspendingClock.Instant = { .now }
   ) {
-    self.request = request
     self.now = now
     self.awakeNow = awakeNow
   }
@@ -130,12 +117,12 @@ struct HostRequestDiagnostics {
       current.serverFailed
       && current.timing(at: instant, awakeAt: awakeInstant).awakeDuration >= .seconds(90)
     if !current.reportedError && (!retryable || sustained) {
-      DesktopTelemetry.captureHostRequestEpisode(request: request,
+      DesktopTelemetry.captureHostRequestEpisode(
         id: current.id, outcome: .failed, reachedServer: current.reachedServer, level: .error,
         context: current.context(at: instant, awakeAt: awakeInstant))
       current.reportedError = true
     } else if current.attempts == 1 {
-      DesktopTelemetry.captureHostRequestEpisode(request: request,
+      DesktopTelemetry.captureHostRequestEpisode(
         id: current.id, outcome: .failed, reachedServer: current.reachedServer,
         context: current.context(at: instant, awakeAt: awakeInstant))
     }
@@ -164,11 +151,11 @@ struct HostRequestDiagnostics {
     if !current.reportedError, current.serverFailed,
       current.timing(at: instant, awakeAt: awakeInstant).awakeDuration >= .seconds(90)
     {
-      DesktopTelemetry.captureHostRequestEpisode(request: request,
+      DesktopTelemetry.captureHostRequestEpisode(
         id: current.id, outcome: .failed, reachedServer: current.reachedServer, level: .error,
         context: context)
     }
-    DesktopTelemetry.captureHostRequestEpisode(request: request,
+    DesktopTelemetry.captureHostRequestEpisode(
       id: current.id, outcome: outcome, reachedServer: current.reachedServer, context: context)
   }
 }

@@ -32,7 +32,6 @@ export interface ComputerUseTestConnection {
 }
 
 interface ComputerUseHostStartOptions {
-  readonly rendezvous?: boolean;
   readonly permissions?: {
     readonly accessibility: boolean;
     readonly screenRecording: boolean;
@@ -51,13 +50,7 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
   return {
     // Every Desktop registers with its installation; a new one per start
     // unless the test is exercising reactivation of the same installation.
-    ...(options.rendezvous
-      ? {
-          rendezvous: true,
-          presenceOnly: true,
-          livenessMode: "presence" as const,
-        }
-      : {}),
+    rendezvous: true as const,
     installationId: options.installationId ?? randomUUID(),
     hostName: options.hostName ?? "BDD Desktop",
     appVersion: options.appVersion ?? "1.9.1",
@@ -65,6 +58,7 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
     supportedCapabilities: [
       ...(options.supportedCapabilities ??
         DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES),
+      "node.rendezvous.v1",
     ],
     permissions: options.permissions ?? {
       accessibility: true,
@@ -238,17 +232,16 @@ export function createComputerUseBddApi(
       });
     },
 
-    async heartbeatComputerUseHost(
+    async publishComputerUseState(
       connection: ComputerUseTestConnection,
       options: ComputerUseHostStartOptions = {},
     ): Promise<{
       readonly ok: true;
       readonly hostId: string;
-      readonly hasPendingCommands: boolean;
     }> {
       return await run(async () => {
         const response = await accept(
-          sessionHostsClient().heartbeat({
+          sessionHostsClient().state({
             ...hostRequest(connection),
             body: {
               ...hostRuntimeBody(options),
@@ -261,13 +254,13 @@ export function createComputerUseBddApi(
       });
     },
 
-    async requestComputerUseHeartbeat(
+    async requestComputerUseState(
       connection: ComputerUseTestConnection | null,
       statuses: readonly (200 | 401 | 409)[],
     ) {
       return await run(async () => {
         return await accept(
-          sessionHostsClient().heartbeat({
+          sessionHostsClient().state({
             ...hostRequest(connection),
             body: {
               ...hostRuntimeBody(),
@@ -301,47 +294,6 @@ export function createComputerUseBddApi(
         return await accept(
           sessionHostsClient().stop({
             ...hostRequest(connection),
-          }),
-          statuses,
-        );
-      });
-    },
-
-    async claimNextComputerUseCommand(
-      connection: ComputerUseTestConnection,
-      supportedCapabilities: readonly string[] = [
-        ...DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES,
-      ],
-    ): Promise<{ readonly status: "idle" }> {
-      return await run(async () => {
-        const response = await accept(
-          sessionHostsClient().next({
-            ...hostRequest(connection),
-            body: {
-              connectionGeneration: connection.connectionGeneration,
-              supportedCapabilities: [...supportedCapabilities],
-            },
-          }),
-          [200],
-        );
-        return response.body;
-      });
-    },
-
-    async requestClaimNextComputerUseCommand(
-      connection: ComputerUseTestConnection | null,
-      statuses: readonly (200 | 401 | 409)[],
-    ) {
-      return await run(async () => {
-        return await accept(
-          sessionHostsClient().next({
-            ...hostRequest(connection),
-            body: {
-              connectionGeneration: connection?.connectionGeneration ?? 1,
-              supportedCapabilities: [
-                ...DEFAULT_SUPPORTED_COMPUTER_USE_CAPABILITIES,
-              ],
-            },
           }),
           statuses,
         );
