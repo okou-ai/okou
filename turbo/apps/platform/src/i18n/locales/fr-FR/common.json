@@ -978,6 +978,26 @@
       "downgradesOn": "Rétrogradations vers {{plan}} le {{date}}",
       "downgradeTo": "Rétrograder vers {{plan}}",
       "endsOn": "Se termine le {{date}}",
+      "enterprise": {
+        "billingSummary": "Tarification sur volume et facturation annuelle",
+        "compliance": "HIPAA · SOC 2 Type II · RGPD et CCPA/CPRA",
+        "contactSales": "Contacter les ventes",
+        "description": "Sécurité avancée, limites personnalisées et assistance dédiée.",
+        "everythingInTeam": "Tout ce qui est dans {{plan}}, plus",
+        "highlights": {
+          "auditLogsZdr": "Journaux d'audit et zéro rétention de données (ZDR)",
+          "bringOwnLlm": "Utilisez vos propres clés LLM (BYOK)",
+          "customScale": "Volume de crédits et ordinateurs cloud personnalisés",
+          "dedicatedSupport": "Assistance dédiée et SLA",
+          "frontierModelManagement": "Gestion des modèles d'IA de pointe (Claude, ChatGPT)",
+          "granularAccessControl": "Contrôle d’accès granulaire",
+          "privateHosting": "Hébergement privé (VPC et sur site)",
+          "ssoRbacMfa": "SSO entreprise, RBAC et MFA avancé"
+        },
+        "name": "Enterprise",
+        "price": "Sur mesure",
+        "priceSummary": "Adapté au volume, à la sécurité et à la facturation de votre organisation."
+      },
       "free": {
         "name": "Gratuit"
       },
@@ -992,7 +1012,6 @@
         "everythingInBuiltForTeams": "Tout {{plan}}, pensé pour le travail en équipe",
         "exports": "PDF, Excel, Google Docs et Sheets",
         "memberManagement": "Rôles et forfaits d’utilisation",
-        "proDetails": "Voix : {{requests}} requêtes, {{minutes}} min/jour · Assistance par e-mail",
         "projectContext": "Contexte du projet entre les chats",
         "research": "Recherche de personnes et d’informations",
         "sharedWorkflows": "Workflows d’équipe réutilisables",

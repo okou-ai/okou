@@ -46,6 +46,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ChatRunActivity,
     FeatureSwitchKey.MailBatchSend,
     FeatureSwitchKey.MailBounceStatus,
+    FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
     FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.ForYouReflection,

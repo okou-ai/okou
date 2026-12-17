@@ -967,6 +967,26 @@
       "downgradesOn": "{{date}} पर {{plan}} में डाउनग्रेड",
       "downgradeTo": "{{plan}} पर डाउनग्रेड करें",
       "endsOn": "{{date}} पर समाप्त होता है",
+      "enterprise": {
+        "billingSummary": "वॉल्यूम और वार्षिक बिलिंग",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR और CCPA/CPRA",
+        "contactSales": "सेल्स टीम से संपर्क करें",
+        "description": "उन्नत सुरक्षा, कस्टम सीमाएँ और समर्पित सहायता।",
+        "everythingInTeam": "{{plan}} की सभी सुविधाएँ, साथ ही",
+        "highlights": {
+          "auditLogsZdr": "ऑडिट लॉग और ज़ीरो डेटा रिटेंशन (ZDR)",
+          "bringOwnLlm": "अपनी LLM कुंजियाँ इस्तेमाल करें (BYOK)",
+          "customScale": "कस्टम क्रेडिट मात्रा और क्लाउड कंप्यूटर",
+          "dedicatedSupport": "समर्पित सहायता और SLA",
+          "frontierModelManagement": "फ़्रंटियर AI मॉडल प्रबंधन (Claude, ChatGPT)",
+          "granularAccessControl": "ग्रैन्युलर-स्तरीय एक्सेस नियंत्रण",
+          "privateHosting": "प्राइवेट होस्टिंग (VPC और ऑन-प्रेम)",
+          "ssoRbacMfa": "एंटरप्राइज़ SSO, RBAC और एडवांस्ड MFA"
+        },
+        "name": "Enterprise",
+        "price": "कस्टम",
+        "priceSummary": "आपके संगठन की मात्रा, सुरक्षा और बिलिंग ज़रूरतों के अनुसार तैयार।"
+      },
       "free": {
         "name": "फ्री"
       },
@@ -981,7 +1001,6 @@
         "everythingInBuiltForTeams": "{{plan}} की सभी सुविधाएं, टीमवर्क के लिए",
         "exports": "PDF, Excel, Google Docs और Sheets",
         "memberManagement": "सदस्यों की भूमिकाएँ और उपयोग पैकेज",
-        "proDetails": "वॉइस: {{requests}} अनुरोध, {{minutes}} मिनट/दिन · ईमेल सहायता",
         "projectContext": "चैट में साझा प्रोजेक्ट संदर्भ",
         "research": "लोगों की खोज और रिसर्च",
         "sharedWorkflows": "टीम के लिए दोबारा उपयोग योग्य वर्कफ़्लो",

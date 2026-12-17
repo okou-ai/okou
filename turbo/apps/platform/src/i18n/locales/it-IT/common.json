@@ -978,6 +978,26 @@
       "downgradesOn": "Passa a {{plan}} il {{date}}",
       "downgradeTo": "Passa a {{plan}}",
       "endsOn": "Termina il {{date}}",
+      "enterprise": {
+        "billingSummary": "Fatturazione annuale e a volume",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR e CCPA/CPRA",
+        "contactSales": "Contatta il team vendite",
+        "description": "Sicurezza avanzata, limiti personalizzati e assistenza dedicata.",
+        "everythingInTeam": "Tutto ciò che è in {{plan}}, in più",
+        "highlights": {
+          "auditLogsZdr": "Log di audit e Zero Data Retention (ZDR)",
+          "bringOwnLlm": "Usa le tue chiavi LLM (BYOK)",
+          "customScale": "Volume di crediti e computer cloud personalizzati",
+          "dedicatedSupport": "Assistenza dedicata e SLA",
+          "frontierModelManagement": "Gestione dei modelli AI di frontiera (Claude, ChatGPT)",
+          "granularAccessControl": "Controllo degli accessi granulare",
+          "privateHosting": "Hosting privato (VPC e on-premise)",
+          "ssoRbacMfa": "SSO aziendale, RBAC e MFA avanzato"
+        },
+        "name": "Enterprise",
+        "price": "Personalizzato",
+        "priceSummary": "Su misura per il volume, la sicurezza e la fatturazione della tua organizzazione."
+      },
       "free": {
         "name": "Gratuito"
       },
@@ -992,7 +1012,6 @@
         "everythingInBuiltForTeams": "Tutto ciò che include {{plan}}, pensato per il lavoro di squadra",
         "exports": "PDF, Excel, Google Docs e Sheets",
         "memberManagement": "Ruoli e pacchetti di utilizzo",
-        "proDetails": "Voce: {{requests}} richieste, {{minutes}} min/giorno · Supporto email",
         "projectContext": "Contesto del progetto tra le chat",
         "research": "Ricerca di persone e informazioni",
         "sharedWorkflows": "Workflow di team riutilizzabili",

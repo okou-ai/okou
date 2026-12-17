@@ -963,6 +963,26 @@
       "downgradesOn": "將於{{date}}降級為{{plan}}",
       "downgradeTo": "降級到{{plan}}",
       "endsOn": "{{date}}結束",
+      "enterprise": {
+        "billingSummary": "大量採購與年度帳單",
+        "compliance": "支援 HIPAA · SOC 2 Type II · GDPR 與 CCPA/CPRA",
+        "contactSales": "聯絡業務",
+        "description": "進階安全、自訂額度與專屬支援。",
+        "everythingInTeam": "包含 {{plan}} 全部功能，以及",
+        "highlights": {
+          "auditLogsZdr": "稽核日誌與零資料留存（ZDR）",
+          "bringOwnLlm": "支援自有 LLM 金鑰（BYOK）",
+          "customScale": "自訂點數額度與雲端電腦數量",
+          "dedicatedSupport": "專屬支援與 SLA",
+          "frontierModelManagement": "前沿 AI 模型統一管理（Claude、ChatGPT）",
+          "granularAccessControl": "細粒度存取權限控制",
+          "privateHosting": "私有化部署（VPC 與地端部署）",
+          "ssoRbacMfa": "企業級 SSO、RBAC 權限與進階 MFA"
+        },
+        "name": "Enterprise",
+        "price": "客製方案",
+        "priceSummary": "依組織用量、安全合規與帳務需求量身打造。"
+      },
       "free": {
         "name": "免費版"
       },
@@ -977,7 +997,6 @@
         "everythingInBuiltForTeams": "包含 {{plan}} 的全部功能，支援團隊協作",
         "exports": "PDF、Excel、Google Docs 和 Sheets",
         "memberManagement": "成員角色與用量方案",
-        "proDetails": "語音：每天 {{requests}} 次、{{minutes}} 分鐘 · 電子郵件支援",
         "projectContext": "跨對話共用專案脈絡",
         "research": "找人和研究",
         "sharedWorkflows": "團隊共用工作流程",

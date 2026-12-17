@@ -963,6 +963,26 @@
       "downgradesOn": "{{date}} の {{plan}} にダウングレード",
       "downgradeTo": "{{plan}} にダウングレード",
       "endsOn": "{{date}} に終了",
+      "enterprise": {
+        "billingSummary": "ボリューム割引・年間請求",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR・CCPA/CPRA 対応",
+        "contactSales": "営業に問い合わせる",
+        "description": "高度なセキュリティ、柔軟な上限設定、専任サポート。",
+        "everythingInTeam": "{{plan}} の全機能に加えて",
+        "highlights": {
+          "auditLogsZdr": "監査ログとゼロデータ保持（ZDR）",
+          "bringOwnLlm": "自社 LLM キーの持ち込み（BYOK）",
+          "customScale": "カスタムクレジット枠とクラウドコンピュータ台数",
+          "dedicatedSupport": "専任サポートと SLA",
+          "frontierModelManagement": "最先端 AI モデルの一元管理（Claude、ChatGPT）",
+          "granularAccessControl": "きめ細かなアクセス制御",
+          "privateHosting": "プライベートホスティング（VPC・オンプレミス）",
+          "ssoRbacMfa": "エンタープライズ SSO・RBAC・高度な MFA"
+        },
+        "name": "Enterprise",
+        "price": "カスタム",
+        "priceSummary": "組織の利用規模、セキュリティ、請求要件に合わせて最適化します。"
+      },
       "free": {
         "name": "無料"
       },
@@ -977,7 +997,6 @@
         "everythingInBuiltForTeams": "{{plan}} の全機能に、チームでの活用を",
         "exports": "PDF、Excel、Google Docs、Sheets",
         "memberManagement": "メンバー権限と利用パッケージ",
-        "proDetails": "音声：1日 {{requests}} 回、{{minutes}} 分 · メールサポート",
         "projectContext": "チャット間でプロジェクトの文脈を共有",
         "research": "人物検索とリサーチ",
         "sharedWorkflows": "チームで使える再利用可能なワークフロー",
