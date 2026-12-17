@@ -3,6 +3,7 @@ package ai.okou.android.workflows
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouMotion
 import ai.okou.android.OkouTheme
+import ai.okou.android.okouFormSupportingHeight
 import ai.okou.android.okouFormSupportingTextStyle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -67,11 +68,15 @@ class WorkflowSupportingMotionTest {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
                     val fieldWidth = with(LocalDensity.current) { 180.dp.roundToPx() }
                     val height =
-                        workflowSupportingHeight(
-                            validation = validation,
-                            errorMessage = errorMessage.value,
-                            style = okouFormSupportingTextStyle(),
+                        okouFormSupportingHeight(
+                            message = errorMessage.value,
                             fieldWidth = fieldWidth,
+                            references =
+                                listOfNotNull(
+                                    validation.lengthMessage,
+                                    validation.requiredMessage,
+                                ),
+                            style = okouFormSupportingTextStyle(),
                         )
                     Box(Modifier.width(180.dp).height(height).testTag("workflow_support_slot"))
                 }

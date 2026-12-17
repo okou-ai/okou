@@ -6,8 +6,8 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
-import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
@@ -15,7 +15,6 @@ import ai.okou.android.canAdoptConfirmedForm
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
-import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -33,7 +32,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -41,7 +39,6 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,7 +60,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -208,8 +204,8 @@ fun PersonalInstructionsSettings(
                 R.string.instructions_load_failed
             else -> null
         }?.let { stringResource(it) }
-    val supportLineHeight =
-        okouFormSupportingLineHeight(stringResource(R.string.instructions_save_rejected))
+    val saveRejectedLabel = stringResource(R.string.instructions_save_rejected)
+    val supportLineHeight = okouFormSupportingLineHeight(saveRejectedLabel)
     val supportHeight = supportLineHeight + OkouFormLayout.SupportingTextGap
     val inputStyle = okouFormInputStyle()
     val editorPadding = OutlinedTextFieldDefaults.contentPaddingWithoutLabel()
@@ -315,18 +311,13 @@ fun PersonalInstructionsSettings(
                         if (restoreDiscard === previous) restoreDiscard = null
                     }
                 }
-                val colors = MaterialTheme.colorScheme
                 val message = fieldError ?: requestFeedback
                 val hasError = fieldError != null || saveFailed
-                OutlinedTextField(
+                OkouOutlinedTextField(
                     state = editing.field,
-                    inputTransformation = editing.inputTransformation,
-                    outputTransformation =
-                        rememberInstructionsMarkdown(editing.field.text.toString()),
+                    label = title,
                     modifier =
-                        Modifier.fillMaxWidth()
-                            .heightIn(min = editorMinHeight + supportHeight)
-                            .focusRequester(focus)
+                        Modifier.focusRequester(focus)
                             .onFocusChanged {
                                 // Window teardown should not clear the saved focus intent.
                                 if (
@@ -336,35 +327,31 @@ fun PersonalInstructionsSettings(
                                     editorFocused = it.isFocused
                                 }
                             }
-                            .testTag("instructions_editor")
-                            .semantics {
-                                contentDescription = title
-                                if (hasError && message != null) error(message)
-                            },
+                            .testTag("instructions_editor"),
+                    showLabel = false,
+                    readOnly = !state.canEdit,
                     textStyle = inputStyle,
                     placeholder = {
                         Text(stringResource(R.string.instructions_placeholder), style = inputStyle)
                     },
-                    supportingText = {
-                        OkouFormFieldSupport(
-                            message,
-                            if (hasError) colors.error else colors.onSurfaceVariant,
-                            Modifier.okouAnimateContentSize().heightIn(min = supportLineHeight),
-                        )
-                    },
+                    supportingText = message,
+                    supportingReferences = listOf(saveRejectedLabel),
                     isError = hasError,
-                    lineLimits =
-                        TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 8),
+                    minInputHeight = editorMinHeight,
+                    inputTransformation = editing.inputTransformation,
+                    outputTransformation =
+                        rememberInstructionsMarkdown(editing.field.text.toString()),
                     keyboardOptions =
                         KeyboardOptions(
                             showKeyboardOnFocus =
                                 restoreDiscard?.keyboardVisible
                                     ?: (!restoreFocus || restoreKeyboard),
                         ),
+                    lineLimits =
+                        TextFieldLineLimits.MultiLine(minHeightInLines = 2, maxHeightInLines = 8),
                     scrollState = editorScroll,
                     shape = editorShape,
                     contentPadding = editorPadding,
-                    readOnly = !state.canEdit,
                 )
             }
             val loading =
