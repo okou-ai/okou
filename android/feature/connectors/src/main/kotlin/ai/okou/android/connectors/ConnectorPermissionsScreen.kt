@@ -106,7 +106,7 @@ internal fun ConnectorPermissionsScreen(
             state.permissionGrants.notice().takeIf { ready && !readOnly },
         )
     val resumed = rememberDestinationResumed()
-    SideEffect { if (resumed) announcements.retain(notices.map { it.round }) }
+    SideEffect { if (resumed) announcements.retain(notices.map { it.order }) }
 
     fun close() {
         if (saving) return
