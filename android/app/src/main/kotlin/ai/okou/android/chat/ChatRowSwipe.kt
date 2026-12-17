@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouMotion
+import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
@@ -239,10 +240,15 @@ internal fun <T : Any> ListRowSwipe(
     val gestures = WindowInsets.systemGestures
     val leftEdge = gestures.getLeft(density, direction)
     val rightEdge = gestures.getRight(density, direction)
-    LaunchedEffect(returning) {
+    val reducedMotion = rememberReducedMotion()
+    LaunchedEffect(returning, reducedMotion) {
         if (returning) {
-            animate(reveal.offset, 0f, animationSpec = swipeReturn) { value, _ ->
-                reveal = SwipeReveal(offset = value)
+            if (reducedMotion) {
+                reveal = SwipeReveal()
+            } else {
+                animate(reveal.offset, 0f, animationSpec = swipeReturn) { value, _ ->
+                    reveal = SwipeReveal(offset = value)
+                }
             }
             returning = false
         }
@@ -355,13 +361,18 @@ private fun SwipeActionReveal(
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val reducedMotion = rememberReducedMotion()
     // The first delivered drag sample can already clear the action threshold.
-    val feedback = remember { Animatable(0f) }
-    LaunchedEffect(reveal.ready) {
+    val feedback = remember { Animatable(if (reducedMotion && reveal.ready) 1f else 0f) }
+    LaunchedEffect(reveal.ready, reducedMotion) {
         val target = if (reveal.ready) 1f else 0f
-        if (feedback.value != target) feedback.animateTo(target, swipeFeedback)
+        if (feedback.value != target) {
+            if (reducedMotion) feedback.snapTo(target)
+            else feedback.animateTo(target, swipeFeedback)
+        }
     }
-    val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, feedback.value)
+    val progress = if (reducedMotion) (if (reveal.ready) 1f else 0f) else feedback.value
+    val foreground = lerp(colors.onSecondaryContainer, colors.onPrimary, progress)
     val label = stringResource(labelId)
     val icon: @Composable () -> Unit = {
         Icon(
@@ -370,7 +381,7 @@ private fun SwipeActionReveal(
             tint = foreground,
             modifier =
                 Modifier.size(ChatListLeadingIconSize).graphicsLayer {
-                    val scale = 1f + .12f * feedback.value
+                    val scale = 1f + .12f * progress
                     scaleX = scale
                     scaleY = scale
                 },
@@ -386,7 +397,7 @@ private fun SwipeActionReveal(
                 // Paint through the moving cap without tinting the opposite antialiased edge.
                 val fillWidth = (width + size.minDimension / 2f).coerceAtMost(size.width)
                 drawRect(
-                    color = lerp(colors.secondaryContainer, colors.primary, feedback.value),
+                    color = lerp(colors.secondaryContainer, colors.primary, progress),
                     topLeft = Offset(if (fromLeft) 0f else size.width - fillWidth, 0f),
                     size = Size(fillWidth, size.height),
                 )

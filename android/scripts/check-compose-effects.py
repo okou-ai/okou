@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard Composable side-effect, back-handler, STARTED-lifecycle, Coil, motion, and dialog boundaries."""
+"""Guard Composable side-effect, back-handler, STARTED-lifecycle, Coil, motion, feedback, and UI primitive boundaries."""
 
 import os
 import re
@@ -58,6 +58,49 @@ ANIMATE_CONTENT_SIZE_ALLOWED = frozenset(
     }
 )
 
+CIRCULAR_PROGRESS_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouCircularProgressIndicator.kt"),
+    }
+)
+
+LINEAR_PROGRESS_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/ContentReadProgress.kt"),
+    }
+)
+
+MODAL_BOTTOM_SHEET_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
+    }
+)
+
+SEGMENTED_LIST_ITEM_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceToolDirectoryRow.kt"),
+    }
+)
+
+SNACKBAR_HOST_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
+    }
+)
+
+SHOW_SNACKBAR_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt"),
+    }
+)
+
+LINEAR_PROGRESS_CALL = re.compile(r"\bLinearProgressIndicator\s*\(")
+LINEAR_PROGRESS_ALIAS = re.compile(
+    r"\bimport\s+androidx\s*\.\s*compose\s*\.\s*material3\s*\.\s*LinearProgressIndicator\s+as\b"
+)
+PROGRESS_NAMED_ARG = re.compile(r"^\s*progress\s*=")
+
 RULES = (
     (
         re.compile(r"\bInteractiveLifecycleStartEffect\b"),
@@ -107,6 +150,41 @@ RULES = (
         re.compile(r"\b(?:AlertDialog|BasicAlertDialog)\b"),
         frozenset(),
         "use OkouConfirmationDialog instead of raw AlertDialog/BasicAlertDialog",
+    ),
+    (
+        re.compile(r"\bCircularProgressIndicator\b"),
+        CIRCULAR_PROGRESS_ALLOWED,
+        "use OkouCircularProgressIndicator instead of raw CircularProgressIndicator so reduced motion is respected",
+    ),
+    (
+        re.compile(r"\bModalBottomSheet\b"),
+        MODAL_BOTTOM_SHEET_ALLOWED,
+        "use SettingsSheet instead of raw ModalBottomSheet",
+    ),
+    (
+        re.compile(r"\bDropdownMenu\b"),
+        frozenset(),
+        "use WorkspaceMenu instead of raw DropdownMenu",
+    ),
+    (
+        re.compile(r"\bSegmentedListItem\b"),
+        SEGMENTED_LIST_ITEM_ALLOWED,
+        "use OkouSegmentedItem or WorkspaceToolDirectoryRow instead of raw SegmentedListItem",
+    ),
+    (
+        re.compile(r"\bSnackbarHost\b"),
+        SNACKBAR_HOST_ALLOWED,
+        "use WorkspaceFeedbackHost instead of raw SnackbarHost",
+    ),
+    (
+        re.compile(r"\bToast\b"),
+        frozenset(),
+        "use WorkspaceFeedbackHost instead of Android Toast",
+    ),
+    (
+        re.compile(r"\bshowSnackbar\b"),
+        SHOW_SNACKBAR_ALLOWED,
+        "use showFeedbackResult, showFeedbackFailure, or showFeedbackAction instead of raw showSnackbar so WorkspaceFeedbackTimeout owns the deadline",
     ),
 )
 
@@ -176,6 +254,58 @@ def main_source_files(root: Path) -> list[Path]:
     return sorted(files)
 
 
+def top_level_call_args(source: str, open_paren: int) -> list[str] | None:
+    """Split a balanced parenthesized call at open_paren into top-level argument strings."""
+    depth = 0
+    args: list[str] = []
+    current: list[str] = []
+    i = open_paren
+    while i < len(source):
+        ch = source[i]
+        if ch in "([{":
+            depth += 1
+            if depth > 1:
+                current.append(ch)
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                arg = "".join(current).strip()
+                if arg:
+                    args.append(arg)
+                return args
+            current.append(ch)
+        elif ch == "," and depth == 1:
+            args.append("".join(current).strip())
+            current = []
+        elif depth >= 1:
+            current.append(ch)
+        i += 1
+    return None
+
+
+def indeterminate_linear_progress_violations(relative: Path, source: str) -> list[str]:
+    if relative in LINEAR_PROGRESS_ALLOWED:
+        return []
+    errors: list[str] = []
+    message = (
+        "use OkouLinearProgressIndicator instead of indeterminate LinearProgressIndicator "
+        "so reduced motion is respected"
+    )
+    for match in LINEAR_PROGRESS_ALIAS.finditer(source):
+        line = source.count("\n", 0, match.start()) + 1
+        errors.append(f"{relative}:{line}: {message}")
+    for match in LINEAR_PROGRESS_CALL.finditer(source):
+        args = top_level_call_args(source, match.end() - 1)
+        is_determinate = args is not None and (
+            any(PROGRESS_NAMED_ARG.match(arg) for arg in args)
+            or (len(args) > 0 and args[0].startswith("{"))
+        )
+        if not is_determinate:
+            line = source.count("\n", 0, match.start()) + 1
+            errors.append(f"{relative}:{line}: {message}")
+    return errors
+
+
 def violations(root: Path) -> list[str]:
     errors = []
     for path in main_source_files(root):
@@ -187,6 +317,7 @@ def violations(root: Path) -> list[str]:
             for match in pattern.finditer(source):
                 line = source.count("\n", 0, match.start()) + 1
                 errors.append(f"{relative}:{line}: {message}")
+        errors.extend(indeterminate_linear_progress_violations(relative, source))
     return errors
 
 

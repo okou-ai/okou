@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
@@ -131,6 +133,44 @@ class WorkspaceFeedbackTimingTest {
             failure.assertDoesNotExist()
         } finally {
             accessibility.setNonInteractiveUiTimeout(0)
+        }
+    }
+
+    @Test
+    fun actionSnackbarHonorsInteractiveAccessibilityTimeoutAndReturnsAction() {
+        val manager =
+            checkNotNull(compose.activity.getSystemService(AccessibilityManager::class.java))
+        val accessibility = shadowOf(manager)
+        accessibility.setInteractiveUiTimeout(8_000)
+        try {
+            val snackbar = SnackbarHostState()
+            val round = mutableStateOf(1)
+            val outcomes = mutableListOf<SnackbarResult>()
+            compose.setContent {
+                OkouTheme { WorkspaceFeedbackHost(snackbar, Modifier) }
+                LaunchedEffect(snackbar, round.value) {
+                    outcomes += snackbar.showFeedbackAction("New chat created", "Open")
+                }
+            }
+            val notice = compose.onNodeWithText("New chat created").assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(4_700)
+            notice.assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(3_000)
+            notice.assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(650)
+            notice.assertDoesNotExist()
+            compose.runOnIdle { assertEquals(listOf(SnackbarResult.Dismissed), outcomes) }
+
+            compose.runOnIdle { round.value = 2 }
+            compose.onNodeWithText("Open").assertIsDisplayed().performClick()
+            compose.runOnIdle {
+                assertEquals(
+                    listOf(SnackbarResult.Dismissed, SnackbarResult.ActionPerformed),
+                    outcomes,
+                )
+            }
+        } finally {
+            accessibility.setInteractiveUiTimeout(0)
         }
     }
 

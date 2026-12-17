@@ -17,14 +17,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -37,6 +43,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
@@ -552,6 +559,62 @@ class ConversationShareMessageTest {
         }
 
         compose.onNodeWithText(expected).assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun selectedShareChoiceUsesPairedKeyboardFocusOutlineColor() {
+        val message =
+            HistoryMessage(
+                id = "focus-choice",
+                runId = "run-9",
+                role = HistoryRole.User,
+                blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "Share this turn")),
+                sourceSeqId = 11L,
+            )
+        var selected by mutableStateOf(false)
+        val keyboard =
+            object : InputModeManager {
+                override val inputMode = InputMode.Keyboard
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
+                OkouTheme(dark = false) {
+                    Box(Modifier.width(320.dp)) {
+                        ConversationShareChoice(
+                            message = message,
+                            selected = selected,
+                            onClick = { selected = !selected },
+                        )
+                    }
+                }
+            }
+        }
+
+        val palette = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
+        val row = compose.onNodeWithTag("conversation_share_choice_focus-choice")
+        val outlineY = with(compose.density) { 2.dp.roundToPx() }
+        fun assertOutlineColor(expected: Color) {
+            val pixels = row.captureToImage().toPixelMap()
+            val actual = pixels[pixels.width / 2, outlineY]
+            val tolerance = 1.01f / 255f
+            assertTrue(
+                "Expected focus outline $expected, saw $actual",
+                abs(actual.red - expected.red) <= tolerance &&
+                    abs(actual.green - expected.green) <= tolerance &&
+                    abs(actual.blue - expected.blue) <= tolerance,
+            )
+        }
+
+        row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        assertOutlineColor(palette.onSurface)
+
+        compose.runOnIdle { selected = true }
+        row.assertIsFocused()
+        assertOutlineColor(palette.onSecondaryContainer)
     }
 
     private fun shareMessage(

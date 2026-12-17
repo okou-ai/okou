@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
@@ -13,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -27,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -51,6 +55,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -569,5 +574,90 @@ class VoiceGestureTest {
             capture.action = targets.hit(targets.text)
         }
         shown(R.string.voice_release_text)
+    }
+
+    @Test
+    fun disabledActionButtonUsesMaterialDefaultDisabledColors() {
+        var expectedContainer = Color.Unspecified
+        var surfaceVariant = Color.Unspecified
+        compose.setContent {
+            OkouTheme(false) {
+                val colors = MaterialTheme.colorScheme
+                expectedContainer =
+                    IconButtonDefaults.filledIconButtonColors()
+                        .disabledContainerColor
+                        .compositeOver(colors.surface)
+                surfaceVariant = colors.surfaceVariant
+                Box(Modifier.background(colors.surface)) {
+                    ComposerActionButton(
+                        capture = { null },
+                        request = null,
+                        enabled = false,
+                        onSend = {},
+                    )
+                }
+            }
+        }
+        val send =
+            compose.onNodeWithContentDescription(
+                compose.activity.getString(R.string.composer_send),
+            )
+        val pixels = send.captureToImage().toPixelMap()
+        val actual = pixels[pixels.width / 2, with(compose.density) { 8.dp.roundToPx() }]
+        val tolerance = 2f / 255f
+        assertTrue(
+            "Expected M3 default disabled container $expectedContainer, saw $actual",
+            abs(actual.red - expectedContainer.red) <= tolerance &&
+                abs(actual.green - expectedContainer.green) <= tolerance &&
+                abs(actual.blue - expectedContainer.blue) <= tolerance,
+        )
+        assertFalse(
+            "Disabled action button must not use surfaceVariant ($surfaceVariant)",
+            abs(actual.red - surfaceVariant.red) <= tolerance &&
+                abs(actual.green - surfaceVariant.green) <= tolerance &&
+                abs(actual.blue - surfaceVariant.blue) <= tolerance,
+        )
+    }
+
+    @Test
+    fun voiceOverlayDismissesImmediatelyWhenDestinationLeavesResumed() {
+        val density = compose.density.density
+        var interactive by mutableStateOf(true)
+        var hold by
+            mutableStateOf<VoiceHold?>(
+                VoiceHold(VoiceCapture(holding = true), keyboard) {
+                    Offset(280f * density, 480f * density)
+                },
+            )
+        compose.setContent {
+            OkouTheme(false) {
+                CompositionLocalProvider(
+                    LocalDestinationInteractive provides interactive,
+                    LocalPlatformAnimationScale provides scale,
+                ) {
+                    Box(Modifier.fillMaxSize()) { VoiceOverlay(hold) }
+                }
+            }
+        }
+        val overlay = compose.onNode(isPopup())
+        overlay.assertIsDisplayed()
+
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle {
+                interactive = false
+                hold = null
+            }
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            overlay.assertDoesNotExist()
+
+            compose.runOnIdle { interactive = true }
+            compose.mainClock.advanceTimeBy(80)
+            compose.waitForIdle()
+            overlay.assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 }

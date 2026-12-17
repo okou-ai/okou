@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.contentFade
+import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
 import androidx.compose.animation.core.Animatable
@@ -37,7 +38,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -200,7 +200,6 @@ internal fun ComposerActionButton(
     var hold by remember { mutableStateOf<VoiceHold?>(null) }
     VoiceOverlay(hold?.takeIf { showMic && it.capture === capture() }, composerSize)
     val label = stringResource(if (showMic) R.string.voice_record else R.string.composer_send)
-    val colors = MaterialTheme.colorScheme
     // Keep tracking the button across the role switch. A draft can arrive before the
     // keyboard moves Send during the popup's exit fade.
     val actionModifier =
@@ -214,13 +213,6 @@ internal fun ComposerActionButton(
             enabled = enabled,
             shape = CircleShape,
             modifier = actionModifier,
-            colors =
-                IconButtonDefaults.filledIconButtonColors(
-                    containerColor = colors.primary,
-                    contentColor = colors.onPrimary,
-                    disabledContainerColor = colors.surfaceVariant,
-                    disabledContentColor = colors.onSurfaceVariant,
-                ),
         ) {
             // A graphics layer on each icon would expose child semantics and separate the
             // Android accessibility label from the clickable button.
@@ -358,15 +350,19 @@ internal fun Modifier.voiceReveal(origin: Offset, colors: ColorScheme, progress:
 
 @Composable
 internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero) {
+    val resumed = rememberDestinationResumed()
     val reduced = rememberReducedMotion()
+    val activeHeld = held.takeIf { resumed }
     // Only an animated exit needs the previous recording and its frozen center.
-    val hold = if (reduced) held else retainLivePageContent(held != null, held)
+    val hold =
+        if (!resumed || reduced) activeHeld
+        else retainLivePageContent(activeHeld != null, activeHeld)
     if (hold == null) return
     val capture = hold.capture
     val reveal = remember(capture) { Animatable(0f) }
     val opacity = remember(capture) { Animatable(1f) }
     val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
-    if (held == null && !visible) return
+    if (activeHeld == null && !visible) return
     // Keep input focus and the gesture stream on the original mic through the entire hold.
     Popup(
         popupPositionProvider = VoiceWindowPosition,
@@ -389,7 +385,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
             if (popup.isSpecified) remember(capture) { hold.buttonCenter() } else Offset.Unspecified
         val origin = if (micOnScreen.isSpecified) micOnScreen - popup else Offset.Unspecified
         val surface =
-            if (held != null) Modifier
+            if (activeHeld != null) Modifier
             else
                 Modifier.graphicsLayer { alpha = opacity.value }
                     .clearAndSetSemantics { hideFromAccessibility() }
@@ -407,8 +403,8 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
             val density = LocalDensity.current
             val size = IntSize(constraints.maxWidth, constraints.maxHeight)
             val mic = with(density) { MicDiameter.toPx() / 2 }
-            LaunchedEffect(held, reduced) {
-                if (held == null) {
+            LaunchedEffect(activeHeld, reduced) {
+                if (activeHeld == null) {
                     opacity.animateTo(0f, tween(OkouMotion.Short3, easing = OkouMotion.Exit))
                     return@LaunchedEffect
                 }
@@ -435,7 +431,7 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     withFrameNanos {}
                 } finally {
                     // The capture can also end without a pointer up (timeout or interruption).
-                    held.hideKeyboard()
+                    activeHeld.hideKeyboard()
                 }
             }
             // The popup can resize and shift as the keyboard closes.

@@ -22,6 +22,7 @@ import androidx.compose.material3.SnackbarDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -298,6 +299,17 @@ suspend fun SnackbarHostState.showFeedbackResult(message: String) {
 suspend fun SnackbarHostState.showFeedbackFailure(message: String) {
     showFeedbackMessage(message)
 }
+
+suspend fun SnackbarHostState.showFeedbackAction(
+    message: String,
+    actionLabel: String,
+): SnackbarResult =
+    showSnackbar(
+        message,
+        actionLabel = actionLabel,
+        withDismissAction = false,
+        duration = SnackbarDuration.Indefinite,
+    )
 
 // The workspace timeout owns the deadline once the notice is current.
 private suspend fun SnackbarHostState.showFeedbackMessage(message: String) {

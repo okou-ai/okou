@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
@@ -7,7 +8,9 @@ import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.SettingsSheetSidePadding
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.settings.DefaultModelSettings
+import ai.okou.android.showFeedbackAction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,11 +53,12 @@ internal fun ConversationForkHost(
 ) {
     var result by remember(model, thread?.id) { mutableStateOf<String?>(null) }
     val openLatest by rememberUpdatedState(open)
-    result?.let { id ->
+    val active = LocalDestinationInteractive.current && rememberDestinationActivated()
+    result?.takeIf { active }?.let { id ->
         val message = stringResource(R.string.conversation_fork_created)
         val action = stringResource(R.string.conversation_fork_open)
         LaunchedEffect(id, snackbar) {
-            if (snackbar.showSnackbar(message, action) == SnackbarResult.ActionPerformed)
+            if (snackbar.showFeedbackAction(message, action) == SnackbarResult.ActionPerformed)
                 openLatest(id)
             result = null
         }
