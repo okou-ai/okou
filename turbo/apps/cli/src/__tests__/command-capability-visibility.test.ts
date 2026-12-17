@@ -42,6 +42,7 @@ function buildCommands(): Command[] {
     new Command("data"),
     new Command("banking"),
     new Command("wallet"),
+    new Command("campaign"),
   ];
 }
 
@@ -252,6 +253,7 @@ describe("registerCommands", () => {
       "data",
       "banking",
       "wallet",
+      "campaign",
     ]);
   });
 
@@ -612,6 +614,23 @@ describe("registerCommands", () => {
       );
     },
   );
+
+  it("shows campaigns with either campaign capability", () => {
+    for (const capability of [
+      "campaign:read",
+      "campaign:write",
+      "chat-thread:read",
+    ]) {
+      const token = buildOkouToken({
+        scope: "okou",
+        capabilities: [capability],
+      });
+      vi.stubEnv("OKOU_TOKEN", token);
+      expect(visibleCommandNames(buildProgram()).includes("campaign")).toBe(
+        capability.startsWith("campaign:"),
+      );
+    }
+  });
 
   it("advertises the wallet only with its capability and hides it without that capability", () => {
     for (const capability of ["file:write", "wallet:read", "wallet:write"]) {

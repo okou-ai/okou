@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mailContract,
   type MailDraft,
@@ -1818,4 +1819,91 @@ test("an inline bare mail batch URL followed by CJK punctuation stays clickable 
   const panel = await screen.findByTestId("mail-draft-batch-panel");
   expect(panel).toHaveAttribute("aria-label", "CJK inline batch");
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
+});
+
+test("Gmail pauses the batch on each Google approval and resumes only that draft", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchGmailDraft(2)],
+  ]);
+  const calls: string[] = [];
+  context.mocks.api(
+    mailContract.sendReviewedDraft,
+    ({ params, body, respond }) => {
+      const id = params.mailDraftId;
+      calls.push(id);
+      const draft = mailbox.drafts.get(id);
+      if (!draft) {
+        throw new Error("Missing draft");
+      }
+      if (!body.answer) {
+        return respond(202, {
+          requestId: id,
+          payload: {
+            v: 1,
+            source: "gmail",
+            message: "Review " + draft.subject,
+            requestedSchema: {
+              type: "object",
+              properties: {
+                approval_choice: {
+                  type: "string",
+                  title: "Send this email?",
+                  enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                  enumNames: ["Allow once", "Deny"],
+                },
+              },
+              required: ["approval_choice"],
+            },
+          },
+        });
+      }
+      if (body.answer.choice === "DENY_ONCE") {
+        return respond(204);
+      }
+      const sent: MailDraft = {
+        ...draft,
+        status: "sent",
+        sentAt: MAIL_BATCH_TIMESTAMP,
+      };
+      mailbox.drafts.set(id, sent);
+      return respond(200, {
+        mailDraftId: id,
+        mailDraftUrl: "https://app.okou.ai/mail/drafts/" + id,
+        mailDraft: sent,
+      });
+    },
+  );
+  installCapabilityChat({
+    events: completedConversation(
+      batchMailUrl(context, [first, second], "Review emails"),
+    ),
+  });
+  const fixture = batchMailPageFixture();
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...fixture,
+    featureSwitches: {
+      ...fixture.featureSwitches,
+      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+    },
+  });
+  await readyChat();
+  const panel = await openBatch();
+  click(await findBatchSendButton(panel, "Send 2 emails"));
+  click(await findMailButton("Send", await sendConfirmation(2)));
+  await within(panel).findByText("Review Proposal 1");
+  expect(calls).toStrictEqual([first]);
+  click(await findMailButton("Allow once", panel));
+  await within(panel).findByText("Review Proposal 2");
+  expect(calls).toStrictEqual([first, first, second]);
+  click(await findMailButton("Deny", panel));
+  await waitFor(() => {
+    expect(calls).toStrictEqual([first, first, second, second]);
+  });
+  expect(mailbox.sends).toHaveLength(0);
 });

@@ -162,6 +162,7 @@ import * as googleFormsEventSchema from "./schema/google-forms-event";
 import * as googleWorkspaceEventSchema from "./schema/google-workspace-event";
 import * as connectorCatalogSchema from "./runtime/connector-catalog";
 import * as mailDraftSchema from "./schema/mail-draft";
+import * as campaignSchema from "./schema/campaign";
 import * as browserAuthorizationRequestSchema from "./schema/browser-authorization-request";
 import * as browserUserActionRequestSchema from "./schema/browser-user-action-request";
 import * as browserScreenshotDeletionSchema from "./schema/browser-screenshot-deletion";
@@ -335,6 +336,7 @@ export const schema = {
   ...googleWorkspaceEventSchema,
   ...connectorCatalogSchema,
   ...mailDraftSchema,
+  ...campaignSchema,
   ...browserAuthorizationRequestSchema,
   ...browserUserActionRequestSchema,
   ...browserScreenshotDeletionSchema,

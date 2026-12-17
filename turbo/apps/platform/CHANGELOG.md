@@ -14,6 +14,42 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1317.1](https://github.com/okou-ai/okou/compare/app-v0.1317.0...app-v0.1317.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **platform:** use antigravity logo for antigravity provider icon ([#57328](https://github.com/okou-ai/okou/issues/57328)) ([a3bcbfc](https://github.com/okou-ai/okou/commit/a3bcbfca75d87792b5a27395996c6ea4fb28c788))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.64.0
+    * @okouai/core bumped to 8.990.0
+    * @okouai/ui bumped to 1.32.0
+
+## [0.1317.0](https://github.com/okou-ai/okou/compare/app-v0.1316.0...app-v0.1317.0) (2026-12-17)
+
+
+### Features
+
+* enable workflow recap by default for all workspaces ([#57315](https://github.com/okou-ai/okou/issues/57315)) ([fd59c34](https://github.com/okou-ai/okou/commit/fd59c349f346d6185bdcf46516f8bbe8f4412e0d))
+
+
+### Bug Fixes
+
+* **app:** avoid double dimming when verifying over an open dialog ([#57304](https://github.com/okou-ai/okou/issues/57304)) ([a04f470](https://github.com/okou-ai/okou/commit/a04f470b8073f93c9fb4227f2029baa9ddd29704))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.989.0
+    * @okouai/ui bumped to 1.31.16
+
 ## [0.1316.0](https://github.com/okou-ai/okou/compare/app-v0.1315.1...app-v0.1316.0) (2026-12-17)
 
 

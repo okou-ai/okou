@@ -7,7 +7,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use api_contracts::generated::constants::paid_tools::ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR;
+use api_contracts::generated::constants::paid_tools::{
+    ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR, ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR,
+};
 use guest_agent::active_input::{ActiveInputControlOutcome, ActiveInputRuntime};
 use guest_agent::cli::test_support::capture_debug_event_payloads;
 use guest_agent::cli::{
@@ -142,6 +144,12 @@ fn runtime_with_timeout(
             .user_env
             .insert(ENABLE_FRAMEWORK_WEB_SEARCH_ENV_VAR.into(), "true".into());
     }
+    if mode == "image-generation-enabled" {
+        config.user_env.insert(
+            ENABLE_FRAMEWORK_IMAGE_GENERATION_ENV_VAR.into(),
+            "true".into(),
+        );
+    }
     Ok(GuestRuntime {
         http: match shared_http {
             Some(client) => client.clone(),
@@ -168,6 +176,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
         "success",
         "terminal-tool-call",
         "web-search-enabled",
+        "image-generation-enabled",
         "empty-append",
         "close-eof",
         "auth",
@@ -231,6 +240,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
             "success"
                 | "terminal-tool-call"
                 | "web-search-enabled"
+                | "image-generation-enabled"
                 | "empty-append"
                 | "close-eof"
                 | "resume"
@@ -745,7 +755,12 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                             && !request.body.contains("Requested entity was not found")
                     }));
                 }
-                "web-search-enabled" | "empty-append" | "close-eof" | "recovery" | "resume"
+                "web-search-enabled"
+                | "image-generation-enabled"
+                | "empty-append"
+                | "close-eof"
+                | "recovery"
+                | "resume"
                 | "resume-missing" => {
                     assert_eq!(result.exit_code, 0)
                 }

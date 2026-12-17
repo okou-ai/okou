@@ -41,6 +41,41 @@ describe("isFeatureEnabled", () => {
       }
     },
   );
+  it("enables peopleCampaign by default for its pilot user and honors overrides for everyone", () => {
+    const key = FeatureSwitchKey.PeopleCampaign;
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+    for (const [context, enabled] of [
+      [{}, false],
+      [{ orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" }, false],
+      [
+        {
+          userId: "staff-colleague",
+          orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe",
+        },
+        false,
+      ],
+      [{ userId: "external-user", orgId: "external-org" }, false],
+      [
+        {
+          userId: "external-user",
+          orgId: "external-org",
+          overrides: { [key]: true },
+        },
+        true,
+      ],
+      [{ userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV" }, true],
+      [
+        {
+          userId: "user_3EWY21Oe3f15kfs3yYmbGgDb3NV",
+          overrides: { [key]: false },
+        },
+        false,
+      ],
+    ] as const) {
+      expect(isFeatureEnabled(key, context)).toBe(enabled);
+      expect(getAllFeatureStates(context)[key]).toBe(enabled);
+    }
+  });
   it.each([
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatRunActivity,
@@ -48,7 +83,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
-    FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.NewTemplate,
@@ -71,9 +105,11 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("enables three-point timing for everyone and honors personal overrides", () => {
-    const key = FeatureSwitchKey.ArtifactThreePointTiming;
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
+  it.each([
+    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.WorkflowRecap, "released"],
+  ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
       {},
       { orgId: "external-org" },

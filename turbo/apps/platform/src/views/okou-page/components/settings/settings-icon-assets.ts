@@ -12,6 +12,10 @@ const SETTINGS_ICON_ASSETS = {
     path: "views/zero-page/components/settings/icons/anthropic-3fcfdf761a69.svg",
     invertInDarkMode: false,
   },
+  antigravity: {
+    path: "views/okou-page/components/settings/icons/antigravity-517547e5a3fd.svg",
+    invertInDarkMode: false,
+  },
   gemini: {
     path: "views/zero-page/components/settings/icons/gemini-46bd52fb85d9.svg",
     invertInDarkMode: false,

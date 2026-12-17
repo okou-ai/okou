@@ -120,6 +120,10 @@ export const clientDescriptorManifest = [
     contracts: ["builtinTemplatesContract"],
   },
   {
+    module: "campaign",
+    contracts: ["campaignContract"],
+  },
+  {
     module: "chat-connector-access",
     contracts: ["chatConnectorAccessContract"],
   },

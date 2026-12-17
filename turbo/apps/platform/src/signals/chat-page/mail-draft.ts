@@ -1,3 +1,4 @@
+import { createReviewedSend, type GmailReview } from "./gmail-reviewed-send.ts";
 import {
   command,
   computed,
@@ -134,6 +135,7 @@ export interface MailDraftSignals extends MailDraftDescriptor {
   /** Re-read this draft after provider edits or mail connector changes. */
   readonly subscribeChanges$: Command<void, [AbortSignal]>;
   /** Shared across single cards, batch rows and their panels. */
+  readonly approval$: Computed<GmailReview | null>;
   readonly attempt$: Computed<MailDraftAttempt>;
   readonly ready$: Computed<Promise<boolean>>;
   readonly mutation$: Computed<Promise<MailDraftMutationResult> | null>;
@@ -305,6 +307,7 @@ interface MailDraftResourceSignals extends Pick<
   | "subscribeChanges$"
 > {
   readonly draftOverride$: State<MailDraft | null | undefined>;
+  readonly reviewed: ReturnType<typeof createReviewedSend>;
   readonly attempt$: State<MailDraftAttempt>;
   readonly reloadDeferred$: State<boolean>;
   readonly mutation$: State<Promise<MailDraftMutationResult> | null>;
@@ -497,6 +500,7 @@ function createMailDraftResourceSignals(
   });
   return {
     draftOverride$,
+    reviewed: createReviewedSend(descriptor.mailDraftId),
     attempt$,
     reloadDeferred$,
     mutation$,
@@ -623,11 +627,7 @@ function createMailDraftMutationOperation(
       // write is not evidence that the provider did not perform it.
       const [write] = await Promise.allSettled([
         action === "send"
-          ? accept(
-              client.sendDraft({ params, fetchOptions: { signal } }),
-              [200],
-              signal,
-            )
+          ? set(resources.reviewed.send$, read.value, signal)
           : accept(
               client.deleteDraft({ params, fetchOptions: { signal } }),
               [204],
@@ -647,6 +647,10 @@ function createMailDraftMutationOperation(
         return { action, outcome: classified.outcome, error };
       }
       if (write.value.status === 204) {
+        if (action === "send") {
+          set(finish$, "idle");
+          return { action, outcome: "skipped" };
+        }
         set(resources.draftOverride$, null);
         set(finish$, "idle");
         signal.throwIfAborted();
@@ -763,6 +767,7 @@ function createMailDraftMutationSignals(
   | "markBatchSendInterrupted$"
   | "mutation$"
   | "attempt$"
+  | "approval$"
   | "ready$"
 > {
   const { mutation$ } = resources;
@@ -827,6 +832,7 @@ function createMailDraftMutationSignals(
     send$,
     mutate$,
     ...batchCommands,
+    approval$: resources.reviewed.approval$,
     mutation$: computed((get) => {
       return get(mutation$);
     }),

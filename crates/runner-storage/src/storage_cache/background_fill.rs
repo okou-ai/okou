@@ -11,6 +11,7 @@ use tokio::sync::{Notify, Semaphore, mpsc, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use tokio_util::task::task_tracker::TaskTrackerToken;
 use tracing::warn;
 
 use crate::error::{StorageError as RunnerError, StorageResult as RunnerResult};
@@ -34,6 +35,9 @@ const BACKGROUND_FILL_EXPANDED_QUEUE_CAPACITY: usize = 64;
 const BACKGROUND_FILL_MISSING_BURST: usize = 3;
 /// Maximum number of completed telemetry tasks reaped between scheduler polls.
 const BACKGROUND_FILL_REPORT_REAP_BATCH: usize = 32;
+/// Maximum number of sandbox operation records per background-fill telemetry request.
+/// Matches `HOST_BATCH_SIZE` in `runner-executor` so expanded queues emit bounded payloads.
+const BACKGROUND_FILL_REPORT_BATCH_SIZE: usize = 50;
 
 pub(super) const STORAGE_CACHE_BACKGROUND_FILL_FILLED: &str =
     "storage_cache_background_fill_filled";
@@ -89,11 +93,76 @@ impl BackgroundFillAction {
     }
 }
 
+struct ReportBatchState {
+    pending: Vec<SandboxOpRecord>,
+    remaining: usize,
+}
+
+/// Coalesces telemetry records for one background-fill submission into bounded batches.
+///
+/// Lock order: `BackgroundFillCoordinatorInner::state` may acquire `ReportBatch::state`,
+/// never the reverse (`ReportBatch::state` is strictly a leaf lock).
+struct ReportBatch {
+    reporter: SandboxOpReporter,
+    state: Mutex<ReportBatchState>,
+}
+
+impl ReportBatch {
+    fn new(reporter: SandboxOpReporter, initial_remaining: usize) -> Arc<Self> {
+        Arc::new(Self {
+            reporter,
+            state: Mutex::new(ReportBatchState {
+                pending: Vec::new(),
+                remaining: initial_remaining,
+            }),
+        })
+    }
+
+    fn single(reporter: SandboxOpReporter) -> Arc<Self> {
+        Self::new(reporter, 0)
+    }
+
+    fn acquire(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.remaining += 1;
+    }
+
+    fn complete(&self, records: &[SandboxOpRecord]) -> Vec<Vec<SandboxOpRecord>> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        debug_assert!(
+            state.remaining > 0,
+            "ReportBatch::complete called more times than acquired"
+        );
+        state.remaining = state.remaining.saturating_sub(1);
+        state.pending.extend_from_slice(records);
+
+        let mut chunks = Vec::new();
+        while state.pending.len() >= BACKGROUND_FILL_REPORT_BATCH_SIZE {
+            chunks.push(
+                state
+                    .pending
+                    .drain(..BACKGROUND_FILL_REPORT_BATCH_SIZE)
+                    .collect(),
+            );
+        }
+        if state.remaining == 0 && !state.pending.is_empty() {
+            chunks.push(std::mem::take(&mut state.pending));
+        }
+        chunks
+    }
+}
+
 struct BackgroundFillEntry {
     group: CacheTargetGroup,
     home: HomePaths,
     action: BackgroundFillAction,
-    subscribers: Vec<SandboxOpReporter>,
+    subscribers: Vec<Arc<ReportBatch>>,
     state: BackgroundFillEntryState,
     // Only a missing archive that could not enter under the base limits uses this slot.
     uses_expanded_slot: bool,
@@ -102,6 +171,7 @@ struct BackgroundFillEntry {
 struct BackgroundFillAdmissionState {
     entries: HashMap<(String, String), BackgroundFillEntry>,
     pending: VecDeque<(String, String)>,
+    ready_reports: VecDeque<(SandboxOpReporter, Vec<SandboxOpRecord>)>,
     closed: bool,
 }
 
@@ -190,7 +260,7 @@ impl StorageCacheBackgroundFillCoordinator {
             &self.lifecycle.inner,
             group,
             home,
-            reporter,
+            ReportBatch::single(reporter),
             BackgroundFillAction::WarmCommittedMemory(decoded),
             false,
         );
@@ -216,6 +286,7 @@ impl StorageCacheBackgroundFillCoordinator {
             state: Mutex::new(BackgroundFillAdmissionState {
                 entries: HashMap::new(),
                 pending: VecDeque::new(),
+                ready_reports: VecDeque::new(),
                 closed: false,
             }),
             commands,
@@ -243,14 +314,21 @@ impl StorageCacheBackgroundFillCoordinator {
         reporter: SandboxOpReporter,
         action: BackgroundFillAction,
     ) -> BackgroundFillAdmission {
-        Self::submit_inner(&self.lifecycle.inner, group, home, reporter, action, true)
+        Self::submit_inner(
+            &self.lifecycle.inner,
+            group,
+            home,
+            ReportBatch::single(reporter),
+            action,
+            true,
+        )
     }
 
     fn submit_inner(
         inner: &BackgroundFillCoordinatorInner,
         group: CacheTargetGroup,
         home: HomePaths,
-        reporter: SandboxOpReporter,
+        report_batch: Arc<ReportBatch>,
         action: BackgroundFillAction,
         expand_queue: bool,
     ) -> BackgroundFillAdmission {
@@ -311,7 +389,8 @@ impl StorageCacheBackgroundFillCoordinator {
                     _ => {}
                 }
             }
-            entry.subscribers.push(reporter);
+            report_batch.acquire();
+            entry.subscribers.push(report_batch);
             return BackgroundFillAdmission::Deduplicated;
         }
         // Leave one worker wave of waiting positions for the other class.
@@ -347,13 +426,14 @@ impl StorageCacheBackgroundFillCoordinator {
         }
         let uses_expanded_slot = queue_capacity > base_capacity
             && (queued >= base_capacity || same_class >= class_limit(base_capacity));
+        report_batch.acquire();
         state.entries.insert(
             key.clone(),
             BackgroundFillEntry {
                 group,
                 home,
                 action,
-                subscribers: vec![reporter],
+                subscribers: vec![report_batch],
                 state: BackgroundFillEntryState::Queued,
                 uses_expanded_slot,
             },
@@ -372,7 +452,7 @@ impl StorageCacheBackgroundFillCoordinator {
         &self,
         groups: Vec<(CacheTargetGroup, BackgroundFillAction)>,
         home: HomePaths,
-        reporter: SandboxOpReporter,
+        report_batch: Arc<ReportBatch>,
     ) -> Result<(), Vec<(CacheTargetGroup, BackgroundFillAction)>> {
         let Some((_, BackgroundFillAction::WarmDecoded(cache))) = groups.first() else {
             return Err(groups);
@@ -399,10 +479,11 @@ impl StorageCacheBackgroundFillCoordinator {
         };
         // Register completion and reporting under the same lock as shutdown.
         let task = inner.classifiers.token();
+        report_batch.acquire();
         let inner = Arc::clone(inner);
         drop(state);
         tokio::spawn(async move {
-            let (_task, _slot) = (task, slot);
+            let _task = task;
             // The blocking task releases decoded memory/workers before these
             // results can admit useful warming that needs those same permits.
             let rejected = match check.await {
@@ -422,12 +503,13 @@ impl StorageCacheBackgroundFillCoordinator {
                     &inner,
                     group,
                     home.clone(),
-                    reporter.clone(),
+                    Arc::clone(&report_batch),
                     action,
                     false,
                 );
                 record_background_admission(admission, &mut accepted, &mut records);
             }
+            drop(slot);
             if accepted > 0 {
                 records.push(SandboxOpRecord::new(
                     background_fill_scheduled_count_action(accepted),
@@ -436,8 +518,8 @@ impl StorageCacheBackgroundFillCoordinator {
                     None,
                 ));
             }
-            if !records.is_empty() {
-                reporter.report(records).await;
+            for chunk in report_batch.complete(&records) {
+                report_batch.reporter.report(chunk).await;
             }
         });
         Ok(())
@@ -555,6 +637,7 @@ async fn run_background_fill_supervisor(
         // Reap a bounded batch here so a sustained stream of either branch
         // cannot retain completed reporter tasks indefinitely.
         reap_completed_background_fill_reports(&mut reports);
+        spawn_ready_background_fill_reports(&inner, &mut reports);
 
         while workers.len() < inner.active_limit {
             let Some(work) = take_background_fill_work(&inner, &mut missing_streak) else {
@@ -587,11 +670,12 @@ async fn run_background_fill_supervisor(
             spawn_background_fill_reports(
                 &mut reports,
                 cancelled,
-                BackgroundFillReport::shutdown_cancelled().into_records(),
+                &BackgroundFillReport::shutdown_cancelled().into_records(),
             );
             while let Some(result) = workers.join_next().await {
                 handle_background_fill_worker_result(&inner, &mut reports, Some(result));
             }
+            spawn_ready_background_fill_reports(&inner, &mut reports);
             while let Some(result) = reports.join_next().await {
                 if let Err(error) = result {
                     warn!(%error, "storage_cache: background fill telemetry task failed during shutdown");
@@ -611,7 +695,10 @@ async fn run_background_fill_supervisor(
                     #[cfg(any(test, feature = "test-support"))]
                     Some(BackgroundFillCommand::Checkpoint(complete)) => {
                         let state = inner.state.lock().unwrap_or_else(|e| e.into_inner());
-                        let _ = complete.send((workers.len() + inner.classifiers.len(), state.pending.len()));
+                        let _ = complete.send((
+                            workers.len() + inner.classifiers.len(),
+                            state.pending.len() + state.ready_reports.len(),
+                        ));
                     }
                     Some(BackgroundFillCommand::Shutdown(complete)) => {
                         let mut state = inner
@@ -716,9 +803,7 @@ fn reap_completed_background_fill_reports(reports: &mut JoinSet<()>) {
     }
 }
 
-fn cancel_queued_background_fills(
-    inner: &BackgroundFillCoordinatorInner,
-) -> Vec<SandboxOpReporter> {
+fn cancel_queued_background_fills(inner: &BackgroundFillCoordinatorInner) -> Vec<Arc<ReportBatch>> {
     let mut state = inner
         .state
         .lock()
@@ -820,19 +905,69 @@ fn handle_background_fill_worker_result(
         };
         entry.subscribers
     };
-    spawn_background_fill_reports(reports, subscribers, worker.report.into_records());
+    spawn_background_fill_reports(reports, subscribers, &worker.report.into_records());
 }
 
 fn spawn_background_fill_reports(
     reports: &mut JoinSet<()>,
-    subscribers: Vec<SandboxOpReporter>,
-    records: Vec<SandboxOpRecord>,
+    subscribers: Vec<Arc<ReportBatch>>,
+    records: &[SandboxOpRecord],
 ) {
-    for reporter in subscribers {
-        let records = records.clone();
+    for batch in subscribers {
+        for chunk in batch.complete(records) {
+            let reporter = batch.reporter.clone();
+            reports.spawn(async move {
+                reporter.report(chunk).await;
+            });
+        }
+    }
+}
+
+fn spawn_ready_background_fill_reports(
+    inner: &BackgroundFillCoordinatorInner,
+    reports: &mut JoinSet<()>,
+) {
+    let ready = {
+        let mut state = inner
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut state.ready_reports)
+    };
+    for (reporter, records) in ready {
         reports.spawn(async move {
             reporter.report(records).await;
         });
+    }
+}
+
+pub(super) fn flush_start_reports(
+    inner: &BackgroundFillCoordinatorInner,
+    reporter: SandboxOpReporter,
+    ready_chunks: Vec<Vec<SandboxOpRecord>>,
+    submission_token: TaskTrackerToken,
+) {
+    if ready_chunks.is_empty() {
+        return;
+    }
+    let mut state = inner
+        .state
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if state.closed {
+        drop(state);
+        tokio::spawn(async move {
+            let _submission_token = submission_token;
+            for chunk in ready_chunks {
+                reporter.report(chunk).await;
+            }
+        });
+    } else {
+        for chunk in ready_chunks {
+            state.ready_reports.push_back((reporter.clone(), chunk));
+        }
+        drop(state);
+        inner.ready.notify_one();
     }
 }
 
@@ -870,7 +1005,30 @@ impl DeferredBackgroundFill {
             true,
             None,
         );
-        let reporter = telemetry.reporter();
+        let inner = &coordinator.lifecycle.inner;
+        let submission_token = {
+            let state = inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if state.closed {
+                None
+            } else {
+                Some(inner.classifiers.token())
+            }
+        };
+        let Some(submission_token) = submission_token else {
+            for _ in self.groups {
+                telemetry.record(
+                    STORAGE_CACHE_BACKGROUND_FILL_SHUTDOWN_CANCELLED,
+                    Duration::ZERO,
+                    false,
+                    Some(STORAGE_CACHE_BACKGROUND_FILL_SHUTDOWN_ERROR),
+                );
+            }
+            return;
+        };
+        let report_batch = ReportBatch::new(telemetry.reporter(), 1);
         let mut accepted = 0;
         let mut records = Vec::new();
         let mut groups = self.groups.into_iter().peekable();
@@ -886,7 +1044,11 @@ impl DeferredBackgroundFill {
                         batch.push(next);
                     }
                 }
-                match coordinator.try_classify_warming(batch, self.home.clone(), reporter.clone()) {
+                match coordinator.try_classify_warming(
+                    batch,
+                    self.home.clone(),
+                    Arc::clone(&report_batch),
+                ) {
                     Ok(()) => continue,
                     Err(batch) => batch,
                 }
@@ -895,10 +1057,10 @@ impl DeferredBackgroundFill {
             };
             for (group, action) in batch {
                 let admission = StorageCacheBackgroundFillCoordinator::submit_inner(
-                    &coordinator.lifecycle.inner,
+                    inner,
                     group,
                     self.home.clone(),
-                    reporter.clone(),
+                    Arc::clone(&report_batch),
                     action,
                     self.expand_queue,
                 );
@@ -921,6 +1083,13 @@ impl DeferredBackgroundFill {
                 None,
             );
         }
+        let ready_chunks = report_batch.complete(&[]);
+        flush_start_reports(
+            inner,
+            report_batch.reporter.clone(),
+            ready_chunks,
+            submission_token,
+        );
     }
 }
 
