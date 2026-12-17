@@ -483,9 +483,14 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             hint.assertDoesNotExist()
             input.assertContentDescriptionEquals("Message")
             compose.onNodeWithText("Interviews").assertDoesNotExist()
-            send.assertIsNotEnabled()
+            compose
+                .onNodeWithContentDescription(app.getString(R.string.voice_record))
+                .assertIsDisplayed()
+                .assertIsEnabled()
+            send.assertDoesNotExist()
             messageDelivery(eventId, "Sending…").assertIsDisplayed()
             input.assertIsEnabled().performTextReplacement("Newer draft")
+            send.assertIsNotEnabled()
             awaitConversation { checks.size == 2 }
             messageDelivery(eventId, "Sending…").assertIsDisplayed()
             compose
