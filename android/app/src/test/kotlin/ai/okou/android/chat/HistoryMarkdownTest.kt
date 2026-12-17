@@ -24,10 +24,9 @@ class HistoryMarkdownTest {
                 HistoryRole.Assistant,
                 listOf(HistoryBlock(HistoryBlockKind.Text, body)),
             )
+        val markdown = ReplyMarkdown(reply.blocks, interactiveLinks = true)
         fun sources(enabled: Boolean) =
-            reply
-                .replyPreviewPages(interactiveLinks = true, showCode = false) { enabled }
-                .map { it.second.source }
+            markdown.previewPages(reply.id, reply.id) { enabled }.map { it.second.source }
         assertEquals(listOf(video), sources(true))
         assertEquals(emptyList<String>(), sources(false))
     }
@@ -72,7 +71,7 @@ class HistoryMarkdownTest {
             )
         assertEquals(
             ReplyArtifactGroup(listOf(ReplyArtifact(diagram, "Diagram"))),
-            candidates.afterLatestReply(listOf(latest), interactiveLinks = true),
+            ReplyMarkdown(listOf(latest), interactiveLinks = true, earlier = candidates).footer,
         )
     }
 }

@@ -125,15 +125,18 @@ through background refresh.
 | User message                                | Same attached previewable media and files in reading order, with the same sequence before and after acceptance.                                                                                 |
 | Draft and Markdown reader                   | Use readable draft image addition order, or clickable images within one document.                                                                                                               |
 
-Opening any of these reply items starts at its page. Repeated links and
-cards for the same artifact share its first position. Use the label of
-the tapped occurrence for the preview description. Preserve intentional
+Opening any of these reply items starts at its page. Use the reply on
+screen at the time of the tap, even if the next update turns a paragraph
+into a table. Repeated links and cards for the same artifact share its
+first position. Use the label of the tapped occurrence for the preview
+description. Preserve intentional
 repeated inline media tiles in reading order with their own descriptions.
 Back returns to the control that opened the preview. If a new reply in
 the same turn moved the card below the reply, focus it there without
 expanding the earlier messages. If the card disappeared, focus the reply.
 For a text link, reveal its message and focus the same link even if a
-card moved out of the paragraph while the preview was open.
+card moved out of the paragraph or the time format changed while the
+preview was open.
 Expanded earlier messages each have their own sequence. Ordinary links
 and images with active outer links keep their link navigation.
 

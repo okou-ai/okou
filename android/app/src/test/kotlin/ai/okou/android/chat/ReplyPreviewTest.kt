@@ -8,11 +8,13 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
@@ -25,6 +27,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,6 +46,7 @@ internal class ReplyPreviewTest {
     private var opened: Pair<ArtifactPreviewVisit, String>? = null
     private var replies by mutableStateOf(emptyList<HistoryMessage>())
     private var restoreKey by mutableStateOf<String?>(null)
+    private var clock by mutableStateOf(MarkdownTimeFormat(Locale.US, "UTC", "h:mm a"))
     private var linkRestoreKey by mutableStateOf<String?>(null)
 
     @Test
@@ -182,6 +186,60 @@ internal class ReplyPreviewTest {
         }
     }
 
+    @Test
+    fun tappingWhileAStreamTurnsACardIntoATableUsesTheDisplayedReply() {
+        val clip = "/artifacts/recording1.mp4"
+        val chart = "/artifacts/frames0001.png"
+        val row = "| [Clip]($clip) |"
+        ChatListApiFixture().use { api ->
+            showReply(api, "Preparing", row, streaming = true)
+            val card = compose.onNodeWithText("Clip").fetchSemanticsNode()
+            val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
+            // The next chunk and the tap arrive before the next composition.
+            compose.runOnIdle {
+                replies =
+                    replies.dropLast(1) + reply("latest", "$row\n| --- |\n| [Frames]($chart) |")
+                tap()
+            }
+            awaitVisit(listOf(clip), 0)
+            compose.waitUntilExactlyOneExists(hasText("Frames"), 5_000)
+            compose.onNodeWithText("Clip").performFirstLinkClick()
+            awaitVisit(listOf(clip, chart), 0)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun changingClockFormatWhilePreviewIsOpenKeepsFocusOnTheOriginalVideo() {
+        val clip = "/artifacts/clip000001.mp4"
+        val other = "/artifacts/clip000002.mp4"
+        val time = """<time datetime="2026-02-02T18:30:00Z">start</time>"""
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            compose.activityRule.scenario.recreate()
+            ChatListApiFixture().use { api ->
+                showReply(api, "Preparing", "| Clips |\n| --- |\n| $time [A]($clip) [B]($other) |")
+                compose.onNodeWithText("6:30 PM A B").performFirstLinkClick()
+                val (_, key) = awaitVisit(listOf(clip, other), 0)
+                compose.runOnIdle { clock = clock.copy(pattern = "HH:mm") }
+                // B now occupies A's old position in the displayed text.
+                val cell = hasText("18:30 A B")
+                compose.waitUntilExactlyOneExists(cell, 5_000)
+                compose.runOnIdle { linkRestoreKey = key.removePrefix("link/") }
+                val links =
+                    SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
+                        hasAnyAncestor(cell)
+                compose
+                    .onAllNodes(links, useUnmergedTree = true)[0]
+                    .assertIsDisplayed()
+                    .assertIsFocused()
+            }
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
     private fun reply(id: String, text: String) =
         HistoryMessage(
             id,
@@ -190,32 +248,40 @@ internal class ReplyPreviewTest {
             listOf(HistoryBlock(HistoryBlockKind.Text, text)),
         )
 
-    private fun showReply(api: ChatListApiFixture, earlier: String, latest: String) {
-        replies = listOf(reply("earlier", earlier), reply("latest", latest))
+    private fun showReply(
+        api: ChatListApiFixture,
+        earlier: String,
+        latest: String,
+        streaming: Boolean = false,
+    ) {
+        replies =
+            listOf(reply("earlier", earlier), reply("latest", latest).copy(streaming = streaming))
         compose.setContent {
             val scope = rememberCoroutineScope()
             val images = remember {
                 InlineArtifactImages(api.service.artifacts, scope) { ArtifactProblem.Temporary }
             }
-            OkouTheme {
-                ConversationMessageRow(
-                    conversationTurns(replies, emptySet()).messages.single(),
-                    artifactActions =
-                        ChatArtifactActions(
-                            open = { _, _ -> error("Expected a reply preview") },
-                            restoreKey = restoreKey,
-                            restored = { restoreKey = null },
-                            threadId = "thread",
-                            images = images,
-                            openPreview = { visit, key -> opened = visit to key },
-                        ),
-                    links =
-                        ConversationLinkActions(
-                            open = { _, _ -> error("Artifact left the reply") },
-                            restoreKey = linkRestoreKey,
-                            restored = { linkRestoreKey = null },
-                        ),
-                )
+            CompositionLocalProvider(LocalMarkdownTimeFormat provides clock) {
+                OkouTheme {
+                    ConversationMessageRow(
+                        conversationTurns(replies, emptySet()).messages.single(),
+                        artifactActions =
+                            ChatArtifactActions(
+                                open = { _, _ -> error("Expected a reply preview") },
+                                restoreKey = restoreKey,
+                                restored = { restoreKey = null },
+                                threadId = "thread",
+                                images = images,
+                                openPreview = { visit, key -> opened = visit to key },
+                            ),
+                        links =
+                            ConversationLinkActions(
+                                open = { _, _ -> error("Artifact left the reply") },
+                                restoreKey = linkRestoreKey,
+                                restored = { linkRestoreKey = null },
+                            ),
+                    )
+                }
             }
         }
     }

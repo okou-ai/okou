@@ -332,42 +332,6 @@ private fun OutgoingMessageBubble(
     }
 }
 
-private data class EarlierReplyLayoutInput(
-    val earlier: List<ReplyArtifact>,
-    val blocks: List<HistoryBlock>,
-    val interactiveLinks: Boolean,
-    val requireUrlTerminator: Boolean,
-    val actionContext: ConversationActionContext?,
-)
-
-@Composable
-private fun rememberEarlierReplyArtifacts(
-    earlier: List<HistoryMessage>,
-    message: HistoryMessage,
-    interactiveLinks: Boolean,
-    actionContext: ConversationActionContext?,
-): Pair<ReplyArtifactGroup, Boolean> {
-    // Reuse the earlier replies' parsed results across chunks of the latest reply.
-    val candidates = remember(earlier) { earlierReplyArtifacts(earlier) }
-    if (candidates.isEmpty()) return ReplyArtifactGroup() to true
-    return rememberCurrentMarkdownLayout(
-        EarlierReplyLayoutInput(
-            candidates,
-            message.blocks,
-            interactiveLinks,
-            message.streaming,
-            actionContext,
-        ),
-    ) { input ->
-        input.earlier.afterLatestReply(
-            input.blocks,
-            input.interactiveLinks,
-            input.requireUrlTerminator,
-            input.actionContext,
-        )
-    }
-}
-
 @Composable
 private fun EarlierReplyArtifacts(
     group: ReplyArtifactGroup,
@@ -563,13 +527,24 @@ private fun MessageBody(
             }
         }
     }
-    val (group, groupCurrent) =
-        if (artifactActions != null && earlier.isNotEmpty())
-            rememberEarlierReplyArtifacts(earlier, message, links != null, actionContext)
-        else ReplyArtifactGroup() to true
+    val (markdown, layoutCurrent) =
+        if (message.role == HistoryRole.Assistant)
+            rememberReplyMarkdown(
+                message.id,
+                message.blocks,
+                earlier,
+                artifactActions,
+                links != null,
+                code != null,
+                message.streaming,
+                actionContext,
+                beforeParsedLayout,
+            )
+        else null to true
+    val group = markdown?.footer ?: ReplyArtifactGroup()
     val missingTurnCard = artifactActions?.takeIf { actions ->
         !earlierReply &&
-            groupCurrent &&
+            layoutCurrent &&
             actions.openPreview != null &&
             actions.images != null &&
             artifactCardFocusTurn(actions.restoreKey) == artifactTurnKey &&
@@ -606,17 +581,17 @@ private fun MessageBody(
                 returnActions.restoreReply()
         }
     }
-    var requestedImage by rememberPendingInteraction<ReplyMediaOpen>(message.id)
+    var request by rememberPendingInteraction<ReplyMediaOpen>(message.id)
     val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =
-        if (openPreview != null && images != null && message.role == HistoryRole.Assistant)
+        if (openPreview != null && images != null && markdown != null)
             returnActions.copy(
                 openInlineImage = { source, key ->
-                    requestedImage = ReplyMediaOpen(source, key, autoPlay = false)
+                    request = ReplyMediaOpen(markdown, source, key, autoPlay = false)
                 },
                 openInlineVideo = { source, key ->
-                    requestedImage = ReplyMediaOpen(source, key, autoPlay = true)
+                    request = ReplyMediaOpen(markdown, source, key, autoPlay = true)
                 },
             )
         else returnActions
@@ -631,46 +606,16 @@ private fun MessageBody(
                 },
             )
         } else links
-    val imageRequest = requestedImage
-    if (imageRequest != null && openPreview != null && images != null) {
+    val opening = request
+    if (opening != null && openPreview != null && images != null) {
         val threadId = returnActions.threadId
-        val interactiveLinks = links != null
-        val showCode = code != null
-        val timeFormat = LocalMarkdownTimeFormat.current ?: rememberMarkdownTimeFormat()
-        LaunchedEffect(
-            message,
-            artifactTurnKey,
-            group.cards,
-            earlierReply,
-            timeFormat,
-            imageRequest,
-            images,
-            threadId,
-            interactiveLinks,
-            links?.canOpenNonMail,
-            showCode,
-            actionContext,
-        ) {
-            val (source, key, autoPlay) = imageRequest
+        LaunchedEffect(opening, images, threadId, links?.canOpenNonMail) {
             val candidates =
                 withContext(Dispatchers.Default) {
-                    val body =
-                        message.replyPreviewPages(
-                            interactiveLinks,
-                            showCode,
-                            actionContext,
-                            showCards = !earlierReply,
-                            timeFormat = timeFormat,
-                        ) {
-                            links?.canOpen(it) == true
-                        }
-                    val appended =
-                        group.cards.map {
-                            artifactCardFocusKey(artifactTurnKey, it.link) to it.previewEntry()
-                        }
-                    imageRequest.orderedPages(body + appended)
+                    opening.orderedPages(message.id, artifactTurnKey) { links?.canOpen(it) == true }
                 }
-            if (requestedImage != imageRequest) return@LaunchedEffect
+            if (request !== opening) return@LaunchedEffect
+            val key = opening.focusKey
             val unavailable = images.unavailableSources(threadId)
             val pages = candidates.filter { (focus, page) ->
                 focus == key ||
@@ -678,9 +623,9 @@ private fun MessageBody(
                         (inlineImageSource(page.source) ?: page.source) !in unavailable)
             }
             val start = pages.indexOfFirst { (focus, page) ->
-                focus == key && page.source == source
+                focus == key && page.source == opening.source
             }
-            requestedImage = null
+            request = null
             if (start >= 0) {
                 val names = images.authorizedNames(threadId)
                 val gallery = pages.map { (_, page) ->
@@ -696,7 +641,7 @@ private fun MessageBody(
                         threadId,
                         gallery,
                         start,
-                        autoPlayInitial = autoPlay,
+                        autoPlayInitial = opening.autoPlay,
                         scopeTitleRes = R.string.artifact_scope_reply_content,
                     ),
                     key,
@@ -759,7 +704,7 @@ private fun MessageBody(
                     trigger = message.trigger,
                 )
             } else {
-                for ((index, block) in message.blocks.withIndex()) {
+                for ((index, block) in (markdown?.blocks ?: message.blocks).withIndex()) {
                     when (block.kind) {
                         HistoryBlockKind.Unsupported ->
                             ConversationMeta(
@@ -777,9 +722,10 @@ private fun MessageBody(
                         HistoryBlockKind.Error ->
                             Text(block.text, style = style, color = foreground)
                         HistoryBlockKind.Text ->
-                            if (message.role == HistoryRole.Assistant)
-                                HistoryMarkdown(
-                                    block.text,
+                            if (markdown != null)
+                                markdown.Content(
+                                    index,
+                                    layoutCurrent,
                                     style,
                                     replyArtifacts,
                                     "${message.id}/$index",
@@ -789,7 +735,6 @@ private fun MessageBody(
                                     },
                                     replyLinks,
                                     compactReply = earlierReply,
-                                    beforeParsedLayout = beforeParsedLayout,
                                     code =
                                         code?.let {
                                             ConversationCodeBody(
@@ -799,8 +744,6 @@ private fun MessageBody(
                                                 restoreCodeReply,
                                             )
                                         },
-                                    requireUrlTerminator = message.streaming,
-                                    actionContext = actionContext,
                                     restoreLinkReply = restoreLinkReply,
                                 )
                             else Text(block.text, style = style, color = foreground)
@@ -813,7 +756,7 @@ private fun MessageBody(
         EarlierReplyArtifacts(
             group,
             artifactTurnKey,
-            if (groupCurrent) replyArtifacts else replyArtifacts.copy(restoreKey = null),
+            if (layoutCurrent) replyArtifacts else replyArtifacts.copy(restoreKey = null),
         )
     }
 }
@@ -1042,13 +985,20 @@ private fun forwardedFeedbackHeading(count: Int, title: String): String =
     if (count == 1) stringResource(R.string.conversation_feedback_forward_one, title)
     else pluralStringResource(R.plurals.conversation_feedback_forward_many, count, count, title)
 
-private data class ReplyMediaOpen(val source: String, val focusKey: String, val autoPlay: Boolean) {
+private class ReplyMediaOpen(
+    val markdown: ReplyMarkdown,
+    val source: String,
+    val focusKey: String,
+    val autoPlay: Boolean,
+) {
     fun orderedPages(
-        candidates: List<Pair<String, ArtifactPreviewEntry>>,
+        messageId: String,
+        turnKey: String,
+        canOpenLink: (ConversationLink) -> Boolean,
     ): List<Pair<String, ArtifactPreviewEntry>> {
         val inlineMedia = mutableSetOf<String>()
         val pages = linkedMapOf<String, Pair<String, ArtifactPreviewEntry>>()
-        for ((focus, page) in candidates) {
+        for ((focus, page) in markdown.previewPages(messageId, turnKey, canOpenLink)) {
             val identity = replyArtifactIdentity(page.source) ?: focus
             // Only links and cards carry an item. Keep each inline tile's own alt text.
             if (page.item == null && !inlineMedia.add(identity)) {
