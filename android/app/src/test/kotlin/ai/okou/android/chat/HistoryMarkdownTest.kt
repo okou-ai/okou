@@ -5,6 +5,34 @@ import org.junit.Test
 
 class HistoryMarkdownTest {
     @Test
+    fun onlyActionableArtifactLinksJoinTheReplyGallery() {
+        val video = "/artifacts/recording1.mp4"
+        val body =
+            """
+            | Recording | More |
+            | --- | --- |
+            | $video | [Web](https://example.org/demo.mp4) |
+            | [Unsafe](/folder/../artifacts/unsafe0001.mp4) | `/artifacts/sample0001.mp4` |
+
+            [![Chart](/artifacts/frames0001.png)](/artifacts/detail0001.pdf)
+            """
+                .trimIndent()
+        val reply =
+            HistoryMessage(
+                "reply",
+                "run",
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, body)),
+            )
+        fun sources(enabled: Boolean) =
+            reply
+                .replyPreviewPages(interactiveLinks = true, showCode = false) { enabled }
+                .map { it.second.source }
+        assertEquals(listOf(video), sources(true))
+        assertEquals(emptyList<String>(), sources(false))
+    }
+
+    @Test
     fun imageArtifactCardsFromCollapsedTablesAreDeduplicatedAgainstTheLatestTable() {
         val chart = "https://a.okou.io/aaaaaaaaaa.png"
         val diagram = "https://a.okou.io/bbbbbbbbbb.png"

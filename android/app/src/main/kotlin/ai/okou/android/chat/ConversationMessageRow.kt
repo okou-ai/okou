@@ -5,6 +5,7 @@ import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactKind
+import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.inlineImageSource
 import ai.okou.android.core.ui.R as UiR
@@ -221,42 +222,21 @@ internal fun ConversationMessageRow(
                         Spacer(Modifier.height(8.dp))
                     }
                 }
-                var restoreTurnCardOnLatest by
-                    remember(entry.key, artifactActions?.restoreKey) { mutableStateOf(false) }
-                val expectsEarlierTurnCard =
-                    artifactActions != null &&
-                        artifactActions.openPreview != null &&
-                        artifactActions.images != null &&
-                        artifactCardFocusTurn(artifactActions.restoreKey) == entry.key
-                if (expectsEarlierTurnCard && entry.earlier.isEmpty()) {
-                    LaunchedEffect(artifactActions.restoreKey) { restoreTurnCardOnLatest = true }
-                }
                 MessageBody(
                     message,
                     artifactActions = artifactActions,
                     artifactTurnKey = entry.key,
+                    earlier = entry.earlier,
                     findHighlight = findHighlight?.takeIf { it.messageId == message.id },
                     links = links,
                     code = codeActions,
                     actionContext = actionContext,
-                    restoreTurnCardFocus = restoreTurnCardOnLatest,
                     modifier =
                         Modifier.conversationEntrance(
                             belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody),
                             lift = belowHeader != null,
                         ),
                 )
-                if (entry.earlier.isNotEmpty() && artifactActions != null) {
-                    EarlierReplyArtifacts(
-                        entry,
-                        artifactActions,
-                        interactiveLinks = links != null,
-                        actionContext = actionContext,
-                        onMissingRestoreFocus = {
-                            if (expectsEarlierTurnCard) restoreTurnCardOnLatest = true
-                        },
-                    )
-                }
             }
         else ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
@@ -360,58 +340,47 @@ private data class EarlierReplyLayoutInput(
 )
 
 @Composable
-private fun EarlierReplyArtifacts(
-    entry: ConversationMessage,
-    actions: ChatArtifactActions,
+private fun rememberEarlierReplyArtifacts(
+    earlier: List<HistoryMessage>,
+    message: HistoryMessage,
     interactiveLinks: Boolean,
     actionContext: ConversationActionContext?,
-    onMissingRestoreFocus: () -> Unit = {},
-) {
+): Pair<ReplyArtifactGroup, Boolean> {
     // Reuse the earlier replies' parsed results across chunks of the latest reply.
-    val candidates = remember(entry.earlier) { earlierReplyArtifacts(entry.earlier) }
-    val restoreKey = actions.restoreKey?.takeIf { it.startsWith("${entry.key}/artifact/") }
-    if (candidates.isEmpty()) {
-        if (restoreKey != null) {
-            LaunchedEffect(restoreKey) { onMissingRestoreFocus() }
-        }
-        return
+    val candidates = remember(earlier) { earlierReplyArtifacts(earlier) }
+    if (candidates.isEmpty()) return ReplyArtifactGroup() to true
+    return rememberCurrentMarkdownLayout(
+        EarlierReplyLayoutInput(
+            candidates,
+            message.blocks,
+            interactiveLinks,
+            message.streaming,
+            actionContext,
+        ),
+    ) { input ->
+        input.earlier.afterLatestReply(
+            input.blocks,
+            input.interactiveLinks,
+            input.requireUrlTerminator,
+            input.actionContext,
+        )
     }
-    val (group, groupCurrent) =
-        rememberCurrentMarkdownLayout(
-            EarlierReplyLayoutInput(
-                candidates,
-                entry.message.blocks,
-                interactiveLinks,
-                entry.message.streaming,
-                actionContext,
-            ),
-        ) { input ->
-            input.earlier.afterLatestReply(
-                input.blocks,
-                input.interactiveLinks,
-                input.requireUrlTerminator,
-                input.actionContext,
-            )
-        }
-    if (restoreKey != null && groupCurrent) {
-        LaunchedEffect(restoreKey, group.cards) {
-            if (group.cards.none { "${entry.key}/artifact/${it.link.hashCode()}" == restoreKey }) {
-                onMissingRestoreFocus()
-            }
-        }
-    }
-    val renderedActions = if (groupCurrent) actions else actions.copy(restoreKey = null)
-    if (group.cards.isNotEmpty()) {
-        val spacing =
-            if (group.followsCard) MessageArtifactCardSpacing else HistoryMarkdownBlockSpacing
-        Column(
-            Modifier.padding(top = spacing),
-            verticalArrangement = Arrangement.spacedBy(MessageArtifactCardSpacing),
-        ) {
-            for (card in group.cards) {
-                key(card.link) {
-                    MessageArtifactCard(card.title, card.link, entry.key, renderedActions)
-                }
+}
+
+@Composable
+private fun EarlierReplyArtifacts(
+    group: ReplyArtifactGroup,
+    turnKey: String,
+    actions: ChatArtifactActions,
+) {
+    val spacing = if (group.followsCard) MessageArtifactCardSpacing else HistoryMarkdownBlockSpacing
+    Column(
+        Modifier.padding(top = spacing),
+        verticalArrangement = Arrangement.spacedBy(MessageArtifactCardSpacing),
+    ) {
+        for (card in group.cards) {
+            key(card.link) {
+                MessageArtifactCard(card.title, card.link, turnKey, actions)
             }
         }
     }
@@ -538,13 +507,13 @@ private fun MessageBody(
     earlierReply: Boolean = false,
     artifactActions: ChatArtifactActions? = null,
     artifactTurnKey: String = message.id,
+    earlier: List<HistoryMessage> = emptyList(),
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
     beforeParsedLayout: (() -> Unit)? = null,
     code: ConversationCodeActions? = null,
     fillBubbleWidth: Boolean = false,
     actionContext: ConversationActionContext? = null,
-    restoreTurnCardFocus: Boolean = false,
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
@@ -593,13 +562,23 @@ private fun MessageBody(
             }
         }
     }
-    if (restoreTurnCardFocus) {
-        LaunchedEffect(restoreTurnCardFocus, artifactActions?.restoreKey) {
-            if (
-                artifactActions?.restoreKey != null && (!keyboardMode || replyFocus.requestFocus())
-            ) {
-                artifactActions.restored()
+    val (group, groupCurrent) =
+        if (artifactActions != null && earlier.isNotEmpty())
+            rememberEarlierReplyArtifacts(earlier, message, links != null, actionContext)
+        else ReplyArtifactGroup() to true
+    val missingTurnCard = artifactActions?.takeIf { actions ->
+        !earlierReply &&
+            groupCurrent &&
+            actions.openPreview != null &&
+            actions.images != null &&
+            artifactCardFocusTurn(actions.restoreKey) == artifactTurnKey &&
+            group.cards.none {
+                artifactCardFocusKey(artifactTurnKey, it.link) == actions.restoreKey
             }
+    }
+    if (missingTurnCard != null) {
+        LaunchedEffect(missingTurnCard.restoreKey) {
+            if (!keyboardMode || replyFocus.requestFocus()) missingTurnCard.restored()
         }
     }
     val returnActions =
@@ -640,6 +619,17 @@ private fun MessageBody(
                 },
             )
         else returnActions
+    val openReplyItem = replyArtifacts?.openInlineImage
+    val replyLinks =
+        if (links != null && openReplyItem != null) {
+            links.copy(
+                open = { link, key ->
+                    val artifact = link.replyArtifact()
+                    if (artifact != null) openReplyItem(artifact.previewLink, "link/$key")
+                    else links.open(link, key)
+                },
+            )
+        } else links
     val imageRequest = requestedImage
     if (imageRequest != null && openPreview != null && images != null) {
         val threadId = returnActions.threadId
@@ -647,6 +637,8 @@ private fun MessageBody(
         val showCode = code != null
         LaunchedEffect(
             message,
+            artifactTurnKey,
+            group.cards,
             imageRequest,
             images,
             threadId,
@@ -658,9 +650,15 @@ private fun MessageBody(
             val (source, key, autoPlay) = imageRequest
             val candidates =
                 withContext(Dispatchers.Default) {
-                    message.replyPreviewPages(interactiveLinks, showCode, actionContext) {
-                        links?.canOpen(it) == true
-                    }
+                    val body =
+                        message.replyPreviewPages(interactiveLinks, showCode, actionContext) {
+                            links?.canOpen(it) == true
+                        }
+                    val appended =
+                        group.cards.map {
+                            artifactCardFocusKey(artifactTurnKey, it.link) to it.previewEntry()
+                        }
+                    imageRequest.orderedPages(body + appended)
                 }
             if (requestedImage != imageRequest) return@LaunchedEffect
             val unavailable = images.unavailableSources(threadId)
@@ -730,7 +728,7 @@ private fun MessageBody(
                     if (
                         imageRestore ||
                             linkRestore ||
-                            restoreTurnCardFocus ||
+                            missingTurnCard != null ||
                             codeRestore != null ||
                             restoredReplyFocus
                     )
@@ -779,7 +777,7 @@ private fun MessageBody(
                                     markdownHighlight?.takeIf {
                                         it.target.bodyIndex == null || it.target.bodyIndex == index
                                     },
-                                    links,
+                                    replyLinks,
                                     compactReply = earlierReply,
                                     beforeParsedLayout = beforeParsedLayout,
                                     code =
@@ -800,6 +798,13 @@ private fun MessageBody(
                 }
             }
         }
+    }
+    if (replyArtifacts != null && group.cards.isNotEmpty()) {
+        EarlierReplyArtifacts(
+            group,
+            artifactTurnKey,
+            if (groupCurrent) replyArtifacts else replyArtifacts.copy(restoreKey = null),
+        )
     }
 }
 
@@ -1027,7 +1032,23 @@ private fun forwardedFeedbackHeading(count: Int, title: String): String =
     if (count == 1) stringResource(R.string.conversation_feedback_forward_one, title)
     else pluralStringResource(R.plurals.conversation_feedback_forward_many, count, count, title)
 
-private data class ReplyMediaOpen(val source: String, val focusKey: String, val autoPlay: Boolean)
+private data class ReplyMediaOpen(val source: String, val focusKey: String, val autoPlay: Boolean) {
+    fun orderedPages(
+        candidates: List<Pair<String, ArtifactPreviewEntry>>,
+    ): List<Pair<String, ArtifactPreviewEntry>> {
+        // Keep the first position, but use the tapped occurrence for its destination and Back.
+        val pages = linkedMapOf<String, Pair<String, ArtifactPreviewEntry>>()
+        for ((focus, page) in candidates) {
+            val identity = replyArtifactIdentity(page.source) ?: focus
+            if (page.source == source && (focus == focusKey || focusKey.startsWith("link/"))) {
+                pages[identity] = focusKey to page
+            } else {
+                pages.putIfAbsent(identity, focus to page)
+            }
+        }
+        return pages.values.toList()
+    }
+}
 
 internal data class ConversationFindHighlight(
     val target: ConversationFindTarget,

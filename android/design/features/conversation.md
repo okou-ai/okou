@@ -1315,7 +1315,9 @@ Artifacts, hosted pages and templates use their name, type and available
 thumbnail. Keep cards in message order and open the
 [appropriate preview](artifacts-and-sharing.md#artifact-previews), including
 when a previewable artifact link stays inline inside a table or after an
-earlier occurrence in the same reply. Keep image artifact cards from table
+earlier occurrence in the same reply. Include these links and the appended
+cards in the [reply preview sequence](artifacts-and-sharing.md#continuous-browsing).
+Keep image artifact cards from table
 cells available when an earlier reply collapses. If the latest reply already
 shows the same artifact in a table, omit the duplicate card from earlier replies.
 Use a type icon with missing art. Play media on user action. Recovery cards use

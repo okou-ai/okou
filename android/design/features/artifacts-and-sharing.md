@@ -121,9 +121,15 @@ through background refresh.
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Workspace artifacts                         | Current loaded authorized results in directory order. All and Files can mix documents and file-kind photos, videos, or PDFs. Images includes only the directory's Image kind. Continue the same query. |
 | Conversation resources and workspace search | Current artifact results, preserving order. Search stays within that result set.                                                                                                                |
-| Okou reply                                  | Visible inline images and artifact previews in that reply's body order, including earlier replies in their own groups. Ordinary links and images with outer links retain link navigation.       |
+| Okou reply                                  | Inline media, previewable artifact links (including table cells) and cards in reading order, followed by the displayed cards from earlier progress messages.                              |
 | User message                                | Same attached previewable media and files in reading order, with the same sequence before and after acceptance.                                                                                 |
 | Draft and Markdown reader                   | Use readable draft image addition order, or clickable images within one document.                                                                                                               |
+
+Opening any of these reply items starts at its page. Count each artifact
+once at its first occurrence, even if a later link or appended card opens
+the same artifact. Back returns to the control that opened the preview.
+Expanded earlier messages each have their own sequence. Ordinary links
+and images with active outer links keep their link navigation.
 
 Use the viewer's 64dp small app bar with Back and appropriate end
 actions. Center the browsing scope in the bar, even for one item. Keep
@@ -652,6 +658,9 @@ cancelling system UI restores item, zoom, scroll and focus.
 ## Acceptance scenarios
 
 - Open a single reply image and browse a reply with mixed media and cards.
+  Check a table of video links followed by an image and a file. Swipe from
+  the image to the last clip and back. Open that clip from its appended
+  card and its table cell, checking for the same neighbors and no duplicate.
   Verify `Reply content` throughout. Open staged images, then open them
   from a sent message. Check for `Unsent images` and `Message attachments`
   respectively. At 320dp and 200% font scale, check that long labels

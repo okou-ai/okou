@@ -153,6 +153,9 @@ internal fun imageFocusReply(focusKey: String?): String? =
 internal fun artifactCardFocusTurn(focusKey: String?): String? =
     focusKey?.takeIf { "/artifact/" in it }?.substringBefore("/artifact/")
 
+internal fun artifactCardFocusKey(turnKey: String, link: String) =
+    "$turnKey/artifact/${link.hashCode()}"
+
 internal fun markdownLinkFocusReply(focusKey: String?): String? =
     focusKey
         ?.takeUnless {
@@ -180,27 +183,20 @@ internal fun HistoryMessage.replyPreviewPages(
             requireUrlTerminator = streaming,
             actionContext = actionContext,
         )
-        .previewPages("$id/$index", canOpenLink)
+        .previewPages("$id/$index", includeArtifactLinks = true, canOpenLink)
 }
 
 private fun List<HistoryMarkdownBlock>.previewPages(
     messageBlock: String,
+    includeArtifactLinks: Boolean = false,
     canOpenLink: (ConversationLink) -> Boolean,
 ): List<Pair<String, ArtifactPreviewEntry>> =
-    galleryInserts()
+    galleryInserts(canOpenLink.takeIf { includeArtifactLinks })
         .mapNotNull { (path, insert) ->
             when (insert) {
-                is MarkdownCard -> {
-                    val item =
-                        ArtifactItem(
-                            insert.link,
-                            insert.title,
-                            messageArtifactKind(insert.link),
-                            null,
-                        )
+                is MarkdownCard ->
                     insert.viewerFocusKey(messageBlock, path) to
-                        ArtifactPreviewEntry(insert.link, insert.title, item = item)
-                }
+                        ReplyArtifact(insert.link, insert.title).previewEntry()
                 is MarkdownImage -> {
                     val source = insert.source ?: return@mapNotNull null
                     val outerArtifact = insert.outerLink?.let(::messageArtifactLink) != null
@@ -884,9 +880,9 @@ internal fun MessageArtifactCard(
     actions: ChatArtifactActions,
     imageKey: String? = null,
 ) {
-    val gallery = actions.openInlineImage.takeIf { imageKey != null }
+    val gallery = actions.openInlineImage
     val focusKey =
-        if (gallery == null) "$turnKey/artifact/${link.hashCode()}" else checkNotNull(imageKey)
+        if (gallery != null && imageKey != null) imageKey else artifactCardFocusKey(turnKey, link)
     val resumed = rememberDestinationResumed()
     val restoreFocus = actions.restored.takeIf { resumed && actions.restoreKey == focusKey }
     val kind = messageArtifactKind(link)
@@ -1204,11 +1200,37 @@ private fun MarkdownInsert.viewerFocusKey(messageBlock: String, path: String): S
         is MarkdownAction -> imageFocusKey(messageBlock, "$path/action/$start", block.originalUrl)
     }
 
-private fun List<HistoryMarkdownBlock>.galleryInserts(): Sequence<Pair<String, MarkdownInsert>> =
+private fun List<HistoryMarkdownBlock>.galleryInserts(
+    canOpenLink: ((ConversationLink) -> Boolean)? = null,
+): Sequence<Pair<String, MarkdownInsert>> =
     asSequence().flatMapIndexed { index, block ->
         block.indexedContents(index.toString()).flatMap { (path, content) ->
-            (content.images + content.cards).sortedBy { it.start }.asSequence().map { path to it }
+            val links = if (canOpenLink == null) emptyList() else content.artifactLinks(canOpenLink)
+            (content.images + content.cards + links)
+                .sortedBy { it.start }
+                .asSequence()
+                .map { path to it }
         }
+    }
+
+internal fun ConversationLink.replyArtifact(): MessageArtifact? =
+    if (this is ConversationLink.Web && !hasParentTraversal) parseMessageArtifact(url.toString())
+    else null
+
+// Table cells and repeated mentions can render an artifact as a text link instead of a card.
+private fun HistoryMarkdownContent.artifactLinks(
+    canOpenLink: (ConversationLink) -> Boolean,
+): List<MarkdownCard> =
+    text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).mapNotNull { range ->
+        val link = conversationLink(range.item) ?: return@mapNotNull null
+        val artifact = link.replyArtifact() ?: return@mapNotNull null
+        if (!canOpenLink(link)) return@mapNotNull null
+        MarkdownCard(
+            range.start,
+            range.end,
+            artifact.previewLink,
+            text.text.substring(range.start, range.end),
+        )
     }
 
 private fun messageArtifactKind(link: String): ArtifactKind =
@@ -1785,12 +1807,26 @@ private fun Node.inlineImageArtifacts(): Sequence<String> =
         parseMessageArtifact(image.destination)?.takeIf { it.mayRenderInlineMedia }?.identityKey
     }
 
-internal data class ReplyArtifact(val link: String, val title: String)
+internal data class ReplyArtifact(val link: String, val title: String) {
+    fun previewEntry() =
+        ArtifactPreviewEntry(
+            link,
+            title,
+            item = ArtifactItem(link, title, messageArtifactKind(link), null),
+        )
+}
 
 internal data class ReplyArtifactGroup(
     val cards: List<ReplyArtifact> = emptyList(),
     val followsCard: Boolean = false,
 )
+
+internal fun replyArtifactIdentity(source: String): String? =
+    when (val target = parsePreviewTarget(source)) {
+        is PreviewTarget.ExternalMedia -> messageArtifactIdentity(target.rawUrl)
+        is PreviewTarget.MessageLink -> target.artifact.identityKey
+        else -> null
+    }
 
 /** Keep earlier results available when their reply text is collapsed. */
 internal fun earlierReplyArtifacts(earlier: List<HistoryMessage>): List<ReplyArtifact> =
@@ -1828,9 +1864,7 @@ internal fun List<ReplyArtifact>.afterLatestReply(
         markdown.indexedImages().forEach { (_, image) ->
             image.source?.let { source ->
                 latestIdentities.add(source)
-                val identitySource =
-                    (parsePreviewTarget(source) as? PreviewTarget.ExternalMedia)?.rawUrl ?: source
-                messageArtifactIdentity(identitySource)?.let(latestIdentities::add)
+                replyArtifactIdentity(source)?.let(latestIdentities::add)
             }
         }
         endsWithCard = markdown.lastOrNull()?.endsWithVisibleCard(showArtifactCards = true) == true

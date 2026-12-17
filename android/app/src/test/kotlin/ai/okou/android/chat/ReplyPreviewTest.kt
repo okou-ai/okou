@@ -1,0 +1,142 @@
+package ai.okou.android.chat
+
+import ai.okou.android.ChatListApiFixture
+import ai.okou.android.OkouTheme
+import ai.okou.android.R
+import ai.okou.android.TestOkouApplication
+import ai.okou.android.artifacts.ArtifactPreviewVisit
+import ai.okou.android.artifacts.ArtifactProblem
+import ai.okou.android.artifacts.InlineArtifactImages
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performFirstLinkClick
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h1000dp")
+internal class ReplyPreviewTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private var opened: Pair<ArtifactPreviewVisit, String>? = null
+
+    @Test
+    fun tableVideosBodyAndRepeatedFooterCardsOpenTheSameEightPagesAtTheTappedItem() {
+        val clips = (1..6).map { "/artifacts/clip00000$it.mp4" }
+        val chart = "/artifacts/frames0001.png"
+        val archive = "/artifacts/bundle0001.zip"
+        val earlier = "[Original](${clips[4]}) and [Fast](${clips[5]})"
+        val latest =
+            """
+            | Recording | Playback |
+            | --- | --- |
+            | [A](${clips[0]}) | [B](${clips[1]}) |
+            | [C](${clips[2]}) | [D](${clips[3]}) |
+            | [E](${clips[4]}) | [F](${clips[5]}) |
+
+            [Frames]($chart) · [Download]($archive) · [Run](https://example.org/run)
+            """
+                .trimIndent()
+        val expected = clips + chart + archive
+        ChatListApiFixture().use { api ->
+            showReply(api, earlier, latest)
+            compose.onNodeWithText("Frames").performClick()
+            val (images, imageKey) = awaitVisit(expected, 6)
+            assertTrue(images.entries.take(6).all { it.isVideo })
+            assertTrue(images.entries[6].isImage)
+            assertEquals("latest", imageFocusReply(imageKey))
+
+            compose.onNodeWithText("F").performFirstLinkClick()
+            val (table, linkKey) = awaitVisit(expected, 5)
+            assertFalse(table.consumeInitialAutoPlay(5))
+            assertTrue(linkKey.startsWith("link/latest/"))
+
+            compose.onNodeWithText("Fast").performClick()
+            val (_, footerKey) = awaitVisit(expected, 5)
+            assertEquals("earlier", artifactCardFocusTurn(footerKey))
+        }
+    }
+
+    @Test
+    fun uniqueFooterFollowsBodyWhileExpandedEarlierReplyKeepsItsOwnTable() {
+        val earlierClip = "/artifacts/hidden0001.mp4"
+        val footer = "/artifacts/detail0001.pdf"
+        val chart = "/artifacts/frames0001.png"
+        val earlier = "| Result |\n| --- |\n| [Clip]($earlierClip) |\n\n[Details]($footer)"
+        ChatListApiFixture().use { api ->
+            showReply(api, earlier, "[Frames]($chart)")
+            compose.onNodeWithText("Details").performClick()
+            awaitVisit(listOf(chart, footer), 1)
+
+            compose.onNodeWithTag("conversation_reply_summary").performClick()
+            compose.onNodeWithText("Clip").performFirstLinkClick()
+            awaitVisit(listOf(earlierClip, footer), 0)
+        }
+    }
+
+    private fun showReply(api: ChatListApiFixture, earlier: String, latest: String) {
+        fun reply(id: String, text: String) =
+            HistoryMessage(
+                id,
+                "run",
+                HistoryRole.Assistant,
+                listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+            )
+        val entry =
+            ConversationMessage(
+                reply("latest", latest),
+                earlier = listOf(reply("earlier", earlier)),
+                summary = ReplySummary(ReplyPhase.Completed, null, null),
+            )
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            val images = remember {
+                InlineArtifactImages(api.service.artifacts, scope) { ArtifactProblem.Temporary }
+            }
+            OkouTheme {
+                ConversationMessageRow(
+                    entry,
+                    artifactActions =
+                        ChatArtifactActions(
+                            open = { _, _ -> error("Expected a reply preview") },
+                            restoreKey = null,
+                            restored = {},
+                            threadId = "thread",
+                            images = images,
+                            openPreview = { visit, key -> opened = visit to key },
+                        ),
+                    links =
+                        ConversationLinkActions(
+                            open = { _, _ -> error("Artifact left the reply") },
+                            restoreKey = null,
+                            restored = {},
+                        ),
+                )
+            }
+        }
+    }
+
+    private fun awaitVisit(
+        sources: List<String>,
+        selected: Int,
+    ): Pair<ArtifactPreviewVisit, String> {
+        compose.waitUntil(5_000) { compose.runOnIdle { opened != null } }
+        val result = compose.runOnIdle { checkNotNull(opened).also { opened = null } }
+        val visit = result.first
+        assertEquals(sources, visit.entries.map { it.source })
+        assertEquals(selected, visit.selectedIndex)
+        assertEquals(R.string.artifact_scope_reply_content, visit.scopeTitleRes)
+        return result
+    }
+}
