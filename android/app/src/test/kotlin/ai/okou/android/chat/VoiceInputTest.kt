@@ -27,13 +27,11 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@OptIn(ExperimentalCoroutinesApi::class)
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = TestOkouApplication::class)
-internal class VoiceInputTest : ChatComposerModelTestFixture() {
-    private val wave = encodeVoiceWav(ShortArray(3200), 3200)
+internal abstract class VoiceInputTestFixture : ChatComposerModelTestFixture() {
+    protected val wave = encodeVoiceWav(ShortArray(3200), 3200)
 
-    private class Speech(private val transcript: suspend () -> String? = { null }) : VoiceService {
+    protected class Speech(private val transcript: suspend () -> String? = { null }) :
+        VoiceService {
         override suspend fun resolve(fileId: String): HttpUrl = error("Unexpected playback")
 
         override suspend fun readClip(file: File?, fileId: String?): ByteArray =
@@ -42,7 +40,12 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
         override suspend fun dictate(wav: ByteArray, text: String, start: Int, end: Int) =
             transcript()
     }
+}
 
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class VoiceInputTest : VoiceInputTestFixture() {
     @Test
     fun webVoiceDraftWithFilesBeforeTheBodySurvivesEditingAndFirstSend() =
         check { service, _, create ->
@@ -190,81 +193,6 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
     }
 
     @Test
-    fun directionDictatesIntoABlankEditorAndOnlyReplacesTheSelection() =
-        check { service, _, create ->
-            service.enableAttachments { error("Directions must never upload voice clips") }
-            val model = create(false, identity)
-            val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = "card")
-            model.open(target)
-            runCurrent()
-            val editor = JournalEditor(TextFieldState())
-            var transcript = "Plan a walk"
-            val voice =
-                VoiceInput(
-                    ComposerTextController(editor, model, target),
-                    target.key,
-                    Speech { transcript },
-                    null,
-                    record = { VoiceResult(wave, it.action) },
-                ) {
-                    error("Directions require explicit submission")
-                }
-            voice.start(true)
-            advanceUntilIdle()
-            assertEquals("Plan a walk", editor.text)
-            editor.select(TextRange(7, 11))
-            transcript = "trip"
-            voice.start(false)
-            advanceUntilIdle()
-            assertEquals("Plan a trip", model.uiState.value.entry(target).text)
-            assertEquals(TextRange(11), editor.selection)
-            assertTrue(model.uiState.value.attachments(target).isEmpty())
-            assertTrue(model.uiState.value.entry(existing).text.isEmpty())
-            assertTrue(service.requests.isEmpty())
-            assertTrue(service.firstInputs.isEmpty())
-        }
-
-    @Test
-    fun failedAndInterruptedDirectionDictationLeaveOnlyTheOriginalDraft() =
-        check { service, _, create ->
-            val uploads = mutableListOf<String>()
-            service.enableAttachments { uploads += it.key }
-            val model = create(false, identity)
-            val target = ComposerTarget(suggestionId = "card")
-            model.open(target)
-            runCurrent()
-            model.edit(target, "Keep")
-            val editor = JournalEditor(TextFieldState("Keep", TextRange(0, 4)))
-            val release = service.gate()
-            val voice =
-                VoiceInput(
-                    ComposerTextController(editor, model, target),
-                    target.key,
-                    Speech(),
-                    null,
-                    record = {
-                        if (it.holding) release.await()
-                        VoiceResult(wave, VoiceAction.Text)
-                    },
-                ) {
-                    error("Unexpected send")
-                }
-            voice.start(false)
-            advanceUntilIdle()
-            assertEquals(R.string.dictation_no_speech, voice.error)
-            voice.start(true)
-            runCurrent()
-            voice.interrupt()
-            release.complete(Unit)
-            advanceUntilIdle()
-            assertEquals(0, voice.error)
-            assertEquals("Keep", model.uiState.value.entry(target).text)
-            assertEquals(TextRange(0, 4), editor.selection)
-            assertTrue(model.uiState.value.attachments(target).isEmpty())
-            assertTrue(uploads.isEmpty())
-        }
-
-    @Test
     fun heldToTextRestoresEditingOnReleaseBeforeTranscriptionFinishes() =
         check { service, _, create ->
             val model = create(false, identity)
@@ -359,147 +287,6 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
             )
             assertTrue(service.requests.isEmpty())
         }
-
-    @Test
-    fun aReceiptDuringRecordingCannotSendTheNextDraft() = check { service, _, create ->
-        service.enableAttachments()
-        val receipt = service.gate()
-        service.write = {
-            receipt.await()
-            AcceptedInput(checkNotNull(it.threadId))
-        }
-        val model = create(false, identity)
-        model.open(existing)
-        runCurrent()
-        model.edit(existing, "First")
-        model.send(existing)
-        runCurrent()
-        val release = service.gate()
-        val voice =
-            VoiceInput(
-                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
-                existing.key,
-                Speech(),
-                null,
-                record = {
-                    release.await()
-                    VoiceResult(wave, VoiceAction.Send)
-                },
-            ) {
-                error("A hold started while pending must not dispatch")
-            }
-        voice.start(true)
-        runCurrent()
-        assertTrue(voice.busy)
-        assertEquals("First", service.requests.single().prompt)
-        receipt.complete(Unit)
-        runCurrent()
-        assertTrue(model.uiState.value.entry(existing).pending == null)
-        release.complete(Unit)
-        val ready =
-            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
-        assertTrue(ready.canSend(existing))
-        assertTrue(ready.attachments(existing).single().voice)
-        assertEquals(1, service.requests.size)
-        model.send(existing)
-        advanceUntilIdle()
-        assertEquals(2, service.requests.size)
-    }
-
-    @Test
-    fun firstMessageConfirmationKeepsDictationInTheSameEditor() = check { service, _, create ->
-        val receipt = service.gate()
-        service.firstWrite = {
-            receipt.await()
-            AcceptedInput(it.clientThreadId)
-        }
-        val model = create(false, identity)
-        val target = ComposerTarget()
-        model.open(target)
-        runCurrent()
-        model.edit(target, "First")
-        model.send(target)
-        runCurrent()
-        val threadId = service.firstInputs.single().clientThreadId
-        val thread = ComposerTarget(threadId = threadId)
-        val editor = JournalEditor(TextFieldState())
-        val release = service.gate()
-        val pending = model.uiState.value
-        val voice =
-            VoiceInput(
-                ComposerTextController(editor, model, target),
-                pending.draftKey(target),
-                Speech { "Next" },
-                null,
-                record = {
-                    release.await()
-                    VoiceResult(wave, VoiceAction.Text)
-                },
-            ) {
-                error("No automatic send during handoff")
-            }
-        voice.start(true)
-        runCurrent()
-        receipt.complete(Unit)
-        runCurrent()
-        model.acknowledge(threadId)
-        val accepted = model.uiState.value
-        assertEquals(
-            pending.entry(target).voiceKey(pending.draftKey(target)),
-            accepted.entry(thread).voiceKey(accepted.draftKey(thread)),
-        )
-        voice.bind(ComposerTextController(editor, model, thread), accepted.draftKey(thread))
-        release.complete(Unit)
-        advanceUntilIdle()
-        assertEquals("Next", editor.text)
-        assertEquals("Next", model.uiState.value.entry(thread).text)
-        assertTrue(model.uiState.value.entry(target).text.isEmpty())
-        assertTrue(service.requests.isEmpty())
-    }
-
-    @Test
-    fun lateRecordingFollowsTheFirstMessageIntoTheConfirmedChat() = check { service, _, create ->
-        service.enableAttachments()
-        val receipt = service.gate()
-        service.firstWrite = {
-            receipt.await()
-            AcceptedInput(it.clientThreadId)
-        }
-        val model = create(false, identity)
-        val target = ComposerTarget()
-        model.open(target)
-        runCurrent()
-        model.edit(target, "First")
-        model.send(target)
-        runCurrent()
-        val threadId = service.firstInputs.single().clientThreadId
-        val thread = ComposerTarget(threadId = threadId)
-        val release = service.gate()
-        val voice =
-            VoiceInput(
-                ComposerTextController(JournalEditor(TextFieldState()), model, target),
-                model.uiState.value.draftKey(target),
-                Speech(),
-                null,
-                record = {
-                    release.await()
-                    VoiceResult(wave, VoiceAction.Draft)
-                },
-            ) {
-                error("Unexpected send")
-            }
-        voice.start(false)
-        runCurrent()
-        receipt.complete(Unit)
-        runCurrent()
-        model.acknowledge(threadId)
-        voice.interrupt()
-        release.complete(Unit)
-        val ready = model.uiState.first { it.attachments(thread).singleOrNull()?.reference != null }
-        assertTrue(ready.attachments(target).isEmpty())
-        assertTrue(ready.attachments(thread).single().voice)
-        assertTrue(service.requests.isEmpty())
-    }
 
     @Test
     fun directSendWaitsForPrivateClipAndDispatchesOnce() = check { service, _, create ->
@@ -951,5 +738,226 @@ internal class VoiceInputTest : ChatComposerModelTestFixture() {
             assertEquals(originalAttachments, model.uiState.value.attachments(existing))
             assertTrue(failures.isEmpty())
         }
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], application = TestOkouApplication::class)
+internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
+    @Test
+    fun directionDictatesIntoABlankEditorAndOnlyReplacesTheSelection() =
+        check { service, _, create ->
+            service.enableAttachments { error("Directions must never upload voice clips") }
+            val model = create(false, identity)
+            val target = ComposerTarget(threadId = CHAT_PERSONAL, suggestionId = "card")
+            model.open(target)
+            runCurrent()
+            val editor = JournalEditor(TextFieldState())
+            var transcript = "Plan a walk"
+            val voice =
+                VoiceInput(
+                    ComposerTextController(editor, model, target),
+                    target.key,
+                    Speech { transcript },
+                    null,
+                    record = { VoiceResult(wave, it.action) },
+                ) {
+                    error("Directions require explicit submission")
+                }
+            voice.start(true)
+            advanceUntilIdle()
+            assertEquals("Plan a walk", editor.text)
+            editor.select(TextRange(7, 11))
+            transcript = "trip"
+            voice.start(false)
+            advanceUntilIdle()
+            assertEquals("Plan a trip", model.uiState.value.entry(target).text)
+            assertEquals(TextRange(11), editor.selection)
+            assertTrue(model.uiState.value.attachments(target).isEmpty())
+            assertTrue(model.uiState.value.entry(existing).text.isEmpty())
+            assertTrue(service.requests.isEmpty())
+            assertTrue(service.firstInputs.isEmpty())
+        }
+
+    @Test
+    fun failedAndInterruptedDirectionDictationLeaveOnlyTheOriginalDraft() =
+        check { service, _, create ->
+            val uploads = mutableListOf<String>()
+            service.enableAttachments { uploads += it.key }
+            val model = create(false, identity)
+            val target = ComposerTarget(suggestionId = "card")
+            model.open(target)
+            runCurrent()
+            model.edit(target, "Keep")
+            val editor = JournalEditor(TextFieldState("Keep", TextRange(0, 4)))
+            val release = service.gate()
+            val voice =
+                VoiceInput(
+                    ComposerTextController(editor, model, target),
+                    target.key,
+                    Speech(),
+                    null,
+                    record = {
+                        if (it.holding) release.await()
+                        VoiceResult(wave, VoiceAction.Text)
+                    },
+                ) {
+                    error("Unexpected send")
+                }
+            voice.start(false)
+            advanceUntilIdle()
+            assertEquals(R.string.dictation_no_speech, voice.error)
+            voice.start(true)
+            runCurrent()
+            voice.interrupt()
+            release.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(0, voice.error)
+            assertEquals("Keep", model.uiState.value.entry(target).text)
+            assertEquals(TextRange(0, 4), editor.selection)
+            assertTrue(model.uiState.value.attachments(target).isEmpty())
+            assertTrue(uploads.isEmpty())
+        }
+
+    @Test
+    fun aReceiptDuringRecordingCannotSendTheNextDraft() = check { service, _, create ->
+        service.enableAttachments()
+        val receipt = service.gate()
+        service.write = {
+            receipt.await()
+            AcceptedInput(checkNotNull(it.threadId))
+        }
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        model.edit(existing, "First")
+        model.send(existing)
+        runCurrent()
+        val release = service.gate()
+        val voice =
+            VoiceInput(
+                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                existing.key,
+                Speech(),
+                null,
+                record = {
+                    release.await()
+                    VoiceResult(wave, VoiceAction.Send)
+                },
+            ) {
+                error("A hold started while pending must not dispatch")
+            }
+        voice.start(true)
+        runCurrent()
+        assertTrue(voice.busy)
+        assertEquals("First", service.requests.single().prompt)
+        receipt.complete(Unit)
+        runCurrent()
+        assertTrue(model.uiState.value.entry(existing).pending == null)
+        release.complete(Unit)
+        val ready =
+            model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
+        assertTrue(ready.canSend(existing))
+        assertTrue(ready.attachments(existing).single().voice)
+        assertEquals(1, service.requests.size)
+        model.send(existing)
+        advanceUntilIdle()
+        assertEquals(2, service.requests.size)
+    }
+
+    @Test
+    fun firstMessageConfirmationKeepsDictationInTheSameEditor() = check { service, _, create ->
+        val receipt = service.gate()
+        service.firstWrite = {
+            receipt.await()
+            AcceptedInput(it.clientThreadId)
+        }
+        val model = create(false, identity)
+        val target = ComposerTarget()
+        model.open(target)
+        runCurrent()
+        model.edit(target, "First")
+        model.send(target)
+        runCurrent()
+        val threadId = service.firstInputs.single().clientThreadId
+        val thread = ComposerTarget(threadId = threadId)
+        val editor = JournalEditor(TextFieldState())
+        val release = service.gate()
+        val pending = model.uiState.value
+        val voice =
+            VoiceInput(
+                ComposerTextController(editor, model, target),
+                pending.draftKey(target),
+                Speech { "Next" },
+                null,
+                record = {
+                    release.await()
+                    VoiceResult(wave, VoiceAction.Text)
+                },
+            ) {
+                error("No automatic send during handoff")
+            }
+        voice.start(true)
+        runCurrent()
+        receipt.complete(Unit)
+        runCurrent()
+        model.acknowledge(threadId)
+        val accepted = model.uiState.value
+        assertEquals(
+            pending.entry(target).voiceKey(pending.draftKey(target)),
+            accepted.entry(thread).voiceKey(accepted.draftKey(thread)),
+        )
+        voice.bind(ComposerTextController(editor, model, thread), accepted.draftKey(thread))
+        release.complete(Unit)
+        advanceUntilIdle()
+        assertEquals("Next", editor.text)
+        assertEquals("Next", model.uiState.value.entry(thread).text)
+        assertTrue(model.uiState.value.entry(target).text.isEmpty())
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
+    fun lateRecordingFollowsTheFirstMessageIntoTheConfirmedChat() = check { service, _, create ->
+        service.enableAttachments()
+        val receipt = service.gate()
+        service.firstWrite = {
+            receipt.await()
+            AcceptedInput(it.clientThreadId)
+        }
+        val model = create(false, identity)
+        val target = ComposerTarget()
+        model.open(target)
+        runCurrent()
+        model.edit(target, "First")
+        model.send(target)
+        runCurrent()
+        val threadId = service.firstInputs.single().clientThreadId
+        val thread = ComposerTarget(threadId = threadId)
+        val release = service.gate()
+        val voice =
+            VoiceInput(
+                ComposerTextController(JournalEditor(TextFieldState()), model, target),
+                model.uiState.value.draftKey(target),
+                Speech(),
+                null,
+                record = {
+                    release.await()
+                    VoiceResult(wave, VoiceAction.Draft)
+                },
+            ) {
+                error("Unexpected send")
+            }
+        voice.start(false)
+        runCurrent()
+        receipt.complete(Unit)
+        runCurrent()
+        model.acknowledge(threadId)
+        voice.interrupt()
+        release.complete(Unit)
+        val ready = model.uiState.first { it.attachments(thread).singleOrNull()?.reference != null }
+        assertTrue(ready.attachments(target).isEmpty())
+        assertTrue(ready.attachments(thread).single().voice)
+        assertTrue(service.requests.isEmpty())
     }
 }
