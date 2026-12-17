@@ -8,8 +8,8 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberPreparationSkeleton
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
@@ -17,7 +17,6 @@ import ai.okou.android.state.rememberMermaidSourceExpansion
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -287,16 +286,14 @@ internal fun ConversationCodeCard(
                     }
                 }
             }
-            val reducedMotion = rememberReducedMotion()
             val retainSource = { if (diagram == null) sourceExpansion?.value = true }
             Column(
                 // Start measuring the animation with the diagram's source padding. Even
                 // snap() otherwise reuses the unpadded loading height for one frame.
-                if (diagram != null && !reducedMotion)
-                    Modifier.animateContentSize(
-                        animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
-                    )
-                else Modifier,
+                Modifier.okouAnimateContentSize(
+                    enabled = diagram != null,
+                    animationSpec = if (animateSource) OkouMotion.ContentSize else snap(),
+                ),
             ) {
                 if (result != null && diagram == null) {
                     Text(
