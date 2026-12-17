@@ -5,12 +5,7 @@ import {
 } from "@okouai/api-contracts/validators/chat-threads";
 
 import { db$, writeDb$ } from "../external/db";
-import {
-  deleteChatThreadDraft$,
-  persistChatThreadDraft$,
-} from "./chat-thread-draft-write.service";
-import { cancelRun$ } from "./agent-run-cancellation.service";
-import { reconcileAutomationEventWatches$ } from "./automation-event-watch-lifecycle.service";
+import { persistChatThreadDraft$ } from "./chat-thread-draft-write.service";
 import { array, boolean, object, string, uuid, unknown as zUnknown } from "zod";
 import { chatRelations } from "@okouai/db/schema/chat-relation";
 import { command, computed, type Computed } from "ccstate";
@@ -59,7 +54,6 @@ import { chatThreadInitializationCtes } from "./chat-thread-initialization-plan"
 import { now, nowDate, nowDateSql } from "../../lib/time";
 import { safeSqlStateCode, isUniqueViolation } from "../../lib/pg-errors";
 import { chatThreadOrganizationPredicate } from "./chat-thread-organization.service";
-import type { CancelRunResult } from "./agent-run-terminal-transition.service";
 import {
   prepareChatThreadInsert,
   createdChatThreadFromRow,
@@ -524,8 +518,9 @@ const deletedThreadRowSchema = object({
   }),
 });
 
-/** The finite route owner keeps deletion and committed cleanup together. */
-const deleteChatThreadContent$ = command(
+// The deletion statement locks the Thread, detaches its active Runs and
+// returns their IDs so the route can cancel them after the commit.
+export const deleteChatThread$ = command(
   async ({ set }, args: DeleteChatThreadArgs, signal: AbortSignal) => {
     signal.throwIfAborted();
     const writeDb = set(writeDb$);
@@ -562,75 +557,6 @@ const deleteChatThreadContent$ = command(
     })();
     signal.throwIfAborted();
     return result;
-  },
-);
-/**
- * Delete a chat thread after winding down everything attached to it. Deleting a
- * thread on its own leaves the linked automations firing and any in-flight runs
- * executing: the canonical run metadata uses `ON DELETE SET NULL`, so a running
- * run simply loses its thread reference and keeps consuming credits.
- *
- * Lock the thread row while deleting it and collecting active runs so a new
- * active run cannot attach after the active-run scan and before the thread
- * delete. Cancellation still happens after the delete transaction because it
- * has runner notifications and queue-drain side effects.
- *
- * Run cancellation has side effects that cannot participate in the thread's
- * delete transaction (`cancelRun$` opens its own transaction and the runner
- * must be notified), so ownership is verified up front and the cancelled-run
- * results are returned for the caller to dispatch the post-cancel side effects.
- */
-export const deleteChatThread$ = command(
-  async (
-    { set },
-    args: DeleteChatThreadArgs,
-    signal: AbortSignal,
-  ): Promise<
-    | "conflict"
-    | {
-        readonly deleted: boolean;
-        readonly cancelledRuns: readonly CancelRunResult[];
-      }
-  > => {
-    const deletion = await set(deleteChatThreadContent$, args, signal);
-    signal.throwIfAborted();
-    if (deletion === "conflict") {
-      return deletion;
-    }
-    if (!deletion.deleted) {
-      return { deleted: false, cancelledRuns: [] };
-    }
-    // `chat_thread_drafts` has no foreign key to the thread, so remove its row
-    // here with one statement after the deletion commits.
-    await set(deleteChatThreadDraft$, args.threadId, signal);
-    signal.throwIfAborted();
-    const cancelledRuns: CancelRunResult[] = [];
-    for (const run of deletion.activeRuns) {
-      const result = await set(
-        cancelRun$,
-        {
-          runId: run.runId,
-          userId: args.userId,
-          orgId: run.orgId,
-          runnerCancellationMode: "hard",
-        },
-        signal,
-      );
-      signal.throwIfAborted();
-      // Pre-filtered to active runs, but a concurrent transition can still race
-      // a run to a terminal status; cancelRun$ then returns a frozen error
-      // response (no `alreadyCancelled` field), which we skip.
-      if ("alreadyCancelled" in result) {
-        cancelledRuns.push(result);
-      }
-    }
-    await set(
-      reconcileAutomationEventWatches$,
-      { automations: deletion.disabledAutomations },
-      signal,
-    );
-    signal.throwIfAborted();
-    return { deleted: true, cancelledRuns };
   },
 );
 

@@ -1,5 +1,6 @@
 import { createSign, generateKeyPairSync, randomUUID } from "node:crypto";
 
+import { DeleteObjectsCommand } from "@aws-sdk/client-s3";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
@@ -18,7 +19,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
-import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
+import { env, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
@@ -30,6 +31,7 @@ import { webhooksGoogleCalendarRoutes } from "../webhooks-google-calendar";
 import { webhooksGoogleWorkspaceEventsRoutes } from "../webhooks-google-workspace-events";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
+import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
   createWorkflowsBddApi,
   mockGoogleCalendarConnectorOAuth,
@@ -211,6 +213,7 @@ async function setupCalendarAutomation(
     actor,
     provider,
     automationId: created.body.id,
+    threadId: created.body.chatThreadId,
     automations,
     authenticate() {
       mocks.clerk.session(actor.userId, actor.orgId, actor.orgRole);
@@ -252,6 +255,39 @@ async function setupDisabledAfterFailedStop() {
 }
 
 describe("POST /api/webhooks/google-calendar", () => {
+  it("requests Home deletion without waiting for Calendar to release the deleted Thread's watch", async () => {
+    const { actor, threadId, provider } = await setupCalendarAutomation();
+    if (!threadId || !actor.orgId) {
+      throw new Error(
+        "Expected a workflow Thread in the member's organization",
+      );
+    }
+    provider.stopStatus = 503;
+    const requestedBeforeStop: string[] = [];
+    context.mocks.s3.send.mockImplementation((command) => {
+      if (
+        command instanceof DeleteObjectsCommand &&
+        provider.stopTokens.length === 0 &&
+        command.input.Bucket === env("R2_USER_STORAGES_BUCKET_NAME")
+      ) {
+        for (const entry of command.input.Delete?.Objects ?? []) {
+          if (entry.Key) {
+            requestedBeforeStop.push(entry.Key);
+          }
+        }
+      }
+      return Promise.resolve({});
+    });
+
+    await createChatFilesBddApi(context).deleteThread(actor, threadId);
+    await flushWaitUntilForTest();
+    expect(provider.stopTokens).toHaveLength(1);
+    expect(requestedBeforeStop).toContain(
+      `home-backups/${actor.orgId}/${actor.userId}/${threadId}.tar.zst`,
+    );
+    await accept(notify(provider.channel()), [401]);
+  });
+
   it("webhooks-google-calendar-017 acknowledges updated and cancelled events without dispatching", async () => {
     const existing = {
       id: `event-${randomUUID()}`,
