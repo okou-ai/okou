@@ -764,14 +764,15 @@ private fun MessageBody(
             }
         }
     }
-    if (onQuoteSelection != null && message.canQuoteSelection()) {
-        val selectionState = remember(message.id) { SelectionState() }
-        val quoteLabel = stringResource(R.string.conversation_selection_quote)
-        val canFork = onForkSelection != null && message.canFork()
-        val forkLabel = if (canFork) stringResource(R.string.conversation_selection_fork) else null
-        SelectionContainer(
-            state = selectionState,
-            modifier =
+    val canQuote = onQuoteSelection != null && message.canQuoteSelection()
+    val canFork = canQuote && onForkSelection != null && message.canFork()
+    val selectionState = remember(message.id) { SelectionState() }
+    val quoteLabel = if (canQuote) stringResource(R.string.conversation_selection_quote) else null
+    val forkLabel = if (canFork) stringResource(R.string.conversation_selection_fork) else null
+    SelectionContainer(
+        state = selectionState,
+        modifier =
+            if (canQuote && quoteLabel != null) {
                 Modifier.conversationSelectionContextMenu(
                     selectionState = selectionState,
                     quoteLabel = quoteLabel,
@@ -782,12 +783,10 @@ private fun MessageBody(
                         if (canFork) {
                             { selection -> onForkSelection(message, selection) }
                         } else null,
-                ),
-            content = bodyContent,
-        )
-    } else {
-        SelectionContainer(content = bodyContent)
-    }
+                )
+            } else Modifier,
+        content = bodyContent,
+    )
     if (replyArtifacts != null && group.cards.isNotEmpty()) {
         EarlierReplyArtifacts(
             group,

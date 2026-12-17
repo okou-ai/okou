@@ -406,4 +406,20 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         release.complete(Unit)
         advanceUntilIdle()
     }
+
+    @Test
+    fun addFeedbackBeforeJournalRestoresQueuesAndReplaysCleanly() = check { service, _, create ->
+        val model = create(false, identity)
+        assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Cold start quote")))
+        val requestedId = checkNotNull(model.blockFocusRequest?.blockId)
+        advanceUntilIdle()
+
+        val restored = checkNotNull(model.uiState.value.draft(existing))
+        assertEquals(1, restored.feedbackBlocks.size)
+        assertEquals(requestedId, restored.feedbackBlocks.single().id)
+        assertEquals("Cold start quote", restored.feedbackBlocks.single().quote)
+        val synced =
+            checkNotNull(service.drafts[ServerDraftTarget(CHAT_PERSONAL)]?.editableContent())
+        assertEquals("Cold start quote", synced.feedbackBlocks.single().quote)
+    }
 }

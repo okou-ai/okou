@@ -384,10 +384,12 @@ internal fun MailDraftBody(
                         Text(body.text.subSequence(start, body.text.length), style = style)
                 }
             }
-            if (onQuoteSelection != null && effectiveStatus != MailDraftStatus.DELETED) {
-                val selectionState = remember(id) { SelectionState() }
-                val quoteLabel = stringResource(R.string.conversation_selection_quote)
-                val mailSource =
+            val canQuote = onQuoteSelection != null && effectiveStatus != MailDraftStatus.DELETED
+            val selectionState = remember(id) { SelectionState() }
+            val quoteLabel =
+                if (canQuote) stringResource(R.string.conversation_selection_quote) else null
+            val mailSource =
+                if (canQuote) {
                     remember(id, effectiveStatus, draft.gmailMessageId) {
                         val status =
                             if (effectiveStatus == MailDraftStatus.SENT)
@@ -402,20 +404,20 @@ internal fun MailDraftBody(
                                 },
                         )
                     }
-                SelectionContainer(
-                    state = selectionState,
-                    modifier =
+                } else null
+            SelectionContainer(
+                state = selectionState,
+                modifier =
+                    if (canQuote && quoteLabel != null && mailSource != null) {
                         Modifier.conversationSelectionContextMenu(
                             selectionState = selectionState,
                             quoteLabel = quoteLabel,
                             source = mailSource,
                             onQuote = onQuoteSelection,
-                        ),
-                    content = bodyContent,
-                )
-            } else {
-                SelectionContainer(content = bodyContent)
-            }
+                        )
+                    } else Modifier,
+                content = bodyContent,
+            )
         }
     }
 

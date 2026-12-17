@@ -882,6 +882,7 @@ internal class ChatComposerOwner(
         val journal = state.journal
         if (journal == null) {
             if (target.fork != null) return null
+            restoreJournal()
             val blockId = newComposerBlockId()
             queueOpening(OpeningComposerAction.AddFeedback(target, selection, blockId))
             return blockId

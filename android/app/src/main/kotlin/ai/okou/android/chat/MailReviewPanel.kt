@@ -470,7 +470,7 @@ internal fun MailReviewPanel(
     model: MailDraftModel,
     review: MailReviewLink,
     onUnavailable: (() -> Unit)? = null,
-    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Unit)? = null,
     dismiss: () -> Unit,
 ) {
     val activated = rememberDestinationActivated(model)
@@ -841,17 +841,7 @@ internal fun MailReviewPanel(
                         reconnect?.let { it.draftId == detailId && !it.presented } != false,
                 openAttachment = { model.openAttachmentPreview(detailId, it) },
                 openLink = openLink,
-                onQuoteSelection =
-                    onQuoteSelection?.let { quote ->
-                        { selection ->
-                            if (quote(selection)) {
-                                when (review) {
-                                    is MailReviewLink.Single -> model.closeDraftReview(review.id)
-                                    is MailReviewLink.Batch -> model.closeBatchReview(review.id)
-                                }
-                            }
-                        }
-                    },
+                onQuoteSelection = onQuoteSelection,
             )
         } else {
             val pendingReturn = returnRow

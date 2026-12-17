@@ -1702,13 +1702,11 @@ internal fun ConversationRoute(
                             onQuoteSelection =
                                 onQuoteSelection?.let { quote ->
                                     { selection ->
-                                        quote(selection).also { added ->
-                                            if (added) {
-                                                actionCards.closeMailReview(
-                                                    activeMail,
-                                                    returnFocus = false,
-                                                )
-                                            }
+                                        if (quote(selection)) {
+                                            actionCards.closeMailReview(
+                                                activeMail,
+                                                returnFocus = false,
+                                            )
                                         }
                                     }
                                 },
