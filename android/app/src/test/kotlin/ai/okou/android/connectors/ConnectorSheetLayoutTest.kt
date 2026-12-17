@@ -664,10 +664,12 @@ class ConnectorSheetLayoutTest {
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun dismissedExternalReceiptKeepsCheckingWithoutReopeningTheForm() {
         val restoration = StateRestorationTester(compose)
+        val clock = TestTimeSource()
         ConnectorApiFixture(includeGrantExamples = true).use { fixture ->
-            withConnectors(fixture, restoration) {
+            withConnectors(fixture, restoration, clock = clock) {
                 openExternalCodeForm()
                 fixture.failAccountReads = true
+                fixture.accountRetryAfterSeconds = 30
                 compose
                     .onNodeWithTag("connector-input")
                     .performTextReplacement(CONNECTOR_EXAMPLE_EXTERNAL_CODE)
@@ -676,10 +678,18 @@ class ConnectorSheetLayoutTest {
                 compose.waitUntilAtLeastOneExists(hasText(check), 10_000)
                 compose.onNodeWithText("Cancel").assertIsEnabled().performClick()
                 compose.waitUntilDoesNotExist(hasTestTag("connector-sheet"), 10_000)
-                restoration.emulateSavedInstanceStateRestore()
-                compose.onNodeWithTag("connector-detail").assertIsDisplayed()
-                compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
-                fixture.failAccountReads = false
+                val restoreAccountsGate = CountDownLatch(1)
+                fixture.accountsReplyGate = restoreAccountsGate
+                try {
+                    clock += 30.seconds
+                    restoration.emulateSavedInstanceStateRestore()
+                    compose.onNodeWithTag("connector-detail").assertIsDisplayed()
+                    compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
+                    fixture.failAccountReads = false
+                } finally {
+                    fixture.accountsReplyGate = null
+                    restoreAccountsGate.countDown()
+                }
                 compose.waitUntilAtLeastOneExists(hasText("Verified account"), 10_000)
                 compose.onNodeWithTag("connector-sheet").assertDoesNotExist()
                 assertEquals(1, fixture.externalCodeRequests.get())
@@ -1075,6 +1085,7 @@ class ConnectorSheetLayoutTest {
     private fun withConnectors(
         fixture: ConnectorApiFixture,
         restoration: StateRestorationTester? = null,
+        clock: TimeSource = TimeSource.Monotonic,
         snapshotClock: TimeSource = MemorySnapshotClock,
         exercise: (ConnectorModel) -> Unit,
     ) {
@@ -1088,6 +1099,7 @@ class ConnectorSheetLayoutTest {
                                 ConnectorModel(
                                     fixture.service,
                                     { true },
+                                    clock = clock,
                                     snapshotClock = snapshotClock,
                                 ) {
                                     throw AssertionError(it)
