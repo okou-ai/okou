@@ -52,6 +52,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -384,6 +385,8 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 .onGloballyPositioned {
                     popup = it.positionOnScreen()
                 },
+            // The mic and both targets use screen offsets from the physical left edge.
+            contentAlignment = AbsoluteAlignment.TopLeft,
         ) {
             if (!origin.isSpecified) return@BoxWithConstraints
             val density = LocalDensity.current

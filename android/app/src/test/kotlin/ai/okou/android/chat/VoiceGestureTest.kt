@@ -49,6 +49,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -297,6 +298,38 @@ class VoiceGestureTest {
             assertEquals(VoiceAction.Text, recording?.recorder?.requestedAction)
             assertEquals(1, hides)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "ar-rEG-ldrtl-w320dp-h568dp")
+    fun rtlHoldKeepsTheMicAndSlideTargetsAtTheirScreenPositions() {
+        fun SemanticsNodeInteraction.screenCenter(): Offset {
+            val node = fetchSemanticsNode()
+            return compose.runOnIdle {
+                node.layoutInfo.coordinates.localToScreen(
+                    Offset(node.size.width / 2f, node.size.height / 2f),
+                )
+            }
+        }
+
+        val mic = holdMic()
+        val origin = mic.screenCenter()
+        val popupMic = compose.onNodeWithTag("voice_overlay_mic")
+        assertEquals(LayoutDirection.Rtl, popupMic.fetchSemanticsNode().layoutInfo.layoutDirection)
+        assertTrue((popupMic.screenCenter() - origin).getDistance() <= 1f)
+
+        // Drive the gesture from the rendered labels, independently of the hit-test model.
+        fun label(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+        val text = label(R.string.voice_text).screenCenter()
+        val send = label(R.string.composer_send).screenCenter()
+        assertTrue(text.x > origin.x && send.y < origin.y)
+        mic.performTouchInput { moveTo(center + (text - origin)) }
+        label(R.string.voice_release_text).assertIsDisplayed()
+        mic.performTouchInput {
+            moveTo(center + (send - origin))
+            up()
+        }
+        compose.runOnIdle { assertEquals(VoiceAction.Send, recording?.recorder?.requestedAction) }
     }
 
     @Test

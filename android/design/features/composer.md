@@ -113,6 +113,8 @@ into the full-window recording surface. Keep the 40dp circle and 24dp mic
 at their original screen position inside the 48dp touch target. Keep both
 slide targets still while the keyboard retracts. Leave the keyboard closed
 on draft or direct send.
+In RTL, start the reveal at the left-hand mic and keep the visible
+controls aligned with their screen-space hit areas.
 Place two large circular targets within a thumb sweep, To text towards the
 centre and Send above. When a landscape keyboard leaves too little space
 above the mic, place both targets towards the centre.
@@ -960,6 +962,7 @@ position throughout.
   final heights, editor focus, and that only current controls are available.
   Hold with the keyboard open and closed. Check the mic size and center,
   the chat outside the expanding circle and coverage of every corner.
+  Repeat in RTL and slide to the visible To text and Send labels.
   Watch for a second mic as the keyboard retracts and during the exit fade.
   Also release early enough for the draft to switch the button to Send
   before the keyboard moves it. Check that no mic lingers at the old position.
