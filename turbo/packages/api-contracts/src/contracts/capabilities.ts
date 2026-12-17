@@ -37,8 +37,6 @@ export const CAPABILITIES = [
   "chat-event:write",
   "chat-thread:read",
   "chat-thread:write",
-  "campaign:read",
-  "campaign:write",
   "project:read",
   "project:write",
   "connector:read",
