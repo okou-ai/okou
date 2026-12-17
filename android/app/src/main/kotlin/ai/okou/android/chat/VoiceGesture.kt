@@ -262,13 +262,7 @@ private fun Modifier.voiceGesture(
     // Read the screen transform at the event. The exit also observes each placement, even
     // when Compose reuses the same LayoutCoordinates as the keyboard retracts.
     var button by remember { mutableStateOf<LayoutCoordinates?>(null, neverEqualPolicy()) }
-    val positioned = onGloballyPositioned {
-        button = it
-        android.util.Log.i(
-            "VoiceTrace",
-            "button placement " + it.positionOnScreen() + " " + it.size,
-        )
-    }
+    val positioned = onGloballyPositioned { button = it }
     if (request == null) return positioned
     fun onScreen(point: Offset) =
         button?.takeIf { it.isAttached }?.localToScreen(point) ?: Offset.Unspecified
@@ -283,12 +277,7 @@ private fun Modifier.voiceGesture(
             // Initial would feed its consumed down back to the long-press detector.
             val down = awaitFirstDown(requireUnconsumed = false)
             val start = onScreen(down.position)
-            android.util.Log.i("VoiceTrace", "down start=$start local=${down.position} size=$size")
             awaitLongPressOrCancellation(down.id) ?: return@awaitEachGesture
-            android.util.Log.i(
-                "VoiceTrace",
-                "accepted start=$start at=${onScreen(down.position)} size=$size",
-            )
             // A previous capture can still be finishing when another press arrives.
             val session =
                 if (currentCapture() != null) null
@@ -302,10 +291,6 @@ private fun Modifier.voiceGesture(
                 VoiceHold(it, keyboard) { onScreen(center) }
             }
             if (hold != null) {
-                android.util.Log.i(
-                    "VoiceTrace",
-                    "hold=${hold.micOnScreen} session=${System.identityHashCode(session)}",
-                )
                 onHold(hold)
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
@@ -394,10 +379,6 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
     if (hold == null) return
     val capture = hold.capture
     val micOnScreen = hold.micOnScreen
-    android.util.Log.i(
-        "VoiceTrace",
-        "overlay held=${held != null} mic=$micOnScreen session=${System.identityHashCode(capture)}",
-    )
     val reveal = remember(capture) { Animatable(0f) }
     val opacity = remember(capture) { Animatable(1f) }
     val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
@@ -481,10 +462,6 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 }
             SideEffect { capture.targets = screenTargets }
             val targets = screenTargets.translated(-popup)
-            android.util.Log.i(
-                "VoiceTrace",
-                "box mic=$micOnScreen origin=$origin popup=$popup size=$size screen=$screenTargets session=${System.identityHashCode(capture)}",
-            )
             val available = with(density) { (targets.send.y - targets.radius).toDp() }
             val compact = available < FullFeedbackHeight * density.fontScale
             val beside = available < 96.dp
@@ -570,12 +547,6 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                     Modifier.absoluteOffset { (origin - Offset(mic, mic)).round() }
                         .size(MicDiameter)
                         .testTag("voice_overlay_mic")
-                        .onGloballyPositioned {
-                            android.util.Log.i(
-                                "VoiceTrace",
-                                "drawn mic at ${it.positionOnScreen()} origin=$origin",
-                            )
-                        }
                         .background(colors.primary, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
