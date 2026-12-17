@@ -56,11 +56,17 @@ impl MitmJsonlFlushHandle {
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_test_control(directory: PathBuf, generation: impl Into<String>) -> Self {
         let handle = Self::default();
-        handle.control.set_target(Some(ControlTarget {
-            directory,
-            generation: generation.into(),
-        }));
+        handle.set_test_control(Some((directory, generation.into())));
         handle
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_test_control(&self, target: Option<(PathBuf, String)>) {
+        self.control
+            .set_target(target.map(|(directory, generation)| ControlTarget {
+                directory,
+                generation,
+            }));
     }
 
     #[cfg(test)]

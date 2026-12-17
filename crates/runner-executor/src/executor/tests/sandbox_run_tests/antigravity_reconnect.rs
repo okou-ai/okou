@@ -509,6 +509,7 @@ async fn antigravity_enrichment_flushes_mitm_jsonl_before_reading_network_log() 
         stream.read_exact(&mut bytes).await.unwrap();
         let request: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(request["method"], "logs.flush");
+        assert_eq!(request["generation"], "gen-1");
         assert_eq!(request["params"]["runId"], json!(expected_run_id));
 
         let row = json!({
@@ -539,12 +540,12 @@ async fn antigravity_enrichment_flushes_mitm_jsonl_before_reading_network_log() 
         stream.write_all(&response).await.unwrap();
     });
 
-    config.mitm_jsonl_flush = Some(
-        runner_network::proxy::MitmJsonlFlushHandle::for_test_control(
-            control_dir.path().to_path_buf(),
-            "gen-1",
-        ),
+    let flush_handle = runner_network::proxy::MitmJsonlFlushHandle::for_test_control(
+        control_dir.path().to_path_buf(),
+        "gen-1",
     );
+    let flush_handle_for_waiter = flush_handle.clone();
+    config.mitm_jsonl_flush = Some(flush_handle);
 
     let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
     let (sender, receiver) = tokio::sync::mpsc::channel(1);
@@ -559,8 +560,15 @@ async fn antigravity_enrichment_flushes_mitm_jsonl_before_reading_network_log() 
                 })
             },
         )),
-        GuestProcessWaiter::new(|_| {
-            Box::pin(async { Ok(ProcessExit::new(42, 1, Vec::new(), Vec::new())) })
+        GuestProcessWaiter::new(move |_| {
+            let flush_handle = flush_handle_for_waiter.clone();
+            Box::pin(async move {
+                // Simulate a mid-run MITM restart/transition after execution
+                // started; post-exit enrichment must still flush the generation
+                // frozen before execution.
+                flush_handle.set_test_control(None);
+                Ok(ProcessExit::new(42, 1, Vec::new(), Vec::new()))
+            })
         }),
     ));
     let mut diagnostic = FailureDiagnostic::new(

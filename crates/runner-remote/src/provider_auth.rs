@@ -65,19 +65,6 @@ pub(crate) struct Run {
 }
 
 impl Run {
-    #[cfg(test)]
-    pub(crate) fn for_test(
-        kind: Option<ProviderNetworkAuthKind>,
-        network_log_path: PathBuf,
-        mitm_log_flush: Option<MitmRunLogFlush>,
-    ) -> Arc<Self> {
-        Arc::new(Self {
-            kind,
-            network_log_path,
-            mitm_log_flush,
-        })
-    }
-
     pub(crate) async fn dispatch(&self, request: guest_rpc::Request) {
         let guest_rpc::Request {
             input,

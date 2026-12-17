@@ -393,16 +393,41 @@ impl Drop for TestTempDir {
     }
 }
 
+fn provider_auth_harness(
+    run_id: runner_types::ids::RunId,
+    cli_agent_type: &str,
+    log_paths: runner_host::paths::LogPaths,
+    mitm_jsonl_flush: Option<runner_network::proxy::MitmJsonlFlushHandle>,
+) -> Harness {
+    use sandbox::Sandbox;
+    use sandbox_mock::MockSandbox;
+
+    let (incoming, receiver) = mpsc::channel(16);
+    let cancelled = CancellationToken::new();
+    let mut sandbox = MockSandbox::new("assigned-sandbox")
+        .with_guest_rpc(Arc::new(Acceptor(Mutex::new(receiver))));
+    sandbox.bind_run_control(&run_id.to_string()).unwrap();
+    let mut context = crate::test_fixtures::execution_context::execution_context_for_test(run_id);
+    context.cli_agent_type = cli_agent_type.to_owned();
+    let runtime = Runtime::new(None).with_provider_auth_diagnostics(log_paths, mitm_jsonl_flush);
+    let run = runtime.install(&sandbox, &context, &cancelled).unwrap();
+    Harness {
+        run_id,
+        run: Some(run),
+        incoming,
+        cancelled,
+        lifecycle: CancellationToken::new(),
+    }
+}
+
 #[tokio::test]
 async fn provider_auth_failure_dispatches_and_enforces_host_authority() {
-    use runner_network::provider_auth_diagnostics::ProviderNetworkAuthKind;
-
     let dir = TestTempDir::new("runner-remote-provider-auth");
-    let log_path = dir.path().join("network.jsonl");
+    let log_paths = runner_host::paths::LogPaths::new(dir.path().to_path_buf());
 
-    for (kind, entry, expected) in [
+    for (cli_agent_type, entry, expected) in [
         (
-            Some(ProviderNetworkAuthKind::Antigravity),
+            "antigravity",
             Some(json!({
                 "type": "http",
                 "action": "ALLOW",
@@ -414,8 +439,10 @@ async fn provider_auth_failure_dispatches_and_enforces_host_authority() {
             })),
             json!("firewall_auth_failed"),
         ),
+        // Missing log for a distinct run_id must not read a previous run's log in the same dir.
+        ("antigravity", None, Value::Null),
         (
-            Some(ProviderNetworkAuthKind::Antigravity),
+            "antigravity",
             Some(json!({
                 "type": "http",
                 "action": "ALLOW",
@@ -428,7 +455,7 @@ async fn provider_auth_failure_dispatches_and_enforces_host_authority() {
             json!("reconnect_required"),
         ),
         (
-            Some(ProviderNetworkAuthKind::Antigravity),
+            "antigravity",
             Some(json!({
                 "type": "http",
                 "action": "ALLOW",
@@ -440,7 +467,7 @@ async fn provider_auth_failure_dispatches_and_enforces_host_authority() {
             Value::Null,
         ),
         (
-            Some(ProviderNetworkAuthKind::Codex),
+            "codex",
             Some(json!({
                 "type": "http",
                 "action": "ALLOW",
@@ -454,7 +481,7 @@ async fn provider_auth_failure_dispatches_and_enforces_host_authority() {
         ),
         // Non-target framework (e.g. claude-code / pi) always returns null.
         (
-            None,
+            "claude-code",
             Some(json!({
                 "type": "http",
                 "action": "ALLOW",
@@ -467,33 +494,15 @@ async fn provider_auth_failure_dispatches_and_enforces_host_authority() {
             Value::Null,
         ),
     ] {
+        let run_id = runner_types::ids::RunId::new_v4();
         if let Some(entry) = entry {
             let mut bytes = serde_json::to_vec(&entry).unwrap();
             bytes.push(b'\n');
-            tokio::fs::write(&log_path, bytes).await.unwrap();
+            tokio::fs::write(log_paths.network_log(run_id), bytes)
+                .await
+                .unwrap();
         }
-        let (incoming, receiver) = mpsc::channel(16);
-        let cancelled = CancellationToken::new();
-        let run_id = runner_types::ids::RunId::new_v4();
-        let runtime = Runtime::new(None);
-        let run = runtime.start_with_provider_auth(
-            Arc::new(Acceptor(Mutex::new(receiver))),
-            "assigned-sandbox".into(),
-            run_id,
-            &cancelled,
-            Some(crate::provider_auth::Run::for_test(
-                kind,
-                log_path.clone(),
-                None,
-            )),
-        );
-        let h = Harness {
-            run_id,
-            run: Some(run),
-            incoming,
-            cancelled,
-            lifecycle: CancellationToken::new(),
-        };
+        let h = provider_auth_harness(run_id, cli_agent_type, log_paths.clone(), None);
 
         let mut guest = h.open("assigned-sandbox").await;
         send(
@@ -547,9 +556,7 @@ async fn provider_auth_failure_dispatches_and_enforces_host_authority() {
 
 #[tokio::test]
 async fn provider_auth_failure_flushes_mitm_and_handles_unconfigured_runtime() {
-    use runner_network::{
-        provider_auth_diagnostics::ProviderNetworkAuthKind, proxy::MitmJsonlFlushHandle,
-    };
+    use runner_network::proxy::MitmJsonlFlushHandle;
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::PermissionsExt;
 
@@ -564,12 +571,16 @@ async fn provider_auth_failure_flushes_mitm_and_handles_unconfigured_runtime() {
     assert_eq!(frames(guest).await, error("unavailable"));
     unconfigured.shutdown().await;
 
-    // With MITM flush wired, `logs.flush` completes before `network.jsonl` is read.
-    let dir = TestTempDir::new("runner-remote-provider-auth-flush");
-    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    // With MITM flush wired through Runtime::with_provider_auth_diagnostics +
+    // install(), `logs.flush` completes against the generation frozen at
+    // install time before `network.jsonl` is read.
+    let logs_dir = TestTempDir::new("runner-remote-provider-auth-logs");
+    let control_dir = TestTempDir::new("runner-remote-provider-auth-control");
+    std::fs::set_permissions(control_dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let log_paths = runner_host::paths::LogPaths::new(logs_dir.path().to_path_buf());
     let run_id = runner_types::ids::RunId::new_v4();
-    let log_path = dir.path().join(format!("network-{run_id}.jsonl"));
-    let dir_fd = std::fs::File::open(dir.path()).unwrap();
+    let log_path = log_paths.network_log(run_id);
+    let dir_fd = std::fs::File::open(control_dir.path()).unwrap();
     let listener = tokio::net::UnixListener::bind(format!(
         "/proc/self/fd/{}/control.sock",
         dir_fd.as_raw_fd()
@@ -583,6 +594,7 @@ async fn provider_auth_failure_flushes_mitm_and_handles_unconfigured_runtime() {
         stream.read_exact(&mut bytes).await.unwrap();
         let request: Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(request["method"], "logs.flush");
+        assert_eq!(request["generation"], "gen-1");
         assert_eq!(request["params"]["runId"], json!(run_id));
         assert_eq!(request["params"]["path"], json!(write_path));
 
@@ -616,29 +628,11 @@ async fn provider_auth_failure_flushes_mitm_and_handles_unconfigured_runtime() {
         stream.write_all(&response).await.unwrap();
     });
 
-    let flush_handle = MitmJsonlFlushHandle::for_test_control(dir.path().to_path_buf(), "gen-1");
-    let run_flush = flush_handle.for_run(run_id, log_path.clone());
-    let (incoming, receiver) = mpsc::channel(16);
-    let cancelled = CancellationToken::new();
-    let runtime = Runtime::new(None);
-    let run = runtime.start_with_provider_auth(
-        Arc::new(Acceptor(Mutex::new(receiver))),
-        "assigned-sandbox".into(),
-        run_id,
-        &cancelled,
-        Some(crate::provider_auth::Run::for_test(
-            Some(ProviderNetworkAuthKind::Antigravity),
-            log_path,
-            Some(run_flush),
-        )),
-    );
-    let h = Harness {
-        run_id,
-        run: Some(run),
-        incoming,
-        cancelled,
-        lifecycle: CancellationToken::new(),
-    };
+    let flush_handle =
+        MitmJsonlFlushHandle::for_test_control(control_dir.path().to_path_buf(), "gen-1");
+    let h = provider_auth_harness(run_id, "antigravity", log_paths, Some(flush_handle.clone()));
+    // Mutating the handle after install() must not retarget this run's frozen flush handle.
+    flush_handle.set_test_control(None);
 
     let mut guest = h.open("assigned-sandbox").await;
     send(

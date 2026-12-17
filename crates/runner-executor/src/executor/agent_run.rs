@@ -1955,6 +1955,13 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
         run_payload: prepared_run_payload,
     } = inputs;
     let pre_spawn_started = Instant::now();
+    // Freeze the MITM launch generation before execution starts so post-exit
+    // provider auth enrichment flushes the launch that served this run.
+    let network_log_path = config.log_paths.network_log(context.run_id);
+    let mitm_log_flush = config
+        .mitm_jsonl_flush
+        .as_ref()
+        .map(|handle| handle.for_run(context.run_id, network_log_path.clone()));
 
     // Complete cancellation-aware guest runtime and storage preparation while
     // taking ownership of model-catalog prefetch supervision.
@@ -2845,11 +2852,6 @@ pub(super) async fn run_in_sandbox_with_process_cancel_timeouts(
     };
 
     if let Some(failure) = failure.as_mut() {
-        let network_log_path = config.log_paths.network_log(context.run_id);
-        let mitm_log_flush = config
-            .mitm_jsonl_flush
-            .as_ref()
-            .map(|handle| handle.for_run(context.run_id, network_log_path.clone()));
         enrich_provider_network_auth_failure(failure, &network_log_path, mitm_log_flush.as_ref())
             .await;
     }

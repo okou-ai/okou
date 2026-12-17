@@ -213,27 +213,6 @@ impl Runtime {
         )
     }
 
-    #[cfg(test)]
-    fn start_with_provider_auth(
-        &self,
-        acceptor: Arc<dyn GuestRpcAcceptor>,
-        sandbox: String,
-        run: RunId,
-        cancel: &CancellationToken,
-        provider_auth: Option<Arc<provider_auth::Run>>,
-    ) -> Run {
-        self.start_assigned(
-            acceptor,
-            sandbox,
-            run,
-            cancel,
-            RunServices {
-                provider_auth,
-                ..RunServices::default()
-            },
-        )
-    }
-
     fn start_assigned(
         &self,
         acceptor: Arc<dyn GuestRpcAcceptor>,
