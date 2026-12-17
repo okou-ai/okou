@@ -37,6 +37,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -207,6 +208,32 @@ class MainActivityAppEntryTest {
             scenario.recreate()
             waitForText("Thread A")
             compose.onNodeWithTag("message_input").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun warmNewChatEntryPreservesExistingUnsentDraft() {
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(
+                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Answer A")),
+                    ),
+            )
+        withMainController { _, sendNewIntent ->
+            waitForText("New chat")
+            compose.onNodeWithText("New chat").performClick()
+            waitForNode(hasTestTag("message_input"))
+            compose.onNodeWithTag("message_input").performTextInput("Keep my draft")
+            compose.onNodeWithText("Keep my draft").assertIsDisplayed()
+
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForText("Thread A")
+
+            sendNewIntent(buildAppEntryIntent(app, AppEntryAction.NewChat))
+            waitForNode(hasTestTag("message_input"))
+            compose.onNodeWithText("Keep my draft").assertIsDisplayed()
+            assertNull(app.appEntries.pending.value)
         }
     }
 
