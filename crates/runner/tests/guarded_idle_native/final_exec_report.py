@@ -70,7 +70,9 @@ def wire(value, kind, sequence=None, unix_window=None, history=None):
         if len(stdout)>65536 or len(stderr)>65536:
             raise ValueError("final-exec bounded output contract changed")
         result = json.loads(stdout, object_pairs_hook=report.unique_object)
-        if not isinstance(result,dict) or set(result)!={"before","after","home","removedEntries"}:
+        if (not isinstance(result, dict)
+                or set(result) != {"before", "after", "home", "homeCleanupAttempted", "removedEntries"}
+                or type(result["homeCleanupAttempted"]) is not bool):
             raise ValueError("original final preparation report is missing or malformed")
         for capacity in (result["before"],result["after"],result["home"]):
             if (not isinstance(capacity,dict) or set(capacity)!={"availableBytes","availableInodes"}

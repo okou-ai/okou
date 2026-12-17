@@ -44,14 +44,6 @@ import kotlinx.coroutines.launch
 
 internal const val ArtifactCatalogSearchDebounceMillis = 250L
 
-internal enum class ArtifactProblem {
-    Denied,
-    Missing,
-    Temporary,
-    Unavailable,
-    Unsupported,
-}
-
 internal data class ArtifactPreviewState(
     val id: String,
     val item: ArtifactItem?,
@@ -92,13 +84,6 @@ internal data class ArtifactPreviewState(
                 content is ArtifactContent.OriginalImage ||
                 content is ArtifactContent.Pdf ||
                 content is ArtifactContent.WebsiteCover
-}
-
-internal enum class ArtifactSaveResult {
-    Saving,
-    Saved,
-    Denied,
-    Failed,
 }
 
 internal enum class ArtifactCatalogRead {
@@ -1159,19 +1144,6 @@ internal fun artifactProblem(error: Exception): ArtifactProblem =
             is IOException -> ArtifactProblem.Temporary
             else -> ArtifactProblem.Unavailable
         }
-
-internal fun artifactHttpProblem(status: Int): ArtifactProblem =
-    when (status) {
-        401,
-        402,
-        403 -> ArtifactProblem.Denied
-        404,
-        410 -> ArtifactProblem.Missing
-        408,
-        429,
-        in 500..599 -> ArtifactProblem.Temporary
-        else -> ArtifactProblem.Unavailable
-    }
 
 internal suspend fun <T> retryArtifactOperation(
     canRetry: () -> Boolean = { true },

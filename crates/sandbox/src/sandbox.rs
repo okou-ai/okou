@@ -1051,7 +1051,9 @@ pub trait Sandbox: Send + Sync + Any {
         }
     }
 
-    /// Replace the fixed Home backend of an idle, exclusively owned blank VM.
+    /// Replace the fixed Home backend of a quiescent, exclusively owned VM.
+    /// A seed activates a blank VM. A fresh same-size drive is for terminal
+    /// recovery only, once the original Session has been secured off Home.
     /// A provider must reject competing Guest operations and prevent reuse after
     /// any failed, cancelled or uncertain transition.
     async fn replace_home_drive(&mut self, _config: &crate::HomeDriveConfig) -> Result<()> {

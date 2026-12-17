@@ -1,10 +1,13 @@
+import { ClerkRuntimeError } from "@clerk/shared/error";
+import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
 import { chatInputStatusContract } from "@okouai/api-contracts/contracts/chat-input-status";
 import { chatEventsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   buildElicitationActionUrl,
   type McpElicitationPayload,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import {
@@ -14,6 +17,7 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { verifySession } from "../../../test/mocks/clerk-react.ts";
 import { mockAuthorizationCallbackThread } from "./authorization-callback-test-helpers.ts";
 import {
   assistantEvent,
@@ -368,6 +372,389 @@ test("invalid or wrong-thread elicitation URL renders unavailable action card in
   expect(
     screen.queryByTestId("elicitation-action-card"),
   ).not.toBeInTheDocument();
+});
+
+function memberConfirmationUrl(requestId: string, threadId: string) {
+  return buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId,
+    payload: {
+      ...googleApprovalPayload(),
+      confirmation: "member",
+      message: "Untrusted link text",
+    },
+  });
+}
+
+function memberConfirmationPath(requestId: string, threadId: string) {
+  const url = new URL(memberConfirmationUrl(requestId, threadId));
+  return url.pathname + url.search;
+}
+
+test("inline member confirmation uses the saved prompt and sends only the continuation to Chat", async () => {
+  const requestId = crypto.randomUUID();
+  const token = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  const link = memberConfirmationUrl(requestId, threadId);
+  const duplicate = buildElicitationActionUrl({
+    origin: ORIGIN,
+    threadId,
+    requestId,
+    payload: {
+      v: 1,
+      confirmation: "member",
+      message: "Another description",
+      requestedSchema: { type: "object", properties: {} },
+    },
+  });
+  mockElicitationReceipt(requestId);
+  const reads: unknown[] = [];
+  const answers: unknown[] = [];
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ query, respond }) => {
+    reads.push(query);
+    return respond(200, {
+      token,
+      source: "provider",
+      payload: googleApprovalPayload(),
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body);
+      return respond(200, { message: "Resume the saved tool", refused: false });
+    },
+  );
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(
+    [link, duplicate].join("\n\nSame request\n\n"),
+    (body) => {
+      sent.resolve(body);
+    },
+  );
+  const cards = await screen.findAllByTestId("elicitation-action-card");
+  expect(cards).toHaveLength(2);
+  const card = cards[0]!;
+  const view = within(card);
+  expect(reads).toHaveLength(0);
+  expect(view.queryByText("Untrusted link text")).toBeNull();
+  expect(queryButton("Submit", card)).toBeNull();
+  click(await findEnabledButton("View details", card));
+  click(await view.findByText("Allow once"));
+  expect(reads).toStrictEqual([{ requestId, threadId }]);
+  expect(within(cards[1]!).getByText("Allow once")).toBeInTheDocument();
+  expect(view.queryByText("Untrusted link text")).toBeNull();
+  click(await findEnabledButton("Submit", card));
+  await expect(sent.promise).resolves.toMatchObject({
+    clientEventId: requestId,
+    prompt: "Resume the saved tool",
+  });
+  expect(answers).toStrictEqual([
+    {
+      requestId,
+      threadId,
+      token,
+      answer: { action: "accept", content: { decision: "allow" } },
+    },
+  ]);
+  await expectSubmitted(view);
+  await expectSubmitted(within(cards[1]!));
+});
+
+test("a missing member confirmation never falls back to the form supplied in the URL", async () => {
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(404, { error: { code: "NOT_FOUND", message: "Expired" } });
+  });
+  await openChatWithAssistantText(
+    memberConfirmationUrl(crypto.randomUUID(), RUN_THREAD_ID),
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  click(await findEnabledButton("View details", card));
+  await within(card).findByText("Action unavailable");
+  expect(queryButton("Submit", card)).toBeNull();
+  expect(within(card).queryByText("Untrusted link text")).toBeNull();
+});
+
+test.each(["provider", "okou"] as const)(
+  "a %s tool approval fetches the authenticated form and returns only a continuation reference to Chat",
+  async (source) => {
+    let preflights = 0;
+    context.mocks.api(orgContract.reverification, ({ respond }) => {
+      preflights++;
+      return respond(200, { enabled: false, required: false });
+    });
+    const requestId = crypto.randomUUID();
+    const token = crypto.randomUUID();
+    const threadId = RUN_THREAD_ID;
+    const message = "Resume " + requestId;
+    mockAuthorizationCallbackThread(context, threadId);
+    mockElicitationReceipt(requestId);
+    const sent = context.mocks.deferred<CallbackReceipt>();
+    const received: unknown[] = [];
+    context.mocks.api(mcpConnectorsContract.toolForm, ({ query, respond }) => {
+      expect(query).toMatchObject({ threadId, requestId });
+      return respond(200, {
+        token,
+        source,
+        payload: {
+          ...googleApprovalPayload(),
+          title: "Move this message to trash?",
+          toolContext: "gmail · trash_message · user@example.com",
+          message: "Gmail account confirmation",
+        },
+      });
+    });
+    context.mocks.api(
+      mcpConnectorsContract.answerToolForm,
+      ({ body, respond }) => {
+        received.push(body);
+        return respond(200, { message, refused: false });
+      },
+    );
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      sent.resolve(body);
+      return respond(201, { threadId });
+    });
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: memberConfirmationPath(requestId, threadId),
+    });
+    const card = await screen.findByTestId("elicitation-action-card");
+    const view = within(card);
+    await view.findByText("Move this message to trash?");
+    expect(view.getByText(/Gmail account confirmation/u)).toHaveTextContent(
+      "gmail · trash_message · user@example.com Gmail account confirmation",
+    );
+    click(view.getByText("Allow once"));
+    click(await findEnabledButton("Submit", card));
+    expect((await sent.promise).prompt).toBe(message);
+    expect(preflights).toBe(source === "okou" ? 1 : 0);
+    expect(received).toStrictEqual([
+      {
+        requestId,
+        threadId,
+        token,
+        answer: { action: "accept", content: { decision: "allow" } },
+      },
+    ]);
+    await expectSubmitted(view);
+  },
+);
+
+test("dismissed verification leaves a member approval unanswered and ready to retry", async () => {
+  const requestId = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId);
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  verifySession.mockRejectedValueOnce(
+    new ClerkRuntimeError("User cancelled attempted verification", {
+      code: "reverification_cancelled",
+    }),
+  );
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "okou",
+      payload: googleApprovalPayload(),
+    });
+  });
+  const answers: unknown[] = [];
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body.answer);
+      return respond(200, { message: "Resume " + requestId, refused: false });
+    },
+  );
+  const messages: unknown[] = [];
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    messages.push(body.prompt);
+    return respond(201, { threadId });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId),
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  click(await view.findByText("Allow once"));
+  click(await findEnabledButton("Submit", card));
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  });
+  const retry = await findEnabledButton("Submit", card);
+  expect(answers).toStrictEqual([]);
+  expect(messages).toStrictEqual([]);
+
+  click(retry);
+  await expectSubmitted(view);
+  expect(verifySession).toHaveBeenCalledTimes(2);
+  expect(answers).toStrictEqual([
+    { action: "accept", content: { decision: "allow" } },
+  ]);
+  expect(messages).toStrictEqual(["Resume " + requestId]);
+});
+
+test("an interrupted Chat notification retries the saved approval without answering twice", async () => {
+  const requestId = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId);
+  const message = "Resume " + requestId;
+  const answers: unknown[] = [];
+  const sends: CallbackReceipt[] = [];
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "provider",
+      payload: googleApprovalPayload(),
+    });
+  });
+  context.mocks.api(
+    mcpConnectorsContract.answerToolForm,
+    ({ body, respond }) => {
+      answers.push(body);
+      return respond(200, { message, refused: false });
+    },
+  );
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sends.push(body);
+    if (sends.length === 1) {
+      return respond(503, {
+        error: { code: "SERVICE_UNAVAILABLE", message: "Chat unavailable" },
+      });
+    }
+    return respond(201, { threadId });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId),
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  click(await view.findByText("Allow once"));
+  click(await findEnabledButton("Submit", card));
+  await view.findByRole("alert");
+  expect(queryButton("Decline to answer", card)).toBeNull();
+  click(await findEnabledButton("Send saved approval to chat", card));
+  await expectSubmitted(view);
+  expect(answers).toHaveLength(1);
+  expect(sends).toMatchObject([
+    { prompt: message, clientEventId: requestId },
+    { prompt: message, clientEventId: requestId },
+  ]);
+});
+
+test("a lost approval response checks the saved decision before another submission", async () => {
+  const requestId = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId);
+  const message = "Resume " + requestId;
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  let writes = 0;
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    const payload = googleApprovalPayload();
+    return writes
+      ? respond(200, { payload, callback: { message, refused: false } })
+      : respond(200, {
+          payload,
+          source: "provider",
+          token: crypto.randomUUID(),
+        });
+  });
+  context.mocks.api(mcpConnectorsContract.answerToolForm, ({ respond }) => {
+    writes++;
+    return respond(502, {
+      error: { code: "BAD_GATEWAY", message: "Reply unavailable" },
+    });
+  });
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sent.resolve(body);
+    return respond(201, { threadId });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId),
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  click(await view.findByText("Allow once"));
+  click(await findEnabledButton("Submit", card));
+  await view.findByRole("alert");
+  click(await findEnabledButton("Submit", card));
+  const notify = await findEnabledButton("Send saved approval to chat", card);
+  expect(writes).toBe(1);
+  expect(sent.settled()).toBeFalsy();
+  click(notify);
+  await expect(sent.promise).resolves.toMatchObject({
+    clientEventId: requestId,
+    prompt: message,
+  });
+  await expectSubmitted(view);
+});
+
+test("reopening a saved refusal can notify Chat without showing an editable form", async () => {
+  const requestId = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  const message = "Declined. Do not retry.";
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId);
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      payload: googleApprovalPayload(),
+      callback: { message, refused: true },
+    });
+  });
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+    sent.resolve(body);
+    return respond(201, { threadId });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId),
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const submit = await findEnabledButton("Send saved refusal to chat", card);
+  expect(sent.settled()).toBeFalsy();
+  expect(queryButton("Submit", card)).toBeNull();
+  click(submit);
+  await expect(sent.promise).resolves.toMatchObject({
+    clientEventId: requestId,
+    prompt: message,
+  });
+  await expectSubmitted(within(card));
+});
+
+test("reopening an already queued Chat notification keeps the tool decision submitted", async () => {
+  const requestId = crypto.randomUUID();
+  const threadId = RUN_THREAD_ID;
+  mockAuthorizationCallbackThread(context, threadId);
+  mockElicitationReceipt(requestId, true);
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      payload: googleApprovalPayload(),
+      callback: { message: "Resume " + requestId, refused: false },
+    });
+  });
+  await setupPage({
+    context,
+    host: "app.okou.ai",
+    path: memberConfirmationPath(requestId, threadId),
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  await expectSubmitted(within(card));
+  expect(queryButton("Send saved approval to chat", card)).toBeNull();
 });
 
 test("standalone elicitation page renders interactive card with conversation link and submits", async () => {

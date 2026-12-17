@@ -275,6 +275,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Enable the test-oauth connector, a synthetic OAuth 2.0 provider used only for automated tests. Off in prod.",
     enabled: false,
   },
+  [FeatureSwitchKey.GoogleOAuthRemediation]: {
+    maintainer: "yuma@okou.ai",
+    description: "Reserved for upcoming Google OAuth changes.",
+    enabled: false,
+    enabledUserHashes: ["c91680c4"],
+  },
   [FeatureSwitchKey.ZoomConnector]: {
     maintainer: "yuma@okou.ai",
     description:

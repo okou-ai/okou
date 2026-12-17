@@ -1,4 +1,5 @@
 import type { ClerkProviderProps } from "@clerk/react";
+import { clerkUserVerificationAppearance } from "./clerk-auth-appearance.ts";
 
 type Appearance = NonNullable<ClerkProviderProps["appearance"]>;
 
@@ -13,6 +14,7 @@ export function getAuthV1ProviderAppearance(
   return {
     cssLayerName: "clerk",
     variables: clerkVariables(theme),
+    userVerification: clerkUserVerificationAppearance,
   };
 }
 

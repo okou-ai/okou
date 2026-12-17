@@ -1315,7 +1315,9 @@ Artifacts, hosted pages and templates use their name, type and available
 thumbnail. Keep cards in message order and open the
 [appropriate preview](artifacts-and-sharing.md#artifact-previews), including
 when a previewable artifact link stays inline inside a table or after an
-earlier occurrence in the same reply. Keep image artifact cards from table
+earlier occurrence in the same reply. Include these links and the appended
+cards in the [reply preview sequence](artifacts-and-sharing.md#continuous-browsing).
+Keep image artifact cards from table
 cells available when an earlier reply collapses. If the latest reply already
 shows the same artifact in a table, omit the duplicate card from earlier replies.
 Use a type icon with missing art. Play media on user action. Recovery cards use
@@ -2016,7 +2018,12 @@ Promote a valid MCP form request from the current conversation to an inline
 unavailable for invalid or cross-conversation requests. Show the request title,
 source when supplied, and message.
 
-For a confirmation without fields, use Submit and Decline on the card. For a
+When a request requires member confirmation, show Action required and Review.
+Review opens the authenticated form in the browser. The page loads the saved
+request, verifies the member when required and sends the result back to Chat.
+Never offer a local answer based on the contents of that link.
+
+For a regular confirmation without fields, use Submit and Decline on the card. For a
 single required choice with up to four options, show the labeled native radio
 rows directly on the card in server order. Start from the supplied default or
 no selection. Keep Submit disabled until an answer is selected. Changing the

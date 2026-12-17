@@ -48,7 +48,7 @@ const firewallAwsSigv4AuthSchema = object({
   sessionToken: string().min(1).optional(),
 }).strict();
 
-const firewallAuthSchema = object({
+export const firewallAuthSchema = object({
   headers: record(string().min(1), string()).optional(),
   base: string().min(1).optional(),
   query: record(string().min(1), string()).optional(),

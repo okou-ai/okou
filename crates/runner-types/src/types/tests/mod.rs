@@ -164,6 +164,29 @@ fn execution_context_rejects_unknown_firewall_kind() {
 }
 
 #[test]
+fn builtin_catalog_keeps_mcp_operation_binding_on_the_matching_api() {
+    let endpoint = "https://mcp.example.org/server?workspace=one";
+    let mut firewall: BuiltinFirewall = serde_json::from_value(json!({
+        "name": "workspace",
+        "apis": [{
+            "base": "https://mcp.example.org/server",
+            "mcpEndpoint": endpoint,
+            "auth": {"headers": {"Authorization": "Bearer {{ token }}"}},
+            "permissions": []
+        }]
+    }))
+    .unwrap();
+    firewall.validate_for_cache().unwrap();
+    assert_eq!(
+        serde_json::to_value(&firewall).unwrap()["apis"][0]["mcpEndpoint"],
+        endpoint
+    );
+
+    firewall.apis[0].base = "https://mcp.example.org/other".into();
+    assert!(firewall.validate_for_cache().is_err());
+}
+
+#[test]
 fn firewall_round_trip() {
     let fw = Firewall {
         name: "github".into(),
@@ -172,6 +195,7 @@ fn firewall_round_trip() {
             "fixture-token-placeholder".into(),
         )])),
         apis: vec![FirewallApi {
+            mcp_endpoint: None,
             network_intent: None,
             id: "api-1".into(),
             base: "https://api.github.com".into(),
@@ -387,6 +411,7 @@ fn complete_request_camel_case() {
         failure_reason: None,
         error: None,
         sandbox_id: None,
+        guest: None,
     };
     let json = serde_json::to_value(&req).unwrap();
     assert!(json.get("runId").is_some());
@@ -407,6 +432,7 @@ fn complete_request_with_pre_sandbox_error_omits_sandbox_fields() {
         failure_reason: Some(RequestFailureReason::ProviderRateLimited),
         error: Some("timeout".into()),
         sandbox_id: None,
+        guest: None,
     };
     let json = serde_json::to_value(&req).unwrap();
     assert!(json.get("error").is_none());
@@ -428,6 +454,7 @@ fn complete_request_serializes_input_too_large_failure_reason() {
                     .into(),
             ),
             sandbox_id: None,
+            guest: None,
         };
 
     let json = serde_json::to_value(&req).unwrap();
@@ -446,6 +473,7 @@ fn complete_request_with_sandbox_identity() {
         failure_reason: None,
         error: None,
         sandbox_id: Some(sid),
+        guest: None,
     };
     let json = serde_json::to_value(&req).unwrap();
     assert_eq!(json["sandboxId"], "11111111-2222-3333-4444-555555555555");

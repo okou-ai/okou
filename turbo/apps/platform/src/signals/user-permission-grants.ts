@@ -7,11 +7,29 @@ import {
   permissionGrantsToFirewallPolicies,
   resolveFirewallMetadataPolicies,
 } from "@okouai/connectors/firewall-metadata/policy";
+import type { ApplyConnectorPermissions } from "@okouai/api-contracts/contracts/connector-permissions";
 import { now } from "../lib/time.ts";
 import type {
   PlatformConnectorPermissionMetadata,
   PlatformUserPermissionGrant,
 } from "./connector-domain.ts";
+
+export function supportsUnknownEndpoints(
+  metadata: PlatformConnectorPermissionMetadata,
+): boolean {
+  return metadata.supportsUnknownEndpoints !== false;
+}
+
+export function permissionChangeRequiresVerification(
+  changes: Pick<ApplyConnectorPermissions, "mode" | "grants">,
+): boolean {
+  return (
+    changes.mode === "replace" ||
+    changes.grants.some((grant) => {
+      return grant.action === "allow";
+    })
+  );
+}
 
 export function isActiveUserPermissionGrant(
   grant: Pick<PlatformUserPermissionGrant, "expiresAt">,

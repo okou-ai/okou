@@ -9,9 +9,10 @@ final class ChatElicitationTests: XCTestCase {
   private let thread = "1ace01e5-e7b7-4de8-b247-fcba06fd156a"
   private let id = "6764bb82-5a4a-4905-b51a-77ca01626c9b"
 
-  private func link(_ schema: String) -> String {
+  private func link(_ schema: String, member: Bool = false) -> String {
+    let confirmation = member ? #""confirmation":"member","# : ""
     let json = """
-      {"v":1,"source":"Example","title":" Review  this ","message":"Choose","requestedSchema":\(schema)}
+      {"v":1,\(confirmation)"source":"Example","title":" Review  this ","message":"Choose","requestedSchema":\(schema)}
       """
     let encoded = Data(json.utf8).base64EncodedString()
       .replacingOccurrences(of: "+", with: "-")
@@ -28,6 +29,14 @@ final class ChatElicitationTests: XCTestCase {
     let json = try XCTUnwrap(message.components(separatedBy: "```json\n").last)
     return try JSONDecoder().decode(
       [String: ChatElicitation.Value].self, from: Data(json.dropLast(4).utf8))
+  }
+
+  func testMemberConfirmationOpensTheAuthenticatedPageWithoutSendingAnIntent() throws {
+    let url = link(#"{"type":"object","properties":{}}"#, member: true)
+    let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
+    XCTAssertEqual(form.memberConfirmationURL?.absoluteString, url)
+    XCTAssertThrowsError(try form.response(.accept, values: [:]))
+    XCTAssertNil(ChatElicitation(value: url, webURL: web, threadID: id))
   }
 
   func testOnlyTrustedBoundedCurrentThreadLinksAreAccepted() throws {

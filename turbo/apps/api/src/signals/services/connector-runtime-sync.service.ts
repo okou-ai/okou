@@ -1,7 +1,8 @@
 import { permissionGrantsToFirewallPolicies } from "@okouai/connectors/firewall-metadata/policy";
-import { connectorAuthMethodRuntimeMetadata } from "@okouai/connectors/connector-auth-method";
+import { resolveBuiltinRuntimeConfiguration } from "./builtin-connector-runtime-configuration";
+import { builtinRuntimeValueColumns } from "./builtin-connector-runtime-values";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
-import { variables } from "@okouai/db/schema/variable";
+import { connectors } from "@okouai/db/runtime/connector";
 import { and, eq, inArray } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
 
@@ -683,25 +684,30 @@ const resolveBuiltinRuntimeRouting$ = command(
     const ids = [...args.accounts.values()].flatMap((account) => {
       return account.kind === "resolved" ? [account.account.connectorId] : [];
     });
-    const values =
+    const rows =
       ids.length > 0
         ? await db
             .select({
-              connectionId: variables.connectorId,
-              name: variables.name,
-              value: variables.value,
+              connectionId: connectors.id,
+              automaticAuthType: connectors.automaticAuthType,
+              ...builtinRuntimeValueColumns(args.scope),
             })
-            .from(variables)
+            .from(connectors)
             .where(
               and(
-                eq(variables.orgId, args.scope.orgId),
-                eq(variables.userId, args.scope.userId),
-                eq(variables.type, "connector"),
-                inArray(variables.connectorId, ids),
+                eq(connectors.orgId, args.scope.orgId),
+                eq(connectors.userId, args.scope.userId),
+                inArray(connectors.id, ids),
               ),
             )
         : [];
-    return args.targets.map((registration) => {
+    const accounts = new Map(
+      rows.map((row) => {
+        return [row.connectionId, row];
+      }),
+    );
+    const invalidTargets = new Set<string>();
+    const targets = args.targets.map((registration) => {
       if (registration.kind !== "builtin") {
         return registration;
       }
@@ -719,36 +725,21 @@ const resolveBuiltinRuntimeRouting$ = command(
       if (!method) {
         return registration;
       }
-      const ownValues = new Map(
-        values
-          .filter((row) => {
-            return row.connectionId === account.account.connectorId;
-          })
-          .map((row) => {
-            return [row.name, row.value];
-          }),
-      );
-      const runtimeBindings = connectorAuthMethodRuntimeMetadata(
-        method.method,
-      ).runtimeBindings;
-      const names = new Set(
-        args.snapshot.serverFirewalls.getExecutionMetadata(
-          registration.connectorSlug,
-        )?.baseUrlVarNames ?? [],
-      );
-      const baseUrlVars = Object.fromEntries(
-        runtimeBindings.flatMap(({ envName, source }) => {
-          const value =
-            source.kind === "connector-variable"
-              ? ownValues.get(source.name)
-              : undefined;
-          return names.has(envName) && value !== undefined
-            ? [[envName, value]]
-            : [];
-        }),
-      );
-      return { ...registration, baseUrlVars };
+      const values = accounts.get(account.account.connectorId);
+      const configuration =
+        values &&
+        resolveBuiltinRuntimeConfiguration(
+          method,
+          values,
+          args.snapshot.serverFirewalls,
+        );
+      if (!configuration || "reason" in configuration) {
+        invalidTargets.add(connectorRuntimeTargetKey(registration));
+        return registration;
+      }
+      return { ...registration, baseUrlVars: configuration.baseUrlVars ?? {} };
     });
+    return { targets, invalidTargets };
   },
 );
 
@@ -797,14 +788,15 @@ const resolveConnectorRuntimeTargetStates$ = command(
           : undefined,
       ]);
     if (builtinCatalogSelection) {
-      args = {
+      const routing = await set(resolveBuiltinRuntimeRouting$, {
         ...args,
-        targets: await set(resolveBuiltinRuntimeRouting$, {
-          ...args,
-          snapshot: builtinCatalogSelection,
-          accounts: builtinAccountResolutions,
-        }),
-      };
+        snapshot: builtinCatalogSelection,
+        accounts: builtinAccountResolutions,
+      });
+      args = { ...args, targets: routing.targets };
+      for (const key of routing.invalidTargets) {
+        unavailableTargets.add(key);
+      }
     }
     const builtinByTarget = new Map(
       builtinRefreshes.map((refresh) => {

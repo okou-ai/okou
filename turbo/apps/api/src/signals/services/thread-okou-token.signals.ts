@@ -44,13 +44,12 @@ export function createOkouTokenInputSignals(
           : [];
       }),
     );
-    const { mcpConnectorSlugs, connectorSourceIdBySlug } =
-      snapshot.storedConnectorMetadataContext;
     const builtinConnectorSourceIds = Object.fromEntries(
-      mcpConnectorSlugs.flatMap((connectorSlug) => {
-        const sourceId = connectorSourceIdBySlug[connectorSlug];
-        return sourceId === undefined ? [] : [[connectorSlug, sourceId]];
-      }),
+      (snapshot.storedConnectorSnapshot?.bindingSets ?? []).flatMap(
+        ({ isMcp, connectorSlug, account }) => {
+          return isMcp ? [[connectorSlug, account.connectorId] as const] : [];
+        },
+      ),
     );
     return {
       userId: bootstrap.userId,

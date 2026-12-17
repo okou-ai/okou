@@ -1,3 +1,9 @@
+import type { CatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
+import {
+  serviceResource,
+  type CatalogMcp,
+  onlyServiceRoutes,
+} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import type {
   PublicConnectorCatalogAuthMethodDetail,
   PublicConnectorCatalogDetail,
@@ -27,10 +33,7 @@ import {
   type PublicConnectorAuthClientConfig,
 } from "@okouai/connectors/connector-config";
 
-import type {
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogAuthMethod } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { singleton } from "../../lib/singleton";
 import {
   authMethodDetailForCatalog,
@@ -70,6 +73,8 @@ export type ConnectorRuntimeCatalogDetail = Pick<
 >;
 
 interface ConnectorRuntimeCatalogConnector {
+  readonly services: CatalogMcp["servers"];
+  readonly mcpOnly: boolean;
   readonly connectorSlug: ConnectorSlug;
   readonly catalogConnector: ConnectorRuntimeCatalogDetail;
   readonly methods: ReadonlyMap<ConnectorAuthMethodId, ConnectorRuntimeMethod>;
@@ -80,6 +85,7 @@ export interface ConnectorRuntimeConnector<
   Detail extends ConnectorRuntimeCatalogDetail = PublicConnectorCatalogDetail,
 > extends ConnectorRuntimeCatalogConnector {
   readonly catalogConnector: Detail;
+  readonly isMcp: boolean;
   readonly skillSourceVersionId: string | null;
 }
 
@@ -88,6 +94,8 @@ export interface ConnectorRuntimeAuthLookup {
   readonly connectors: ReadonlyMap<
     ConnectorSlug,
     {
+      readonly services: CatalogMcp["servers"];
+      readonly mcpOnly: boolean;
       readonly catalogConnector: Pick<
         PublicConnectorCatalogDetail,
         "authMethods" | "mcp"
@@ -544,10 +552,7 @@ function runtimeMethodEntry(args: {
 }
 
 function runtimeConnectorMethods(
-  connector: Pick<
-    ConnectorCatalogArtifactConnector,
-    "slug" | "authMethods" | "mcp"
-  >,
+  connector: Pick<CatalogEntry, "slug" | "authMethods" | "mcp">,
   catalogAuthMethods: readonly PublicConnectorCatalogAuthMethodDetail[],
   filteredMethodKeys: ReadonlySet<string>,
 ) {
@@ -562,19 +567,6 @@ function runtimeConnectorMethods(
   for (const method of connector.authMethods) {
     if (method.visible) {
       authoredVisibleMethodIds.add(method.id);
-    }
-    // Provider-backed MCP methods require separately installed handlers.
-    if (
-      connector.mcp !== undefined &&
-      !(
-        method.revoke.kind === "none" &&
-        ((method.grant.kind === "none" && method.access.kind === "none") ||
-          (method.grant.kind === "manual" && method.access.kind === "static") ||
-          (method.grant.kind === "automatic" &&
-            method.access.kind === "automatic"))
-      )
-    ) {
-      continue;
     }
     if (filteredMethodKeys.has(methodKey(connectorSlug, method.id))) {
       continue;
@@ -602,26 +594,26 @@ export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
 ): ConnectorRuntimeConnector<Detail> {
   return {
     connectorSlug: connector.slug,
+    services: connector.mcp?.servers ?? [],
     catalogConnector,
     ...runtimeConnectorMethods(
       connector,
       catalogConnector.authMethods,
       filteredMethodKeys,
     ),
+    isMcp: connector.mcp !== undefined,
+    mcpOnly: onlyServiceRoutes(connector.mcp),
     skillSourceVersionId: connector.skillSourceVersionId,
   };
 }
 
 export function connectorRuntimeCatalogDetail(
-  connector: Pick<
-    ConnectorCatalogArtifactConnector,
-    "label" | "authMethods" | "mcp"
-  >,
+  connector: Pick<CatalogEntry, "label" | "authMethods" | "mcp">,
 ): ConnectorRuntimeCatalogDetail {
   return {
     label: connector.label,
     authMethods: connector.authMethods.map(authMethodDetailForCatalog),
-    ...(connector.mcp === undefined ? {} : { mcp: { ...connector.mcp } }),
+    mcp: serviceResource(connector.mcp),
   };
 }
 
@@ -632,6 +624,8 @@ function runtimeCatalogConnector(
   const catalogConnector = connectorRuntimeCatalogDetail(connector);
   return {
     connectorSlug: connector.slug,
+    services: connector.mcp?.servers ?? [],
+    mcpOnly: onlyServiceRoutes(connector.mcp),
     catalogConnector,
     ...runtimeConnectorMethods(
       connector,
@@ -644,7 +638,7 @@ function runtimeCatalogConnector(
 /** Reuses executable method rules without materializing skills or firewall catalogs. */
 export function materializeConnectorRuntimeAuthLookup(args: {
   readonly connectors: readonly Pick<
-    ConnectorCatalogArtifactConnector,
+    CatalogEntry,
     "slug" | "authMethods" | "mcp"
   >[];
   readonly filteredMethodKeys: ReadonlySet<string>;
@@ -663,11 +657,11 @@ export function materializeConnectorRuntimeAuthLookup(args: {
         return [
           connector.slug,
           {
+            services: connector.mcp?.servers ?? [],
+            mcpOnly: onlyServiceRoutes(connector.mcp),
             catalogConnector: {
               authMethods,
-              ...(connector.mcp === undefined
-                ? {}
-                : { mcp: { ...connector.mcp } }),
+              mcp: serviceResource(connector.mcp),
             },
             methods,
           },

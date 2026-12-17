@@ -779,40 +779,59 @@ describe("okou mcp form elicitation", () => {
     expect(callCount).toBe(2);
   });
 
-  it("rejects oversized requestState on Turn 1 before emitting an un-resumable URL", async () => {
+  function stubFormTool(name: string, requestState?: string) {
     server.use(
       stubRunMcpConnectors([
         runMcpConnector({
           slug: "gmail",
+          target: { kind: "builtin", connectorSlug: "gmail" },
+          server: "mail",
           displayName: "Gmail",
           endpoint: MCP_ENDPOINT,
         }),
       ]),
-      modernMcpEndpoint(
-        [{ name: "search_threads", inputSchema: { type: "object" } }],
-        () => {
-          return {
-            resultType: "input_required",
-            content: [],
-            requestState: "x".repeat(65 * 1024),
-            inputRequests: {
-              approval_choice: {
-                method: "elicitation/create",
-                params: {
-                  mode: "form",
-                  message: "Allow?",
-                  requestedSchema: {
-                    type: "object",
-                    properties: {},
-                  },
+      modernMcpEndpoint([{ name, inputSchema: { type: "object" } }], () => {
+        return {
+          resultType: "input_required",
+          content: [],
+          requestState,
+          inputRequests: {
+            approval_choice: {
+              method: "elicitation/create",
+              params: {
+                mode: "form",
+                message: "Allow?",
+                requestedSchema: {
+                  type: "object",
+                  properties: {},
                 },
               },
             },
-          };
-        },
-      ),
+          },
+        };
+      }),
     );
+  }
 
+  it("keeps the selected server and option-like tool name in the resume command", async () => {
+    stubFormTool("-lookup");
+    await mcpCommand.parseAsync(
+      ["call", "--input", "{}", "--json", "--", "gmail", "-lookup"],
+      { from: "user" },
+    );
+    const { resumeCommand, elicitationId } = JSON.parse(
+      outputText(consoleLog),
+    ) as {
+      resumeCommand: string;
+      elicitationId: string;
+    };
+    expect(resumeCommand).toBe(
+      `okou mcp call --server mail --elicitation-id ${elicitationId} --elicitation-action <accept|decline|cancel> [--elicitation-content '<json>'] -- gmail -lookup`,
+    );
+  });
+
+  it("rejects oversized requestState on Turn 1 before emitting an un-resumable URL", async () => {
+    stubFormTool("search_threads", "x".repeat(65 * 1024));
     await mcpCommand.parseAsync(
       ["call", "gmail", "search_threads", "--input", "{}", "--json"],
       { from: "user" },

@@ -139,9 +139,15 @@ that connecting an account enables editing. Read only the catalog in this mode.
   control, using the shared [More symbol](../shared/components.md#icons)
   (`more_horiz`). For an uncategorized catalog, offer `All permissions`
   above the list when there is more than one rule to edit.
-- Show `Other endpoints` in its own section, including when it matches a
-  search. Keep this rule outside named-permission batch actions. It has the
-  same policy choices as a named rule.
+- Use one permission per name across HTTP and MCP. A single edit applies
+  to all matching routes. Show approved tools in the member’s list. Reset
+  removes every custom grant for this connector, including hidden search
+  results and permissions from all servers. Refresh the list after reset
+  or when new names appear.
+- When the catalog supports unknown endpoints, show `Other endpoints` in
+  its own section, including when it matches a search. Keep this rule
+  outside named-permission batch actions. It has the same policy choices
+  as a named rule.
 - Use the [access policy menu](#access-policy-row) and its five choices for
   each editable rule. Display `Ask each time` when this is the effective
   catalog default. Show localized time remaining for active grants and
@@ -174,13 +180,16 @@ Save once, locking editing and page exit during the request. Use
 leaves the expiry of untouched grants intact. Selecting permanent allow
 clears a timed grant's expiry. A staged reset replaces grants with the final
 non-default rules and timed overrides. A reset alone clears explicit grants,
-including grants that matched the defaults.
+including grants that matched the defaults. Keep reset available if the
+last saved grant expires while the editor is open.
 
 Reuse confirmed catalog and grant reads within the workspace's ten-minute
 memory cache. Connector permission changes refresh visible approval cards
-and invalidate cached grants. Apply a background read in place while
-preserving edits and recalculating Apply against the new baseline. Keep
-editable drafts and show form feedback on recoverable save failure. If the
+and invalidate both cached grants and the member’s permission list. In an
+open editor, refresh both in place. If another device resets permissions,
+remove the deleted tools from the list and draft. Keep edits to the
+remaining rules and recalculate Apply against the new baseline. On a
+recoverable save failure, keep the draft and show form feedback. If the
 result is unknown, mark grants stale for the next normal read and describe
 the retained rules as edits. Refresh the catalog after a stale rule is
 rejected. If access is lost, retire the grant data and edits. Show catalog
@@ -199,7 +208,7 @@ Keep the bottom actions separate from scrolling content.
 
 | Method                | Interaction                                                                                                                                                                                                                                 |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Browser authorization | Open provider consent in a Custom Tab. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                                                  |
+| Browser authorization | Open provider consent in a Custom Tab. On return verify the original attempt and its confirmed account. While incomplete, offer its existing visit and verification actions.                                                                |
 | Device code           | Provide selectable 22/28sp monospace code 8dp from instructions and `Continue to provider`. Use provider expiry. Track one original request and wait status. On expiry or rejection explain locally and allow a new user-initiated attempt. |
 | Returned code         | Use the secured outlined field, trimmed code of at most 4,096 characters, and one reserved `supportingText` line for validation and verification outcome. Show `Checking…` in the action. Clear temporary values on exit.                   |
 | Manual setup          | Use only required provider fields, protected text for secrets, and the shared radio row for account type or configuration choice. Enable submit when required data are ready.                                                               |

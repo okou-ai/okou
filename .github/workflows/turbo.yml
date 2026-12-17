@@ -1150,12 +1150,15 @@ jobs:
       - name: Build pipe relay for runtime tests
         working-directory: turbo
         run: pnpm --filter @okouai/pipe-worker run build
-      # Miniflare runs a real workerd process and SQLite Durable Object per file.
       - name: Test local development services
         working-directory: turbo
         run: node --test scripts/dev-stack.node-test.mjs
+      # Miniflare runs a real workerd process and SQLite Durable Objects per suite.
+      # Keep its SQLite files on tmpfs to avoid container overlay2 disk flush stalls.
       - name: Test pipe relay Worker
         working-directory: turbo
+        env:
+          TMPDIR: /dev/shm
         run: pnpm vitest run --project=@okouai/pipe-worker --no-file-parallelism --coverage.enabled --coverage.reporter=json
       - name: Upload coverage to Codecov
         if: success() || failure()

@@ -2131,6 +2131,7 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
     PreparedSandboxAttempt {
         retry_inputs,
         outcome: ExecuteOutcome {
+            deferred_completion: lifecycle.deferred_completion,
             failure: agent_result.failure,
             sandbox_reuse_disposition: agent_result.sandbox_reuse_disposition,
             storage_fingerprints,

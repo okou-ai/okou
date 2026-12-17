@@ -291,6 +291,7 @@ impl Fixture {
                     failure_reason: None,
                     error: Some("finalizing successor cancelled".into()),
                     sandbox_id: None,
+                    guest: None,
                 },
                 auth,
             )

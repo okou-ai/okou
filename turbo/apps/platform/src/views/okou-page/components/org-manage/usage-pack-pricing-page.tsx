@@ -67,6 +67,7 @@ import {
   previewUsagePackMigration$,
   startUsagePackCheckout$,
   type BillingTier,
+  billingStatusAsync$,
   memberUsagePackOptionsAsync$,
   usagePackCatalogResponse$,
   usagePackManagementAsync$,
@@ -108,6 +109,7 @@ import {
 } from "./usage-pack-options.ts";
 
 interface UsagePackPlan {
+  readonly slots: number;
   readonly tier: UsagePackPlanTier;
   readonly basePriceUsd: number;
   readonly image: string;
@@ -138,6 +140,7 @@ type PlanSelectionAction =
   | "upgrade";
 
 function useUsagePackPlans() {
+  const billing = useLastResolved(billingStatusAsync$);
   const catalog = useLoadable(usagePackCatalogResponse$);
   // Older API deployments do not expose the Team fee yet.
   const teamBasePriceUsd =
@@ -145,11 +148,13 @@ function useUsagePackPlans() {
   return [
     {
       tier: "pro",
+      slots: billing?.proPlanConcurrencyLimit ?? 3,
       basePriceUsd: 0,
       image: planProImg,
     },
     {
       tier: "team",
+      slots: 10,
       basePriceUsd: teamBasePriceUsd ?? 160,
       image: planTeamImg,
     },
@@ -217,10 +222,6 @@ function planName(tier: UsagePackPlanTier): string {
     : i18n.t(($) => {
         return $.billing.plans.team.name;
       });
-}
-
-function planConcurrentSlots(tier: UsagePackPlanTier): number {
-  return tier === "pro" ? 3 : 10;
 }
 
 /* Both caps are printed. ORG_PLAN_ENTITLEMENT_TIER_VALUES gives Pro and Team
@@ -946,10 +947,11 @@ function PlanPrice({
    presenting shared workflows, member management, or permissions as exclusive. */
 function planHighlights(
   computers: boolean,
-  tier: UsagePackPlanTier,
+  plan: UsagePackPlan,
   numberFormat: Intl.NumberFormat,
 ): readonly string[] {
-  const slots = numberFormat.format(planConcurrentSlots(tier));
+  const slots = numberFormat.format(plan.slots);
+  const { tier } = plan;
   if (tier === "team") {
     return [
       i18n.t(
@@ -1041,17 +1043,18 @@ function planHighlightsLabel(tier: UsagePackPlanTier): string {
 }
 
 function PlanHighlights({
-  tier,
+  plan,
   security,
 }: {
-  readonly tier: UsagePackPlanTier;
+  readonly plan: UsagePackPlan;
   readonly security: boolean;
 }) {
   const switches = useLoadable(featureSwitches$);
   const computers = useLastResolved(computersEnabled$) === true;
   const numberFormat = useGet(numberFormat$);
+  const { tier } = plan;
   const highlights = [
-    ...planHighlights(computers, tier, numberFormat),
+    ...planHighlights(computers, plan, numberFormat),
     ...(tier === "team"
       ? [
           teamVoiceDetails(numberFormat),
@@ -1197,7 +1200,7 @@ function PlanSelectionCard({
         </div>
       )}
 
-      <PlanHighlights tier={plan.tier} security={security} />
+      <PlanHighlights plan={plan} security={security} />
 
       {/* The action closes the column, under everything it buys. */}
       <div className="mt-auto pt-6">
@@ -1928,7 +1931,7 @@ function ManagedSubscriptionSummaryDetails({
     monthlyTotalCents === undefined
       ? plan.basePriceUsd + totals.totalUsd
       : monthlyTotalCents / 100;
-  const concurrentSlots = planConcurrentSlots(plan.tier);
+  const concurrentSlots = plan.slots;
   const numberFormat = useGet(numberFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
   return (
@@ -2035,11 +2038,11 @@ function buildSubscriptionComparisonRows({
   currentMonthlyTotalUsd,
   currentPlanLabel,
   currentPurchasedCredits,
-  currentTier,
+  currentSlots,
   formats,
   nextMonthlyTotalUsd,
   nextPlanLabel,
-  nextTier,
+  nextSlots,
   nextTotals,
 }: {
   readonly computers: boolean;
@@ -2048,11 +2051,11 @@ function buildSubscriptionComparisonRows({
   readonly currentMonthlyTotalUsd: number;
   readonly currentPlanLabel: ReactNode;
   readonly currentPurchasedCredits: number;
-  readonly currentTier: UsagePackPlanTier;
+  readonly currentSlots: number;
   readonly formats: UsagePackFormats;
   readonly nextMonthlyTotalUsd: number;
   readonly nextPlanLabel: ReactNode;
-  readonly nextTier: UsagePackPlanTier;
+  readonly nextSlots: number;
   readonly nextTotals: MemberUsageTotals;
 }): readonly SubscriptionComparisonRow[] {
   return [
@@ -2076,8 +2079,8 @@ function buildSubscriptionComparisonRows({
           ? $.computers.limit
           : $.billing.plans.usagePacks.concurrentSlots;
       }),
-      current: formats.number.format(planConcurrentSlots(currentTier)),
-      next: formats.number.format(planConcurrentSlots(nextTier)),
+      current: formats.number.format(currentSlots),
+      next: formats.number.format(nextSlots),
     },
     {
       label: i18n.t(($) => {
@@ -2138,11 +2141,11 @@ function managedSubscriptionComparisonRows({
     currentPlanLabel: `${planName(currentPlan.tier)} · ${formats.usdWhole.format(currentPlan.basePriceUsd)}`,
     currentPurchasedCredits:
       currentTotals.totalCredits - currentTotals.bonusCredits,
-    currentTier: currentPlan.tier,
+    currentSlots: currentPlan.slots,
     formats,
     nextMonthlyTotalUsd: plan.basePriceUsd + totals.totalUsd,
     nextPlanLabel: `${planName(plan.tier)} · ${formats.usdWhole.format(plan.basePriceUsd)}`,
-    nextTier: plan.tier,
+    nextSlots: plan.slots,
     nextTotals: totals,
   });
 }
@@ -3146,11 +3149,11 @@ function migrationConfigurationViewState({
           </span>
         ),
         currentPurchasedCredits: legacyPlanMonthlyCredits(sourceTier),
-        currentTier: sourceTier,
+        currentSlots: usagePackPlan(plans, sourceTier).slots,
         formats,
         nextMonthlyTotalUsd: plan.basePriceUsd + totals.totalUsd,
         nextPlanLabel: planName(plan.tier),
-        nextTier: plan.tier,
+        nextSlots: plan.slots,
         nextTotals: totals,
       }),
       hasConfigurationChange: true,

@@ -7,6 +7,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.retainLivePageContent
@@ -39,12 +40,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -358,10 +355,10 @@ internal fun artifactPreviewDescription(
         when (mode) {
             ArtifactPreviewMode.Image -> R.string.artifact_image
             ArtifactPreviewMode.Video ->
-                if (kind == ArtifactKind.Avatar) R.string.artifact_avatar
-                else R.string.artifact_video
+                if (kind == ArtifactKind.Avatar) MediaR.string.artifact_avatar
+                else MediaR.string.artifact_video
             ArtifactPreviewMode.Pdf -> R.string.artifact_pdf
-            ArtifactPreviewMode.Presentation -> R.string.artifact_presentation
+            ArtifactPreviewMode.Presentation -> MediaR.string.artifact_presentation
             ArtifactPreviewMode.Standard -> R.string.artifact_file
         },
     )
@@ -445,29 +442,6 @@ internal fun ArtifactPreviewViewportBody(
             )
         }
         ArtifactPreviewMode.Standard -> Unit
-    }
-}
-
-/** Keep the same Back target when a restored preview replaces its toolbar. */
-internal class ArtifactPreviewBackFocus {
-    var isFocused = false
-        private set
-
-    @Composable
-    fun Modifier.restoreOnMount(): Modifier {
-        // Capture the outgoing button's focus before its Compose node detaches.
-        var restore by remember { mutableStateOf(isFocused) }
-        val latestInteractive by rememberUpdatedState(LocalDestinationInteractive.current)
-        val requester = remember { FocusRequester() }
-        LaunchedWhenInteractive(requester) {
-            if (restore) {
-                restore = false
-                requester.requestFocus()
-            }
-        }
-        return focusRequester(requester).onFocusChanged {
-            if (latestInteractive) isFocused = it.isFocused
-        }
     }
 }
 
@@ -558,7 +532,7 @@ internal fun rememberArtifactExportControls(
                     page.pickerArtifactId = id
                     if (!launchDocumentPicker(saveLauncher, file.filename, file.contentType)) {
                         page.pickerArtifactId = null
-                        reportFailure(R.string.artifact_save_failed)
+                        reportFailure(MediaR.string.artifact_save_failed)
                     }
                 }
             },

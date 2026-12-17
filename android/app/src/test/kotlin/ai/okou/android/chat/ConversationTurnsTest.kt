@@ -317,8 +317,12 @@ class ConversationTurnsTest {
         val latest = message("latest", "[Current checklist]($checklist)")
         assertEquals(
             ReplyArtifactGroup(listOf(ReplyArtifact(notes, "Notes")), followsCard = true),
-            earlierReplyArtifacts(listOf(first, second))
-                .afterLatestReply(latest.blocks, interactiveLinks = true),
+            ReplyMarkdown(
+                    latest.blocks,
+                    interactiveLinks = true,
+                    earlier = earlierReplyArtifacts(listOf(first, second)),
+                )
+                .footer,
         )
     }
 

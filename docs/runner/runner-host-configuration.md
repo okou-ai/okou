@@ -152,6 +152,9 @@ bytes. Changing rootfs does not invalidate a compatible Home by itself; cache
 metadata does not record rootfs identity. The fixed home scope is independent
 of cwd.
 New build/snapshot identities require a supported Guest/Runner pair.
+For metadata schema evolution and incompatible Home ext4 layout upgrades
+(`formatVersion`), follow the
+[Home cache format version upgrade SOP](home-cache-format-version-upgrade.md).
 
 Exact VM reuse remains preferred. An available compatible blank can also host a
 selected cached Home: the cache lease revokes discovery before handing over the
@@ -284,8 +287,10 @@ checks. It removes completed managed
 runtime children and the managed Codex and Antigravity login files, then inspects
 home capacity. A home below the byte or inode reserve gets one reclamation attempt
 using the same fixed npm/pip cache allowlist as bootstrap disk recovery. Healthy homes retain
-package caches; ordinary user files, histories, catalogs and installed environments
-remain preserved. Idle preparation shares this pressure-only reclamation
+package caches. Reclamation leaves ordinary user files, histories, catalogs and
+installed environments intact. If either reserve still fails, only the current
+Session can carry over through [terminal Home replacement](home-history-restore-telemetry.md#terminal-publication).
+Idle preparation shares this pressure-only reclamation
 within its fenced final exec while retaining its current/retained runtime readers.
 It does not widen deletion to a custom runtime parent or invoke an internal Codex
 auth RPC. Cleanup establishes namespace absence, not forensic block erasure.

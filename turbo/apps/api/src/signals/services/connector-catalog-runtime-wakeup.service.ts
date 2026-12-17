@@ -1,7 +1,7 @@
 import { connectors } from "@okouai/db/runtime/connector";
 import { orgCustomConnectorOauthConfigs } from "@okouai/db/schema/org-custom-connector-oauth-config";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import type { ConnectorCatalogArtifact } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import type { ConnectorCatalogView } from "./connector-catalog-view";
 import { command } from "ccstate";
 
 import { logger } from "../../lib/log";
@@ -27,7 +27,7 @@ const log = logger("connector-catalog:sync");
 
 interface CatalogRuntimeWakeupArgs {
   readonly previousSnapshot: ConnectorRuntimeSnapshot | undefined;
-  readonly currentArtifact: ConnectorCatalogArtifact;
+  readonly currentArtifact: ConnectorCatalogView["artifact"];
 }
 
 function reportCatalogWakeupFailures(

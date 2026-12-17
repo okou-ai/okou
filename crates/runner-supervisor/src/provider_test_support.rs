@@ -30,6 +30,7 @@ pub struct Completion {
     pub exit_code: i32,
     pub error: Option<String>,
     pub sandbox_id: Option<SandboxId>,
+    pub guest: Option<Box<runner_types::types::GuestOutputs>>,
 }
 
 struct MockClaim {
@@ -658,6 +659,7 @@ impl JobProvider for MockJobProvider {
                         exit_code: request.exit_code,
                         error: request.error,
                         sandbox_id: request.sandbox_id,
+                        guest: request.guest,
                     });
                 // Wake all pending `wait_completion` waiters — they re-scan the vec
                 // and return if their run_id is now present.

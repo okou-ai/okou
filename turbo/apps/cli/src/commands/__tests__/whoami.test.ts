@@ -180,6 +180,63 @@ describe("okou whoami command", () => {
   }
 
   describe("sandbox mode", () => {
+    it("reports the member's tool policy without an HTTP wildcard", async () => {
+      vi.stubEnv(
+        "OKOU_TOKEN",
+        buildOkouToken({
+          userId: "user-1",
+          orgId: "org-1",
+          runId: "run-1",
+          scope: "okou",
+          capabilities: ["connector-account:switch"],
+        }),
+      );
+      const target = { kind: "builtin", connectorSlug: "gmail" } as const;
+      server.use(
+        stubRunConnectorAccountInventory({
+          accounts: [
+            {
+              target,
+              connectionId: "11111111-1111-4111-8111-111111111111",
+              displayName: "Work",
+              enabled: true,
+              isCurrent: true,
+              isDefault: true,
+            },
+          ],
+          permissionGrants: [
+            {
+              target,
+              permission: "create_filter",
+              action: "allow",
+              expiresAt: null,
+            },
+          ],
+        }),
+        stubConnectorCatalogPermissions([
+          {
+            ...catalogPermissionDetail({
+              connectorSlug: "gmail",
+              permissions: [
+                { name: "create_filter" },
+                { name: "trash_message" },
+              ],
+              defaultPolicy: {
+                permissionDefault: "deny",
+                unknownPolicy: "deny",
+              },
+            }),
+            supportsUnknownEndpoints: false,
+          },
+        ]),
+      );
+      await runWhoami(["--permissions"]);
+      const output = getAllOutput().join("\n");
+      expect(output).toContain("✓ create_filter");
+      expect(output).toContain("✗ trash_message");
+      expect(output).not.toContain("unknown endpoints");
+    });
+
     it("shows shared builtin and custom permissions with the original expiry", async () => {
       vi.stubEnv(
         "OKOU_TOKEN",

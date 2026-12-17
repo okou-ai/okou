@@ -161,19 +161,30 @@ const connectorCatalogFirewallConfigSchema = firewallConfigSchema
   .omit({ name: true })
   .strict();
 
+export const noFirewallSchema = object({ kind: literal("none") }).strict();
+export const httpFirewallSchema = object({
+  kind: literal("http"),
+  billable: boolean(),
+  config: connectorCatalogFirewallConfigSchema,
+  categories: firewallCategoriesSchema.nullable(),
+  defaultAllowed: array(string().min(1)).nullable(),
+  defaultUnknownPolicy: firewallPolicyValueSchema,
+}).strict();
+
 const connectorCatalogFirewallSchema = discriminatedUnion("kind", [
-  object({ kind: literal("none") }).strict(),
-  object({
-    kind: literal("generated"),
-    billable: boolean(),
-    config: connectorCatalogFirewallConfigSchema,
-    categories: firewallCategoriesSchema.nullable(),
-    defaultAllowed: array(string().min(1)).nullable(),
-    defaultUnknownPolicy: firewallPolicyValueSchema,
-  }).strict(),
+  noFirewallSchema,
+  httpFirewallSchema.extend({ kind: literal("generated") }),
 ]);
 
-export const connectorCatalogArtifactConnectorSchema = object({
+// #56599 removes the v4 spelling after the last v4 catalog has drained.
+export const storedHttpFirewallSchema = discriminatedUnion("kind", [
+  ...connectorCatalogFirewallSchema.options,
+  httpFirewallSchema,
+]);
+export type HttpFirewall = zInfer<typeof httpFirewallSchema>;
+export type StoredHttpFirewall = zInfer<typeof storedHttpFirewallSchema>;
+
+export const artifactConnectorFields = object({
   slug: connectorSlugSchema,
   label: string().min(1),
   description: string().min(1),
@@ -185,11 +196,30 @@ export const connectorCatalogArtifactConnectorSchema = object({
   icon: connectorCatalogIconSchema,
   skill: connectorCatalogSkillSchema,
   firewall: connectorCatalogFirewallSchema,
-})
-  .strict()
-  .superRefine((connector, context) => {
+}).strict();
+
+export function validSkillStorage(
+  skill: zInfer<typeof connectorCatalogSkillSchema>,
+) {
+  return (
+    skill.kind === "none" ||
+    !("storageName" in skill) ||
+    skill.storageVersionPrefix ===
+      CONNECTOR_SKILL_STORAGE_PATH_PREFIX +
+        "/" +
+        skill.storageName +
+        "/" +
+        skill.versionId
+  );
+}
+
+export const connectorCatalogArtifactConnectorSchema =
+  artifactConnectorFields.superRefine((connector, context) => {
     try {
-      validateConnectorProtocolSemantics(connector);
+      validateConnectorProtocolSemantics({
+        authMethods: connector.authMethods,
+        hasMcp: connector.mcp !== undefined,
+      });
     } catch {
       context.addIssue({
         code: "custom",
@@ -216,16 +246,7 @@ export const connectorCatalogArtifactConnectorSchema = object({
         path: ["authMethods"],
       });
     }
-    if (
-      connector.skill.kind === "none" ||
-      !("storageName" in connector.skill)
-    ) {
-      return;
-    }
-    const expectedStorageVersionPrefix =
-      `${CONNECTOR_SKILL_STORAGE_PATH_PREFIX}/` +
-      `${connector.skill.storageName}/${connector.skill.versionId}`;
-    if (connector.skill.storageVersionPrefix !== expectedStorageVersionPrefix) {
+    if (!validSkillStorage(connector.skill)) {
       context.addIssue({
         code: "custom",
         message:

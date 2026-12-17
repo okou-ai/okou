@@ -486,12 +486,19 @@ class BareUrlMarkdownLayoutTest {
                 listOf(HistoryBlock(HistoryBlockKind.Text, "Updated $a1")),
             )
         val group =
-            earlierReplyArtifacts(listOf(first))
-                .afterLatestReply(latest.blocks, interactiveLinks = true)
+            ReplyMarkdown(
+                    latest.blocks,
+                    interactiveLinks = true,
+                    earlier = earlierReplyArtifacts(listOf(first)),
+                )
+                .footer
         assertEquals(listOf(ReplyArtifact(a2, "bbbbbbbbbb.pdf")), group.cards)
         assertTrue(group.followsCard)
 
-        val pages = first.replyPreviewPages(interactiveLinks = true, showCode = false)
+        val pages =
+            ReplyMarkdown(first.blocks, interactiveLinks = true).previewPages(first.id, first.id) {
+                true
+            }
         assertEquals(listOf(a1, a2), pages.map { it.second.source })
 
         // Copy reply preserves raw URL text without injecting card UI chrome
@@ -678,10 +685,13 @@ class BareUrlMarkdownLayoutTest {
         val retired = "/connectors/accounts/11111111-1111-4111-8111-111111111111/select"
         val precedingImage = "https://a.okou.io/j0cekeay38.png"
         val galleryOpened = mutableListOf<Pair<String, String>>()
-        val source =
-            "$precedingImage\n\n[Approve GitHub]($retired) next.\n\n[Standalone label]($retired)"
+        var source by
+            mutableStateOf(
+                "$precedingImage\n\n[Approve GitHub]($retired) next.\n\n[Standalone label]($retired)",
+            )
+        var streaming by mutableStateOf(false)
         setMarkdown(
-            "action-labels",
+            "msg-mixed/0",
             { source },
             artifacts =
                 ChatArtifactActions(
@@ -691,6 +701,7 @@ class BareUrlMarkdownLayoutTest {
                     restored = {},
                 ),
             links = null,
+            requireUrlTerminator = { streaming },
         )
         compose.onAllNodesWithTag("conversation_unavailable_action_card").assertCountEquals(2)
         val precedingBottom =
@@ -718,8 +729,7 @@ class BareUrlMarkdownLayoutTest {
         assertTrue(secondActionTop > firstActionBottom)
         compose.onAllNodes(hasText("Standalone label")).assertCountEquals(0)
 
-        // Verify replyPreviewPages focus keys stay aligned when an action precedes a card with
-        // interactiveLinks = false, and while streaming holds an unterminated tail URL.
+        // An action and a pending bare link must not move focus away from the intervening card.
         val mixedMessage =
             HistoryMessage(
                 "msg-mixed",
@@ -734,13 +744,21 @@ class BareUrlMarkdownLayoutTest {
                 streaming = true,
             )
         val streamingPages =
-            mixedMessage.replyPreviewPages(
-                interactiveLinks = false,
-                showCode = false,
-                actionContext = actionContext,
-            )
+            ReplyMarkdown(
+                    mixedMessage.blocks,
+                    interactiveLinks = false,
+                    requireUrlTerminator = mixedMessage.streaming,
+                    actionContext = actionContext,
+                )
+                .previewPages(mixedMessage.id, mixedMessage.id) { false }
         assertEquals(listOf(precedingImage), streamingPages.map { it.second.source })
-        assertTrue(streamingPages.single().first.contains("/card/19/"))
+        compose.runOnIdle {
+            source = mixedMessage.blocks.single().text
+            streaming = mixedMessage.streaming
+        }
+        compose.waitUntilExactlyOneExists(hasText("bbbbbbbbbb.png", substring = true), 5_000)
+        compose.onNode(hasText("j0cekeay38.png") and hasClickAction()).performClick()
+        assertEquals(listOf(precedingImage to streamingPages.single().first), galleryOpened)
 
         val earlier =
             earlierReplyArtifacts(
@@ -759,20 +777,24 @@ class BareUrlMarkdownLayoutTest {
                 ),
             )
         val streamingGroup =
-            earlier.afterLatestReply(
-                mixedMessage.blocks,
-                interactiveLinks = true,
-                requireUrlTerminator = true,
-                actionContext = actionContext,
-            )
+            ReplyMarkdown(
+                    mixedMessage.blocks,
+                    earlier = earlier,
+                    interactiveLinks = true,
+                    requireUrlTerminator = true,
+                    actionContext = actionContext,
+                )
+                .footer
         assertEquals(1, streamingGroup.cards.size)
 
         val actionTailGroup =
-            earlier.afterLatestReply(
-                listOf(HistoryBlock(HistoryBlockKind.Text, retired)),
-                interactiveLinks = true,
-                actionContext = actionContext,
-            )
+            ReplyMarkdown(
+                    listOf(HistoryBlock(HistoryBlockKind.Text, retired)),
+                    earlier = earlier,
+                    interactiveLinks = true,
+                    actionContext = actionContext,
+                )
+                .footer
         assertTrue(actionTailGroup.followsCard)
     }
 
@@ -901,6 +923,7 @@ class BareUrlMarkdownLayoutTest {
             var replyText by
                 mutableStateOf("/artifacts/artifacts2.md\n\n[Open again](/artifacts/artifacts2.md)")
             var linkRestoreKey by mutableStateOf<String?>(null)
+            var clickedLinkKey: String? = null
             compose.setContent {
                 OkouTheme(dark = false) {
                     Box(Modifier.width(360.dp)) {
@@ -922,7 +945,7 @@ class BareUrlMarkdownLayoutTest {
                                 ),
                             links =
                                 ConversationLinkActions(
-                                    open = { _, _ -> },
+                                    open = { _, key -> clickedLinkKey = key },
                                     restoreKey = linkRestoreKey,
                                     restored = { linkRestoreKey = null },
                                 ),
@@ -931,9 +954,11 @@ class BareUrlMarkdownLayoutTest {
                     }
                 }
             }
+            compose.onNodeWithText("Open again").performFirstLinkClick()
+            val savedKey = checkNotNull(clickedLinkKey)
             compose.runOnIdle {
                 replyText = "Updated reply without inline links."
-                linkRestoreKey = "msg_focus_keyboard/0/1/0"
+                linkRestoreKey = savedKey
             }
             compose.waitUntilExactlyOneExists(
                 hasText("Updated reply without inline links."),

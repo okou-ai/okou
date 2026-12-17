@@ -13,6 +13,11 @@ const pending$ = state<{ sessionId: string; result: Promise<boolean> } | null>(
   null,
 );
 
+/** Covers the shared Clerk prompt only, excluding policy checks and token refresh. */
+export const reverificationPending$ = computed((get) => {
+  return get(pending$) !== null;
+});
+
 export const registerReverification$ = command(
   ({ set }, prompt: Prompt | null) => {
     set(presenter$, prompt ? { prompt } : null);

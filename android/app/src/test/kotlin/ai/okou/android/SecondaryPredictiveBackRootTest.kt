@@ -181,9 +181,22 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             // The list is already live and parallaxing back to rest beneath the finishing exit.
             val finishingBounds = list.getUnclippedBoundsInRoot()
             assertTrue(
-                "Expected returning list underlay to parallax from left of $listBounds, " +
-                    "saw $finishingBounds",
-                finishingBounds.left < listBounds.left,
+                "Expected returning list underlay to parallax from left of $listBounds within " +
+                    "10%, saw $finishingBounds",
+                (listBounds.left - finishingBounds.left).value in
+                    1f..(expanded.width.value * 0.105f),
+            )
+            assertEquals(listBounds.width.value, finishingBounds.width.value, 0.5f)
+            assertEquals(listBounds.top, finishingBounds.top)
+            assertEquals(listBounds.bottom, finishingBounds.bottom)
+            val exitingCode =
+                compose
+                    .onNodeWithTag("conversation_full_code", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected exiting code viewer to keep sliding right past $expanded, " +
+                    "saw $exitingCode",
+                exitingCode.left > expanded.left,
             )
             val finishing = listRow.captureToImage().toPixelMap()
             compose.mainClock.advanceTimeBy(250)
@@ -387,6 +400,7 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         val original = list.getUnclippedBoundsInRoot()
         compose.onNodeWithContentDescription("Expand code viewer").performClick()
         list.assertDoesNotExist()
+        val expanded = code.getUnclippedBoundsInRoot()
 
         compose.mainClock.autoAdvance = false
         try {
@@ -398,7 +412,23 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
                 .performClick()
             compose.mainClock.advanceTimeBy(128)
             code.assertDoesNotExist()
-            assertTrue(list.getUnclippedBoundsInRoot().left < original.left)
+            val returningList = list.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected returning list underlay to parallax from left of $original, " +
+                    "saw $returningList",
+                returningList.left < original.left,
+            )
+            assertEquals(original.width.value, returningList.width.value, 0.5f)
+            assertEquals(original.top, returningList.top)
+            assertEquals(original.bottom, returningList.bottom)
+            val exitingCode =
+                compose
+                    .onNodeWithTag("conversation_full_code", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected exiting code viewer to slide right of $expanded, saw $exitingCode",
+                exitingCode.left > expanded.left,
+            )
         } finally {
             compose.mainClock.autoAdvance = true
         }

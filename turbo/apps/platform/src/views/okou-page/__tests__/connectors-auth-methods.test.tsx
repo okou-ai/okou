@@ -10,7 +10,9 @@ import {
   builtinConnectorOauthDeviceAuthSessionContract,
 } from "@okouai/api-contracts/contracts/connectors";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import { ClerkRuntimeError } from "@clerk/shared/error";
 import { screen, within, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import {
   click,
@@ -245,6 +247,35 @@ function ahrefsAccounts() {
   );
   return saved;
 }
+
+test("cancelling identity verification keeps the connector token ready to retry", async () => {
+  const saved = ahrefsAccounts();
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  const cancel = context.mocks.deferred<void>();
+  verifySession.mockImplementationOnce(async () => {
+    await cancel.promise;
+    throw new ClerkRuntimeError("User cancelled attempted verification", {
+      code: "reverification_cancelled",
+    });
+  });
+  await setupPage({ context, path: "/connectors" });
+  click(await findButton("Connect Ahrefs"));
+  const dialog = await screen.findByRole("dialog", { name: "Ahrefs" });
+  const token = within(dialog).getByPlaceholderText("your-ahrefs-api-token");
+  await fill(token, "fixture-key-only");
+  click(await findButton("Save"));
+  await waitFor(() => {
+    expect(dialog).not.toBeVisible();
+  });
+  await userEvent.keyboard("{Escape}");
+  cancel.resolve();
+  await findEnabledButton("Save", dialog);
+  expect(dialog).toBeVisible();
+  expect(token).toHaveValue("fixture-key-only");
+  expect(saved).toHaveLength(0);
+});
 
 test("connectors-auth-methods-015 retrying saves the same Ahrefs account with its trimmed name", async () => {
   const saved = ahrefsAccounts();

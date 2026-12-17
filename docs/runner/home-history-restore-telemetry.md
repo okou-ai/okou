@@ -6,8 +6,9 @@ same model family the Guest asks the CLI to continue its most recent session.
 When families change the API prepends instructions to read the thread with
 `okou chat messages` and starts a fresh session.
 
-The Runner retains the whole writable Home across completed, failed and
-cancelled runs when reuse or publication succeeds. Cleanup removes managed
+The Runner normally retains the whole writable Home across completed, failed
+and cancelled Runs. [Terminal recovery](#terminal-publication) preserves just
+the current Session if the volume stays full. Cleanup removes managed
 private inputs and credentials. It preserves Claude projects, Codex rollouts,
 Antigravity conversations, Pi sessions and their modification times. Codex lists
 one thread for the workspace ordered by updated time descending. Antigravity
@@ -92,8 +93,9 @@ A successful copy returns a private temporary Home and the stored file’s
 length and SHA-256. Dropping it discards the copy. Keep the result and
 errors containing private file details out of telemetry.
 
-Ordinary finalization, Sandbox reuse and local Home reuse do not invoke this
-operation or scan history for pruning. The copy has no Session size cutoff.
+The Guest invokes this operation only during terminal recovery after package
+cleanup leaves too little space. The copy has no Session size cutoff or pruning
+pass.
 
 ## Member memory and rolling upgrades
 
@@ -117,13 +119,73 @@ finalization omits the object. Preserve this distinction during
 
 ## Terminal publication
 
-The Guest cleans up private inputs and checks the space reserve before freezing
-Home. Below the reserve it tries one allowlisted package-cache reclamation.
-Insufficient space, uncertain cleanup, failed freeze or unconfirmed sandbox
-termination prevents publication. Frozen sandboxes cannot return to idle or
-handoff. The Runner synchronizes the image, staging metadata and directories
-before committing the generation. Cache publication is optional and does not
-change an already completed Run.
+For API Runs with a reuse key, the Runner enables a single Home capacity
+check after the Guest tries to prepare outputs. A healthy Guest sends its
+usual webhook. Under byte or inode pressure, or if the check fails, the
+Guest leaves the report to the Runner. This decision applies to success,
+failure and cooperative cancellation, including failed writeback. It does
+not depend on a Guest RPC connection or acknowledgement.
+
+The Guest atomically writes a [terminal result](../../crates/guest-contracts/src/deferred_completion.rs)
+to a private file in `/dev/shm`, outside both disks. It signs the Run ID and
+result with the sandbox token. The token stays out of the file and logs.
+After Guest exit the Runner reads at most 400 KiB and verifies the result
+before using it. A terminal stdout hint lets it skip the read on ordinary
+Runs. A missing or truncated hint still triggers the read. Reuse preparation
+removes the file before another assignment can use the VM.
+
+The Runner supplies the Run and sandbox IDs and sends the verified outcome
+and outputs together after Home publication or abandonment. If writeback
+failed, the report omits `completion` but retains the CLI failure or
+cancellation and the last delivered event sequence. A successful CLI with
+failed writeback reports a finalization failure. An empty `completion`
+object means writeback succeeded with no changes. A cancelled Run can
+already appear cancelled while the API holds its thread slot. Its final
+report still waits. Only an unavailable or invalid deferred result requires
+the Runner to fall back to its own diagnostics without Guest outputs.
+
+After five seconds of delayed finalization, the Runner refreshes the Run
+heartbeat every 30 seconds for at most ten attempts. Finalization cancels
+an in-flight refresh. A continuation dispatched by completion can select a
+published Home immediately on that Runner.
+
+After private cleanup, Home needs at least 64 MiB and 128 available inodes.
+If either is low the Guest tries npm's cache and logs and the pip cache once,
+then checks both reserves again. A private Run marker on the Guest's devtmpfs
+prevents a second pass when idle admission fails, even if the root volume is
+also full. A recovered Home stays intact.
+
+Only the exclusive terminal owner can replace an exhausted Home. If a
+successor requests a direct handoff before the VM pauses, a valid capacity
+rejection keeps the running VM and its active lease with the original owner.
+The Runner waits for Guest readiness before terminal cleanup. It never hands
+the rejected VM to the successor. Invalid preparation evidence on that path
+prevents publication.
+
+1. The agent saves the observed native source and Run ID in a private tmpfs
+   file at CLI exit. The helper treats those facts as untrusted, checks the Run
+   binding and validates the selected files with writers stopped. It builds a
+   private Session-only tree on the separate Guest root volume. This works
+   even when Home cannot accept a final identity file.
+2. After the copy succeeds, the provider fences competing operations, formats
+   a same-size fresh drive under the existing host reserve, detaches the old
+   mount and rebinds the drive. The mount helper establishes account ownership.
+3. The Guest installs the native path and modification time, verifies format,
+   stored length and SHA-256 and returns the available bytes and inodes. The
+   Runner requires both reserves and drops old storage and artifact fingerprints
+   so the next Run populates its own mounts.
+
+Staging, drive replacement and installation share a single 10-second
+deadline. On timeout the Runner abandons the image and retires the VM.
+Preparation, freeze, shutdown and publication have separate lifetimes.
+
+Missing facts, insufficient scratch space, a failed transfer, uncertain cleanup,
+failed freeze or unconfirmed termination prevents publication. Required
+retirement retains custody on failure. Frozen sandboxes cannot return to idle
+or handoff. The Runner synchronizes the image, staging metadata and directories
+before committing the generation. A cache miss leaves the completed Run
+unchanged. Logs report cleanup attempts, capacity and migration outcomes
+without Session content, native IDs or file paths.
 
 ### Host Home lifecycle timings
 
@@ -138,7 +200,7 @@ bounded `reason` labels identify these existing boundaries:
 | `idle_reclamation_admission` | An ordinary or required idle Home reclamation permit request                           |
 | `terminal_unpark`            | Resume of a parked Guest for terminal operations                                       |
 | `terminal_mount`             | Verification/restoration of the actual Home mount                                      |
-| `terminal_preparation`       | Terminal helper cleanup and reserve check                                              |
+| `terminal_preparation`       | Terminal cleanup, reserve checks and any Session migration                             |
 | `terminal_freeze`            | The existing Home freeze operation                                                     |
 | `sandbox_stop`               | Existing termination; guarded cleanup includes its backing-exit confirmation           |
 | `publication`                | Accepted publication work in the retained I/O task, including admission and retirement |

@@ -59,8 +59,12 @@ const loadApprovalCard$ = command(
     }
     const elicitation = parseElicitationActionUrl(link, context);
     if (elicitation.status === "valid") {
+      const signals = createElicitationActionSignals(elicitation.descriptor);
+      if (!(await set(signals.load$, signal))) {
+        return null;
+      }
       return createElement(ElicitationActionCard, {
-        signals: createElicitationActionSignals(elicitation.descriptor),
+        signals,
         variant: "standalone",
       });
     }

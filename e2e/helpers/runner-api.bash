@@ -118,6 +118,63 @@ runner_e2e_connect_manual_connector() {
     printf '%s\n' "$response"
 }
 
+runner_e2e_connect_no_auth_connector() {
+    local connector_slug="$1"
+    local auth_method="$2"
+    local existing_connection_id="${3:-}"
+    local account payload response returned_connection_id
+    if [[ -n "$existing_connection_id" ]]; then
+        account=$(jq -nc \
+            --arg connectionId "$existing_connection_id" \
+            '{intent: "reconnect", connectionId: $connectionId}')
+    else
+        account='{"intent":"add"}'
+    fi
+    payload=$(jq -nc \
+        --arg authMethod "$auth_method" \
+        --argjson account "$account" \
+        '{authMethod: $authMethod, account: $account}')
+    local grant_status=0
+    response=$(runner_api_curl "/api/connectors/${connector_slug}/no-auth" \
+        -X POST \
+        -d "$payload") || grant_status=$?
+    if ((grant_status != 0)); then
+        # Report only fixed API error codes, never raw response bodies.
+        local diagnostic
+        diagnostic=$(jq -er '
+            .error as $error |
+            ["BAD_REQUEST", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND", "CONFLICT",
+             "PROVIDER_UNAVAILABLE", "INTERNAL_SERVER_ERROR"] as $codes |
+            if ($codes | index($error.code)) != null then $error.code else "REQUEST_FAILED" end
+        ' <<<"$response" 2>/dev/null) || diagnostic="REQUEST_FAILED"
+        printf 'No-auth connector grant failed: %s\n' "$diagnostic" >&2
+        return "$grant_status"
+    fi
+    returned_connection_id=$(jq -er \
+        '.connectionId | select(type == "string" and length > 0)' \
+        <<<"$response") || return
+
+    if [[ -n "$existing_connection_id" ]]; then
+        [[ "$returned_connection_id" == "$existing_connection_id" ]] || return
+    else
+        local default_payload default_response
+        default_payload=$(jq -nc \
+            --arg connectorSlug "$connector_slug" \
+            '{target: {kind: "builtin", connectorSlug: $connectorSlug}}')
+        default_response=$(runner_api_curl \
+            "/api/connector-accounts/${returned_connection_id}/default" \
+            -X POST \
+            -d "$default_payload") || return
+        jq -e \
+            --arg connectionId "$returned_connection_id" \
+            '.id == $connectionId and .isDefault == true' \
+            <<<"$default_response" \
+            >/dev/null || return
+    fi
+
+    printf '%s\n' "$response"
+}
+
 runner_e2e_delete_connector_account() {
     local connector_slug="$1"
     local connection_id="$2"

@@ -2159,17 +2159,19 @@ fn custom_connector_runtime_registry_state(
         ConnectorRuntimeSyncState::Absent { .. } => Ok(CustomConnectorRuntimeRegistryState::Absent),
         ConnectorRuntimeSyncState::Available {
             network_policy,
-            firewall:
-                Some(
-                    firewall @ FirewallEntry::Inline {
-                        firewall: inline_firewall,
-                        custom_connector_id: Some(entry_connector_id),
-                        source_id,
-                    },
-                ),
-            ..
+            firewall,
         } => {
             validate_connector_runtime_network_policy(network_policy)?;
+            let Some(
+                firewall @ FirewallEntry::Inline {
+                    firewall: inline_firewall,
+                    custom_connector_id: Some(entry_connector_id),
+                    source_id,
+                },
+            ) = firewall.as_deref()
+            else {
+                return Err("custom available result must include an inline firewall");
+            };
             if entry_connector_id != custom_connector_id {
                 return Err("custom available result has a mismatched connector id");
             }
@@ -2184,10 +2186,6 @@ fn custom_connector_runtime_registry_state(
                 network_policy: Box::new(network_policy.clone()),
                 routing_variables,
             })
-        }
-        ConnectorRuntimeSyncState::Available { network_policy, .. } => {
-            validate_connector_runtime_network_policy(network_policy)?;
-            Err("custom available result must include an inline firewall")
         }
         ConnectorRuntimeSyncState::Unresolved { .. } => {
             Err("unresolved custom runtime result reached registry publication")

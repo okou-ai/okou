@@ -201,8 +201,28 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "feature/connectors/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt",
                 "fun CustomIcon() { AsyncImage(model = null, contentDescription = null) }\n",
             )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt",
+                "fun LegacyImage() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/artifacts/ArtifactVideoViewer.kt",
+                "fun LegacyVideo() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
+            self.write_source(
+                root,
+                "core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt",
+                "fun ImageViewer() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
+            self.write_source(
+                root,
+                "core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactVideoViewer.kt",
+                "fun VideoViewer() { AsyncImage(model = null, contentDescription = null) }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(5, len(findings))
+            self.assertEqual(7, len(findings))
 
     def test_ignores_comments_strings_and_tests_but_strips_backticks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

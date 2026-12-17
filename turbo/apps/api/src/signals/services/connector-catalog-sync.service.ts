@@ -347,6 +347,10 @@ export const syncConnectorCatalog$ = command(
     const source = connectorCatalogSource();
     const servingCatalog = await get(acceptedConnectorCatalogRelease$);
     signal.throwIfAborted();
+    // Publication and promotion are independent until retirement (#56599).
+    if (servingCatalog?.schemaVersion === 5) {
+      return { outcome: "unchanged", failureCode: null };
+    }
     const servingHash = servingCatalog?.catalogDigest ?? null;
     const pointerResult = await set(loadPointerForSync$, source, signal);
     if (pointerResult.kind === "rejected") {
@@ -449,7 +453,7 @@ export const syncConnectorCatalog$ = command(
     });
     if (published.switched) {
       await set(publishCatalogRuntimeWakeups$, {
-        currentArtifact: candidate.artifact,
+        currentArtifact: { connectors: candidate.entries },
         previousSnapshot: previousSnapshotResult.ok
           ? previousSnapshotResult.value
           : undefined,

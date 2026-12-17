@@ -14,6 +14,70 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1316.0](https://github.com/okou-ai/okou/compare/app-v0.1315.1...app-v0.1316.0) (2026-12-17)
+
+
+### Features
+
+* **app:** move project picker into composer footer and fix search input ([#57235](https://github.com/okou-ai/okou/issues/57235)) ([942b67b](https://github.com/okou-ai/okou/commit/942b67b65d980ae21aea2fa639eb386dab30783f))
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+
+
+### Refactoring
+
+* **app:** cancel superseded presentation preview timers ([#57294](https://github.com/okou-ai/okou/issues/57294)) ([77b3c21](https://github.com/okou-ai/okou/commit/77b3c2129b04551857d217205e1dede946112f13))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.63.0
+    * @okouai/connectors bumped to 3.33.0
+    * @okouai/core bumped to 8.988.1
+    * @okouai/ui bumped to 1.31.15
+
+## [0.1315.1](https://github.com/okou-ai/okou/compare/app-v0.1315.0...app-v0.1315.1) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.988.0
+    * @okouai/ui bumped to 1.31.14
+
+## [0.1315.0](https://github.com/okou-ai/okou/compare/app-v0.1314.0...app-v0.1315.0) (2026-12-17)
+
+
+### Features
+
+* version pro cloud computer limits by stripe price ([#57246](https://github.com/okou-ai/okou/issues/57246)) ([79e6e07](https://github.com/okou-ai/okou/commit/79e6e07dca566fe0741ced8cb3cf82aae319b760))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.62.0
+    * @okouai/core bumped to 8.987.1
+    * @okouai/ui bumped to 1.31.13
+
+## [0.1314.0](https://github.com/okou-ai/okou/compare/app-v0.1313.5...app-v0.1314.0) (2026-12-17)
+
+
+### Features
+
+* **app:** add enterprise sales card to the plan chooser ([#57071](https://github.com/okou-ai/okou/issues/57071)) ([25c17c1](https://github.com/okou-ai/okou/commit/25c17c1071f73e56b9f1e703e0fdd4d109e7c359))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.987.0
+    * @okouai/ui bumped to 1.31.12
+
 ## [0.1313.5](https://github.com/okou-ai/okou/compare/app-v0.1313.4...app-v0.1313.5) (2026-12-17)
 
 

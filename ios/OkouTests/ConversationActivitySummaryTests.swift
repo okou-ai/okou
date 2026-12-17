@@ -22,11 +22,17 @@ final class ConversationActivitySummaryTests: XCTestCase {
     let scheduled = expectation(description: "The Run's summary scheduled its refresh")
     scheduled.assertForOverFulfill = false
     let clock = ConnectorPollingClock(didSchedule: { _ in scheduled.fulfill() })
+    let lifecycleTasks = LifecycleTasks()
     let summary = ConversationActivitySummary(
       sync: ChatSync(client: fixture.client), threadID: thread, graph: makeTestWorkspaceGraph(),
       didRequireUpgrade: { _ in XCTFail("A withheld summary must not require an upgrade") },
-      sharesContent: { record.shares.withLock { $0 } }, sleep: clock.sleep)
-    defer { summary.close() }
+      sharesContent: { record.shares.withLock { $0 } }, sleep: clock.sleep,
+      lifecycleTasks: lifecycleTasks)
+    // close() cancels the summary's polling; await its owned Tasks so none outlives this case.
+    defer {
+      summary.close()
+      await lifecycleTasks.close().value
+    }
 
     summary.demand(run)
     let withheld = try await summary.store.get(summary.value).value

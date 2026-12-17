@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.134.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.133.0...guest-agent-v0.134.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** recover the current session when the guest home stays full ([#57196](https://github.com/okou-ai/okou/issues/57196)) ([cd07a2b](https://github.com/okou-ai/okou/commit/cd07a2b5c59af83b9b55d7d82aaf208937cf1d3f))
+
 ## [0.133.0](https://github.com/okou-ai/okou/compare/guest-agent-v0.132.4...guest-agent-v0.133.0) (2026-12-17)
 
 

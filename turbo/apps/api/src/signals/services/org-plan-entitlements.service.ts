@@ -7,7 +7,7 @@ import type { OrgPlanEntitlementSourceMetadata } from "@okouai/db/jsonb-contract
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { sql, type SQL } from "drizzle-orm";
 import { nowDate } from "../../lib/time";
-import { ORG_PLAN_ENTITLEMENT_TIER_VALUES } from "./org-plan-entitlement-tier-values";
+import { planLimits } from "./org-plan-entitlement-tier-values";
 
 export interface UpsertOrgPlanEntitlementArgs {
   readonly orgId: string;
@@ -52,7 +52,7 @@ export function orgPlanEntitlementValues(
   stripeSubscriptionSnapshot: ResolvedStripeSubscriptionSnapshot,
   at?: Date,
 ) {
-  const limits = ORG_PLAN_ENTITLEMENT_TIER_VALUES[args.tier];
+  const limits = planLimits(args.tier, args.stripePriceId);
   const updatedAt = at ?? nowDate();
   const showUsagePack =
     (args.tier === "pro" || args.tier === "team") &&

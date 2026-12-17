@@ -254,6 +254,7 @@ async fn assert_account_replacement(custom: bool) {
         FirewallEntry::Inline { firewall, .. } => firewall.name.clone(),
     };
     let shared_policy = NetworkPolicy {
+        mcp_tools: Default::default(),
         allow: vec!["read".to_string()],
         deny: vec!["delete".to_string()],
         ask: vec!["write".to_string()],

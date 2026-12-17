@@ -1,3 +1,4 @@
+import { isProV2Price } from "./org-plan-entitlement-tier-values";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import type {
@@ -1232,7 +1233,10 @@ export const previewUsagePackSubscriptionMigration$ = command(
     }
 
     const period = migrationPeriod(context.legacyItem);
-    const stripePlanPriceId = migrationPlanPriceId(args.targetTier);
+    const stripePlanPriceId = migrationPlanPriceId(
+      context.org.tier,
+      args.targetTier,
+    );
     const targetItems = migrationUpdateItems(
       context.legacyItem.id,
       stripePlanPriceId,
@@ -1407,13 +1411,20 @@ const loadMigrationForRevision$ = command(
 );
 
 function migrationPlanPriceId(
+  sourceTier: string,
   targetTier: SubscriptionCheckoutTier,
   scheduled?: MigrationRow,
 ): string {
-  if (targetTier === "team" && scheduled?.targetTier === targetTier) {
+  if (scheduled?.targetTier === targetTier) {
     return scheduled.stripePlanPriceId;
   }
-  const priceId = activeUsagePackPlanPriceId(targetTier);
+  // A legacy Pro moving to member packs keeps its existing plan version.
+  const priceId =
+    sourceTier === "pro" && targetTier === "pro"
+      ? env("OKOU_PRICE_USAGE_PACK_PLAN_PRO")?.find((id) => {
+          return !isProV2Price(id);
+        })
+      : activeUsagePackPlanPriceId(targetTier);
   if (!priceId) {
     throw new Error(`${targetTier} usage pack plan Price is not configured`);
   }
@@ -1458,6 +1469,7 @@ const prepareMigrationRevision$ = command(
       return { status: "owners_changed" };
     }
     const stripePlanPriceId = migrationPlanPriceId(
+      stored.migration.sourceTier,
       args.targetTier,
       stored.migration,
     );

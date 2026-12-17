@@ -1,5 +1,53 @@
 # Changelog
 
+## [11.36.0](https://github.com/okou-ai/okou/compare/cli-v11.35.7...cli-v11.36.0) (2026-12-17)
+
+
+### Features
+
+* **connectors:** support catalog v5 and per-tool mcp permissions ([#56638](https://github.com/okou-ai/okou/issues/56638)) ([fc023b7](https://github.com/okou-ai/okou/commit/fc023b7bb56b7c60d707c21d9800b7b20ef4536f))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.63.0
+    * @okouai/connectors bumped to 3.33.0
+    * @okouai/core bumped to 8.988.1
+    * @okouai/pi-agent-runtime bumped to 1.57.26
+
+## [11.35.7](https://github.com/okou-ai/okou/compare/cli-v11.35.6...cli-v11.35.7) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.988.0
+    * @okouai/pi-agent-runtime bumped to 1.57.25
+
+## [11.35.6](https://github.com/okou-ai/okou/compare/cli-v11.35.5...cli-v11.35.6) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.62.0
+    * @okouai/core bumped to 8.987.1
+    * @okouai/pi-agent-runtime bumped to 1.57.24
+
+## [11.35.5](https://github.com/okou-ai/okou/compare/cli-v11.35.4...cli-v11.35.5) (2026-12-17)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.987.0
+    * @okouai/pi-agent-runtime bumped to 1.57.23
+
 ## [11.35.4](https://github.com/okou-ai/okou/compare/cli-v11.35.3...cli-v11.35.4) (2026-12-17)
 
 

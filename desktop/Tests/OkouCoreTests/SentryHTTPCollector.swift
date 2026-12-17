@@ -8,7 +8,7 @@ final class SentryHTTPCollector {
   private let directory: URL
   private let process: Process
 
-  init() throws {
+  init(tags: [String: String] = [:]) throws {
     directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     process = Process()
@@ -69,7 +69,8 @@ final class SentryHTTPCollector {
       _ = try XCTUnwrap(Int(port), "Sentry collector must announce its listening port")
       DesktopTelemetry.start(
         dsn: "http://public@127.0.0.1:\(port)/42", version: "0.54.1",
-        environment: "integration-test", cacheDirectory: directory.appendingPathComponent("cache"))
+        environment: "integration-test", cacheDirectory: directory.appendingPathComponent("cache"),
+        tags: tags)
     } catch {
       if process.isRunning {
         process.terminate()

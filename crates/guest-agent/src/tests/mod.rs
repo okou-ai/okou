@@ -1137,7 +1137,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     let http = test_http_client(server);
     let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), &guest_paths, http.clone());
     let runtime = test_guest_runtime(config, http.clone());
-    let (exit_code, memory_published) = complete_execution(
+    let (exit_code, hints) = complete_execution(
         0,
         0,
         Duration::ZERO,
@@ -1155,7 +1155,7 @@ async fn complete_execution_keeps_success_when_history_is_unavailable_inner() {
     telemetry.shutdown().await;
 
     assert_eq!(exit_code, 0);
-    assert!(!memory_published);
+    assert!(!hints.memory_published);
     assert_eq!(complete_mock.calls_async().await, 1);
 
     for path in cleanup_paths {

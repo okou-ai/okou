@@ -1737,6 +1737,19 @@ impl HomeImagePromotionContext {
         HomePhaseTimer::new(&self.cache, self.run_id, &self.cache_key, phase)
     }
 
+    pub(crate) fn fresh_home_drive(&self) -> sandbox::HomeDriveConfig {
+        sandbox::HomeDriveConfig {
+            size_mb: home_image_size_mb(self.image_size_bytes),
+            space_reserve: super::HOME_IMAGE_SPACE_RESERVE,
+            seed_image: None,
+        }
+    }
+
+    pub(crate) fn clear_storage_after_replacement(&mut self) {
+        // No previous storage or artifact mount was copied to the clean Home.
+        self.storage_fingerprints = StorageFingerprints::default();
+    }
+
     pub fn publication_generation(&self) -> String {
         self.run_id.to_string()
     }

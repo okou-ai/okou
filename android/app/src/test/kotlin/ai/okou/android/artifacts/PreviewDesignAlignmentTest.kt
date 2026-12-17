@@ -15,6 +15,7 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.FullCodePage
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -197,9 +198,10 @@ class PreviewDesignAlignmentTest {
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
 
-            compose.onNodeWithContentDescription(string(R.string.artifact_play)).performClick()
+            compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
             advanceAndIdle(100L)
-            val pauseButton = compose.onNodeWithContentDescription(string(R.string.artifact_pause))
+            val pauseButton =
+                compose.onNodeWithContentDescription(string(MediaR.string.artifact_pause))
             pauseButton.assertIsDisplayed()
             pauseButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             pauseButton.assertIsFocused()
@@ -210,7 +212,7 @@ class PreviewDesignAlignmentTest {
             advanceAndIdle(250L)
             assertPoliteLiveRegion(
                 "artifact_audio_buffering",
-                string(R.string.artifact_preview_loading),
+                string(MediaR.string.artifact_preview_loading),
             )
             val bufferingNode =
                 compose.onNodeWithTag("artifact_audio_buffering").fetchSemanticsNode()
@@ -223,7 +225,7 @@ class PreviewDesignAlignmentTest {
             )
             pauseButton.assertIsDisplayed().assertIsFocused()
             compose
-                .onNodeWithContentDescription(string(R.string.artifact_play_media))
+                .onNodeWithContentDescription(string(MediaR.string.artifact_play_media))
                 .assertIsDisplayed()
             assertEquals(
                 boundsBefore,
@@ -272,9 +274,9 @@ class PreviewDesignAlignmentTest {
                         ),
                 )
             }
-            compose.onNodeWithContentDescription(string(R.string.artifact_play)).performClick()
+            compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
             compose.waitUntilExactlyOneExists(
-                hasContentDescription(string(R.string.artifact_pause)),
+                hasContentDescription(string(MediaR.string.artifact_pause)),
                 5_000,
             )
 
@@ -443,11 +445,11 @@ class PreviewDesignAlignmentTest {
             )
         }
         compose
-            .onNodeWithContentDescription(string(R.string.artifact_image_actions))
+            .onNodeWithContentDescription(string(MediaR.string.artifact_image_actions))
             .assertIsDisplayed()
             .performClick()
         compose
-            .onNodeWithText(string(R.string.artifact_share_image))
+            .onNodeWithText(string(MediaR.string.artifact_share_image))
             .assertIsDisplayed()
             .performClick()
         assertTrue(shared)
@@ -527,8 +529,8 @@ class PreviewDesignAlignmentTest {
                 mutableStateOf<ViewerMediaSource>(
                     ViewerMediaSource.Local(LocalFileState.Ready(firstFile)),
                 )
-            val playLabel = string(R.string.artifact_play)
-            val previewFailedLabel = string(R.string.artifact_preview_unavailable)
+            val playLabel = string(MediaR.string.artifact_play)
+            val previewFailedLabel = string(MediaR.string.artifact_preview_unavailable)
             setInteractiveContent(withLifecycle = true) {
                 VideoViewerPage(
                     source = sourceState.value,
@@ -561,7 +563,7 @@ class PreviewDesignAlignmentTest {
                     )
             }
             compose.waitUntilExactlyOneExists(
-                hasText(string(R.string.inline_video_unavailable)),
+                hasText(string(MediaR.string.inline_video_unavailable)),
                 5_000,
             )
         }
@@ -576,7 +578,7 @@ class PreviewDesignAlignmentTest {
                     url = "https://cdn.example.test/stream.mp4".toHttpUrl(),
                     video = true,
                 )
-            val pauseLabel = string(R.string.artifact_pause)
+            val pauseLabel = string(MediaR.string.artifact_pause)
             setInteractiveContent(withLifecycle = true) {
                 VideoViewerPage(
                     source =
@@ -596,7 +598,7 @@ class PreviewDesignAlignmentTest {
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
 
-            compose.onNodeWithContentDescription(string(R.string.artifact_play)).performClick()
+            compose.onNodeWithContentDescription(string(MediaR.string.artifact_play)).performClick()
             advanceAndIdle(100L)
             compose.onNodeWithTag("artifact_video_controls").assertIsDisplayed()
             compose.onNodeWithContentDescription(pauseLabel).assertIsDisplayed()
@@ -605,7 +607,7 @@ class PreviewDesignAlignmentTest {
             advanceAndIdle(250L)
             assertPoliteLiveRegion(
                 "artifact_video_buffering",
-                string(R.string.artifact_preview_loading),
+                string(MediaR.string.artifact_preview_loading),
             )
             compose.onNodeWithContentDescription(pauseLabel).assertIsDisplayed()
 
@@ -646,8 +648,8 @@ class PreviewDesignAlignmentTest {
             val item = ArtifactItem("aud-hybrid", "Voice memo", ArtifactKind.Audio, null)
             val localState = mutableStateOf<File?>(firstFile)
             val showSlowCheck = mutableStateOf(false)
-            val playLabel = string(R.string.artifact_play)
-            val previewFailedLabel = string(R.string.artifact_preview_unavailable)
+            val playLabel = string(MediaR.string.artifact_play)
+            val previewFailedLabel = string(MediaR.string.artifact_preview_unavailable)
             try {
                 setInteractiveContent(withLifecycle = true) {
                     if (!showSlowCheck.value) {
@@ -842,12 +844,12 @@ class PreviewDesignAlignmentTest {
                 )
             }
 
-            val imageActions = string(R.string.artifact_image_actions)
-            val moreActions = string(R.string.artifact_more_actions)
-            val viewSource = string(R.string.artifact_view_source)
-            val imageUnavailable = string(R.string.artifact_image_unavailable)
-            val sourceUnavailable = string(R.string.artifact_preview_source_unavailable)
-            val accessDenied = string(R.string.artifact_access_denied)
+            val imageActions = string(MediaR.string.artifact_image_actions)
+            val moreActions = string(MediaR.string.artifact_more_actions)
+            val viewSource = string(MediaR.string.artifact_view_source)
+            val imageUnavailable = string(MediaR.string.artifact_image_unavailable)
+            val sourceUnavailable = string(MediaR.string.artifact_preview_source_unavailable)
+            val accessDenied = string(MediaR.string.artifact_access_denied)
             fun waitForText(text: String) {
                 compose.waitUntil(5_000) {
                     shadowOf(Looper.getMainLooper()).idle()

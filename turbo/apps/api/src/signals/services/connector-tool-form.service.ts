@@ -1,0 +1,445 @@
+import { connectorCatalogReleaseSchema } from "@okouai/api-contracts/contracts/connector-catalog";
+import { randomUUID } from "node:crypto";
+import { command } from "ccstate";
+import { and, eq, gt } from "drizzle-orm";
+import {
+  discriminatedUnion,
+  literal,
+  object,
+  strictObject,
+  string,
+  uuid,
+  json,
+  record,
+  type infer as Infer,
+} from "zod";
+import {
+  toolConfirmationPayloadSchema,
+  type ToolAnswer,
+  type ToolRequest,
+  type ToolResult,
+} from "@okouai/api-contracts/contracts/mcp-connectors";
+import {
+  MCP_ELICITATION_MAX_INVOCATION_BYTES,
+  mcpElicitationConsumedSchema,
+  elicitationRequestKeySchema,
+  elicitationRequestStateSchema,
+} from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
+import {
+  buildElicitationActionUrl,
+  mcpElicitationPayloadSchema,
+  validateElicitationContent,
+  type McpElicitationResult,
+} from "@okouai/api-contracts/validators/mcp-elicitation";
+import { mcpElicitations as forms } from "@okouai/db/schema/mcp-elicitation";
+import { userPermissionGrantExpiresInSchema } from "@okouai/api-contracts/validators/user-permission-grants";
+import {
+  productAllowsTool,
+  toolNameSchema,
+} from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
+import { parseRawRows } from "../../lib/db-raw-rows";
+import { publishConnectorPermissionChanges$ } from "./connector-permissions.service";
+import { connectorPermissionMutationSql } from "./connector-permissions-sql";
+import { checkReverification$ } from "../auth/reverification";
+import { writeDb$ } from "../external/db";
+import { env } from "../../lib/env";
+import { nowDate } from "../../lib/time";
+import { badRequestMessage, conflict, notFound } from "../../lib/error";
+import {
+  decryptPersistentSecretValue,
+  encryptPersistentSecretValue,
+} from "./crypto.utils";
+
+interface Owner {
+  orgId: string;
+  userId: string;
+  chatThreadId: string;
+}
+const formState = object({
+  slug: string(),
+  toolName: toolNameSchema,
+  server: string(),
+  connectionId: uuid(),
+  binding: string().regex(/^[0-9a-f]{64}$/u),
+  catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
+  arguments: record(string(), json()),
+  prompt: discriminatedUnion("kind", [
+    object({ kind: literal("okou"), payload: mcpElicitationPayloadSchema }),
+    object({
+      kind: literal("provider"),
+      payload: toolConfirmationPayloadSchema,
+      key: elicitationRequestKeySchema,
+      state: elicitationRequestStateSchema.optional(),
+    }),
+  ]),
+});
+export type PendingToolCall = Infer<typeof formState>;
+
+// Direct MCP forms keep their own invocation shape. A tool approval replaces
+// the one-time member token with the validated answer in encrypted_invocation.
+const toolFormSchema = discriminatedUnion("kind", [
+  strictObject({
+    kind: literal("tool-pending"),
+    state: formState,
+    token: uuid(),
+  }),
+  strictObject({
+    kind: literal("tool-answered"),
+    state: formState,
+    answer: mcpElicitationConsumedSchema.shape.answer,
+  }),
+]);
+type ToolForm = Infer<typeof toolFormSchema>;
+
+const formTooLarge = badRequestMessage(
+  "MCP confirmation state exceeds the 256 KiB limit",
+);
+
+// A valid request can exceed the storage limit after adding the account
+// binding or the member's answer. Keep the pending form usable on rejection.
+async function encryptToolForm(
+  form: ToolForm,
+  owner: Owner,
+  signal: AbortSignal,
+) {
+  const value = JSON.stringify(form);
+  if (Buffer.byteLength(value) > MCP_ELICITATION_MAX_INVOCATION_BYTES) {
+    return null;
+  }
+  return await encryptPersistentSecretValue(value, owner, signal);
+}
+
+export function permissionPrompt(
+  slug: string,
+  name: string,
+  server: string,
+  account: string,
+  input: PendingToolCall["arguments"],
+) {
+  return {
+    kind: "okou" as const,
+    payload: mcpElicitationPayloadSchema.parse({
+      v: 1,
+      source: "Okou",
+      title: "Allow connector tool?",
+      message:
+        "Allow " +
+        slug +
+        " to use " +
+        name +
+        " across your accounts and chats? This applies to all routes with this name. This request uses server " +
+        server +
+        " with " +
+        account +
+        ".\n" +
+        JSON.stringify(input).slice(0, 1200),
+      requestedSchema: {
+        type: "object",
+        properties: {
+          duration: {
+            type: "string",
+            title: "Allow for",
+            enum: ["1h", "24h", "7d", "always"],
+            enumNames: ["1 hour", "24 hours", "7 days", "Always"],
+            default: "1h",
+          },
+        },
+        required: ["duration"],
+      },
+    }),
+  };
+}
+
+export const saveToolForm$ = command(
+  async (
+    { set },
+    owner: Owner,
+    pending: PendingToolCall,
+    signal: AbortSignal,
+  ) => {
+    const requestId = randomUUID();
+    // Neither the invocation nor the member's answer token belongs in Chat.
+    const actionUrl = buildElicitationActionUrl({
+      origin: env("APP_URL"),
+      requestId,
+      threadId: owner.chatThreadId,
+      payload: {
+        v: 1,
+        confirmation: "member",
+        message: "Review this connector request in Okou.",
+        requestedSchema: { type: "object", properties: {} },
+      },
+    });
+    const encryptedInvocation = await encryptToolForm(
+      {
+        kind: "tool-pending",
+        state: formState.parse(pending),
+        token: randomUUID(),
+      },
+      owner,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (encryptedInvocation === null) {
+      return formTooLarge;
+    }
+    await set(writeDb$)
+      .insert(forms)
+      .values({
+        id: requestId,
+        orgId: owner.orgId,
+        userId: owner.userId,
+        chatThreadId: owner.chatThreadId,
+        connectionId: pending.connectionId,
+        encryptedInvocation,
+        expiresAt: new Date(nowDate().getTime() + 3_600_000),
+      });
+    signal.throwIfAborted();
+    return {
+      status: 200 as const,
+      body: {
+        kind: "approval",
+        source: pending.prompt.kind,
+        requestId,
+        actionUrl,
+      } satisfies ToolResult,
+    };
+  },
+);
+
+function formOwner(owner: Owner, requestId: string) {
+  return and(
+    eq(forms.id, requestId),
+    eq(forms.orgId, owner.orgId),
+    eq(forms.userId, owner.userId),
+    eq(forms.chatThreadId, owner.chatThreadId),
+    gt(forms.expiresAt, nowDate()),
+  );
+}
+
+const loadToolForm$ = command(
+  async ({ set }, owner: Owner, requestId: string, signal: AbortSignal) => {
+    const [row] = await set(writeDb$)
+      .select()
+      .from(forms)
+      .where(formOwner(owner, requestId));
+    signal.throwIfAborted();
+    if (!row) {
+      return null;
+    }
+    const form = toolFormSchema.safeParse(
+      JSON.parse(
+        await decryptPersistentSecretValue(row.encryptedInvocation, owner),
+      ),
+    );
+    signal.throwIfAborted();
+    if (!form.success || row.connectionId !== form.data.state.connectionId) {
+      return null;
+    }
+    return { row, ...form.data };
+  },
+);
+
+// The answer and the Chat event are separate writes. Recover only the same
+// callback for the owner, never a new answer token or the provider response.
+function toolCallback(
+  state: PendingToolCall,
+  requestId: string,
+  answer: McpElicitationResult,
+) {
+  const declined = refused(answer);
+  const message = declined
+    ? "Declined the " +
+      state.slug +
+      " tool " +
+      state.toolName +
+      ". Do not retry."
+    : "Do not start a new call. Resume the saved operation once with " +
+      `okou mcp call --elicitation-id ${requestId} -- builtin:${state.slug} ${state.toolName}`;
+  return { message, refused: declined };
+}
+
+const unavailable = notFound("Confirmation is no longer available");
+export const readToolForm$ = command(
+  async ({ set }, owner: Owner, requestId: string, signal: AbortSignal) => {
+    const form = await set(loadToolForm$, owner, requestId, signal);
+    if (!form) {
+      return unavailable;
+    }
+    if (form.kind === "tool-answered") {
+      return {
+        status: 200 as const,
+        body: {
+          payload: form.state.prompt.payload,
+          callback: toolCallback(form.state, requestId, form.answer),
+        },
+      };
+    }
+    return {
+      status: 200 as const,
+      body: {
+        source: form.state.prompt.kind,
+        payload: form.state.prompt.payload,
+        token: form.token,
+      },
+    };
+  },
+);
+
+// Only a member session can obtain the token and submit this answer. Agents
+// receive a reference, never a bearer capability or the provider requestState.
+export const answerToolForm$ = command(
+  async ({ set }, owner: Owner, body: ToolAnswer, signal: AbortSignal) => {
+    const pending = await set(loadToolForm$, owner, body.requestId, signal);
+    if (pending?.kind !== "tool-pending" || pending.token !== body.token) {
+      return unavailable;
+    }
+    const { state } = pending;
+    let answer: McpElicitationResult;
+    if (body.answer.action === "accept") {
+      // Only this member-session write may authorize a new connector grant.
+      // A provider confirmation never changes the member's permission.
+      if (state.prompt.kind === "okou") {
+        const denied = await set(checkReverification$, "connectorPermissions");
+        signal.throwIfAborted();
+        if (denied) {
+          return denied;
+        }
+      }
+      const result = validateElicitationContent(
+        state.prompt.payload.requestedSchema,
+        body.answer.content,
+      );
+      if (!result.valid) {
+        return badRequestMessage("Invalid confirmation answer");
+      }
+      answer = { action: "accept", content: result.content };
+    } else {
+      answer = body.answer;
+    }
+    const encryptedInvocation = await encryptToolForm(
+      { kind: "tool-answered", state, answer },
+      owner,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (encryptedInvocation === null) {
+      return formTooLarge;
+    }
+    // Only the first submission can replace the pending ciphertext we read.
+    const answerable = and(
+      formOwner(owner, body.requestId),
+      eq(forms.encryptedInvocation, pending.row.encryptedInvocation),
+    );
+    const db = set(writeDb$);
+    if (state.prompt.kind === "okou" && answer.action === "accept") {
+      if (!productAllowsTool(state.slug, state.toolName)) {
+        return unavailable;
+      }
+      const target = { kind: "builtin" as const, connectorSlug: state.slug };
+      const grantOwner = { orgId: owner.orgId, userId: owner.userId, target };
+      const expiresIn = userPermissionGrantExpiresInSchema.parse(
+        answer.content.duration,
+      );
+      const mutation = connectorPermissionMutationSql(
+        grantOwner,
+        {
+          target,
+          mode: "patch",
+          grants: [{ permission: state.toolName, action: "allow", expiresIn }],
+        },
+        nowDate(),
+        {
+          catalogHash: state.catalogHash,
+          connectionId: state.connectionId,
+          binding: state.binding,
+          answerable,
+          encryptedInvocation,
+        },
+      );
+      const [saved] = parseRawRows(
+        object({ id: uuid() }),
+        await db.execute(mutation),
+      );
+      signal.throwIfAborted();
+      if (!saved) {
+        return conflict(
+          "Tool access changed or confirmation was already answered",
+        );
+      }
+      await set(publishConnectorPermissionChanges$, grantOwner, signal);
+    } else {
+      const [saved] = await db
+        .update(forms)
+        .set({ encryptedInvocation })
+        .where(answerable)
+        .returning({ id: forms.id });
+      signal.throwIfAborted();
+      if (!saved) {
+        return conflict("Confirmation was already answered");
+      }
+    }
+    return {
+      status: 200 as const,
+      body: toolCallback(state, body.requestId, answer),
+    };
+  },
+);
+
+export function refused(answer: McpElicitationResult) {
+  // Google returns a refusal as an accepted choice. Other form fields are
+  // provider data and can contain arbitrary text.
+  return (
+    answer.action !== "accept" || answer.content.approval_choice === "DENY_ONCE"
+  );
+}
+
+export type ToolContinuation = {
+  state: PendingToolCall;
+  answer: McpElicitationResult;
+};
+export const consumeToolForm$ = command(
+  async (
+    { set },
+    owner: Owner,
+    request: Extract<ToolRequest, { action: "resume" }>,
+    signal: AbortSignal,
+    matchesRequest?: (continuation: ToolContinuation) => boolean,
+  ) => {
+    const { requestId } = request;
+    const form = await set(loadToolForm$, owner, requestId, signal);
+    if (
+      form?.kind !== "tool-answered" ||
+      form.state.connectionId !== request.connectionId ||
+      form.state.slug !== request.slug ||
+      form.state.toolName !== request.toolName
+    ) {
+      return null;
+    }
+    // The CLI needs the answer to build a provider continuation. Only the
+    // Firewall can consume that approval, once it observes the actual request.
+    if (matchesRequest && !matchesRequest(form)) {
+      return null;
+    }
+    if (
+      !matchesRequest &&
+      form.state.prompt.kind === "provider" &&
+      !refused(form.answer)
+    ) {
+      return { state: form.state, answer: form.answer };
+    }
+    // Keep the saved answer recoverable until a matching Run resumes it.
+    // Only the winner of this delete may contact the provider.
+    const [consumed] = await set(writeDb$)
+      .delete(forms)
+      .where(
+        and(
+          formOwner(owner, requestId),
+          eq(forms.encryptedInvocation, form.row.encryptedInvocation),
+        ),
+      )
+      .returning({ id: forms.id });
+    signal.throwIfAborted();
+    return consumed ? { state: form.state, answer: form.answer } : null;
+  },
+);

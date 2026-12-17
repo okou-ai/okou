@@ -133,16 +133,42 @@ internal class WorkspacePageMotionTest {
             for ((destination, direction) in path) {
                 compose.runOnIdle { pane.value = destination }
                 val directory = destination == WorkspacePane.ContextualHub
-                val entering =
-                    markerInMotion(
-                        detail = directory,
-                        settledCenter = center,
-                        expectDimmed = direction == WorkspacePageDirection.Pop,
+                if (direction == WorkspacePageDirection.Push) {
+                    val entering =
+                        markerInMotion(
+                            detail = directory,
+                            settledCenter = center,
+                            expectDimmed = false,
+                        )
+                    assertTrue(
+                        "Expected $destination to enter right of $center, saw $entering",
+                        entering.center > center,
                     )
-                assertTrue(
-                    "Expected $destination to enter in $direction from $entering toward $center",
-                    (entering.center - center) * direction.sign > 0f,
-                )
+                } else {
+                    val exiting =
+                        markerInMotion(
+                            detail = !directory,
+                            settledCenter = center,
+                            expectDimmed = false,
+                        )
+                    assertTrue(
+                        "Expected departing top page to slide right of $center during pop to " +
+                            "$destination, saw $exiting",
+                        exiting.center > center,
+                    )
+                    val returning =
+                        markerInMotion(
+                            detail = directory,
+                            settledCenter = center,
+                            translates = true,
+                            expectDimmed = true,
+                        )
+                    assertTrue(
+                        "Expected returning underlay to parallax from left of $center during pop " +
+                            "to $destination, saw $returning",
+                        returning.center < center,
+                    )
+                }
                 compose.mainClock.advanceTimeBy(250)
                 assertEquals(Marker(center, 1f), marker(detail = directory))
             }

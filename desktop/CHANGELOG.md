@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.31.2](https://github.com/okou-ai/okou/compare/desktop-v1.31.1...desktop-v1.31.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **desktop:** move disk image launches to applications and resolve a second copy ([#57056](https://github.com/okou-ai/okou/issues/57056)) ([7c6b5fe](https://github.com/okou-ai/okou/commit/7c6b5fec164ea684abb569f06b417e5f74c573ed))
+
 ## [1.31.1](https://github.com/okou-ai/okou/compare/desktop-v1.31.0...desktop-v1.31.1) (2026-12-17)
 
 

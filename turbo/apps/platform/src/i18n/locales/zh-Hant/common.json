@@ -1848,6 +1848,8 @@
       "declineAnswer": "拒絕回答",
       "defaultTitle": "需要操作",
       "loadFailed": "無法載入此請求。",
+      "notifyApproval": "將已儲存的同意決定傳送至對話",
+      "notifyRefusal": "將已儲存的拒絕決定傳送至對話",
       "openConversation": "開啟對話",
       "selectPlaceholder": "請選擇一項",
       "submit": "提交",

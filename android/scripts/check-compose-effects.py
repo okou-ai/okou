@@ -47,8 +47,8 @@ COIL_COMPOSABLE_ALLOWED = frozenset(
         Path("app/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatMessageAttachments.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatDraftAttachments.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/artifacts/ArtifactVideoViewer.kt"),
+        Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt"),
+        Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactVideoViewer.kt"),
     }
 )
 

@@ -24,6 +24,7 @@ use api_contracts::generated::{
     },
     routes,
     types::runners::runs::steerable_inputs::next::Response as NextSteerableInputResponse,
+    types::webhooks::agent::complete::RequestFailureReason,
 };
 pub use execution_inputs::decode_execution_publication;
 use reqwest::header::{ETAG, HeaderValue, IF_NONE_MATCH};
@@ -350,7 +351,30 @@ impl JobProvider for ApiProvider {
         CompletionReportTiming::ConcurrentWithFinalization
     }
 
-    async fn complete(&self, request: CompleteRequest, completion_auth: CompletionAuth) {
+    async fn heartbeat_deferred_run(&self, run_id: RunId, auth: &CompletionAuth) {
+        let super::CompletionAuthKind::Sandbox {
+            run_id: assigned,
+            token,
+        } = &auth.kind
+        else {
+            return;
+        };
+        if *assigned != run_id {
+            return;
+        }
+        let response = self
+            .api
+            .http
+            .request_route(routes::webhooks::run::heartbeat::SEND, token)
+            .json(&serde_json::json!({ "runId": run_id }))
+            .send("deferred run heartbeat")
+            .await;
+        if !response.is_ok_and(|response| response.status().is_success()) {
+            warn!(%run_id, "deferred Run heartbeat failed");
+        }
+    }
+
+    async fn complete(&self, mut request: CompleteRequest, completion_auth: CompletionAuth) {
         let run_id = request.run_id;
         let token = match completion_auth.into_sandbox_token(run_id) {
             Ok(token) => token,
@@ -368,6 +392,19 @@ impl JobProvider for ApiProvider {
             }
         };
 
+        if request.guest.is_some() {
+            if self.api.complete(&token, &request).await.is_ok() {
+                return;
+            }
+            // Preserve the existing idempotent, metadata-free fallback if
+            // the API rejected or never acknowledged the prepared outputs.
+            warn!(%run_id, "deferred Guest completion was not acknowledged");
+            request.guest = None;
+            if request.exit_code == 0 {
+                request.exit_code = 1;
+                request.failure_reason = Some(RequestFailureReason::FinalizationFailed);
+            }
+        }
         if let Err(error) = self.api.complete(&token, &request).await {
             let (status, failure_kind) = match &error {
                 ProviderError::ApiStatus(error) => (error.status.as_str(), "http_status"),

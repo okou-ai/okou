@@ -15,6 +15,7 @@ fn report(
     use guest_contracts::reuse_preparation::FilesystemCapacity;
 
     ReusePreparationReport {
+        home_cleanup_attempted: false,
         before: FilesystemCapacity {
             available_bytes: before_bytes,
             available_inodes: before_inodes,

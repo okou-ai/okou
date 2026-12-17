@@ -14,6 +14,7 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.parseMessageArtifact
 import ai.okou.android.artifacts.parsePreviewTarget
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
@@ -158,7 +159,7 @@ internal fun ConversationInlineImage(
         val description = alt.ifBlank {
             grant?.filename
                 ?: stringResource(
-                    if (isVideo) R.string.artifact_video else R.string.artifact_image,
+                    if (isVideo) MediaR.string.artifact_video else R.string.artifact_image,
                 )
         }
         val outerArtifact = outerLink?.let { parseMessageArtifact(it)?.previewLink }
@@ -195,7 +196,7 @@ internal fun ConversationInlineImage(
             when (status) {
                 InlineImageStatus.Loading ->
                     stringResource(
-                        if (isVideo) R.string.inline_video_loading
+                        if (isVideo) MediaR.string.inline_video_loading
                         else R.string.inline_image_loading,
                     )
                 InlineImageStatus.Ready -> null
@@ -203,14 +204,14 @@ internal fun ConversationInlineImage(
                     if (isVideo) null else stringResource(R.string.inline_image_no_thumbnail)
                 InlineImageStatus.Unavailable ->
                     stringResource(
-                        if (isVideo) R.string.inline_video_unavailable
+                        if (isVideo) MediaR.string.inline_video_unavailable
                         else R.string.inline_image_unavailable,
                     )
             }
         val actionLabel =
             when {
                 opensLink -> stringResource(R.string.inline_image_open_link)
-                isVideo -> stringResource(R.string.artifact_play)
+                isVideo -> stringResource(MediaR.string.artifact_play)
                 else -> stringResource(R.string.inline_image_view_original)
             }
         val showFallbackAction = status == InlineImageStatus.MissingThumbnail && action != null
@@ -325,7 +326,7 @@ internal fun ConversationInlineImage(
                     } else if (!narrow) {
                         Icon(
                             painterResource(
-                                if (isVideo) R.drawable.ic_videocam else R.drawable.ic_image,
+                                if (isVideo) MediaR.drawable.ic_videocam else R.drawable.ic_image,
                             ),
                             null,
                             Modifier.size(20.dp),

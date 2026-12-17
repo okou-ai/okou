@@ -64,6 +64,7 @@ function printConnectorPermissions(info: ConnectorPermissionInfo): void {
   }
 
   if (
+    info.unknownPolicy !== null &&
     info.permissions.length === 0 &&
     (!info.policies || Object.keys(info.policies).length === 0)
   ) {
@@ -73,7 +74,7 @@ function printConnectorPermissions(info: ConnectorPermissionInfo): void {
   }
 
   const nameWidth = Math.max(
-    "unknown endpoints".length,
+    info.unknownPolicy === null ? 0 : "unknown endpoints".length,
     ...info.permissions.map((p) => {
       return p.name.length;
     }),
@@ -86,10 +87,12 @@ function printConnectorPermissions(info: ConnectorPermissionInfo): void {
     console.log(`    ${icon} ${perm.name.padEnd(nameWidth)}  ${desc}`);
   }
 
-  const unknownIcon = policyIcon(info.unknownPolicy);
-  console.log(
-    `    ${unknownIcon} ${"unknown endpoints".padEnd(nameWidth)}  Endpoints not matching any rule`,
-  );
+  if (info.unknownPolicy !== null) {
+    const unknownIcon = policyIcon(info.unknownPolicy);
+    console.log(
+      `    ${unknownIcon} ${"unknown endpoints".padEnd(nameWidth)}  Endpoints not matching any rule`,
+    );
+  }
 }
 
 /**

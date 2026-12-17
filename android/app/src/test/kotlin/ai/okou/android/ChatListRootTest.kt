@@ -2319,18 +2319,39 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
         val field = compose.onNodeWithTag("chat_search_bar")
         val expanded = field.getUnclippedBoundsInRoot()
         compose.onNode(hasText("Personal chat") and inTag("chat_search_results")).performClick()
-        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
+        val conversationLeft = conversation.getUnclippedBoundsInRoot().left
         withManualClock {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.advanceTimeBy(32)
             val returning = field.getUnclippedBoundsInRoot()
-            assertTrue(returning.left < expanded.left)
+            assertTrue(
+                "Expected expanded toolbar underlay to parallax from left of $expanded within " +
+                    "10%, saw $returning",
+                (expanded.left - returning.left).value in 1f..40.5f,
+            )
             assertEquals(expanded.top, returning.top)
             assertTrue(
                 abs(
                     (expanded.right - expanded.left).value -
                         (returning.right - returning.left).value,
                 ) < 1f,
+            )
+            compose.mainClock.advanceTimeBy(48)
+            val laterReturning = field.getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected returning underlay to move right toward $expanded from $returning, " +
+                    "saw $laterReturning",
+                laterReturning.left > returning.left && laterReturning.left < expanded.left,
+            )
+            val exitingConversation =
+                compose
+                    .onNodeWithTag("conversation", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+            assertTrue(
+                "Expected exiting conversation to slide right of $conversationLeft, " +
+                    "saw $exitingConversation",
+                exitingConversation.left > conversationLeft,
             )
             compose.mainClock.advanceTimeBy(250)
             assertEquals(expanded, field.getUnclippedBoundsInRoot())

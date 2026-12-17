@@ -187,6 +187,9 @@ owning surface.
 - [Home reuse and native session continuity](runner/home-history-restore-telemetry.md):
   current-input reconciliation, session selection, cancellation, publication,
   and timing semantics.
+- [Home cache format version upgrade SOP](runner/home-cache-format-version-upgrade.md):
+  change classification, on-demand in-Guest `formatVersion` upgrade contract,
+  security invariants, and two-release retirement gates.
 - [Guest memory policy](runner/runner-memory-policy.md): workload sharing and
   reclaim protection.
 - [Runner architectures](runner/runner-multi-architecture.md): artifact pairing,

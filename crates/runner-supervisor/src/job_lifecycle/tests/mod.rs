@@ -230,9 +230,11 @@ async fn status_active_run_count(path: &std::path::Path) -> usize {
     let status: serde_json::Value = serde_json::from_str(&raw).unwrap();
     status["active_runs"].as_array().unwrap().len()
 }
+#[derive(Default)]
 struct CompletionAuthProvider {
-    auth_matches: Arc<AtomicBool>,
-    failure_reason: Arc<std::sync::Mutex<Option<RequestFailureReason>>>,
+    auth_matches: AtomicBool,
+    request: std::sync::Mutex<Option<CompleteRequest>>,
+    heartbeats: std::sync::Mutex<Vec<(RunId, tokio::time::Instant)>>,
 }
 
 #[async_trait]
@@ -243,6 +245,14 @@ impl JobProvider for CompletionAuthProvider {
         Some(self)
     }
 
+    async fn heartbeat_deferred_run(&self, run_id: RunId, _: &CompletionAuth) {
+        self.heartbeats
+            .lock()
+            .unwrap()
+            .push((run_id, tokio::time::Instant::now()));
+        tokio::time::sleep(Duration::from_secs(10)).await;
+    }
+
     async fn complete(&self, request: CompleteRequest, completion_auth: CompletionAuth) {
         self.auth_matches.store(
             completion_auth
@@ -250,7 +260,7 @@ impl JobProvider for CompletionAuthProvider {
                 .is_ok_and(|token| token == "completion-token"),
             Ordering::SeqCst,
         );
-        *self.failure_reason.lock().unwrap() = request.failure_reason;
+        *self.request.lock().unwrap() = Some(request);
     }
 
     async fn heartbeat(&self, _state: &HeartbeatState) -> runner_provider::ProviderResult<()> {
@@ -321,7 +331,45 @@ impl runner_provider::LocalJobSource for SequencingProvider {
     }
 }
 
-async fn assert_completion_order(timing: CompletionReportTiming) {
+enum HomeStatus {
+    Healthy,
+    HealthyFailure,
+    Deferred,
+    MissingOutputs,
+    UnavailableReport,
+    Full,
+}
+
+impl HomeStatus {
+    fn prepare(&self, payload: &mut CompletionPayload) {
+        payload.failure_reason = match self {
+            Self::UnavailableReport | Self::HealthyFailure => {
+                Some(RequestFailureReason::FinalizationFailed)
+            }
+            Self::Full => Some(RequestFailureReason::GuestHomeFilesystemFull),
+            _ => None,
+        };
+        payload.exit_code = i32::from(payload.failure_reason.is_some());
+        payload.deferred_completion = match self {
+            Self::Deferred => Some(
+                serde_json::from_value(serde_json::json!({
+                    "guest":{"exitCode":0, "outputs":{"completion":{}}}
+                }))
+                .unwrap(),
+            ),
+            Self::MissingOutputs => Some(
+                serde_json::from_value(serde_json::json!({
+                    "guest":{"exitCode":1, "failureReason":"finalization_failed", "outputs":{"lastEventSequence":9}}
+                }))
+                .unwrap(),
+            ),
+            Self::UnavailableReport => Some(DeferredCompletion::Runner),
+            _ => None,
+        };
+    }
+}
+
+async fn assert_completion_order(timing: CompletionReportTiming, home: HomeStatus) {
     let run_id = RunId::new_v4();
     let sandbox_id = SandboxId::new_v4();
     let (budget, lease) = test_budget_lease();
@@ -339,11 +387,18 @@ async fn assert_completion_order(timing: CompletionReportTiming) {
         finalized: Arc::new(tokio::sync::Notify::new()),
         report_release: None,
     };
+    let expected = match home {
+        HomeStatus::Healthy | HomeStatus::HealthyFailure => timing,
+        HomeStatus::Deferred
+        | HomeStatus::MissingOutputs
+        | HomeStatus::UnavailableReport
+        | HomeStatus::Full => CompletionReportTiming::AfterFinalization,
+    };
     let finalize = || {
         events.lock().unwrap().push("finalize_constructed");
         async {
             events.lock().unwrap().push("finalize_started");
-            if matches!(timing, CompletionReportTiming::ConcurrentWithFinalization) {
+            if matches!(expected, CompletionReportTiming::ConcurrentWithFinalization) {
                 provider.report_started.notified().await;
             }
             events.lock().unwrap().push("finalize_finished");
@@ -351,7 +406,7 @@ async fn assert_completion_order(timing: CompletionReportTiming) {
             FinalizationReady::new(BudgetOwnership::active(ActiveBudgetLease::new(lease)))
         }
     };
-    let payload = CompletionPayload::new(
+    let mut payload = CompletionPayload::new(
         run_id,
         0,
         None,
@@ -359,6 +414,7 @@ async fn assert_completion_order(timing: CompletionReportTiming) {
         sandbox_id,
         CompletionAuth::sandbox_token(run_id, "completion-token".to_owned()),
     );
+    home.prepare(&mut payload);
     let completion = payload.report_with_finalization(&provider, finalize);
     assert!(events.lock().unwrap().is_empty());
     assert_eq!(budget.allocated().2, 1);
@@ -375,7 +431,7 @@ async fn assert_completion_order(timing: CompletionReportTiming) {
     );
     let recorded = events.lock().unwrap().clone();
     assert_eq!(recorded[0], "finalize_constructed");
-    match timing {
+    match expected {
         CompletionReportTiming::ConcurrentWithFinalization => {
             assert_eq!(recorded.len(), 5);
             let position = |event| {
@@ -415,12 +471,98 @@ async fn assert_completion_order(timing: CompletionReportTiming) {
 
 #[tokio::test]
 async fn completion_reports_concurrently_with_finalization_before_settlement() {
-    assert_completion_order(CompletionReportTiming::ConcurrentWithFinalization).await;
+    assert_completion_order(
+        CompletionReportTiming::ConcurrentWithFinalization,
+        HomeStatus::Healthy,
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn completion_reports_after_finalization_before_settlement() {
-    assert_completion_order(CompletionReportTiming::AfterFinalization).await;
+    assert_completion_order(
+        CompletionReportTiming::AfterFinalization,
+        HomeStatus::Healthy,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn home_recovery_finishes_before_api_completion_even_when_output_preparation_failed() {
+    let api = CompletionReportTiming::ConcurrentWithFinalization;
+    assert_completion_order(api, HomeStatus::HealthyFailure).await;
+    assert_completion_order(api, HomeStatus::Deferred).await;
+    assert_completion_order(api, HomeStatus::MissingOutputs).await;
+    assert_completion_order(api, HomeStatus::UnavailableReport).await;
+    assert_completion_order(api, HomeStatus::Full).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn slow_home_publication_refreshes_only_the_deferred_run_without_delaying_completion() {
+    use tokio::time::{Instant, sleep};
+    for (home, seconds) in [
+        (HomeStatus::Healthy, 130),
+        (HomeStatus::Deferred, 1),
+        (HomeStatus::Deferred, 130),
+        (HomeStatus::UnavailableReport, 130),
+        (HomeStatus::Full, 600),
+    ] {
+        let provider = CompletionAuthProvider::default();
+        let run_id = RunId::new_v4();
+        let full = matches!(home, HomeStatus::Full);
+        let mut payload = CompletionPayload::new(
+            run_id,
+            0,
+            None,
+            None,
+            SandboxId::new_v4(),
+            CompletionAuth::sandbox_token(run_id, "completion-token".to_owned()),
+        );
+        home.prepare(&mut payload);
+        let started = Instant::now();
+        let (_, ready) = payload
+            .report_with_finalization(&provider, || async {
+                sleep(Duration::from_secs(seconds)).await;
+                assert!(provider.request.lock().unwrap().is_none());
+                Instant::now()
+            })
+            .await;
+        // At 130s a request is in flight. Neither that request nor a future
+        // timer tick should delay reporting or survive finalization.
+        assert_eq!(Instant::now(), ready);
+        assert!(provider.auth_matches.load(Ordering::SeqCst));
+        if matches!(home, HomeStatus::UnavailableReport) {
+            let sent = provider.request.into_inner().unwrap().unwrap();
+            assert_eq!(sent.exit_code, 1);
+            assert_eq!(
+                sent.failure_reason,
+                Some(RequestFailureReason::FinalizationFailed)
+            );
+            assert!(sent.guest.is_none());
+        }
+        let beats = provider.heartbeats.into_inner().unwrap();
+        if matches!(home, HomeStatus::Healthy) || seconds == 1 {
+            assert!(beats.is_empty());
+            continue;
+        }
+        assert!(beats.iter().all(|(id, _)| *id == run_id));
+        let first = beats
+            .first()
+            .expect("a slow Home publication needs Run heartbeats");
+        assert!(first.1 - started < Duration::from_secs(20));
+        assert!(
+            beats
+                .windows(2)
+                .all(|pair| pair[1].1 - pair[0].1 < Duration::from_secs(60))
+        );
+        let last = beats.last().unwrap().1;
+        if full {
+            assert!(last - started < Duration::from_secs(300));
+            assert!(last - started > Duration::from_secs(240));
+        } else {
+            assert!(ready - last < Duration::from_secs(10));
+        }
+    }
 }
 
 #[tokio::test]
@@ -666,12 +808,7 @@ async fn finalization_ready_settles_active_status_and_budget() {
 
 #[tokio::test]
 async fn completion_payload_forwards_completion_auth() {
-    let auth_matches = Arc::new(AtomicBool::new(false));
-    let failure_reason = Arc::new(std::sync::Mutex::new(None));
-    let provider = CompletionAuthProvider {
-        auth_matches: Arc::clone(&auth_matches),
-        failure_reason: Arc::clone(&failure_reason),
-    };
+    let provider = CompletionAuthProvider::default();
     let run_id = RunId::new_v4();
     let sandbox_id = SandboxId::new_v4();
 
@@ -687,13 +824,68 @@ async fn completion_payload_forwards_completion_auth() {
     .await;
 
     assert!(
-        auth_matches.load(Ordering::SeqCst),
+        provider.auth_matches.load(Ordering::SeqCst),
         "completion payload auth must be forwarded to provider.complete"
     );
     assert_eq!(
-        *failure_reason.lock().unwrap(),
+        provider
+            .request
+            .into_inner()
+            .unwrap()
+            .unwrap()
+            .failure_reason,
         Some(RequestFailureReason::InputTooLarge)
     );
+}
+
+#[tokio::test]
+async fn deferred_completion_preserves_the_guest_result_when_host_diagnostics_disagree() {
+    use serde_json::json;
+    let run_id = RunId::new_v4();
+    let sandbox_id = SandboxId::new_v4();
+    // The diagnostic file could not be written, or post-job cleanup failed.
+    for (terminal, writeback) in [
+        (
+            json!({"exitCode": 42, "failureReason": "provider_rate_limited"}),
+            true,
+        ),
+        (
+            json!({"exitCode": 42, "failureReason": "provider_rate_limited"}),
+            false,
+        ),
+        (
+            json!({"exitCode": 1, "failureReason": "finalization_failed"}),
+            false,
+        ),
+        (json!({"exitCode": 1}), true),
+        (json!({"exitCode": 1}), false),
+        (json!({"exitCode": 0}), true),
+    ] {
+        let provider = CompletionAuthProvider::default();
+        let mut payload = CompletionPayload::new(
+            run_id,
+            1,
+            Some(RequestFailureReason::Unknown),
+            Some("local cleanup failed".into()),
+            sandbox_id,
+            CompletionAuth::sandbox_token(run_id, "completion-token".to_string()),
+        );
+        let mut result = terminal.clone();
+        result["outputs"] =
+            json!({"completion":writeback.then(|| json!({})), "lastEventSequence":9});
+        payload.deferred_completion =
+            Some(serde_json::from_value(json!({"guest":result})).unwrap());
+        let _ = payload.report(&provider).await;
+        let request = provider.request.into_inner().unwrap().unwrap();
+        let mut expected = terminal;
+        expected["runId"] = json!(run_id);
+        expected["sandboxId"] = json!(sandbox_id);
+        if writeback {
+            expected["completion"] = json!({});
+        }
+        expected["lastEventSequence"] = json!(9);
+        assert_eq!(serde_json::to_value(request).unwrap(), expected);
+    }
 }
 
 #[tokio::test]

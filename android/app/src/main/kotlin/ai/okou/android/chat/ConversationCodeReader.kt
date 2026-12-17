@@ -9,6 +9,7 @@ import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.retainLivePageContent
@@ -584,8 +585,8 @@ internal fun FullCodePage(
                 actions = {
                     if (wide) {
                         CodeIconButton(
-                            if (expanded) R.drawable.ic_fullscreen_exit
-                            else R.drawable.ic_fullscreen,
+                            if (expanded) MediaR.drawable.ic_fullscreen_exit
+                            else MediaR.drawable.ic_fullscreen,
                             if (expanded) R.string.conversation_code_collapse
                             else R.string.conversation_code_expand,
                             {

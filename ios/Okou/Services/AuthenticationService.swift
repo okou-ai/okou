@@ -680,14 +680,16 @@ final class SessionReverification {
 
   func verify(_ authentication: AuthenticationService, scope: String) async throws {
     try Task.checkCancellation()
-    guard authentication.scopeID == scope, let session = authentication.clerk?.session else {
+    guard authentication.scopeID == scope, let clerk = authentication.clerk,
+      let session = clerk.session
+    else {
       throw AuthenticationError.workspaceChanged
     }
     if let active {
       try await active.value
     } else {
       let task = Task {
-        try await self.challenge(session)
+        try await self.challenge(clerk)
         guard authentication.scopeID == scope else { throw AuthenticationError.workspaceChanged }
         guard try await session.getToken(.init(skipCache: true)) != nil else {
           throw AuthenticationError.signedOut
@@ -703,41 +705,5 @@ final class SessionReverification {
     }
     try Task.checkCancellation()
     guard authentication.scopeID == scope else { throw AuthenticationError.workspaceChanged }
-  }
-
-  private func challenge(_ session: Session) async throws {
-    let verification = try await session.startVerification(
-      level: session.user?.twoFactorEnabled == true ? .secondFactor : .firstFactor)
-    let result: SessionVerification
-    switch verification.status {
-    case .needsFirstFactor:
-      let factors = verification.supportedFirstFactors ?? []
-      if let email = factors.first(where: { $0.strategy == .emailCode })?.emailAddressId {
-        try await session.sendEmailCode(emailAddressId: email)
-        let code = try await input(String(localized: "Check your email"))
-        result = try await session.verifyWithEmailCode(code: code)
-      } else if let phone = factors.first(where: { $0.strategy == .phoneCode })?.phoneNumberId {
-        try await session.sendPhoneCode(phoneNumberId: phone)
-        let code = try await input(String(localized: "SMS verification code"))
-        result = try await session.verifyWithPhoneCode(code: code)
-      } else {
-        throw AuthenticationError.verificationUnavailable
-      }
-    case .needsSecondFactor:
-      let factors = verification.supportedSecondFactors ?? []
-      if factors.contains(where: { $0.strategy == .totp }) {
-        let code = try await input(String(localized: "Authenticator app code"))
-        result = try await session.verifyWithTOTP(code: code)
-      } else if let phone = factors.first(where: { $0.strategy == .phoneCode })?.phoneNumberId {
-        try await session.sendMfaPhoneCode(phoneNumberId: phone)
-        let code = try await input(String(localized: "SMS verification code"))
-        result = try await session.verifyWithMfaPhoneCode(code: code)
-      } else {
-        throw AuthenticationError.verificationUnavailable
-      }
-    case .complete: return
-    default: throw AuthenticationError.verificationUnavailable
-    }
-    guard result.status == .complete else { throw AuthenticationError.verificationUnavailable }
   }
 }

@@ -671,6 +671,10 @@ impl PreparedRequiredAgentFiles {
     }
 }
 
+pub(super) fn home_completion_enabled(context: &ExecutionContext, api_url: &str) -> bool {
+    context.reuse_key().is_some() && !api_url.is_empty() && !context.sandbox_token.is_empty()
+}
+
 /// Build the guest-agent bootstrap environment.
 ///
 /// This intentionally excludes `context.environment`. User/model/connector
@@ -692,6 +696,12 @@ pub(super) fn build_env_json_with_host_env(
 ) -> RunnerResult<HashMap<String, String>> {
     let mut env = HashMap::new();
 
+    if home_completion_enabled(context, api_url) {
+        env.insert(
+            guest_contracts::deferred_completion::HOME_COMPLETION_ENV.into(),
+            "1".into(),
+        );
+    }
     env.insert(
         guest_contracts::env::CANONICAL_API_URL_ENV.into(),
         api_url.into(),

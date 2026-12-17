@@ -15,8 +15,13 @@ import {
   pgIntegerDecoder,
   pgTextDecoder,
   zodEnumDriverValueDecoder,
+  zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { connectorCatalogSkillSourceVersionId } from "./connector-catalog-columns";
+import {
+  connectorCatalogRuntimeColumns,
+  connectorCatalogSkillSourceVersionId,
+  nullableHttpFirewallSchema,
+} from "./connector-catalog-columns";
 import { connectorCatalogCurrentWhere } from "./connector-catalog-slug-source.service";
 import { customConnectorDefinitionSelection } from "./custom-connector-definition-selection";
 import { customConnectorRuntimeStorageReadPlan } from "./custom-connector-credential-access.service";
@@ -185,7 +190,7 @@ const emptySections = Object.freeze({
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
     .as("catalog_skillSourceVersionId"),
   catalog_firewall: sql`NULL::jsonb`
-    .mapWith(nullableDriverValueDecoder(connectorCatalogEntries.firewall))
+    .mapWith(zodDriverValueDecoder(nullableHttpFirewallSchema))
     .as("catalog_firewall"),
   account_authMethod: sql`NULL::text`
     .mapWith(nullableDriverValueDecoder(pgTextDecoder))
@@ -467,7 +472,8 @@ function customRuntimeCatalogRows(
       catalog_skillSourceVersionId: connectorCatalogSkillSourceVersionId.as(
         "catalog_skillSourceVersionId",
       ),
-      catalog_firewall: connectorCatalogEntries.firewall,
+      catalog_firewall:
+        connectorCatalogRuntimeColumns.firewall.as("catalog_firewall"),
     })
     .from(connectorCatalog)
     .leftJoin(

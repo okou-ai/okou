@@ -149,6 +149,21 @@ retain Foundation's termination reason and status. Deadline enforcement and
 sleep-interrupted permission handling belong to the transport; telemetry only
 formats the resulting summary.
 
+A launch that cannot start emits one `Desktop startup failed` error with a fixed
+`startupPhase` (`configuration`, `profile`, `instance_lock`, or `updater`) and a
+`startupFailureCode`: the `DesktopFailure` code, or `domain#code` for other errors.
+Error descriptions are not sent because they can contain local paths. Every event
+carries `readOnlyVolume`, which is `true` when the running bundle is on a read-only
+volume, such as its mounted DMG, where Sparkle cannot update it.
+
+One copy runs per profile. A launch that finds another live copy holding the
+profile lock emits an info event, `Desktop startup found another running copy`,
+with `otherCopyReadOnlyVolume` and a numeric `otherCopyVersion`, instead of the
+startup error, then offers to replace that copy or switches to it. A launch from
+a read-only volume offers to move into `/Applications`, or to open an Applications
+copy that is at least as new. The moved copy drops its quarantine attribute so
+Gatekeeper does not translocate it back to a read-only location.
+
 `--auth-smoke-test` separately initializes the real Clerk SDK and reports its
 Keychain namespace and whether a session was restored, without opening a login
 window or registering a host. On the first Electron-to-native upgrade it must
@@ -169,13 +184,14 @@ and creates, signs, notarizes, and staples a DMG. Archives retain the names
 
 ### Native passkey signing
 
-Register the production Mac App ID `C5UWSXYB67.ai.okou.desktop` in Clerk's native
-Apple application settings. Confirm that the Clerk Frontend API host serves that
-ID under `webcredentials.apps` in its Apple app site association file. Enable
+Clerk issues `okou.ai` as the passkey relying party ID to the web app and the native
+apps alike, so a passkey created on the web also works in Desktop. Confirm that
+`https://okou.ai/.well-known/apple-app-site-association` lists the production Mac
+App ID `C5UWSXYB67.ai.okou.desktop` under `webcredentials.apps`. Enable
 Associated Domains on the Apple App ID, then supply the base64-encoded Developer ID
 provisioning profile for the release signing certificate as the production
 environment secret `MACOS_PROVISIONING_PROFILE_BASE64`. The signer embeds the
-profile and requests only `webcredentials:clerk.okou.ai`. A missing profile
+profile and requests only `webcredentials:okou.ai`. A missing profile
 leaves the existing signing path in place without native passkeys. A supplied
 profile that fails validation stops signing. Development and ad hoc builds
 never embed this production profile.
