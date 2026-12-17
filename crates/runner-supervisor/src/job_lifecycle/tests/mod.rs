@@ -336,13 +336,14 @@ enum HomeStatus {
     HealthyFailure,
     Deferred,
     MissingOutputs,
+    UnavailableReport,
     Full,
 }
 
 impl HomeStatus {
     fn prepare(&self, payload: &mut CompletionPayload) {
         payload.failure_reason = match self {
-            Self::MissingOutputs | Self::HealthyFailure => {
+            Self::UnavailableReport | Self::HealthyFailure => {
                 Some(RequestFailureReason::FinalizationFailed)
             }
             Self::Full => Some(RequestFailureReason::GuestHomeFilesystemFull),
@@ -356,7 +357,13 @@ impl HomeStatus {
                 }))
                 .unwrap(),
             ),
-            Self::MissingOutputs => Some(DeferredCompletion::Runner),
+            Self::MissingOutputs => Some(
+                serde_json::from_value(serde_json::json!({
+                    "guest":{"exitCode":1, "failureReason":"finalization_failed", "outputs":{"lastEventSequence":9}}
+                }))
+                .unwrap(),
+            ),
+            Self::UnavailableReport => Some(DeferredCompletion::Runner),
             _ => None,
         };
     }
@@ -382,9 +389,10 @@ async fn assert_completion_order(timing: CompletionReportTiming, home: HomeStatu
     };
     let expected = match home {
         HomeStatus::Healthy | HomeStatus::HealthyFailure => timing,
-        HomeStatus::Deferred | HomeStatus::MissingOutputs | HomeStatus::Full => {
-            CompletionReportTiming::AfterFinalization
-        }
+        HomeStatus::Deferred
+        | HomeStatus::MissingOutputs
+        | HomeStatus::UnavailableReport
+        | HomeStatus::Full => CompletionReportTiming::AfterFinalization,
     };
     let finalize = || {
         events.lock().unwrap().push("finalize_constructed");
@@ -485,6 +493,7 @@ async fn home_recovery_finishes_before_api_completion_even_when_output_preparati
     assert_completion_order(api, HomeStatus::HealthyFailure).await;
     assert_completion_order(api, HomeStatus::Deferred).await;
     assert_completion_order(api, HomeStatus::MissingOutputs).await;
+    assert_completion_order(api, HomeStatus::UnavailableReport).await;
     assert_completion_order(api, HomeStatus::Full).await;
 }
 
@@ -495,7 +504,7 @@ async fn slow_home_publication_refreshes_only_the_deferred_run_without_delaying_
         (HomeStatus::Healthy, 130),
         (HomeStatus::Deferred, 1),
         (HomeStatus::Deferred, 130),
-        (HomeStatus::MissingOutputs, 130),
+        (HomeStatus::UnavailableReport, 130),
         (HomeStatus::Full, 600),
     ] {
         let provider = CompletionAuthProvider::default();
@@ -522,7 +531,7 @@ async fn slow_home_publication_refreshes_only_the_deferred_run_without_delaying_
         // timer tick should delay reporting or survive finalization.
         assert_eq!(Instant::now(), ready);
         assert!(provider.auth_matches.load(Ordering::SeqCst));
-        if matches!(home, HomeStatus::MissingOutputs) {
+        if matches!(home, HomeStatus::UnavailableReport) {
             let sent = provider.request.into_inner().unwrap().unwrap();
             assert_eq!(sent.exit_code, 1);
             assert_eq!(
@@ -839,6 +848,14 @@ async fn deferred_completion_preserves_the_guest_result_when_host_diagnostics_di
         (
             json!({"exitCode": 42, "failureReason": "provider_rate_limited"}),
             true,
+        ),
+        (
+            json!({"exitCode": 42, "failureReason": "provider_rate_limited"}),
+            false,
+        ),
+        (
+            json!({"exitCode": 1, "failureReason": "finalization_failed"}),
+            false,
         ),
         (json!({"exitCode": 1}), true),
         (json!({"exitCode": 1}), false),

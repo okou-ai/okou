@@ -158,26 +158,24 @@ async fn stage_completion(
     last_event_sequence: Option<u32>,
     prepared: Option<&PreparedFinalization>,
 ) -> Result<(), AgentError> {
-    let result = if prepared.is_none() && !cancelled {
-        DeferredCompletion::Runner
-    } else {
-        let payload = payload_for_runtime(
-            runtime,
-            if prepared.is_none() { 1 } else { exit_code },
-            failure_reason,
-            cancelled,
+    // A full Home can prevent the Runner from reading diagnostics. Preserve
+    // the outcome and delivered event sequence even without writeback.
+    let payload = payload_for_runtime(
+        runtime,
+        exit_code,
+        failure_reason,
+        cancelled,
+        last_event_sequence,
+        prepared.map(PreparedFinalization::request),
+    );
+    let result = DeferredCompletion::Guest {
+        exit_code: payload.exit_code,
+        failure_reason: payload.failure_reason,
+        outputs: Box::new(GuestOutputs {
+            completion: payload.completion.cloned(),
             last_event_sequence,
-            prepared.map(PreparedFinalization::request),
-        );
-        DeferredCompletion::Guest {
-            exit_code: payload.exit_code,
-            failure_reason: payload.failure_reason,
-            outputs: Box::new(GuestOutputs {
-                completion: payload.completion.cloned(),
-                last_event_sequence,
-                diagnostics: run_diagnostics(runtime).await,
-            }),
-        }
+            diagnostics: run_diagnostics(runtime).await,
+        }),
     };
     let config = &runtime.config;
     let bytes = result.encode(&config.run_id, &config.api_token)?;
@@ -263,18 +261,25 @@ fn payload_for_runtime<'a>(
     completion: Option<&'a complete::RequestCompletion>,
 ) -> CompletePayload<'a> {
     let config = &runtime.config;
-    CompletePayload {
-        run_id: &config.run_id,
-        exit_code,
-        failure_reason: if exit_code == 0 || cancelled {
-            None
-        } else {
+    // Writeback failure changes a successful execution into a persistence
+    // failure. It must never replace a CLI failure or a cancellation.
+    let (exit_code, failure_reason) = match exit_code {
+        _ if cancelled => (exit_code, None),
+        0 if completion.is_none() => (1, Some(complete::RequestFailureReason::FinalizationFailed)),
+        0 => (0, None),
+        code => (
+            code,
             Some(
                 failure_reason
                     .map(Into::into)
                     .unwrap_or(complete::RequestFailureReason::Unknown),
-            )
-        },
+            ),
+        ),
+    };
+    CompletePayload {
+        run_id: &config.run_id,
+        exit_code,
+        failure_reason,
         last_event_sequence,
         sandbox_id: as_optional(&config.sandbox_id),
         diagnostics: None,

@@ -594,6 +594,7 @@ async fn assert_deferred_without_writeback(
     paths: &paths::GuestPaths,
     mut config: env::GuestConfig,
 ) -> TestResult {
+    use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
     use guest_contracts::deferred_completion::{DeferredCompletion, result_path};
     server.reset_async().await;
     let complete = server.mock(|when, then| {
@@ -621,17 +622,33 @@ async fn assert_deferred_without_writeback(
     };
     let config = &runtime.config;
     let telemetry = Telemetry::spawn_for_paths(config.run_id.clone(), paths, runtime.http.clone());
-    for cancelled in [false, true] {
-        let diagnostic = cancelled.then(|| {
-            failure_diagnostics::base_failure_diagnostic_for_config(
-                config,
-                FailureClass::CliExecutionError,
-            )
-            .with_cli_termination(CliTerminationDiagnostic::new(
-                CliTerminationReason::UserCancellation,
-            ))
-        });
-        let status = i32::from(cancelled);
+    let diagnostic = failure_diagnostics::base_failure_diagnostic_for_config(
+        config,
+        FailureClass::CliExecutionError,
+    );
+    for (status, diagnostic, expected_exit, expected_reason) in [
+        (
+            42,
+            Some(
+                diagnostic
+                    .clone()
+                    .with_failure_reason(FailureReason::ProviderRateLimited),
+            ),
+            42,
+            Some(RequestFailureReason::ProviderRateLimited),
+        ),
+        (0, None, 1, Some(RequestFailureReason::FinalizationFailed)),
+        (
+            1,
+            Some(
+                diagnostic.with_cli_termination(CliTerminationDiagnostic::new(
+                    CliTerminationReason::UserCancellation,
+                )),
+            ),
+            1,
+            None,
+        ),
+    ] {
         let (exit, hints) = complete_execution(
             status,
             status,
@@ -647,27 +664,27 @@ async fn assert_deferred_without_writeback(
             &runtime,
         )
         .await;
-        assert_eq!(exit, 1);
+        assert_eq!(exit, expected_exit);
         assert_eq!(hints.owner, Some(CompletionOwner::Runner));
         let staged = DeferredCompletion::decode(
             &std::fs::read(result_path())?,
             &config.run_id,
             &config.api_token,
         );
-        if cancelled {
-            let Some(DeferredCompletion::Guest {
-                exit_code: 1,
-                failure_reason: None,
-                outputs,
-            }) = staged
-            else {
-                return Err("missing deferred cancellation".into());
-            };
-            assert_eq!(outputs.last_event_sequence, Some(23));
-            assert!(outputs.completion.is_none());
-        } else {
-            assert!(matches!(staged, Some(DeferredCompletion::Runner)));
-        }
+        let Some(DeferredCompletion::Guest {
+            exit_code,
+            failure_reason,
+            outputs,
+        }) = staged
+        else {
+            return Err(
+                format!("missing Guest outcome for CLI status {status} without writeback").into(),
+            );
+        };
+        assert_eq!(exit_code, expected_exit);
+        assert_eq!(failure_reason, expected_reason);
+        assert_eq!(outputs.last_event_sequence, Some(23));
+        assert!(outputs.completion.is_none());
     }
     telemetry.shutdown().await;
     complete.assert_calls_async(0).await;

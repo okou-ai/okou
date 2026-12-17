@@ -135,13 +135,14 @@ Runs. A missing or truncated hint still triggers the read. Reuse preparation
 removes the file before another assignment can use the VM.
 
 The Runner supplies the Run and sandbox IDs and sends the verified outcome
-and outputs together after Home publication or abandonment. If preparation
-failed, the Runner preserves its own failure report. A cancelled Run can
+and outputs together after Home publication or abandonment. If writeback
+failed, the report omits `completion` but retains the CLI failure or
+cancellation and the last delivered event sequence. A successful CLI with
+failed writeback reports a finalization failure. An empty `completion`
+object means writeback succeeded with no changes. A cancelled Run can
 already appear cancelled while the API holds its thread slot. Its final
-report still waits and omits `completion` if writeback failed. An empty
-object means writeback succeeded with no changes. An unavailable or invalid
-deferred result leaves the Runner's report without Guest outputs. The Guest
-never races it with an early webhook.
+report still waits. Only an unavailable or invalid deferred result requires
+the Runner to fall back to its own diagnostics without Guest outputs.
 
 After five seconds of delayed finalization, the Runner refreshes the Run
 heartbeat every 30 seconds for at most ten attempts. Finalization cancels

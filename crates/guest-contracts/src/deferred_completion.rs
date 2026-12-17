@@ -33,7 +33,7 @@ pub const MAX_RESULT_BYTES: usize = 400 * 1024;
     deny_unknown_fields
 )]
 pub enum DeferredCompletion {
-    /// Output preparation failed. Keep the Runner's own exit code and diagnostics.
+    /// No verified Guest report was available. Use the Runner's own evidence.
     Runner,
     /// The Guest prepared a webhook and delegates its delivery.
     Guest {
@@ -91,7 +91,7 @@ impl DeferredCompletion {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GuestOutputs {
-    /// Cancellation can release the slot without a prepared writeback.
+    /// Absent if preparing writeback failed, including during cancellation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completion: Option<RequestCompletion>,
     /// Highest event sequence acknowledged by the events webhook.
