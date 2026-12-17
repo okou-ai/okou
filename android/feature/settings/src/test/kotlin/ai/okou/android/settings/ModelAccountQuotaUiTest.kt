@@ -52,7 +52,7 @@ class ModelAccountQuotaUiTest {
     @Composable
     private fun RenderAccounts(
         state: WorkspaceSettingsState,
-        modifier: Modifier = Modifier.width(360.dp),
+        modifier: Modifier = Modifier,
     ) {
         Column(modifier) {
             ModelAccounts(
@@ -67,7 +67,9 @@ class ModelAccountQuotaUiTest {
     }
 
     private fun setAccountContent(state: () -> WorkspaceSettingsState) {
-        compose.setContent { OkouTheme(dark = false) { RenderAccounts(state()) } }
+        compose.setContent {
+            OkouTheme(dark = false) { RenderAccounts(state(), Modifier.width(360.dp)) }
+        }
     }
 
     private fun fiveHour(used: Double = 20.0, resetAt: String? = null) =

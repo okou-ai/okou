@@ -553,9 +553,9 @@ class ArtifactStructuredTextPreviewTest {
         title: String,
         text: String,
         structured: ArtifactStructuredText?,
+        modifier: Modifier = Modifier,
         active: Boolean = true,
         onFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
-        modifier: Modifier = Modifier,
     ) {
         val item = ArtifactItem(id, title, ArtifactKind.File, null)
         val preview =
@@ -592,7 +592,14 @@ class ArtifactStructuredTextPreviewTest {
         compose.setContent {
             val content: @Composable () -> Unit = {
                 OkouTheme(dark = dark) {
-                    StructuredPreview(id, title, text, structured, active, onFeedback)
+                    StructuredPreview(
+                        id = id,
+                        title = title,
+                        text = text,
+                        structured = structured,
+                        active = active,
+                        onFeedback = onFeedback,
+                    )
                 }
             }
             if (rtl) {
