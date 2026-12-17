@@ -99,4 +99,12 @@
     </plurals>
     <string name="conversation_task_completed">पूरा हुआ</string>
     <string name="conversation_task_incomplete">पूरा नहीं हुआ</string>
+    <string name="conversation_selection_quote">उद्धृत करें</string>
+    <string name="conversation_selection_fork">शाखा बनाएँ</string>
+    <string name="composer_quote_note_hint">इस उद्धरण पर पूछें या टिप्पणी करें</string>
+    <string name="composer_quote_remove">उद्धरण हटाएँ</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d उद्धरण</item>
+        <item quantity="other">%1$d उद्धरण</item>
+    </plurals>
 </resources>

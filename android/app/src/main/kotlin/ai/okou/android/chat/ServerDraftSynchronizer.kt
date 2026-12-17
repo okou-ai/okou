@@ -115,14 +115,10 @@ internal class ServerDraftSynchronizer(
                         readableDrafts += target.key
                         journal = state.value.journal ?: return@launch
                         val local = journal.drafts[target.key] ?: EditableComposerDraft()
-                        val localReferences = local.attachments.map { it.reference }
                         if (
                             !local.dirty &&
                                 local.revision == before.revision &&
-                                (local.text != remote.text ||
-                                    local.mentions != remote.mentions ||
-                                    localReferences != remote.attachments ||
-                                    local.structuredParts != remote.structuredParts)
+                                !local.sameContentAs(remote)
                         ) {
                             val attachments = remote.restoreAttachments(local.attachments)
                             replace(
@@ -135,6 +131,8 @@ internal class ServerDraftSynchronizer(
                                                     mentions = remote.mentions,
                                                     attachments = attachments,
                                                     structuredParts = remote.structuredParts,
+                                                    feedbackBlocks = remote.feedbackBlocks,
+                                                    textGaps = remote.textGaps,
                                                 )),
                                 ),
                             )
@@ -199,16 +197,12 @@ internal class ServerDraftSynchronizer(
                                 if (
                                     draft.structuredParts != null ||
                                         draft.mentions.isNotEmpty() ||
+                                        draft.hasFeedback ||
                                         attachments.any { it.voice }
                                 )
                                     connection.service.saveComposerDocument(
                                         target,
-                                        plainDraftDocument(
-                                            draft.text,
-                                            attachments,
-                                            draft.structuredParts,
-                                            draft.mentions,
-                                        ),
+                                        draft.draftDocument(attachments),
                                     )
                                 else if (attachments.isEmpty())
                                     connection.service.saveComposerDraft(target, draft.text)

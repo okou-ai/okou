@@ -470,6 +470,7 @@ internal fun MailReviewPanel(
     model: MailDraftModel,
     review: MailReviewLink,
     onUnavailable: (() -> Unit)? = null,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
     dismiss: () -> Unit,
 ) {
     val activated = rememberDestinationActivated(model)
@@ -846,6 +847,7 @@ internal fun MailReviewPanel(
                         reconnect?.let { it.draftId == detailId && !it.presented } != false,
                 openAttachment = { model.openAttachmentPreview(detailId, it) },
                 openLink = openLink,
+                onQuoteSelection = onQuoteSelection,
             )
         } else {
             val pendingReturn = returnRow
@@ -1263,6 +1265,7 @@ private fun MailDraftDetails(
     reconnectEnabled: Boolean,
     openAttachment: (MailDraftAttachment) -> Unit,
     openLink: (String) -> Unit,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
 ) {
     val draft = entry?.draft
     val unavailable = entry?.unavailable == true
@@ -1350,7 +1353,14 @@ private fun MailDraftDetails(
         return
     }
     HorizontalDivider()
-    MailDraftBody(model, id, draft, openLink)
+    MailDraftBody(
+        model = model,
+        id = id,
+        draft = draft,
+        openLink = openLink,
+        effectiveStatus = effectiveStatus,
+        onQuoteSelection = onQuoteSelection,
+    )
     for (part in draft.attachments) {
         val clickable = part.partId != null
         val type = part.resolvedContentType()

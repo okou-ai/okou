@@ -100,4 +100,12 @@
     </plurals>
     <string name="conversation_task_completed">Completed</string>
     <string name="conversation_task_incomplete">Not completed</string>
+    <string name="conversation_selection_quote">Quote</string>
+    <string name="conversation_selection_fork">Fork</string>
+    <string name="composer_quote_note_hint">Ask or comment on this quote</string>
+    <string name="composer_quote_remove">Remove quote</string>
+    <plurals name="composer_quote_count">
+        <item quantity="one">%1$d quote</item>
+        <item quantity="other">%1$d quotes</item>
+    </plurals>
 </resources>

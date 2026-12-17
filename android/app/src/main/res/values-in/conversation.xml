@@ -93,4 +93,11 @@
     </plurals>
     <string name="conversation_task_completed">Selesai</string>
     <string name="conversation_task_incomplete">Belum selesai</string>
+    <string name="conversation_selection_quote">Kutip</string>
+    <string name="conversation_selection_fork">Buat cabang</string>
+    <string name="composer_quote_note_hint">Tanya atau komentari kutipan ini</string>
+    <string name="composer_quote_remove">Hapus kutipan</string>
+    <plurals name="composer_quote_count">
+        <item quantity="other">%1$d kutipan</item>
+    </plurals>
 </resources>

@@ -81,6 +81,7 @@ internal fun rememberVoiceControls(
     voiceKey: String,
     enabled: Boolean,
     sendAvailable: Boolean,
+    activeEditor: () -> ComposerTextController = { controller },
     send: () -> Boolean,
 ): VoiceControls? {
     val service = controller.model.voiceService ?: return null
@@ -88,10 +89,19 @@ internal fun rememberVoiceControls(
     val context = LocalContext.current
     val interactive = LocalDestinationInteractive.current && enabled
     val resumed = rememberDestinationResumed()
+    val latestActiveEditor by rememberUpdatedState(activeEditor)
     val latestSend by rememberUpdatedState(send)
     val input =
         remember(controller.editor, controller.model, voiceKey, playback) {
-            VoiceInput(controller, draftKey, service, playback) { latestSend() }
+            VoiceInput(
+                controller,
+                draftKey,
+                service,
+                playback,
+                activeEditor = { latestActiveEditor() },
+            ) {
+                latestSend()
+            }
         }
     SideEffect { input.bind(controller, draftKey) }
     var requestedHold by remember(input) { mutableStateOf<Boolean?>(null) }

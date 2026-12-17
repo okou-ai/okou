@@ -221,9 +221,39 @@ accessibility label. At zero animation scale, apply all final states
 immediately and use static progress. Re-enabling animations must leave
 a dismissed recording surface closed.
 
+## Quoted passages
+
+Keep drafts without quoted passages on the single-editor [input layout](#input-layout).
+When one or more quoted passages are present inside `chat_input_card`, stack a
+bounded scrollable quote region above the bottom action row (`+`, optional
+compact attachment count, localized multi-quote count label when two or more
+quotes are present, and `Send`). Keep `SurfaceContainerLow`, `20dp` corners,
+and the `1dp` `Outline` / `2dp` `Primary` focus outline on the card.
+
+- Render each quote header with a `2dp` RTL-aware `OutlineVariant` start border,
+  `12dp` start padding, an optional single-line `labelSmall` source label for
+  mail or artifact quotes, a two-line ellipsized `bodyMedium` `OnSurfaceVariant`
+  excerpt, and an independent `48dp` remove (`×`) button.
+- Place a dedicated native `BasicTextField` note editor directly beneath each
+  quote with `Ask or comment on this quote` as its placeholder. Show
+  interstitial text gaps around quotes when they contain text, mentions, or
+  active focus.
+- Cap the scrollable quote region at `280dp` (`140dp` in short or compact IME
+  windows), clamped to the available viewport above the `48dp` bottom action
+  row so `+`, any ellipsized quote count, and `Send` remain visible and
+  unclipped at `320dp` width and `200%` font scale.
+- Adding a quote focuses and scrolls its note editor into view. Removing a quote
+  merges its adjacent text gaps (shifting inline mention offsets), moves focus
+  to the merged gap or a neighboring quote, and returns to the plain single
+  editor when the last quote is removed.
+- Quote-only drafts with empty notes are sendable and replace the trailing
+  microphone action with `Send`. Inline `@` mentions, `/` workflows, follow-ups,
+  drag/paste attachments, and voice dictation target the active block editor.
+
 ## Draft persistence
 
-Existing chats keep individual drafts of text, inline mentions, and attachments.
+Existing chats keep individual drafts of text, inline mentions, quoted passages,
+and attachments.
 Workspace Home and Project New Chat share the workspace new-chat draft.
 Explicit entry chooses a default destination and reentry to the same edit
 restores its selected destination. Retain input, cursor or selection,
@@ -244,7 +274,8 @@ scroll and keyboard across resize, Back and returns from other surfaces.
   with the restored first message. Apply a transcript only if its original
   editor text, mentions and selection still match.
 - Update existing chat draft indicators at edit, clear and send. Meaningful
-  text, mentions, or attachments count in local edits, while confirmed
+  text, mentions, quoted passages, or attachments count in local edits, while
+  confirmed
   indicators for unsupported remote drafts remain until changed. Pending or
   queued messages no longer count as drafts. A new edit during send is its
   own draft and indicator. Restore known indicators with the list before
@@ -257,10 +288,15 @@ scroll and keyboard across resize, Back and returns from other surfaces.
   session if saving fails. A subsequent edit starts another save.
   Cross-client synchronization is silent as well.
   Coalesce writes and bind confirmation to the submitted version. Sync
-  inline Project references and Chat references without an attached run.
+  inline Project references, Chat references without an attached run, and
+  editable `feedback` parts (quote, optional paired `eventId` and UTF-16
+  `range`, mail or artifact source, and `text`, `chat_thread`, or `project`
+  note items), preserving raw whitespace in drafts and trimming edge whitespace
+  on send.
   Restore files whether they precede the body on Web or follow it on Android.
-  Keep file order, recording order and inline mention positions across edits.
-  Keep remote drafts containing forwarded runs, annotations, or other
+  Keep file order, recording order, quote order and inline mention positions across edits.
+  Keep remote drafts containing forwarded runs, unsupported `feedback` note
+  items, annotations, or other
   unsupported parts untouched on the server and suspend synchronization for
   that draft while Android cannot edit it.
 - Open the available draft immediately. Apply a supported remote draft
@@ -299,7 +335,9 @@ or tap Send directly.
 Open the shared sheet titled `Fork chat` over the source conversation.
 Label the source `Forked from <chat title>` beside the `fork_right` icon.
 Show the original Project if present and the standard composer with model,
-attachment and voice controls. Focus the editor and keep Send reachable with
+attachment and voice controls. When launched from a text selection, prefill the
+fork composer with that quoted passage and focus its note editor; otherwise
+focus the plain editor. Keep Send reachable with
 the keyboard and at large text sizes.
 Keep this visit's editor and model separate from both saved drafts.
 

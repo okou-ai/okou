@@ -21,6 +21,8 @@ data class EditableComposerDraft(
     val attachments: List<DraftChatAttachment> = emptyList(),
     val structuredParts: List<JsonObject>? = null,
     val mentions: List<ComposerInlineMention> = emptyList(),
+    val feedbackBlocks: List<ComposerFeedbackBlock> = emptyList(),
+    val textGaps: List<ComposerTextGap> = emptyList(),
 )
 
 internal fun EditableComposerDraft.editedText(
@@ -40,11 +42,22 @@ internal val EditableComposerDraft.hasContent: Boolean
         !text.isBlankWebDraft() ||
             mentions.isNotEmpty() ||
             attachments.isNotEmpty() ||
+            hasFeedback ||
             hasStructuredContent
 
 internal fun EditableComposerDraft.messageParts(
     files: List<ChatAttachmentReference> = attachments.mapNotNull { it.reference },
-) = composerMessageParts(text, mentions, files, structuredParts)
+) =
+    if (hasFeedback) {
+        feedbackDraftParts(
+            feedbackBlocks = feedbackBlocks,
+            textGaps = normalizedTextGaps(),
+            attachments = files,
+            trimForSend = false,
+        )
+    } else {
+        composerMessageParts(text, mentions, files, structuredParts)
+    }
 
 internal val EditableComposerDraft.hasStructuredContent: Boolean
     get() =
@@ -58,9 +71,16 @@ internal data class EditableDraftContent(
     val attachments: List<ChatAttachmentReference>,
     val structuredParts: List<JsonObject>? = null,
     val mentions: List<ComposerInlineMention> = emptyList(),
+    val feedbackBlocks: List<ComposerFeedbackBlock> = emptyList(),
+    val textGaps: List<ComposerTextGap> = emptyList(),
 ) {
     val hasContent: Boolean
-        get() = !text.isBlankWebDraft() || attachments.isNotEmpty() || structuredParts != null
+        get() =
+            !text.isBlankWebDraft() ||
+                mentions.isNotEmpty() ||
+                attachments.isNotEmpty() ||
+                feedbackBlocks.isNotEmpty() ||
+                structuredParts != null
 }
 
 enum class ComposerSync {
@@ -92,37 +112,68 @@ private fun hydrateEditableDraftParts(
 ): EditableDraftContent? {
     var fileIndex = 0
     val voice = mutableListOf<ChatAttachmentReference>()
-    val mentions = mutableListOf<ComposerInlineMention>()
-    val text = buildString {
-        for (part in parts) {
-            when (part["type"]) {
-                JsonPrimitive("text") -> {
-                    if (part.keys != setOf("type", "text")) return null
-                    append(part.stringField("text") ?: return null)
-                }
-                JsonPrimitive("voice") -> {
-                    val clips = part.voiceClipIds() ?: return null
-                    if (voice.size + clips.size > MaxVoiceClips) return null
-                    voice.addAll(clips.map(::voiceReference))
-                }
-                JsonPrimitive("file") -> {
-                    val file = files.getOrNull(fileIndex++) ?: return null
-                    if (part != file.draftPart()) return null
-                }
-                JsonPrimitive("chat_thread"),
-                JsonPrimitive("project") -> {
-                    val target = part.mentionTarget() ?: return null
-                    val start = length
-                    append(target.displayToken())
-                    mentions.add(ComposerInlineMention(start, length, target))
-                }
-                else -> return null
+    val feedbackBlocks = mutableListOf<ComposerFeedbackBlock>()
+    val textGaps = mutableListOf<ComposerTextGap>()
+    var currentMentions = mutableListOf<ComposerInlineMention>()
+    var currentText = StringBuilder()
+
+    fun flushGap() {
+        textGaps.add(
+            ComposerTextGap(
+                id = newComposerBlockId(),
+                text = currentText.toString(),
+                mentions = currentMentions.toList(),
+            ),
+        )
+        currentText = StringBuilder()
+        currentMentions = mutableListOf()
+    }
+
+    for (part in parts) {
+        when (part["type"]) {
+            JsonPrimitive("text") -> {
+                if (part.keys != setOf("type", "text")) return null
+                currentText.append(part.stringField("text") ?: return null)
             }
+            JsonPrimitive("voice") -> {
+                val clips = part.voiceClipIds() ?: return null
+                if (voice.size + clips.size > MaxVoiceClips) return null
+                voice.addAll(clips.map(::voiceReference))
+            }
+            JsonPrimitive("file") -> {
+                val file = files.getOrNull(fileIndex++) ?: return null
+                if (part != file.draftPart()) return null
+            }
+            JsonPrimitive("chat_thread"),
+            JsonPrimitive("project") -> {
+                val target = part.mentionTarget() ?: return null
+                val start = currentText.length
+                currentText.append(target.displayToken())
+                currentMentions.add(ComposerInlineMention(start, currentText.length, target))
+            }
+            JsonPrimitive("feedback") -> {
+                val block = parseFeedbackPart(part) ?: return null
+                flushGap()
+                feedbackBlocks.add(block)
+            }
+            else -> return null
         }
     }
-    return if (fileIndex == files.size)
-        EditableDraftContent(text, files + voice, mentions = mentions)
-    else null
+    if (fileIndex != files.size) return null
+    if (feedbackBlocks.isEmpty()) {
+        return EditableDraftContent(
+            text = currentText.toString(),
+            attachments = files + voice,
+            mentions = currentMentions.toList(),
+        )
+    }
+    flushGap()
+    return EditableDraftContent(
+        text = "",
+        attachments = files + voice,
+        feedbackBlocks = feedbackBlocks.toList(),
+        textGaps = textGaps.toList(),
+    )
 }
 
 internal fun ComposerDraft.attachmentReferences(): List<ChatAttachmentReference>? {
@@ -279,7 +330,7 @@ internal fun List<JsonObject>.withDraftFiles(
 }
 
 internal fun ComposerDraft.plainText() =
-    editableContent()?.takeIf { it.attachments.isEmpty() }?.text
+    editableContent()?.takeIf { it.attachments.isEmpty() && it.feedbackBlocks.isEmpty() }?.text
 
 internal fun JsonObject.stringField(key: String) =
     (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.content

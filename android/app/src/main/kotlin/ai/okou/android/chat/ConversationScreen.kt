@@ -191,6 +191,8 @@ internal fun ConversationRoute(
     shareVisit: ConversationShareVisit? = null,
     onShareReply: ((String) -> Boolean)? = null,
     onForkReply: ((HistoryMessage) -> Boolean)? = null,
+    onQuoteSelection: ((ComposerFeedbackSelection) -> Boolean)? = null,
+    onForkSelection: ((HistoryMessage, ComposerFeedbackSelection) -> Boolean)? = null,
     forkReplyId: String? = null,
     shareReplyId: String? = null,
     usageAuthorized: Boolean = true,
@@ -1501,6 +1503,14 @@ internal fun ConversationRoute(
                                                                 beforeRichContentResize,
                                                             alignStoppedTail =
                                                                 index == 0 && !hasTurnActions,
+                                                            onQuoteSelection =
+                                                                if (shareVisit == null)
+                                                                    onQuoteSelection
+                                                                else null,
+                                                            onForkSelection =
+                                                                if (shareVisit == null)
+                                                                    onForkSelection
+                                                                else null,
                                                             failureContent = recovery,
                                                             motion = motion,
                                                         )
@@ -1695,6 +1705,21 @@ internal fun ConversationRoute(
                                     onLink(link, source)
                                 }
                             },
+                            onQuoteSelection =
+                                onQuoteSelection
+                                    ?.takeIf { shareVisit == null }
+                                    ?.let { quote ->
+                                        { selection ->
+                                            quote(selection).also { accepted ->
+                                                if (accepted) {
+                                                    actionCards.closeMailReview(
+                                                        activeMail,
+                                                        returnFocus = false,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    },
                             dismiss = dismiss,
                         )
                     }
