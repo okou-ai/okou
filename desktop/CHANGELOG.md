@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.33.0](https://github.com/okou-ai/okou/compare/desktop-v1.32.0...desktop-v1.33.0) (2026-12-17)
+
+
+### Features
+
+* **desktop:** add antigravity subscription sync in settings ([#57351](https://github.com/okou-ai/okou/issues/57351)) ([ae881b8](https://github.com/okou-ai/okou/commit/ae881b8468a292a949da9f8e36a8fcb24b418ec6))
+
 ## [1.32.0](https://github.com/okou-ai/okou/compare/desktop-v1.31.3...desktop-v1.32.0) (2026-12-17)
 
 

@@ -11,6 +11,35 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.69.0](https://github.com/okou-ai/okou/compare/api-v3.68.0...api-v3.69.0) (2026-12-17)
+
+
+### Features
+
+* **api:** resume gmail verification and send approvals independently ([#57336](https://github.com/okou-ai/okou/issues/57336)) ([9362cc9](https://github.com/okou-ai/okou/commit/9362cc9b721b5a2e2904185aff1a0471b5a74798))
+* **desktop:** add antigravity subscription sync in settings ([#57351](https://github.com/okou-ai/okou/issues/57351)) ([ae881b8](https://github.com/okou-ai/okou/commit/ae881b8468a292a949da9f8e36a8fcb24b418ec6))
+* **platform:** hand off unavailable gmail attachments to the chat file picker ([#57329](https://github.com/okou-ai/okou/issues/57329)) ([17d9111](https://github.com/okou-ai/okou/commit/17d9111038393d9d0043fcbb83e5e55369fe9de3))
+
+
+### Bug Fixes
+
+* **api:** prevent generic gmail draft edits from dropping attachments ([#57338](https://github.com/okou-ai/okou/issues/57338)) ([1eb0f44](https://github.com/okou-ai/okou/commit/1eb0f44d8ec133045c071169c6a4e662e2c55546))
+
+
+### Reverts
+
+* **campaign:** remove campaign api endpoints and okou campaign cli ([#57367](https://github.com/okou-ai/okou/issues/57367)) ([fa53d5a](https://github.com/okou-ai/okou/commit/fa53d5a6ad15c20865b15497161af5b2d3efd36e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.65.0
+    * @okouai/core bumped to 8.990.1
+    * @okouai/db bumped to 3.34.1
+    * @okouai/pi-agent-runtime bumped to 1.58.1
+
 ## [3.68.0](https://github.com/okou-ai/okou/compare/api-v3.67.1...api-v3.68.0) (2026-12-17)
 
 

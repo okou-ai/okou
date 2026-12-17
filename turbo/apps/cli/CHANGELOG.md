@@ -1,5 +1,26 @@
 # Changelog
 
+## [11.37.1](https://github.com/okou-ai/okou/compare/cli-v11.37.0...cli-v11.37.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** prevent generic gmail draft edits from dropping attachments ([#57338](https://github.com/okou-ai/okou/issues/57338)) ([1eb0f44](https://github.com/okou-ai/okou/commit/1eb0f44d8ec133045c071169c6a4e662e2c55546))
+
+
+### Reverts
+
+* **campaign:** remove campaign api endpoints and okou campaign cli ([#57367](https://github.com/okou-ai/okou/issues/57367)) ([fa53d5a](https://github.com/okou-ai/okou/commit/fa53d5a6ad15c20865b15497161af5b2d3efd36e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.65.0
+    * @okouai/core bumped to 8.990.1
+    * @okouai/pi-agent-runtime bumped to 1.58.1
+
 ## [11.37.0](https://github.com/okou-ai/okou/compare/cli-v11.36.1...cli-v11.37.0) (2026-12-17)
 
 
