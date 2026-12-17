@@ -901,6 +901,7 @@ class BareUrlMarkdownLayoutTest {
             var replyText by
                 mutableStateOf("/artifacts/artifacts2.md\n\n[Open again](/artifacts/artifacts2.md)")
             var linkRestoreKey by mutableStateOf<String?>(null)
+            var clickedLinkKey: String? = null
             compose.setContent {
                 OkouTheme(dark = false) {
                     Box(Modifier.width(360.dp)) {
@@ -922,7 +923,7 @@ class BareUrlMarkdownLayoutTest {
                                 ),
                             links =
                                 ConversationLinkActions(
-                                    open = { _, _ -> },
+                                    open = { _, key -> clickedLinkKey = key },
                                     restoreKey = linkRestoreKey,
                                     restored = { linkRestoreKey = null },
                                 ),
@@ -931,9 +932,11 @@ class BareUrlMarkdownLayoutTest {
                     }
                 }
             }
+            compose.onNodeWithText("Open again").performFirstLinkClick()
+            val savedKey = checkNotNull(clickedLinkKey)
             compose.runOnIdle {
                 replyText = "Updated reply without inline links."
-                linkRestoreKey = "msg_focus_keyboard/0/1/0"
+                linkRestoreKey = savedKey
             }
             compose.waitUntilExactlyOneExists(
                 hasText("Updated reply without inline links."),

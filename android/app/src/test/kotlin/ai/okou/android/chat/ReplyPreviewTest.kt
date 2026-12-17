@@ -15,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -32,6 +33,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h1000dp")
@@ -129,11 +131,13 @@ internal class ReplyPreviewTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningAfterANewReplyFocusesTheSameLinkWhenTextAroundACardRejoins() {
         val clip = "/artifacts/recording1.mp4"
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.setInTouchMode(false)
         try {
+            compose.activityRule.scenario.recreate()
             ChatListApiFixture().use { api ->
                 showReply(
                     api,
@@ -150,7 +154,10 @@ internal class ReplyPreviewTest {
                 val links =
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.LinkTestMarker) and
                         hasAnyAncestor(hasText("Info Clip Replay"))
-                compose.onAllNodes(links, useUnmergedTree = true)[1].assertIsFocused()
+                compose
+                    .onAllNodes(links, useUnmergedTree = true)[1]
+                    .assertIsDisplayed()
+                    .assertIsFocused()
             }
         } finally {
             instrumentation.resetInTouchMode()
