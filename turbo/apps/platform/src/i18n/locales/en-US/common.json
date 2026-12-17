@@ -2998,6 +2998,12 @@
       "uninstall": "Uninstall",
       "uninstalling": "Uninstalling..."
     },
+    "authorizationWindow": {
+      "description": "You're verified. {{connector}} opens in a new window. Sign in and approve access to finish.",
+      "open": "Open {{connector}}",
+      "titleConnect": "Continue connecting {{connector}}",
+      "titleReconnect": "Continue reconnecting {{connector}}"
+    },
     "callback": {
       "connected": "{{connector}} connected",
       "connectedAs": "Connected as {{username}}. Close this window and return to the original page to continue.",

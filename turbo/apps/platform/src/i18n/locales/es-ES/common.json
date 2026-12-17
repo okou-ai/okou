@@ -3047,6 +3047,12 @@
       "uninstall": "Desinstalar",
       "uninstalling": "Desinstalando..."
     },
+    "authorizationWindow": {
+      "description": "Tu identidad está verificada. {{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
+      "open": "Abrir {{connector}}",
+      "titleConnect": "Continuar conectando {{connector}}",
+      "titleReconnect": "Continuar reconectando {{connector}}"
+    },
     "callback": {
       "connected": "{{connector}} conectado",
       "connectedAs": "Conectado como {{username}}. Cierra esta ventana y vuelve a la página original para continuar.",

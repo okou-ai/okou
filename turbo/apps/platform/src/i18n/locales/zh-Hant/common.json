@@ -2974,6 +2974,12 @@
       "uninstall": "解除安裝",
       "uninstalling": "正在解除安裝…"
     },
+    "authorizationWindow": {
+      "description": "身分已驗證。{{connector}} 會在新視窗開啟，登入並完成授權即可。",
+      "open": "開啟 {{connector}}",
+      "titleConnect": "繼續連接 {{connector}}",
+      "titleReconnect": "繼續重新連接 {{connector}}"
+    },
     "callback": {
       "connected": "{{connector}}已連線",
       "connectedAs": "已以 {{username}} 身份連線。關閉此視窗並返回原頁面繼續。",
