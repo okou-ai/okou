@@ -94,7 +94,8 @@
         android:divider="@null"
         android:dividerHeight="0dp"
         android:paddingStart="0dp"
-        android:paddingEnd="6dp" />
+        android:paddingEnd="6dp"
+        android:scrollbars="none" />
 
     <TextView
         android:id="@+id/widget_sc_empty"

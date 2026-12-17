@@ -531,8 +531,11 @@ class CaptureScenario {
         }
         val icon = checkNotNull(okouIcon) { "Expected Okou Debug icon in launcher All Apps" }
         icon.longClick()
-        check(device.wait(Until.hasObject(By.text("New chat")), 8_000L) == true) {
-            "Expected launcher App Shortcuts popup showing New chat"
+        check(
+            device.wait(Until.hasObject(By.text("Start a new chat")), 8_000L) == true ||
+                device.wait(Until.hasObject(By.text("New chat")), 2_000L) == true,
+        ) {
+            "Expected launcher App Shortcuts popup showing Start a new chat"
         }
         device.waitForIdle()
         ScreenCapture.takeScreenshot("app-shortcuts.png")
