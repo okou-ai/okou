@@ -1147,7 +1147,8 @@
         "credits": "クレジット",
         "date": "日付",
         "expires": "有効期限",
-        "left": "残り"
+        "left": "残り",
+        "overdraft": "以前の超過利用分に {{amount}} クレジットを充当しました。"
       },
       "member": "メンバー",
       "neverExpires": "有効期限はありません",

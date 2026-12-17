@@ -1,0 +1,1 @@
+ALTER TABLE "credit_expires_record" ADD COLUMN "overdraft_applied" bigint;

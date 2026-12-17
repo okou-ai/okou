@@ -1151,7 +1151,8 @@
         "credits": "Credits",
         "date": "Datum",
         "expires": "Gültig bis",
-        "left": "Übrig"
+        "left": "Übrig",
+        "overdraft": "{{amount}} Credits haben einen früheren Negativsaldo ausgeglichen."
       },
       "member": "Mitglied",
       "neverExpires": "Läuft nie ab",

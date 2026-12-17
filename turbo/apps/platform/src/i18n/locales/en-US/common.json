@@ -1151,7 +1151,8 @@
         "credits": "Credits",
         "date": "Date",
         "expires": "Expires",
-        "left": "Left"
+        "left": "Left",
+        "overdraft": "{{amount}} credits covered a previous overdraft."
       },
       "member": "Member",
       "neverExpires": "Never expires",

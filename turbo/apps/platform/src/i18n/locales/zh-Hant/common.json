@@ -1147,7 +1147,8 @@
         "credits": "積分",
         "date": "日期",
         "expires": "到期日期",
-        "left": "剩餘"
+        "left": "剩餘",
+        "overdraft": "其中 {{amount}} 點數用於抵扣先前的透支。"
       },
       "member": "成員",
       "neverExpires": "永不過期",

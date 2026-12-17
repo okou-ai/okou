@@ -136,22 +136,10 @@ export function orgCreditExpirationSql(orgId: string, at: Date) {
   FROM wallet, total`;
 }
 
-/** Existing invoice identity and its arithmetic balance increment commit together. */
-export function orgCreditInvoiceGrantSql(
-  orgId: string,
-  grant: {
-    readonly stripeInvoiceId: string;
-    readonly amount: number;
-    readonly expiresAt: Date;
-  },
-  at: Date,
-) {
-  return sql`WITH receipt AS (
-    INSERT INTO ${creditExpiresRecord} (org_id, source, stripe_invoice_id, amount, remaining, expires_at)
-    VALUES (${orgId}, 'subscription_renewal', ${grant.stripeInvoiceId}, ${grant.amount}, ${grant.amount}, ${sql.param(grant.expiresAt, creditExpiresRecord.expiresAt)})
-    ON CONFLICT DO NOTHING RETURNING id
-  ) UPDATE ${orgMetadata} SET credits = credits + ${grant.amount}, updated_at = ${sql.param(at, orgMetadata.updatedAt)}
-    WHERE ${orgMetadata.orgId} = ${orgId} AND EXISTS (SELECT 1 FROM receipt)`;
+/** The wallet receives the full amount. Only the unspent part can expire. */
+export function grantAfterOverdraft(amount: number, credits: number) {
+  const overdraftApplied = Math.min(amount, Math.max(0, -credits));
+  return { remaining: amount - overdraftApplied, overdraftApplied };
 }
 
 export function trialCreditExtensionWhere(orgId: string, amount: number) {

@@ -1147,7 +1147,8 @@
         "credits": "크레딧",
         "date": "날짜",
         "expires": "만료일",
-        "left": "남음"
+        "left": "남음",
+        "overdraft": "{{amount}} 크레딧이 이전 초과 사용분에 적용되었습니다."
       },
       "member": "멤버",
       "neverExpires": "만료되지 않음",

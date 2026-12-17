@@ -1147,7 +1147,8 @@
         "credits": "积分",
         "date": "日期",
         "expires": "到期日期",
-        "left": "剩余"
+        "left": "剩余",
+        "overdraft": "其中 {{amount}} 积分用于抵扣此前的透支。"
       },
       "member": "成员",
       "neverExpires": "永不过期",
