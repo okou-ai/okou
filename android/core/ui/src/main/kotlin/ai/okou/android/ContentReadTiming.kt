@@ -13,14 +13,15 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.delay
 
 const val ContentReadFeedbackDelayMillis = 250L
-private const val ContentReadFreshnessMillis = 10 * 60_000L
+const val ContentReadFreshnessMillis = 10 * 60_000L
+val ContentReadFreshnessDuration = ContentReadFreshnessMillis.milliseconds
 
 /** Keep replacement reads distinct even when the clock returns the same tick. */
 fun markContentReadStart(timeSource: TimeSource = TimeSource.Monotonic): TimeMark =
     object : TimeMark by timeSource.markNow() {}
 
 fun contentReadCacheIsStale(confirmedAt: Long, startedAt: Long): Boolean =
-    confirmedAt < startedAt - ContentReadFreshnessMillis
+    confirmedAt > startedAt || confirmedAt < startedAt - ContentReadFreshnessMillis
 
 @Composable
 fun rememberPreparationSkeleton(

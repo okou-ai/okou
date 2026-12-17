@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatReadPhase
+import ai.okou.android.core.ui.R as UiR
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -88,7 +89,7 @@ internal class ChatListRefreshFeedbackRootTest : ChatListRootTestFixture() {
         val loading = hasContentDescription(app.getString(R.string.chat_loading))
         val inboxEmpty = compose.onNodeWithText(app.getString(R.string.chat_empty))
         val filter = compose.onNodeWithContentDescription("Filter")
-        val newChat = compose.onNodeWithText(app.getString(R.string.composer_new))
+        val newChat = compose.onNodeWithText(app.getString(UiR.string.composer_new))
         val failure = hasTestTag("content-read-failure-illustration")
         val sitting = compose.onNodeWithTag("content-empty-illustration")
 

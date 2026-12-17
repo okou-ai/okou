@@ -31,10 +31,7 @@ internal fun WorkspaceDirectConnectorHost(
         slug = page.slug,
         actionsEnabled = state.workspaceReady,
         startupRecovery = startupRecovery.takeIf { state.models.chats == null },
-        initialAccountId = page.accountId,
         ownsVisibility = false,
-        initialPermissions = page.openPermissions,
-        permissionTime = state.directPermissionTime,
         handleSystemBack = false,
         close = state.actions::leaveDirectConnector,
     )
@@ -176,7 +173,7 @@ internal fun WorkspaceHubDetailHost(
                     pendingDiscardAction = frame.pendingHubDiscard,
                     onClearPendingDiscard = { state.pendingHubDiscard = null },
                     handleSystemBack = frame.backNavigation.hubWorkflowHandlesBack,
-                    handleRootBack = frame.listWidth != null || frame.managingChatConnectors,
+                    handleRootBack = frame.listWidth != null,
                 )
             }
             if (workflowId != null) {

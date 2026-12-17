@@ -38,10 +38,10 @@ export function createWorkspaceToolsFixture(context: TestContext) {
 
   async function prepareWorkspace({
     tier = "free",
-    legacyGrant = false,
+    httpGrant = false,
   }: {
     tier?: "free" | "team";
-    legacyGrant?: boolean;
+    httpGrant?: boolean;
   } = {}) {
     const bdd = createBddApi(context);
     const actor = { ...bdd.user(), orgId: "org_" + randomUUID() };
@@ -73,7 +73,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       email: actor.userId + "@example.test",
     });
     await createWorkflowsBddApi(context).connectConnector(actor, "gmail");
-    if (legacyGrant) {
+    if (httpGrant) {
       const grants = setupApp({ context, routes: connectorPermissionsRoutes })(
         connectorPermissionsContract,
       );

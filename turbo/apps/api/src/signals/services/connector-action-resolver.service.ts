@@ -22,8 +22,8 @@ import {
   type ConnectorRuntimeMethod,
   type ConnectorRuntimeSelection,
 } from "./connector-catalog-runtime.service";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -251,7 +251,7 @@ export function connectorActionResolver(
         .select(catalogPlan.columns)
         .from(connectorCatalog)
         .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
+        .where(currentCatalogSchema),
     );
     return createConnectorActionResolver(snapshot);
   });
@@ -273,7 +273,7 @@ export const readConnectorResolver$ = command(
         .select(catalogPlan.columns)
         .from(connectorCatalog)
         .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
+        .where(currentCatalogSchema),
     );
     return createConnectorActionResolver(snapshot);
   },

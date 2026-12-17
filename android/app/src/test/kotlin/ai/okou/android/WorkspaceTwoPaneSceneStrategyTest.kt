@@ -64,7 +64,6 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
     fun buildWorkspacePaneBackStackBuildsCompactWideAndExpandedCodeStacks() {
         val compactStart = listEntry(WorkspacePane.Start)
         val compactDetail = detailEntry(WorkspacePane.Detail)
-        val compactHub = listEntry(WorkspacePane.ContextualHub)
         val wideStart = listEntry(WorkspacePane.Start, wide = true)
         val wideDetail = detailEntry(WorkspacePane.Start, wide = true)
 
@@ -72,57 +71,16 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
             listOf(compactStart, compactDetail),
             backStack(WorkspacePane.Detail, previous = WorkspacePane.Start),
         )
-        assertEquals(
-            listOf(compactStart, compactDetail, compactHub),
-            backStack(
-                WorkspacePane.ContextualHub,
-                showDetail = false,
-                previous = WorkspacePane.Detail,
-            ),
-        )
-        val nonContextualHubDetail =
-            backStack(WorkspacePane.HubDetail, previous = WorkspacePane.Start)
+        val hubDetail = backStack(WorkspacePane.HubDetail, previous = WorkspacePane.Start)
+        assertEquals(listOf(compactStart, detailEntry(WorkspacePane.HubDetail)), hubDetail)
+        assertEquals(listOf("list", "detail"), hubDetail.map { it.contentKey })
         assertEquals(
             listOf(compactStart, detailEntry(WorkspacePane.HubDetail)),
-            nonContextualHubDetail,
-        )
-        assertEquals(listOf("list", "detail"), nonContextualHubDetail.map { it.contentKey })
-
-        val contextualHubDetail =
-            backStack(
-                WorkspacePane.HubDetail,
-                previous = WorkspacePane.ContextualHub,
-                contextualHub = true,
-            )
-        assertEquals(
-            listOf(
-                compactStart,
-                compactDetail,
-                compactHub,
-                detailEntry(WorkspacePane.HubDetail, contextualHub = true),
-            ),
-            contextualHubDetail,
-        )
-        val contextualKeys = listOf("list", "detail", "contextual_hub", "contextual_hub_detail")
-        assertEquals(contextualKeys, contextualHubDetail.map { it.contentKey })
-        assertEquals(
-            contextualKeys,
-            backStack(WorkspacePane.HubDetail, previous = null, contextualHub = true).map {
-                it.contentKey
-            },
+            backStack(WorkspacePane.HubDetail, previous = null),
         )
         assertEquals(
-            listOf(
-                compactStart,
-                compactDetail,
-                compactHub,
-                detailEntry(WorkspacePane.ImagePreview, contextualHub = true),
-            ),
-            backStack(
-                WorkspacePane.ImagePreview,
-                previous = WorkspacePane.ContextualHub,
-                contextualHub = true,
-            ),
+            listOf(compactStart, detailEntry(WorkspacePane.ImagePreview)),
+            backStack(WorkspacePane.ImagePreview, previous = null),
         )
         assertEquals(
             listOf(wideStart, wideDetail),
@@ -145,9 +103,7 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
     @Test
     fun workspacePhoneTransitionDirectionAndSuppressionRules() {
         val compactStart = listEntry(WorkspacePane.Start, key = "c1")
-        val compactHub = listEntry(WorkspacePane.ContextualHub, key = "c1")
         val compactDetail = detailEntry(WorkspacePane.Detail, key = "c1")
-        val compactDetailOther = detailEntry(WorkspacePane.Detail, key = "c2")
         val compactHubDetail = detailEntry(WorkspacePane.HubDetail, key = "c1")
         val compactImage = detailEntry(WorkspacePane.ImagePreview, key = "c1")
         val wideStart = listEntry(WorkspacePane.Start, wide = true, key = "c1")
@@ -164,13 +120,13 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
                     WorkspacePageTransition(WorkspacePageDirection.Pop),
                 ),
                 Triple(
-                    compactDetail,
-                    compactHub,
+                    compactStart,
+                    compactHubDetail,
                     WorkspacePageTransition(WorkspacePageDirection.Push),
                 ),
                 Triple(
-                    compactHub,
-                    compactDetail,
+                    compactHubDetail,
+                    compactStart,
                     WorkspacePageTransition(WorkspacePageDirection.Pop),
                 ),
                 Triple(
@@ -195,11 +151,7 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
             }
 
         listOf(
-                compactHub to compactDetailOther,
-                listEntry(WorkspacePane.ContextualHub, key = null) to
-                    detailEntry(WorkspacePane.Detail, key = null),
                 compactHubDetail to compactImage,
-                compactStart to compactHub,
                 wideStart to compactDetail,
                 compactStart to wideStart,
             )
@@ -440,16 +392,14 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
     private fun detailEntry(
         pane: WorkspacePane,
         wide: Boolean = false,
-        contextualHub: Boolean = false,
         key: String? = "chat-1",
-    ) = WorkspacePaneEntry.Detail(pane, key, wide = wide, contextualHub = contextualHub)
+    ) = WorkspacePaneEntry.Detail(pane, key, wide = wide)
 
     private fun backStack(
         pane: WorkspacePane,
         listWidth: Int? = null,
         showDetail: Boolean = true,
         previous: WorkspacePane? = null,
-        contextualHub: Boolean = false,
     ) =
         buildWorkspacePaneBackStack(
             listWidth = listWidth,
@@ -457,7 +407,6 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
             showDetail = showDetail,
             composerKey = "chat-1",
             previousPane = previous,
-            contextualHub = contextualHub,
         )
 
     private fun navEntry(route: WorkspacePaneEntry): NavEntry<WorkspacePaneEntry> =

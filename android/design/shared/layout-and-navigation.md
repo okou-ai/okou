@@ -143,9 +143,7 @@ immediately and preserve the same focus, query, scroll and draft behavior.
 
 On a phone, swiping Back from a conversation opened from the list, New Chat,
 For You, or a selected search artifact, connector, or workflow reveals the
-source pane. From Chat Options, the contextual connector directory pushes
-over the conversation or new-chat draft and pops back to it. Swiping Back
-from the directory previews that origin with the same page gesture. The
+source pane. The
 gesture also previews the parent of a Settings page or the workspace behind
 Settings.
 
@@ -159,8 +157,7 @@ artifact, or a recovery source. Cyclic chat links deduplicate by route key so
 back stacks stay unique, and revoked or hidden source threads fail closed by
 omitting the unavailable underlay. Direct workflow and connector
 details preview their source. Connector permissions without pending changes
-preview Connector Detail, or return to the Chat Options entry when opened
-directly. A clean workflow editor previews its detail page, and a chat
+preview Connector Detail. A clean workflow editor previews its detail page, and a chat
 started from a direct workflow can preview that workflow on return.
 In a wide layout, clip detail motion to the detail pane and keep the start
 pane stationary. Closing expanded Full Code finishes its exit across the

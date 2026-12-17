@@ -241,7 +241,7 @@ internal class ChatTitleMotionTest {
                     newChatEnabled = true,
                     chatActionsEnabled = true,
                     cachedRowsOpen = false,
-                    startupSyncPending = false,
+                    startupSyncStale = false,
                     startupPending = false,
                     startupRecovery = null,
                     feedback = {},

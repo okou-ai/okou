@@ -8,7 +8,6 @@ import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ChatRowActionFailure
 import ai.okou.android.chat.ChatRowUndo
 import ai.okou.android.chat.ChatUndoPhase
-import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.DeleteProjectDialog
 import ai.okou.android.chat.ProjectDeleteFeedback
@@ -28,9 +27,6 @@ import ai.okou.android.chat.recoversInBackground
 import ai.okou.android.chat.rowActions
 import ai.okou.android.chat.runIdsFor
 import ai.okou.android.chat.visibleQueueIds
-import ai.okou.android.connectors.ChatConnectorOptions
-import ai.okou.android.connectors.connectorPolicyFailureError
-import ai.okou.android.connectors.rememberShownPolicyFailures
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -180,11 +176,8 @@ internal fun WorkspaceChatFeedback(
     onFocusedListUndo: (String) -> Unit,
     onFocusedConversationUndo: () -> Unit,
     visibleConversationId: String?,
-    firstSendFeedbackTarget: String?,
     firstSendFailure: FeedbackReceipt<Int>?,
     dismissFirstSendFailure: (FeedbackReceipt<Int>) -> Unit,
-    connectorOptions: ChatConnectorOptions?,
-    connectorFeedbackInSheet: Boolean,
     navigationError: ConversationNavigationError?,
     dismissNavigationError: (ConversationNavigationError) -> Unit,
     runControls: RunControlsModel?,
@@ -266,33 +259,6 @@ internal fun WorkspaceChatFeedback(
             edits.failures.forEach { chats.dismissConversationModelFailure(id, it) }
         }
     }
-    val connectorOptionsState = connectorOptions?.state?.collectAsStateWithLifecycle()?.value
-    val activeComposerKey =
-        visibleConversationId?.let { ComposerTarget(threadId = it).key } ?: firstSendFeedbackTarget
-    val composerPolicyFailures =
-        connectorOptionsState?.policyFailures.orEmpty().filter {
-            it.value.origin.composerTargetKey != null
-        }
-    val hiddenConnectorPolicyErrors = composerPolicyFailures.filter {
-        it.value.origin.composerTargetKey != activeComposerKey
-    }
-    LaunchedEffect(connectorOptions, hiddenConnectorPolicyErrors) {
-        if (connectorOptions != null) {
-            hiddenConnectorPolicyErrors.forEach(connectorOptions::dismissPolicyFailure)
-        }
-    }
-    val shownComposerPolicyFailures =
-        if (!connectorFeedbackInSheet && activeComposerKey != null && connectorOptions != null) {
-            key(activeComposerKey) {
-                rememberShownPolicyFailures(connectorOptions::dismissPolicyFailure)
-            }
-        } else null
-    val connectorPolicyError =
-        if (shownComposerPolicyFailures == null) null
-        else
-            composerPolicyFailures.firstOrNull {
-                it.value.origin.composerTargetKey == activeComposerKey
-            }
     val copyError = copyFeedback.firstOrNull { it.value.isError }
     val copyResult = copyFeedback.firstOrNull { !it.value.isError }
     PaneFeedback(
@@ -339,13 +305,6 @@ internal fun WorkspaceChatFeedback(
                             chats.dismissConversationModelFailure(id, receipt)
                         }
                     }
-                },
-                shownComposerPolicyFailures?.let { shown ->
-                    connectorPolicyFailureError(
-                        connectorPolicyError,
-                        conversationSnackbar,
-                        shown,
-                    )
                 },
                 copyError?.let { error ->
                     PaneFeedbackError(error.order) {

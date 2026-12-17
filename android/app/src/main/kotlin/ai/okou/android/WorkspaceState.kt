@@ -35,10 +35,8 @@ import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchInputFocus
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.chat.WorkspaceSearchType
-import ai.okou.android.connectors.ChatConnectorOptions
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorUiState
-import ai.okou.android.connectors.rememberConnectorPermissionTime
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.ForYouModel
 import ai.okou.android.foryou.ForYouState
@@ -47,7 +45,6 @@ import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.OpenSourceLicensesVisit
 import ai.okou.android.settings.rememberOpenSourceLicensesVisit
 import ai.okou.android.state.ArtifactPageState
-import ai.okou.android.state.ChatConnectorVisit
 import ai.okou.android.state.ChatSearchHost
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.ConnectorDirectoryState
@@ -68,8 +65,6 @@ import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspacePageState
 import ai.okou.android.state.WorkspaceTarget
-import ai.okou.android.state.rememberChatConnectorVisit
-import ai.okou.android.state.rememberChatSearchHost
 import ai.okou.android.state.rememberConnectorDirectory
 import ai.okou.android.state.rememberConversationCodeVisit
 import ai.okou.android.state.rememberConversationFindHost
@@ -124,7 +119,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlin.time.Instant
 
 internal data class ChatMoveTarget(val threadId: String, val fromList: Boolean)
 
@@ -209,7 +203,6 @@ internal class WorkspaceConnectorScopedState(initialConnected: Boolean) {
 @Stable
 internal class WorkspaceConversationScopedState {
     var conversationFeedbackInOptions by mutableStateOf(false)
-    var connectorSheetVisible by mutableStateOf(false)
     var restoreModelAccountsFailureId by mutableStateOf<String?>(null)
 }
 
@@ -325,12 +318,6 @@ internal class WorkspaceChromeState(
             conversationScoped.conversationFeedbackInOptions = value
         }
 
-    var connectorSheetVisible: Boolean
-        get() = conversationScoped.connectorSheetVisible
-        set(value) {
-            conversationScoped.connectorSheetVisible = value
-        }
-
     var restoreModelAccountsFailureId: String?
         get() = conversationScoped.restoreModelAccountsFailureId
         set(value) {
@@ -377,14 +364,12 @@ internal class WorkspaceState(
     private val linkReturnsState: MutableState<List<ConversationLinkReturn>>,
     private val recoveryNewChatOriginState: MutableState<WorkspaceNavigation?>,
     private val linkPositionState: MutableState<ConversationLinkPosition?>,
-    private val chatConnectorVisitState: MutableState<ChatConnectorVisit?>,
     private val dismissedComposerOptionsState: MutableState<List<String>>,
     private val workflowConnectorVisitState: MutableState<WorkflowConnectorVisit?>,
     private val restoreForYouEntryState: MutableState<Boolean>,
     val connectorDirectory: ConnectorDirectoryState,
     val hubArtifacts: HubArtifactNavigation,
     val findHost: ConversationFindHost,
-    val manageConnectorsSearch: ChatSearchHost,
     val chrome: WorkspaceChromeState,
     val platform: WorkspacePlatform,
     initialModels: WorkspaceModels,
@@ -397,7 +382,6 @@ internal class WorkspaceState(
     var linkReturns by linkReturnsState
     var recoveryNewChatOrigin by recoveryNewChatOriginState
     var linkPosition by linkPositionState
-    var chatConnectorVisit by chatConnectorVisitState
     var dismissedComposerOptions by dismissedComposerOptionsState
     var workflowConnectorVisit by workflowConnectorVisitState
     var restoreForYouEntry by restoreForYouEntryState
@@ -407,7 +391,6 @@ internal class WorkspaceState(
     var linkGeneration by mutableIntStateOf(0)
     var deepLinkEpoch by mutableIntStateOf(0)
     var renderedDeepLinkEpoch by mutableIntStateOf(0)
-    var connectorPermissionsReturnKey by mutableStateOf<String?>(null)
     var workflowConnectionReturn by mutableStateOf<WorkflowConnectorVisit?>(null)
     var workflowDraftError by mutableStateOf<WorkflowDraftError?>(null)
     var pendingHubDiscard by mutableStateOf<(() -> Unit)?>(null)
@@ -433,7 +416,6 @@ internal class WorkspaceState(
     var licensesVisit by mutableStateOf<OpenSourceLicensesVisit?>(null)
     var connectorNavigation by mutableStateOf<State<ConnectorUiState>?>(null)
     var connectorPermissionsOpen by mutableStateOf(false)
-    var directPermissionTime by mutableStateOf<Instant?>(null)
     var draftPreviewVisit by mutableStateOf<ChatDraftPreviewVisit?>(null)
     var retainedCodeVisit by mutableStateOf<ConversationCodeVisit?>(null)
 
@@ -452,23 +434,14 @@ internal class WorkspaceState(
     val canOpenConnectors: Boolean
         get() = models.connectors != null
 
-    val composerConnectorOptions: ChatConnectorOptions?
-        get() = models.connectors?.chatOptions.takeIf { workspaceReady }
-
     val handoffPending: Boolean
         get() = draftHandoff != null
 
-    val managingChatConnectors: Boolean
-        get() = chatConnectorVisit != null && chatConnectorVisit?.slug == null
-
     val directConnectorSlug: String?
-        get() = workflowConnectorVisit?.slug ?: chatConnectorVisit?.slug
+        get() = workflowConnectorVisit?.slug
 
     val showingDirectConnector: Boolean
         get() = directConnectorSlug != null
-
-    val initialConnectorPermissions: Boolean
-        get() = workflowConnectorVisit == null && chatConnectorVisit?.openPermissions == true
 
     val chatFromWorkflows: Boolean
         get() = models.workflows != null && workflowRoute.mode == WorkflowsMode.Chat
@@ -486,7 +459,7 @@ internal class WorkspaceState(
         get() = artifactVisit.returnFocus
 
     val searchHost: ChatSearchHost
-        get() = if (managingChatConnectors) manageConnectorsSearch else artifactVisit.search
+        get() = artifactVisit.search
 
     val activeHubSearch: ChatSearchState
         get() = searchHost.visit
@@ -524,7 +497,6 @@ internal class WorkspaceState(
                 connectorDirectory = connectorDirectory,
                 activeHubSearchType = activeHubSearch.type,
                 activeHubSearchKeyword = activeHubSearch.keyword,
-                managingChatConnectors = managingChatConnectors,
                 showingDirectConnector = showingDirectConnector,
                 directConnectorSlug = directConnectorSlug,
                 wide = listWidth != null,
@@ -545,7 +517,6 @@ internal class WorkspaceState(
         thread?.id?.takeIf {
             models.chatArtifacts != null &&
                 !hub.hubShowingDirectoryDetail &&
-                !managingChatConnectors &&
                 navigation.chatResourcesId == it
         }
 
@@ -554,7 +525,6 @@ internal class WorkspaceState(
 
     internal fun showingFindFor(resourcesId: String?): Boolean =
         !hub.hubShowingDirectoryDetail &&
-            !managingChatConnectors &&
             resourcesId == null &&
             findVisit?.let { it.target == null } == true
 
@@ -581,7 +551,6 @@ internal class WorkspaceState(
             (thread != null || composerPreview) &&
                 chatArtifacts != null &&
                 !hub.hubShowingDirectoryDetail &&
-                !managingChatConnectors &&
                 resourcesId == null &&
                 (listWidth != null || !hub.workspaceSearchOpen)
         }
@@ -613,7 +582,6 @@ internal class WorkspaceState(
             it.threadId == activeChatId &&
                 thread != null &&
                 !hub.hubShowingDirectoryDetail &&
-                !managingChatConnectors &&
                 resourcesId == null &&
                 !showingFind &&
                 inlineArtifactLink == null &&
@@ -674,10 +642,7 @@ internal class WorkspaceState(
                 navigation.settings == null &&
                 inlineArtifactLink == null &&
                 draftPreviewVisit == null &&
-                (!hub.searchActive ||
-                    (listWidth != null &&
-                        !hub.hubShowingDirectoryDetail &&
-                        !managingChatConnectors)) &&
+                (!hub.searchActive || (listWidth != null && !hub.hubShowingDirectoryDetail)) &&
                 !hub.showingDirectWorkflow &&
                 !showingDirectConnector &&
                 hub.artifactSource == null
@@ -705,7 +670,6 @@ internal class WorkspaceState(
                 !hub.showingDirectWorkflow &&
                 !showingDirectConnector &&
                 !hub.hubShowingDirectoryDetail &&
-                !managingChatConnectors &&
                 (!hub.searchActive || listWidth != null)
         }
 
@@ -750,7 +714,6 @@ internal fun rememberWorkspaceState(
     val linkReturnsState = rememberConversationLinkReturns()
     val recoveryNewChatOriginState = rememberRecoveryNewChatOrigin()
     val linkPositionState = rememberConversationLinkPosition()
-    val chatConnectorVisitState = rememberChatConnectorVisit()
     val dismissedComposerOptionsState = rememberDismissedComposerOptions()
     val workflowConnectorVisitState = rememberWorkflowConnectorVisit()
     val connectorDirectory = rememberConnectorDirectory()
@@ -766,8 +729,6 @@ internal fun rememberWorkspaceState(
     val resourcesPageState = rememberWorkspacePageState()
     val inlineArtifactPageState = rememberWorkspacePageState()
     val findHost = rememberConversationFindHost()
-    val manageConnectorsSearch =
-        rememberChatSearchHost(initialType = WorkspaceSearchType.Connectors)
     val savedCodeVisit = rememberConversationCodeVisit()
     val listPositions =
         ChatListFilter.entries.map { filter -> key(filter) { rememberLazyListState() } }
@@ -811,8 +772,8 @@ internal fun rememberWorkspaceState(
         WorkspaceActionStrings(
             linkUnavailable = stringResource(R.string.conversation_link_unavailable),
             browserUnavailable = stringResource(UiR.string.browser_unavailable),
-            mailAppUnavailable = stringResource(R.string.mail_app_unavailable),
-            missingChat = stringResource(R.string.history_missing),
+            mailAppUnavailable = stringResource(UiR.string.mail_app_unavailable),
+            missingChat = stringResource(UiR.string.history_missing),
             historyFailed = stringResource(R.string.history_failed),
             missingMessage = stringResource(R.string.chat_search_message_unavailable),
             workflowCreationPrompt = stringResource(R.string.workflow_creation_prompt),
@@ -851,14 +812,12 @@ internal fun rememberWorkspaceState(
             linkReturnsState = linkReturnsState,
             recoveryNewChatOriginState = recoveryNewChatOriginState,
             linkPositionState = linkPositionState,
-            chatConnectorVisitState = chatConnectorVisitState,
             dismissedComposerOptionsState = dismissedComposerOptionsState,
             workflowConnectorVisitState = workflowConnectorVisitState,
             restoreForYouEntryState = restoreForYouEntryState,
             connectorDirectory = connectorDirectory,
             hubArtifacts = hubArtifacts,
             findHost = findHost,
-            manageConnectorsSearch = manageConnectorsSearch,
             chrome = chrome,
             platform = platform,
             initialModels = models,
@@ -961,20 +920,6 @@ internal fun WorkspaceDerivedStateHost(
                 }
             }
             .value
-    state.directPermissionTime =
-        if (state.initialConnectorPermissions) {
-            val directSlug = state.directConnectorSlug
-            val permissionState by
-                remember(connectorNavigation, directSlug) {
-                    derivedStateOf(structuralEqualityPolicy()) {
-                        connectorNavigation
-                            ?.value
-                            ?.takeIf { it.slug == directSlug }
-                            ?.let { it.slug to it.permissionGrants.data }
-                    }
-                }
-            permissionState?.let { rememberConnectorPermissionTime(it.second) }
-        } else null
 
     val thread = selection.thread
     val resourcesId = state.resourcesIdFor(thread)
@@ -989,7 +934,6 @@ internal fun WorkspaceDerivedStateHost(
             forYou = models.forYou,
             blocked =
                 hub.hubShowingDirectoryDetail ||
-                    state.managingChatConnectors ||
                     resourcesId != null ||
                     inlineArtifactLink != null ||
                     showingFind ||
@@ -1052,8 +996,6 @@ internal data class WorkspaceFrameSnapshot(
     val workspaceReady: Boolean,
     val animateNavigation: Boolean,
     val deepLinkEpoch: Int,
-    val managingChatConnectors: Boolean,
-    val chatConnectorVisit: ChatConnectorVisit?,
     val codeVisit: ConversationCodeVisit?,
     val expandedCode: Boolean,
     val retainedCodeVisit: ConversationCodeVisit?,
@@ -1084,9 +1026,7 @@ internal data class WorkspaceFrameSnapshot(
     val workflowDraftError: WorkflowDraftError?,
     val workflowConnectionReturn: WorkflowConnectorVisit?,
     val pendingHubDiscard: (() -> Unit)?,
-    val connectorPermissionsReturnKey: String?,
     val dismissedComposerOptions: List<String>,
-    val composerConnectorOptions: ChatConnectorOptions?,
     val attachmentPicker: ChatAttachmentPicker?,
     val openComposerAttachment: ((ChatAttachmentReference) -> Unit)?,
     val updateToolbarAction: UpdateToolbarAction?,
@@ -1120,8 +1060,6 @@ internal fun snapshotWorkspaceFrame(
         workspaceReady = state.workspaceReady,
         animateNavigation = state.animateNavigation,
         deepLinkEpoch = state.deepLinkEpoch,
-        managingChatConnectors = state.managingChatConnectors,
-        chatConnectorVisit = state.chatConnectorVisit,
         codeVisit = state.codeVisit,
         expandedCode = state.expandedCode,
         retainedCodeVisit = state.retainedCodeVisit,
@@ -1152,9 +1090,7 @@ internal fun snapshotWorkspaceFrame(
         workflowDraftError = state.workflowDraftError,
         workflowConnectionReturn = state.workflowConnectionReturn,
         pendingHubDiscard = state.pendingHubDiscard,
-        connectorPermissionsReturnKey = state.connectorPermissionsReturnKey,
         dismissedComposerOptions = state.dismissedComposerOptions,
-        composerConnectorOptions = state.composerConnectorOptions,
         attachmentPicker = state.attachmentPicker,
         openComposerAttachment = state.openComposerAttachment,
         updateToolbarAction = state.updateToolbarAction,

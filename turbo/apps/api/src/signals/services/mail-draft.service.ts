@@ -105,8 +105,8 @@ import {
   type GmailDraftRejection,
   type GmailTransientSendFailure,
 } from "./gmail-error";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -421,7 +421,7 @@ const loadMailCatalog$ = command(
         .select(plan.columns)
         .from(connectorCatalog)
         .leftJoin(connectorCatalogEntries, plan.join)
-        .where(connectorCatalogCurrentWhere()),
+        .where(currentCatalogSchema),
     );
   },
 );

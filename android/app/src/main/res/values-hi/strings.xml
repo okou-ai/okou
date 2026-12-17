@@ -34,8 +34,6 @@
     <string name="auth_create_workspace">कार्यक्षेत्र बनाएँ</string>
     <string name="auth_create_workspace_pending">कार्यक्षेत्र बनाया जा रहा है</string>
     <string name="auth_create_workspace_failed">कार्यक्षेत्र नहीं बनाया जा सका।</string>
-    <string name="mail_app_unavailable">ईमेल ऐप नहीं खुल सका</string>
-    <string name="composer_new">नई चैट</string>
     <string name="composer_new_project">इस प्रोजेक्ट में नई चैट</string>
     <string name="composer_message">संदेश</string>
     <string name="composer_empty_prompt">मैं कैसे मदद कर सकता हूँ?</string>
@@ -177,8 +175,6 @@
     <string name="browser_input_files_failed">इन फ़ाइलों का इस्तेमाल नहीं हो सका। फ़ाइलों की सीमाएँ देखें या उन्हें दोबारा चुनें।</string>
     <string name="browser_input_fields_changed">वेबसाइट के कुछ फ़ील्ड बदल गए हैं। लागू करने से पहले अपनी जानकारी देखें।</string>
     <string name="browser_input_field_invalid">वेबसाइट की शर्तें पूरी करने वाली जानकारी भरें।</string>
-    <string name="browser_input_show_password">पासवर्ड दिखाएँ</string>
-    <string name="browser_input_hide_password">पासवर्ड छिपाएँ</string>
     <string name="browser_input_choose_option">कोई विकल्प चुनें</string>
     <string name="browser_input_no_options">कोई विकल्प उपलब्ध नहीं है</string>
     <string name="browser_input_no_selection">कुछ नहीं चुना गया</string>

@@ -13,6 +13,7 @@ import ai.okou.android.chat.normalizeExportMediaType
 import ai.okou.android.chat.sanitizeAttachmentFilename
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberPreparationSkeleton
@@ -557,9 +558,9 @@ private fun ZipEntryReadingPage(
                     onReturnFocusConsumed = onReturnFocusConsumed,
                 )
             ZipEntryPrepared.NestedZipEmpty ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_empty) }
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_empty) }
             ZipEntryPrepared.NestedZipTooManyEntries ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_too_many_entries) }
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_too_many_entries) }
             ZipEntryPrepared.Encrypted ->
                 Box(surface) { PreviewStatus(R.string.artifact_zip_entry_encrypted) }
             ZipEntryPrepared.Unsupported ->
@@ -567,7 +568,7 @@ private fun ZipEntryReadingPage(
             ZipEntryPrepared.TooLarge ->
                 Box(surface) {
                     PreviewStatus(
-                        if (entry.kind == ZipEntryKind.Zip) R.string.artifact_zip_too_large
+                        if (entry.kind == ZipEntryKind.Zip) ArtifactsR.string.artifact_zip_too_large
                         else R.string.artifact_zip_entry_too_large,
                     )
                 }
@@ -576,7 +577,7 @@ private fun ZipEntryReadingPage(
             ZipEntryPrepared.Failed ->
                 Box(surface) {
                     PreviewStatus(
-                        if (entry.kind == ZipEntryKind.Zip) R.string.artifact_zip_invalid
+                        if (entry.kind == ZipEntryKind.Zip) ArtifactsR.string.artifact_zip_invalid
                         else R.string.artifact_zip_entry_load_failed,
                     )
                 }
@@ -612,11 +613,13 @@ private fun rememberZipMarkdownActions(
         latestFeedback(CopyFeedbackNotice(message, isError = true))
     }
     return remember(context) {
-        ArtifactDocumentActions(
+        ChatArtifactDocumentActions(
             media =
                 ChatArtifactActions(
                     open = { _, _ ->
-                        if (latestInteractive) reportError(R.string.artifact_link_unavailable)
+                        if (latestInteractive) {
+                            reportError(ArtifactsR.string.artifact_link_unavailable)
+                        }
                     },
                     restoreKey = null,
                     restored = {},
@@ -633,7 +636,7 @@ private fun rememberZipMarkdownActions(
                                 }
                             is ConversationLink.Mail ->
                                 if (!openMailLink(context, link.uri)) {
-                                    reportError(R.string.mail_app_unavailable)
+                                    reportError(UiR.string.mail_app_unavailable)
                                 }
                             is ConversationLink.Chat,
                             is ConversationLink.Workflow ->

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.api.generated.MailDraftResponseMailDraftBouncesItemReason as BounceReason
+import ai.okou.android.okouAnimateContentSize
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -39,7 +41,7 @@ internal fun MailBounceDetails(draft: MailDraft) {
             else -> failures.size
         }
     var expanded by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.okouAnimateContentSize(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (all) {
             val common =
                 failures.first().reason.takeIf { reason -> failures.all { it.reason == reason } }

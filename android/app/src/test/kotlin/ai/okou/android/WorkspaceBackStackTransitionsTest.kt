@@ -14,7 +14,6 @@ import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.state.ArtifactsDestination
-import ai.okou.android.state.ChatConnectorVisit
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.RetainedExternalImagePreview
 import ai.okou.android.state.SettingsDestination
@@ -241,7 +240,6 @@ internal class WorkspaceBackStackTransitionsTest {
                 workspaceSearchOpen = true,
                 wide = true,
                 searchType = WorkspaceSearchType.Workflows,
-                managingChatConnectors = false,
             ),
         )
         assertEquals(
@@ -250,8 +248,7 @@ internal class WorkspaceBackStackTransitionsTest {
                 selectedHubDetail = null,
                 workspaceSearchOpen = true,
                 wide = true,
-                searchType = WorkspaceSearchType.All,
-                managingChatConnectors = true,
+                searchType = WorkspaceSearchType.Connectors,
             ),
         )
         assertNull(
@@ -260,7 +257,6 @@ internal class WorkspaceBackStackTransitionsTest {
                 workspaceSearchOpen = true,
                 wide = false,
                 searchType = WorkspaceSearchType.Artifacts,
-                managingChatConnectors = false,
             ),
         )
 
@@ -309,82 +305,49 @@ internal class WorkspaceBackStackTransitionsTest {
         val directWorkflow = WorkflowsRoute(mode = WorkflowsMode.Directory, id = "wf-1")
         val fromWorkflow =
             resolveOuterScreen(
-                directConnectorSlug = "github",
                 workflowConnectorVisit = WorkflowConnectorVisit("github", "rule-1"),
-                chatConnectorVisit = ChatConnectorVisit("thread:c1", "slack", "acc-1"),
-                initialConnectorPermissions = false,
                 showingDirectWorkflow = true,
                 workflowRoute = directWorkflow,
                 settings = SettingsDestination.Overview,
                 workflowDepth = 3,
                 workspaceDepth = 4,
                 searchOpen = false,
-                managingChatConnectors = false,
             )
-        assertEquals(
-            WorkspaceScreen.DirectConnector(
-                "github",
-                accountId = null,
-                depth = 4,
-                openPermissions = false,
-            ),
-            fromWorkflow,
-        )
-
-        val fromChat =
+        assertEquals(WorkspaceScreen.DirectConnector("github", depth = 4), fromWorkflow)
+        val fromSearchWorkflow =
             resolveOuterScreen(
-                directConnectorSlug = "slack",
-                workflowConnectorVisit = null,
-                chatConnectorVisit = ChatConnectorVisit("thread:c1", "slack", "acc-1", true),
-                initialConnectorPermissions = true,
+                workflowConnectorVisit = WorkflowConnectorVisit("github", "rule-1"),
                 showingDirectWorkflow = false,
-                workflowRoute = WorkflowsRoute(),
+                workflowRoute = directWorkflow,
                 settings = null,
-                workflowDepth = 1,
-                workspaceDepth = 2,
-                searchOpen = false,
-                managingChatConnectors = false,
+                workflowDepth = 3,
+                workspaceDepth = 4,
+                searchOpen = true,
             )
-        assertEquals(
-            WorkspaceScreen.DirectConnector(
-                "slack",
-                accountId = "acc-1",
-                depth = 3,
-                openPermissions = true,
-            ),
-            fromChat,
-        )
+        assertEquals(WorkspaceScreen.DirectConnector("github", depth = 5), fromSearchWorkflow)
 
         assertEquals(
             WorkspaceScreen.DirectWorkflow(directWorkflow, 3),
             resolveOuterScreen(
-                directConnectorSlug = null,
                 workflowConnectorVisit = null,
-                chatConnectorVisit = null,
-                initialConnectorPermissions = false,
                 showingDirectWorkflow = true,
                 workflowRoute = directWorkflow,
                 settings = SettingsDestination.Account,
                 workflowDepth = 3,
                 workspaceDepth = 0,
                 searchOpen = false,
-                managingChatConnectors = false,
             ),
         )
         assertEquals(
             WorkspaceScreen.Settings(SettingsDestination.Account, 2),
             resolveOuterScreen(
-                directConnectorSlug = null,
                 workflowConnectorVisit = null,
-                chatConnectorVisit = null,
-                initialConnectorPermissions = false,
                 showingDirectWorkflow = false,
                 workflowRoute = WorkflowsRoute(),
                 settings = SettingsDestination.Account,
                 workflowDepth = 1,
                 workspaceDepth = 2,
                 searchOpen = false,
-                managingChatConnectors = false,
             ),
         )
     }
@@ -392,13 +355,7 @@ internal class WorkspaceBackStackTransitionsTest {
     @Test
     fun buildOuterBackStackForDirectToolsSettingsAndWorkflowChat() {
         val directWorkflow = WorkflowsRoute(mode = WorkflowsMode.Directory, id = "wf-1")
-        val directConnector =
-            WorkspaceScreen.DirectConnector(
-                "github",
-                accountId = null,
-                depth = 2,
-                openPermissions = false,
-            )
+        val directConnector = WorkspaceScreen.DirectConnector("github", depth = 2)
         assertEquals(
             listOf(
                 WorkspaceScreen.Workspace(0),
@@ -407,11 +364,23 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
             buildOuterBackStack(
                 screen = directConnector,
-                workflowConnectorVisit = WorkflowConnectorVisit("github", null),
                 workflowRoute = directWorkflow,
                 workflowOriginSearchOpen = false,
                 searchOpen = false,
-                managingChatConnectors = false,
+                workflowDepth = 1,
+                workspaceDepth = 0,
+                settingsReturnDirectly = false,
+                chatFromWorkflows = false,
+                wide = false,
+            ),
+        )
+        assertEquals(
+            listOf(WorkspaceScreen.Workspace(0), directConnector),
+            buildOuterBackStack(
+                screen = directConnector,
+                workflowRoute = directWorkflow,
+                workflowOriginSearchOpen = false,
+                searchOpen = true,
                 workflowDepth = 1,
                 workspaceDepth = 0,
                 settingsReturnDirectly = false,
@@ -430,11 +399,9 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
             buildOuterBackStack(
                 screen = licenseDetail,
-                workflowConnectorVisit = null,
                 workflowRoute = WorkflowsRoute(),
                 workflowOriginSearchOpen = false,
                 searchOpen = false,
-                managingChatConnectors = false,
                 workflowDepth = 1,
                 workspaceDepth = 0,
                 settingsReturnDirectly = false,
@@ -450,11 +417,9 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
             buildOuterBackStack(
                 screen = licenseDetail,
-                workflowConnectorVisit = null,
                 workflowRoute = WorkflowsRoute(),
                 workflowOriginSearchOpen = false,
                 searchOpen = false,
-                managingChatConnectors = false,
                 workflowDepth = 1,
                 workspaceDepth = 0,
                 settingsReturnDirectly = true,
@@ -475,11 +440,9 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
             buildOuterBackStack(
                 screen = workflowChat,
-                workflowConnectorVisit = null,
                 workflowRoute = chatRoute,
                 workflowOriginSearchOpen = false,
                 searchOpen = false,
-                managingChatConnectors = false,
                 workflowDepth = 1,
                 workspaceDepth = 2,
                 settingsReturnDirectly = false,
@@ -888,7 +851,6 @@ internal class WorkspaceBackStackTransitionsTest {
             isSearchPredictiveBackEnabled(
                 searchOwnsFallbackBack = true,
                 selectedHubDetail = null,
-                managingChatConnectors = false,
                 showList = true,
                 hasActiveShare = false,
                 hasCodeVisit = false,
@@ -905,7 +867,6 @@ internal class WorkspaceBackStackTransitionsTest {
             isSearchPredictiveBackEnabled(
                 searchOwnsFallbackBack = true,
                 selectedHubDetail = null,
-                managingChatConnectors = false,
                 showList = true,
                 hasActiveShare = false,
                 hasCodeVisit = false,
@@ -921,7 +882,6 @@ internal class WorkspaceBackStackTransitionsTest {
             isSearchPredictiveBackEnabled(
                 searchOwnsFallbackBack = true,
                 selectedHubDetail = null,
-                managingChatConnectors = false,
                 showList = true,
                 hasActiveShare = false,
                 hasCodeVisit = false,

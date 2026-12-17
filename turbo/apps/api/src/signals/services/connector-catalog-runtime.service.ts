@@ -38,7 +38,6 @@ import { singleton } from "../../lib/singleton";
 import {
   authMethodDetailForCatalog,
   listAcceptedConnectorCatalogAvailableSlugs,
-  type AcceptedConnectorCatalogSnapshot,
 } from "./connector-catalog-external-reader.service";
 import type { ConnectorFeatureStates } from "./connector-catalog-feature-states";
 import type {
@@ -142,7 +141,7 @@ export interface ConnectorRuntimeCatalogView extends Omit<
 }
 
 export interface ConnectorRuntimeSnapshot extends ConnectorRuntimeCatalogView {
-  readonly acceptedSnapshot: AcceptedConnectorCatalogSnapshot;
+  readonly acceptedSnapshot: ConnectorCatalogView;
 }
 
 function methodKey(connectorSlug: string, authMethodId: string): string {
@@ -601,7 +600,7 @@ export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
       catalogConnector.authMethods,
       filteredMethodKeys,
     ),
-    isMcp: connector.mcp !== undefined,
+    isMcp: connector.mcp !== null,
     mcpOnly: onlyServiceRoutes(connector.mcp),
     skillSourceVersionId: connector.skillSourceVersionId,
   };
@@ -901,7 +900,7 @@ export function materializeConnectorRuntimeLookup<
 }
 
 export function materializeConnectorRuntimeSnapshot(
-  acceptedSnapshot: AcceptedConnectorCatalogSnapshot,
+  acceptedSnapshot: ConnectorCatalogView,
 ): ConnectorRuntimeSnapshot {
   const state = connectorRuntimeState(acceptedSnapshot);
   if (state.snapshot !== undefined) {

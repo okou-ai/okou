@@ -25,7 +25,7 @@ concurrency:
   group: promote-connector-catalog-${{ inputs.environment }}
   cancel-in-progress: false
 
-# The API determines which upgrades are supported (currently v4 to v5).
+# The API checks the serving and published digests before switching releases.
 # A timeout can follow a committed promotion. Verify the serving digest
 # before dispatching again. Never replay a request through a workflow rerun.
 jobs:

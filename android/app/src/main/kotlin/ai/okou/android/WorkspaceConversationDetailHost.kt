@@ -40,7 +40,6 @@ import ai.okou.android.chat.chatModelSelector
 import ai.okou.android.chat.composerDestinationHeadroom
 import ai.okou.android.chat.rememberChatModelPicker
 import ai.okou.android.chat.rememberConversationQueueCount
-import ai.okou.android.connectors.ConnectorAccountTarget
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.foryou.ForYouDirectionMinHeight
 import ai.okou.android.foryou.ForYouModel
@@ -325,11 +324,11 @@ internal fun detailTitle(
 ): String =
     when (target) {
         WorkspaceTarget.List ->
-            stringResource(if (wideWelcome) R.string.composer_new else UiR.string.app_name)
+            stringResource(if (wideWelcome) UiR.string.composer_new else UiR.string.app_name)
         WorkspaceTarget.ForYou -> stringResource(R.string.for_you)
         is WorkspaceTarget.Chat ->
-            thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
-        is WorkspaceTarget.NewChat -> stringResource(R.string.composer_new)
+            thread?.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
+        is WorkspaceTarget.NewChat -> stringResource(UiR.string.composer_new)
     }
 
 @Composable
@@ -496,7 +495,11 @@ internal fun WorkspaceDetailBarHost(
     val actions = state.actions
     val target = frame.target
     val shareVisit = session.shareVisit
-    val findVisit = frame.findVisit
+    val findMatchOpen =
+        retainLivePageContent(
+            LocalDestinationInteractive.current,
+            frame.findVisit?.target != null,
+        )
     ConversationShareChrome(
         session.shareChromeConversation,
         shareVisit != null,
@@ -524,7 +527,7 @@ internal fun WorkspaceDetailBarHost(
                 else MaterialTheme.typography.titleLarge,
             onBack =
                 if (sharing) actions::finishShare
-                else if (frame.showWorkspaceBack || findVisit?.target != null) {
+                else if (frame.showWorkspaceBack || findMatchOpen) {
                     {
                         platform.focus.clearFocus()
                         platform.keyboard?.hide()
@@ -536,7 +539,7 @@ internal fun WorkspaceDetailBarHost(
                     if (sharing) UiR.string.updates_close
                     else if (
                         (frame.hub.artifactSource != null ||
-                            frame.linkedFrom?.fromPreview == true) && findVisit?.target == null
+                            frame.linkedFrom?.fromPreview == true) && !findMatchOpen
                     )
                         R.string.artifact_return_preview
                     else UiR.string.back,
@@ -1151,7 +1154,12 @@ private fun WorkspaceConversationTranscriptHost(
                     htmlPreviewEnabled = models.htmlPreviewEnabled,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     artifactActions = artifactActions,
-                    findTarget = frame.findVisit?.target.takeIf { currentMain },
+                    findTarget =
+                        retainLivePageContent(
+                                LocalDestinationInteractive.current,
+                                frame.findVisit?.target,
+                            )
+                            .takeIf { currentMain },
                     linkPosition = frame.linkPosition.takeIf { currentMain && chatTarget != null },
                     onLink =
                         if (chatTarget != null) {
@@ -1308,21 +1316,6 @@ private fun WorkspaceConversationBottomBar(
                     sendAvailable =
                         frame.workspaceReady && (pageDraft != null || confirmedTarget != null),
                     workspacePreparing = !frame.workspaceReady,
-                    connectorOptions = frame.composerConnectorOptions,
-                    manageConnectors = { actions.manageChatConnectors(composerTarget, it) },
-                    openConnectorPermissions = { slug ->
-                        actions.manageChatConnectors(
-                            composerTarget,
-                            ConnectorAccountTarget(slug, null),
-                            openPermissions = true,
-                        )
-                    },
-                    restoreConnectorPermissionFocus =
-                        if (
-                            currentMain && frame.connectorPermissionsReturnKey == composerTarget.key
-                        ) {
-                            { state.connectorPermissionsReturnKey = null }
-                        } else null,
                     defaultModel =
                         models.defaultModel.takeIf { pageDraft != null || confirmedTarget != null },
                     modelPicker = detailBarMetrics.modelPicker.takeIf { currentMain },
@@ -1337,7 +1330,6 @@ private fun WorkspaceConversationBottomBar(
                                             (chatTarget?.id ?: session.provisionalId))
                         },
                     onOptionsFeedbackInOverlay = { chrome.conversationFeedbackInOptions = it },
-                    onConnectorFeedbackInSheet = { chrome.connectorSheetVisible = it },
                     attachmentPicker = frame.attachmentPicker,
                     openUploadedAttachment = frame.openComposerAttachment,
                     attachmentImages = models.chatArtifacts?.inlineImages,

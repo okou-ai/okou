@@ -14,6 +14,7 @@ import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ProjectExpansionStore
 import ai.okou.android.chat.RunControlOwners
 import ai.okou.android.chat.SearchRecentChatsStore
+import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.instructions.PersonalInstructionsDraftStore
 import ai.okou.android.preferences.MemberPreferencesCache
 import ai.okou.android.push.AndroidNotificationReconciler
@@ -302,6 +303,7 @@ open class OkouApplication :
 
     override fun onCreate() {
         super.onCreate()
+        TrustedPlatformUrls.configureDefaults(BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
         if (isIsolatedProcess()) return
         applicationScope.launch {
             cacheDir.resolve("chat-thumbnails-v1").deleteRecursively()

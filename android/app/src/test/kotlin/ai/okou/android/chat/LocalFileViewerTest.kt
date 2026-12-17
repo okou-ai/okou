@@ -16,6 +16,8 @@ import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Intent
@@ -112,6 +114,13 @@ internal class LocalFileViewerTest {
                     Triple("text/tab-separated-values", "table.tsv", 128L),
                 LocalFilePreviewKind.Document to
                     Triple("application/octet-stream", "trace.log", 128L),
+                LocalFilePreviewKind.Document to Triple("application/xml", "config.xml", 128L),
+                LocalFilePreviewKind.Document to Triple("text/yaml", "deploy.yaml", 128L),
+                LocalFilePreviewKind.Document to
+                    Triple("application/octet-stream", "Main.kt", 128L),
+                LocalFilePreviewKind.Document to Triple("application/octet-stream", "app.ts", 128L),
+                LocalFilePreviewKind.Document to
+                    Triple("application/octet-stream", "Dockerfile", 128L),
             )
         supported.forEach { (expected, input) ->
             assertEquals(expected, localFilePreviewKind(input.first, input.second, input.third))
@@ -297,7 +306,7 @@ internal class LocalFileViewerTest {
             compose.onNodeWithText("JSON").assertIsDisplayed()
             compose.onNodeWithText("\"status\": \"ok\"", substring = true).assertIsDisplayed()
             compose
-                .onNodeWithContentDescription(str(R.string.conversation_code_copy))
+                .onNodeWithContentDescription(str(UiR.string.conversation_code_copy))
                 .performClick()
             val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
             compose.waitUntil(5_000) {
@@ -320,7 +329,7 @@ internal class LocalFileViewerTest {
                 compose.onNodeWithText(it).assertIsDisplayed()
             }
             compose
-                .onNodeWithContentDescription(str(R.string.conversation_table_copy))
+                .onNodeWithContentDescription(str(UiR.string.conversation_table_copy))
                 .performClick()
             compose.waitUntil(5_000) {
                 compose.runOnIdle {
@@ -346,13 +355,30 @@ internal class LocalFileViewerTest {
             )
         val raggedCsv =
             stagedDraft("20000000-1000-4000-8000-000000000083", "ragged.csv", "text/csv", 20L)
-        val attachmentsState = mutableStateOf(listOf(tsvAttachment, badJson, raggedCsv))
+        val yamlConfig =
+            stagedDraft(
+                "20000000-1000-4000-8000-000000000084",
+                "deploy.yaml",
+                "application/octet-stream",
+                28L,
+            )
+        val binaryXml =
+            stagedDraft(
+                "20000000-1000-4000-8000-000000000085",
+                "binary.xml",
+                "application/xml",
+                8L,
+            )
+        val attachmentsState =
+            mutableStateOf(listOf(tsvAttachment, badJson, raggedCsv, yamlConfig, binaryXml))
         withDraftHost(
             attachmentsState,
             prepareFiles = { model ->
                 model.writeStagedText(tsvAttachment.key, "user\tpoints\nalice\t42")
                 model.writeStagedText(badJson.key, """{"broken":}""")
                 model.writeStagedText(raggedCsv.key, "a,b\n1,2,3")
+                model.writeStagedText(yamlConfig.key, "service: okou\nreplicas: 3\n")
+                model.writeStagedBytes(binaryXml.key, byteArrayOf(0x03, 0x00, 0x08, 0x00))
             },
         ) { model, _ ->
             compose.onNodeWithContentDescription("scores.tsv").performClick()
@@ -373,6 +399,24 @@ internal class LocalFileViewerTest {
             compose.onNodeWithContentDescription("ragged.csv").performClick()
             waitText("a,b\n1,2,3")
             compose.onNodeWithTag("artifact_csv_table").assertDoesNotExist()
+            compose.runOnIdle { model.showDraftPreview(null) }
+            compose.waitForIdle()
+
+            compose
+                .onNodeWithTag("chat-draft-attachments")
+                .performScrollToNode(hasContentDescription("deploy.yaml"))
+            compose.onNodeWithContentDescription("deploy.yaml").performClick()
+            waitTag("artifact_code_preview")
+            compose.onNodeWithText("YAML").assertIsDisplayed()
+            compose.onNodeWithText("service: okou", substring = true).assertIsDisplayed()
+            compose.runOnIdle { model.showDraftPreview(null) }
+            compose.waitForIdle()
+
+            compose
+                .onNodeWithTag("chat-draft-attachments")
+                .performScrollToNode(hasContentDescription("binary.xml"))
+            compose.onNodeWithContentDescription("binary.xml").performClick()
+            waitText(str(MediaR.string.artifact_preview_unsupported))
         }
     }
 
@@ -558,7 +602,7 @@ internal class LocalFileViewerTest {
         }
 
         val moreActions = str(MediaR.string.artifact_more_actions)
-        val pdfUnavailable = str(R.string.artifact_pdf_unavailable)
+        val pdfUnavailable = str(ArtifactsR.string.artifact_pdf_unavailable)
         val videoUnavailable = str(MediaR.string.inline_video_unavailable)
         val previewUnavailable = str(MediaR.string.artifact_preview_unavailable)
 
@@ -929,7 +973,7 @@ internal class LocalFileViewerTest {
         waitText(str(R.string.conversation_link_unavailable))
 
         compose
-            .onNodeWithContentDescription(str(R.string.conversation_code_copy))
+            .onNodeWithContentDescription(str(UiR.string.conversation_code_copy))
             .assertIsDisplayed()
             .performClick()
         val clipboard =
@@ -974,7 +1018,7 @@ internal class LocalFileViewerTest {
             )
         }
 
-        waitText(str(R.string.artifact_pdf_password_title))
+        waitText(str(ArtifactsR.string.artifact_pdf_password_title))
         compose
             .onNodeWithTag("image_viewer_pager")
             .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.ScrollBy))

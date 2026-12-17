@@ -38,6 +38,8 @@ include(":core:push")
 
 include(":core:ui")
 
+include(":feature:artifacts")
+
 include(":feature:connectors")
 
 include(":feature:settings")

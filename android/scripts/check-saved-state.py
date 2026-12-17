@@ -12,6 +12,7 @@ BOUNDARIES = frozenset(
         Path("app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/state/MediaSavedState.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt"),
+        Path("feature/artifacts/src/main/kotlin/ai/okou/android/state/ArtifactsSavedState.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt"),
         Path("feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt"),
         Path("feature/workflows/src/main/kotlin/ai/okou/android/state/WorkflowsSavedState.kt"),

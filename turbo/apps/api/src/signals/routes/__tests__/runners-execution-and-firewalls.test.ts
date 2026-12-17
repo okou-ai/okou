@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readCatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../../lib/model-provider-firewalls";
 import { MODEL_PROVIDER_ENV_PLACEHOLDERS } from "@okouai/api-contracts/contracts/model-provider-env-placeholders";
 import { runnersBuiltinFirewallCatalogContract } from "@okouai/api-contracts/contracts/runners";
@@ -18,7 +17,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { API_TEST_CONNECTOR_CATALOG } from "../../../test-fixtures/connector-catalog";
+import { API_TEST_CONNECTOR_ENTRIES } from "../../../test-fixtures/connector-catalog";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { runnersRoutes } from "../runners";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -40,10 +39,8 @@ function officialRunnerAuthHeaders() {
 
 function expectedRunnerFirewallCatalog() {
   return createRunnerRuntimeFirewallCatalog([
-    ...API_TEST_CONNECTOR_CATALOG.connectors.flatMap((connector) => {
-      const firewall = projectRunnerConnectorFirewall(
-        readCatalogEntry(connector),
-      );
+    ...API_TEST_CONNECTOR_ENTRIES.flatMap((connector) => {
+      const firewall = projectRunnerConnectorFirewall(connector);
       return firewall === null ? [] : [firewall];
     }),
     ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS).map(

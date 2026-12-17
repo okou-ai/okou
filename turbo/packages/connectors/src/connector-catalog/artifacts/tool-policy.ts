@@ -41,7 +41,7 @@ export function toolAccessTokenName(auth: Infer<typeof firewallAuthSchema>) {
 export interface ToolPolicy {
   kind: "mcp";
   servers: Record<string, Infer<typeof connectorMcpSchema>>;
-  http?: Infer<typeof httpFirewallSchema>;
+  http: Infer<typeof httpFirewallSchema>;
   // One permission per name, with independent MCP routes.
   permissions: Record<
     string,

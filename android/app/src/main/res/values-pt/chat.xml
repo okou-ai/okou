@@ -90,8 +90,6 @@
     <string name="chat_options_title">Opções do chat</string>
     <string name="chat_options_settings">Configurações da conversa</string>
     <string name="chat_options_model">Modelo</string>
-    <string name="chat_connector_manage">Gerenciar conectores</string>
-    <string name="chat_connector_policies_failed">Não foi possível carregar as políticas de acesso.</string>
     <string name="workflow_creation_prompt">Ajude-me a criar um fluxo de trabalho privado. Use a habilidade workflow-setup. Pergunte qual tarefa quero repetir e mostre as instruções para eu confirmar antes de salvar. Crie uma automação só se eu pedir.</string>
     <string name="workflow_draft_unavailable">Não foi possível abrir o rascunho do novo chat. Seu rascunho atual foi preservado.</string>
     <string name="workflow_search">Pesquisar fluxos de trabalho</string>

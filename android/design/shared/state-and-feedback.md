@@ -67,8 +67,7 @@ originating pane's Snackbar.
 Show previous confirmation and form input during writes. Apply confirmed
 scope, account, selection or enablement in place and re-read other
 affected scopes. Invalidated access clears the corresponding cache.
-The [chat connector picker](../features/connectors.md#connectors-in-chat)
-and [chat workflow candidates](../features/composer.md#slash-workflow-suggestions)
+[Chat workflow candidates](../features/composer.md#slash-workflow-suggestions)
 have their own scope and entry rules.
 
 ## Automatic retries
@@ -236,7 +235,7 @@ and actions. Illustrations are decorative.
 
 Use full empty states for the four chat filters, completed workspace search
 or Find, tool directories, an empty existing conversation, wholly empty
-resources, empty chat connector first level, and both model accounts
+resources, and both model accounts
 unconnected. Use a local text state for an empty Project, an individual
 resources section, one account, a workflow detail tab, a candidate or
 reference list, a queue, or a single connector's accounts. Use a search

@@ -296,8 +296,8 @@ class ArtifactDocumentOverlayTest {
                 model.previewStore.closeDocumentOverlay()
                 assertNull(model.previewStore.documentOverlay)
                 val codeReturn = model.previewStore.documentReturn
-                assertNotNull(codeReturn?.codeVisit)
-                assertEquals(42, codeReturn?.codeVisit?.previewOffsetPx)
+                assertNotNull(codeReturn?.codeReturn)
+                assertEquals(42, codeReturn?.codeReturn?.previewOffsetPx)
 
                 model.previewStore.reconcileDocumentState(
                     artifactId = fixture.summary.id,
@@ -352,7 +352,7 @@ class ArtifactDocumentOverlayTest {
             val firstOverlay = model.previewStore.documentOverlay as ArtifactDocumentOverlay.Visit
             val feedback = mutableListOf<CopyFeedbackNotice>()
             var sourceOpened = false
-            var captured: ArtifactDocumentActions? = null
+            var captured: ChatArtifactDocumentActions? = null
             compose.setContent {
                 CompositionLocalProvider(LocalDestinationInteractive provides true) {
                     captured =

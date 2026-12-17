@@ -10,6 +10,7 @@ import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.retainLivePageContent
@@ -17,8 +18,6 @@ import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberMermaidSourceExpansion
 import ai.okou.android.updateFocusOutline
-import androidx.annotation.DrawableRes
-import androidx.annotation.StringRes
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
@@ -42,9 +41,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -79,7 +75,6 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -250,7 +245,7 @@ internal fun ConversationCodeCard(
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column {
-            ConversationBlockHeader(language, R.string.conversation_code_copy, copy)
+            ConversationBlockHeader(language, UiR.string.conversation_code_copy, copy)
             if (diagram != null) {
                 ConversationMermaidPreview(
                     diagram,
@@ -597,8 +592,8 @@ internal fun FullCodePage(
                         )
                     }
                     CodeIconButton(
-                        R.drawable.ic_content_copy,
-                        R.string.conversation_code_copy,
+                        UiR.drawable.okou_ic_content_copy,
+                        UiR.string.conversation_code_copy,
                         copy,
                         Modifier.onFocusChanged { if (it.isFocused) expansionFocused = false },
                         enabled = source != null,
@@ -741,62 +736,6 @@ private fun CodeText(
 }
 
 @Composable
-internal fun ConversationBlockHeader(
-    label: String,
-    @StringRes copyLabel: Int,
-    onCopy: (() -> Unit)?,
-    highlighted: Boolean = false,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 12.dp, end = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            Modifier.weight(1f),
-            color = if (highlighted) colors.onSecondaryContainer else colors.onSurfaceVariant,
-            style = MaterialTheme.typography.bodySmall,
-        )
-        if (onCopy != null) CodeIconButton(R.drawable.ic_content_copy, copyLabel, onCopy)
-    }
-}
-
-@Composable
-private fun CodeIconButton(
-    @DrawableRes icon: Int,
-    @StringRes description: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    if (LocalDestinationInteractive.current) {
-        IconButton(
-            onClick,
-            modifier.updateFocusOutline(
-                CircleShape,
-                MaterialTheme.colorScheme.onSurface,
-                keyboardOnly = true,
-            ),
-            enabled = enabled,
-        ) {
-            Icon(painterResource(icon), stringResource(description), Modifier.size(24.dp))
-        }
-    } else {
-        // Keep the same 48dp button slot and icon visual on passive pages without exposing actions.
-        Box(modifier.size(48.dp), contentAlignment = Alignment.Center) {
-            Icon(
-                painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.size(24.dp),
-                tint = LocalContentColor.current.copy(alpha = if (enabled) 1f else 0.38f),
-            )
-        }
-    }
-}
-
-@Composable
 private fun copyConversationCode(
     source: String,
     feedback: (CopyFeedbackNotice) -> Unit,
@@ -810,8 +749,8 @@ private fun copyConversationCode(
             clipboard
                 .copyPlainTextWithFeedback(
                     source,
-                    R.string.conversation_code_copied,
-                    R.string.conversation_code_copy_failed,
+                    UiR.string.conversation_code_copied,
+                    UiR.string.conversation_code_copy_failed,
                 )
                 ?.let(currentFeedback)
         }

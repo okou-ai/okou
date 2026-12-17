@@ -64,8 +64,8 @@ import {
   type BuiltinConnectorCredentialConnection,
 } from "./builtin-connector-credential-runtime.service";
 
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeAuthSelectionReadPlan,
   connectorRuntimeAuthSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -264,7 +264,7 @@ const loadDriveConnection$ = command(
       .select(catalogPlan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, catalogPlan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     const snapshot = connectorRuntimeAuthSelectionFromRows(
       rows,

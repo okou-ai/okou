@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.writeDidNotExecute
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -257,10 +258,7 @@ internal class ChatReadMutationOwner(
                 if (error !is ApiFailure.Http || error.status != 404) onFailure(error)
                 requireCurrent()
                 val connectionFailed = error is ApiFailure.Network && error.connectionFailed
-                if (
-                    connectionFailed ||
-                        error is ApiFailure.Http && error.status in 400..499 && error.status != 408
-                ) {
+                if (error.writeDidNotExecute()) {
                     val state = mutable.value
                     val earlier =
                         readConfirmations[threadId]?.projectedIntent?.takeIf {

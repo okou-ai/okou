@@ -13,6 +13,7 @@ import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -41,6 +42,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -63,16 +65,15 @@ import org.robolectric.shadows.ShadowDialog
 internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun backFromShareSelectionClosesTheSelectionOnRelease() {
-        ConversationShareApiFixture(app.fixture)
-        openShareSelection()
-        val selection = compose.onNodeWithText("Selected: 0").assertIsDisplayed()
-        val bounds = selection.getUnclippedBoundsInRoot()
+        startSelection()
+        val selection = text("Selected: 0").assertIsDisplayed()
+        val bounds = selection.bounds()
         val back = PredictiveBackGesture(compose)
         back.start()
-        assertEquals(bounds, selection.getUnclippedBoundsInRoot())
+        assertEquals(bounds, selection.bounds())
         back.commit()
         selection.assertDoesNotExist()
-        compose.onNodeWithTag("conversation").assertIsDisplayed()
+        tag("conversation").assertIsDisplayed()
     }
 
     @Test
@@ -82,17 +83,15 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         DefaultModelApiFixture(app.fixture)
         openConversation()
         val selector = hasTestTag("chat-model-selector")
-        compose.waitUntilExactlyOneExists(selector and isEnabled(), 10_000)
+        waitExists(selector and isEnabled())
         compose.onNode(selector).assertIsDisplayed()
-
         startShareSelection()
         compose.onNode(selector).assertDoesNotExist()
-        compose.onNodeWithText("Share conversation").assertIsDisplayed()
-
+        text("Share conversation").assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntilExactlyOneExists(selector and isEnabled(), 10_000)
+        waitExists(selector and isEnabled())
         compose.onNode(selector).performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("model-picker"), 10_000)
+        waitExists(hasTestTag("model-picker"))
     }
 
     @Test
@@ -102,9 +101,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             shadowOf(app)
                 .grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         }
-        val sharing = ConversationShareApiFixture(app.fixture)
-        openConversation()
-        createReplyLink()
+        val sharing = openReplyLink()
         val url = conversationShareUrl(checkNotNull(sharing.creates.single().id)).toString()
         val clipboard = compose.runOnIdle {
             checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java)).apply {
@@ -113,27 +110,25 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         }
         val shadow = Shadow.extract<ConversationClipboardShadow>(clipboard)
         val copy = panelAction("Copy link").performScrollTo()
-        val error = compose.onNodeWithText("Couldn’t copy link.")
+        val error = text("Couldn’t copy link.")
         val done = panelAction("Done")
-        val doneBounds = done.getUnclippedBoundsInRoot()
-
-        compose.runOnIdle { shadow.rejection = CancellationException("Copy cancelled") }
-        copy.performClick()
+        val doneBounds = done.bounds()
+        fun tryCopy(rejection: RuntimeException?) {
+            compose.runOnIdle { shadow.rejection = rejection }
+            copy.performClick()
+        }
+        fun clipText() = compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text }
+        tryCopy(CancellationException("Copy cancelled"))
         error.assertDoesNotExist()
-        compose.onNodeWithText(url).assertIsDisplayed()
-
-        compose.runOnIdle { shadow.rejection = SecurityException("Clipboard write rejected") }
-        copy.performClick()
-        error.assertIsDisplayed()
-        compose.onNodeWithText(url).assertIsDisplayed()
-        assertEquals(doneBounds, done.getUnclippedBoundsInRoot())
-        assertEquals("previous", compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text })
-
-        compose.runOnIdle { shadow.rejection = null }
-        copy.performClick()
+        text(url).assertIsDisplayed()
+        tryCopy(SecurityException("Clipboard write rejected"))
+        assertShown("Couldn’t copy link.", url)
+        assertEquals(doneBounds, done.bounds())
+        assertEquals("previous", clipText())
+        tryCopy(null)
         error.assertDoesNotExist()
-        assertEquals(url, compose.runOnIdle { clipboard.primaryClip?.getItemAt(0)?.text })
-        val confirmation = compose.onNodeWithText("Link copied")
+        assertEquals(url, clipText())
+        val confirmation = text("Link copied")
         if (Build.VERSION.SDK_INT == 32) confirmation.assertIsDisplayed()
         else confirmation.assertDoesNotExist()
     }
@@ -142,34 +137,28 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     fun shareReplyUsesTheSamePreviewAndReturnsToTheOriginalChat() {
         val sharing = ConversationShareApiFixture(app.fixture)
         openConversation()
-        val reply = compose.onNodeWithText(SHARE_ANSWER)
-        val bounds = reply.getUnclippedBoundsInRoot()
-        compose.onNodeWithContentDescription("Share reply").performClick()
+        val reply = text(SHARE_ANSWER)
+        val bounds = reply.bounds()
+        desc("Share reply").performClick()
         assertScopeDescriptions()
-        compose.onNodeWithText("Select all").assertDoesNotExist()
-        compose.onNodeWithText("Create link").performClick()
-        awaitText("Link created")
+        text("Select all").assertDoesNotExist()
+        createAndAwaitLink()
         val created = sharing.creates.single()
         assertEquals(listOf(SHARE_QUESTION_ID, SHARE_ANSWER_ID), created.eventIds)
         assertEquals(CreateConversationShareRequestAudience.PRIVATE, created.audience)
-        compose.onNodeWithText("Done").performClick()
-        awaitText("Keep this draft")
-        assertEquals(bounds, reply.getUnclippedBoundsInRoot())
-
+        closeToDraft()
+        assertEquals(bounds, reply.bounds())
         startShareSelection()
-        compose.onNodeWithContentDescription("Share reply").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Copy reply").assertDoesNotExist()
+        listOf("Share reply", "Copy reply").forEach { desc(it).assertDoesNotExist() }
     }
 
     @Test
-    fun bothPreviewsShowLiteralWorkspacePathsAndCopyDisclosures() {
+    fun bothPreviewsShowLiteralWorkspacePathsAndCopyDisclosures() =
         checkWorkspacePreviews(unsupportedNote = false)
-    }
 
     @Test
-    fun bothPreviewsWarnAboutSelectedUnsupportedNotesAlongsideWorkspacePaths() {
+    fun bothPreviewsWarnAboutSelectedUnsupportedNotesAlongsideWorkspacePaths() =
         checkWorkspacePreviews(unsupportedNote = true)
-    }
 
     private fun checkWorkspacePreviews(unsupportedNote: Boolean) {
         val sharing = ConversationShareApiFixture(app.fixture)
@@ -181,54 +170,40 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val extra = if (unsupportedNote) """,{"type":"future","data":"hidden"}""" else ""
         val feedback =
             """{"type":"feedback","quote":"Next steps","note":[{"type":"text","text":"Use "},$skill$extra]}"""
+        val payload = """{"userMessage":{"version":1,"parts":[$part,$feedback]}}"""
         app.fixture.setHistoryEvents(
             CHAT_PERSONAL,
             listOf(
-                historyEventWire(
-                    SHARE_QUESTION_ID,
-                    1,
-                    type = "input.prompt",
-                    payload = """{"userMessage":{"version":1,"parts":[$part,$feedback]}}""",
-                ),
+                historyEventWire(SHARE_QUESTION_ID, 1, type = "input.prompt", payload = payload),
                 historyEventWire(SHARE_ANSWER_ID, 2, payload = """{"content":"$SHARE_ANSWER"}"""),
                 historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
             ),
         )
         openConversation()
-        compose.onNodeWithText("@$path").assertIsDisplayed()
-        compose.onNodeWithText("Use /review").assertIsDisplayed()
-        val warning = compose.onNodeWithText(app.getString(R.string.conversation_share_incomplete))
-        val preview = compose.onNodeWithTag("conversation_share_review_content")
+        assertShown("@$path", "Use /review")
+        val warning = text(app.getString(R.string.conversation_share_incomplete))
         fun checkPreview() {
             awaitText("Who can view")
-            compose.onNodeWithText("Only me").assertIsSelected()
+            text("Only me").assertIsSelected()
             if (unsupportedNote) warning.assertIsDisplayed() else warning.assertDoesNotExist()
-            for (label in
-                listOf(
-                    app.getString(R.string.conversation_share_snapshot_hint),
-                    "@$path",
-                    "Use /review",
-                )) {
-                preview.performScrollToNode(hasText(label))
-                previewMessage(label).assertIsDisplayed()
+            assertPreviewMessages(
+                app.getString(R.string.conversation_share_snapshot_hint),
+                "@$path",
+                "Use /review",
+            )
+            listOf("internal/SKILL.md", "hidden").forEach {
+                text(it, substring = true).assertDoesNotExist()
             }
-            compose.onNodeWithText("internal/SKILL.md", substring = true).assertDoesNotExist()
-            compose.onNodeWithText("hidden", substring = true).assertDoesNotExist()
-            compose
-                .onNode(
-                    hasContentDescription("Back") and
-                        hasAnyAncestor(hasTestTag("conversation_share_panel")),
-                )
-                .performClick()
+            panelBack().performClick()
         }
-        compose.onNodeWithContentDescription("Share reply").performClick()
+        desc("Share reply").performClick()
         checkPreview()
         startShareSelection()
-        compose.onNodeWithText("Select all").performClick()
-        val review = compose.onNodeWithTag("conversation_share_preview")
+        text("Select all").performClick()
+        val review = tag("conversation_share_preview")
         review.performClick()
         checkPreview()
-        compose.onNodeWithTag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
+        tag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
         review.performClick()
         awaitText("Who can view")
         warning.assertDoesNotExist()
@@ -237,29 +212,16 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     fun closingSingleReplyShareReturnsKeyboardFocusToShareReply() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            ConversationShareApiFixture(app.fixture)
-            compose.activityRule.scenario.recreate()
+        ConversationShareApiFixture(app.fixture)
+        withEnvironment(nonTouch = true) {
             openConversation()
-
-            val trigger = compose.onNodeWithContentDescription("Share reply")
-            trigger.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            trigger.performClick()
+            val trigger = desc("Share reply")
+            trigger.requestFocus().assertIsFocused().performClick()
             awaitText("Who can view")
-            compose.onNodeWithText("Only me").assertIsFocused()
-
-            compose
-                .onNode(
-                    hasContentDescription("Back") and
-                        hasAnyAncestor(hasTestTag("conversation_share_panel")),
-                )
-                .performClick()
-            compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+            text("Only me").assertIsFocused()
+            panelBack().performClick()
+            tag("conversation_share_panel").assertDoesNotExist()
             trigger.assertIsFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
         }
     }
 
@@ -271,297 +233,208 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             CHAT_PERSONAL,
             listOf(
                 RecoveryApiFixture.input(),
-                historyEventWire(
-                    SHARE_ANSWER_ID,
-                    2,
-                    payload = """{"content":"$SHARE_ANSWER"}""",
-                ),
+                historyEventWire(SHARE_ANSWER_ID, 2, payload = """{"content":"$SHARE_ANSWER"}"""),
                 historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
                 RecoveryApiFixture.failure("provider_request_timeout", seq = 4, run = failedRun),
             ),
         )
         app.responseGate.countDown()
-        compose.runOnIdle {
-            app.notificationTaps.submit(
-                NotificationDestination(
-                    userId = "user-a",
-                    workspaceId = "org-a",
-                    threadId = CHAT_PERSONAL,
-                    runId = failedRun,
-                    notificationId = "$failedRun:failed",
-                ),
+        val dest =
+            NotificationDestination(
+                userId = "user-a",
+                workspaceId = "org-a",
+                threadId = CHAT_PERSONAL,
+                runId = failedRun,
+                notificationId = "$failedRun:failed",
             )
-        }
+        compose.runOnIdle { app.notificationTaps.submit(dest) }
         val failure = "The model response timed out"
         val missingRun = app.getString(R.string.chat_search_message_unavailable)
         awaitText(failure)
-        compose.onNodeWithText(missingRun).assertDoesNotExist()
-
+        text(missingRun).assertDoesNotExist()
         startShareSelection()
-        compose.waitUntilExactlyOneExists(
-            hasTestTag("conversation_share_choice_$SHARE_ANSWER_ID"),
-            5_000,
-        )
-        compose.onNodeWithText(failure).assertDoesNotExist()
-        compose.onNodeWithText(missingRun).assertDoesNotExist()
+        waitExists(hasTestTag("conversation_share_choice_$SHARE_ANSWER_ID"), 5_000)
+        assertMissing(failure, missingRun)
     }
 
     @Test
     fun createsAReviewedLinkEditsAccessAndReturnsToTheDraft() {
-        val sharing = ConversationShareApiFixture(app.fixture)
-        openShareSelection()
+        val sharing = startSelection()
         val title = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText("Share conversation").performSemanticsAction(
-            SemanticsActions.GetTextLayoutResult,
-        ) {
+        text("Share conversation").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
             assertTrue(it(title))
         }
         assertEquals(OkouTypography.titleLarge.fontSize, title.single().layoutInput.style.fontSize)
-        compose.onNodeWithTag("conversation_share_preview").assertIsNotEnabled()
-        compose.onNodeWithTag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
+        tag("conversation_share_preview").assertIsNotEnabled()
+        tag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
         awaitText("Selected: 1")
-        compose.onNodeWithText("Select all").performClick()
+        text("Select all").performClick()
         awaitText("Selected: 2")
-        compose.onNodeWithTag("conversation_share_preview").performClick()
+        tag("conversation_share_preview").performClick()
         assertScopeDescriptions()
-        compose.onNodeWithText("Only me").assertIsSelected()
-        val radioText = compose.onNodeWithText("Only me", useUnmergedTree = true)
+        text("Only me").assertIsSelected()
         assertEquals(
-            radioText.getUnclippedBoundsInRoot().left,
-            compose.onNodeWithText("Who can view").getUnclippedBoundsInRoot().left,
+            text("Only me", useUnmergedTree = true).bounds().left,
+            text("Who can view").bounds().left,
         )
-        val preview = compose.onNodeWithTag("conversation_share_review_content")
-        preview.performScrollToNode(hasText(SHARE_QUESTION))
-        previewMessage(SHARE_QUESTION).assertIsDisplayed()
-        preview.performScrollToNode(hasText(SHARE_ANSWER))
-        previewMessage(SHARE_ANSWER).assertIsDisplayed()
-        compose.onNodeWithText("Create link").performClick()
-        awaitText("Link created")
-        compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
+        assertPreviewMessages(SHARE_QUESTION, SHARE_ANSWER)
+        createAndAwaitLink()
         val created = sharing.creates.single()
         val url = conversationShareUrl(checkNotNull(created.id)).toString()
-        compose.onNodeWithText(url).assertIsDisplayed()
-        compose.onNodeWithText("Share link").assertDoesNotExist()
+        assertShown("Current access · Only me", url)
+        text("Share link").assertDoesNotExist()
         assertEquals(listOf(SHARE_QUESTION_ID, SHARE_ANSWER_ID), created.eventIds)
         assertEquals(CreateConversationShareRequestAudience.PRIVATE, created.audience)
         assertTrue(sharing.visibilityReads.isEmpty())
-
-        compose.onNodeWithText("Manage access").performScrollTo().performClick()
+        openAccess()
         assertScopeDescriptions()
-        compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
-        compose.onNodeWithText("Workspace members").performScrollTo().performClick()
+        text("Current access · Only me").assertIsDisplayed()
+        scrollClick("Workspace members")
         val finishSave = CountDownLatch(1)
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (
-                request.method == "PUT" &&
-                    request.requestUrl?.encodedPath?.startsWith("/api/shared-threads/") == true
-            ) {
-                check(finishSave.await(15, TimeUnit.SECONDS))
-            }
-            respond(request)
+        interceptSharedThreadPut { req, respond ->
+            check(finishSave.await(15, TimeUnit.SECONDS))
+            respond(req)
         }
         try {
             val action = panelAction("Save")
-            val bounds = action.getUnclippedBoundsInRoot()
+            val bounds = action.bounds()
             action.performClick()
             awaitText("Saving…")
-            val saving = panelAction("Saving…").assertIsNotEnabled()
-            assertEquals(bounds, saving.getUnclippedBoundsInRoot())
-            compose.onNodeWithText("Current access · Only me").assertIsDisplayed()
+            assertEquals(bounds, panelAction("Saving…").assertIsNotEnabled().bounds())
+            text("Current access · Only me").assertIsDisplayed()
         } finally {
             finishSave.countDown()
         }
         awaitText("Current access · Workspace members · Workspace A")
-        compose.onNodeWithText(url).assertIsDisplayed()
-        compose.onNodeWithText("Share link").assertIsDisplayed()
+        assertShown(url, "Share link")
         assertEquals(
             UpdateConversationShareVisibilityRequestAudience.ORGANIZATION,
             sharing.edits.single().audience,
         )
-        compose.onNodeWithText("Done").performClick()
-        awaitText("Keep this draft")
-        compose.onNodeWithContentDescription("Chat actions").assertIsDisplayed()
+        closeToDraft()
+        desc("Chat actions").assertIsDisplayed()
         assertEquals(1, sharing.creates.size)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideSharePanelKeepsOnlyTheActiveStepAndReturnsKeyboardFocusOnBack() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val resolver = RuntimeEnvironment.getApplication().contentResolver
         val setting = Settings.Global.ANIMATOR_DURATION_SCALE
         val originalScale = Settings.Global.getString(resolver, setting)
-        instrumentation.setInTouchMode(false)
-        try {
-            Settings.Global.putFloat(resolver, setting, 1f)
-            ConversationShareApiFixture(app.fixture)
-            compose.activityRule.scenario.recreate()
-            openConversation()
-            createReplyLink()
-
-            val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-            val back =
-                compose.onNode(
-                    hasContentDescription("Back") and
-                        hasAnyAncestor(hasTestTag("conversation_share_panel")),
-                )
-            val manage = compose.onNodeWithText("Manage access")
-            val copy = compose.onNodeWithText("Copy link")
-            val currentAccess = compose.onNodeWithText("Current access · Only me")
-            val linkBounds = currentAccess.getUnclippedBoundsInRoot()
-            back.assertIsFocused()
-            for (scale in listOf(1f, 0f)) {
-                compose.runOnIdle { Settings.Global.putFloat(resolver, setting, scale) }
-                compose.waitForIdle()
-                compose.mainClock.autoAdvance = false
-                try {
-                    manage.performScrollTo().performClick()
-                    compose.mainClock.advanceTimeBy(48)
-                    copy.assertDoesNotExist()
-                    val enteringLeft = currentAccess.getUnclippedBoundsInRoot().left
-                    compose.mainClock.advanceTimeBy(300)
-                    val settledLeft = currentAccess.getUnclippedBoundsInRoot().left
-                    if (scale == 0f) assertEquals(settledLeft, enteringLeft)
-                    else assertTrue(enteringLeft > settledLeft)
-                    compose.onNodeWithText("Only me").assertIsFocused()
-
-                    back.performClick()
-                    compose.mainClock.advanceTimeBy(48)
-                    compose.onNodeWithText("Who can view").assertDoesNotExist()
-                    val popLeft = currentAccess.getUnclippedBoundsInRoot().left
-                    if (scale == 0f) assertEquals(linkBounds.left, popLeft)
-                    else assertTrue(popLeft < linkBounds.left)
-                    compose.mainClock.advanceTimeBy(300)
-                    assertEquals(linkBounds, currentAccess.getUnclippedBoundsInRoot())
-                    back.assertIsFocused()
-                } finally {
-                    compose.mainClock.autoAdvance = true
-                }
-            }
-
-            manage.performScrollTo().performClick()
-            awaitText("Who can view")
-            compose.runOnIdle {
-                (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
-            }
-            awaitText("Link created")
-            compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
-            back.assertIsFocused()
-
-            manage.performScrollTo().performClick()
-            awaitText("Who can view")
-            compose.runOnIdle {
-                val activeDialog = ShadowDialog.getLatestDialog()
-                activeDialog.dispatchKeyEvent(
-                    KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE),
-                )
-                activeDialog.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
-            }
-            compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
-            awaitText("Keep this draft")
-        } finally {
+        withEnvironment(nonTouch = true, recreate = false) {
             try {
-                Settings.Global.putString(resolver, setting, originalScale)
+                Settings.Global.putFloat(resolver, setting, 1f)
+                compose.activityRule.scenario.recreate()
+                openReplyLink()
+                val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+                val back = panelBack().assertIsFocused()
+                val currentAccess = text("Current access · Only me")
+                val linkBounds = currentAccess.bounds()
+                for (scale in listOf(1f, 0f)) {
+                    compose.runOnIdle { Settings.Global.putFloat(resolver, setting, scale) }
+                    compose.waitForIdle()
+                    compose.mainClock.autoAdvance = false
+                    try {
+                        scrollClick("Manage access")
+                        compose.mainClock.advanceTimeBy(48)
+                        text("Copy link").assertDoesNotExist()
+                        val enteringLeft = currentAccess.bounds().left
+                        compose.mainClock.advanceTimeBy(300)
+                        val settledLeft = currentAccess.bounds().left
+                        if (scale == 0f) assertEquals(settledLeft, enteringLeft)
+                        else assertTrue(enteringLeft > settledLeft)
+                        text("Only me").assertIsFocused()
+                        back.performClick()
+                        compose.mainClock.advanceTimeBy(48)
+                        text("Who can view").assertDoesNotExist()
+                        val popLeft = currentAccess.bounds().left
+                        if (scale == 0f) assertEquals(linkBounds.left, popLeft)
+                        else assertTrue(popLeft < linkBounds.left)
+                        compose.mainClock.advanceTimeBy(300)
+                        assertEquals(linkBounds, currentAccess.bounds())
+                        back.assertIsFocused()
+                    } finally {
+                        compose.mainClock.autoAdvance = true
+                    }
+                }
+                openAccess(awaitTitle = true)
+                compose.runOnIdle {
+                    (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed()
+                }
+                awaitText("Link created")
+                compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+                back.assertIsFocused()
+                openAccess(awaitTitle = true)
+                compose.runOnIdle {
+                    val activeDialog = ShadowDialog.getLatestDialog()
+                    listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP).forEach {
+                        activeDialog.dispatchKeyEvent(KeyEvent(it, KeyEvent.KEYCODE_ESCAPE))
+                    }
+                }
+                tag("conversation_share_panel").assertDoesNotExist()
+                awaitText("Keep this draft")
             } finally {
-                instrumentation.resetInTouchMode()
+                Settings.Global.putString(resolver, setting, originalScale)
             }
         }
     }
 
     @Test
     fun phoneManageAccessBackStaysInSheetAndSheetDismissClosesToChat() {
-        ConversationShareApiFixture(app.fixture)
-        openConversation()
-        createReplyLink()
-
+        openReplyLink()
         val sheetDialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
-        compose.onNodeWithText("Manage access").performScrollTo().performClick()
-        awaitText("Who can view")
+        openAccess(awaitTitle = true)
         compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
-
         // Header Back returns to Link created inside the same expanded bottom sheet.
-        compose
-            .onNode(
-                hasContentDescription("Back") and
-                    hasAnyAncestor(hasTestTag("conversation_share_panel")),
-            )
-            .performClick()
+        panelBack().performClick()
         awaitText("Link created")
-        compose.onNodeWithText("Copy link").assertIsDisplayed()
+        text("Copy link").assertIsDisplayed()
         compose.runOnIdle { assertSame(sheetDialog, ShadowDialog.getLatestDialog()) }
-
         // Dismissing the bottom sheet from Manage access closes directly to the chat.
-        compose.onNodeWithText("Manage access").performScrollTo().performClick()
-        awaitText("Who can view")
+        openAccess(awaitTitle = true)
         compose
             .onNode(
                 hasContentDescription("Drag handle") and
                     SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss),
             )
             .performSemanticsAction(SemanticsActions.Dismiss)
-        compose.onNodeWithTag("conversation_share_panel").assertDoesNotExist()
+        tag("conversation_share_panel").assertDoesNotExist()
         awaitText("Keep this draft")
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h460dp")
     fun largeTextPreviewKeepsTheMessagesScrollableAndCreateLinkReachable() {
-        val originalScale = RuntimeEnvironment.getApplication().resources.configuration.fontScale
-        RuntimeEnvironment.setFontScale(2f)
-        try {
-            ConversationShareApiFixture(app.fixture)
-            compose.activityRule.scenario.recreate()
-            openShareSelection()
-            compose.onNodeWithText("Select all").performClick()
-            compose.onNodeWithTag("conversation_share_preview").performClick()
-            compose
-                .onNodeWithText("Only you can open this link.", useUnmergedTree = true)
-                .assertIsDisplayed()
-            val preview = compose.onNodeWithTag("conversation_share_review_content")
-            preview.performScrollToNode(hasText(SHARE_ANSWER))
-            previewMessage(SHARE_ANSWER).assertIsDisplayed()
+        ConversationShareApiFixture(app.fixture)
+        withEnvironment(fontScale = 2f) {
+            openShareSelection(selectAll = true)
+            text("Only you can open this link.", useUnmergedTree = true).assertIsDisplayed()
+            assertPreviewMessages(SHARE_ANSWER)
             panelAction("Create link").assertIsDisplayed().performClick()
             awaitText("Link created")
-            preview.assertDoesNotExist()
+            tag("conversation_share_review_content").assertDoesNotExist()
             panelAction("Done").assertIsDisplayed()
-        } finally {
-            RuntimeEnvironment.setFontScale(originalScale)
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h460dp")
     fun returningToThePreviewChoicesKeepsFocusOnTheCurrentAction() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        val originalScale = RuntimeEnvironment.getApplication().resources.configuration.fontScale
-        instrumentation.setInTouchMode(false)
-        RuntimeEnvironment.setFontScale(2f)
-        try {
-            ConversationShareApiFixture(
-                app.fixture,
-                precedingPrompts = List(8) { index -> "Earlier request ${index + 1}" },
-            )
-            compose.activityRule.scenario.recreate()
-            openShareSelection()
-            compose.onNodeWithText("Select all").performClick()
-            compose.onNodeWithTag("conversation_share_preview").performClick()
-            val onlyMe = compose.onNodeWithText("Only me")
-            onlyMe.assertIsFocused()
-            val action = panelAction("Create link")
-            action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-
-            val preview = compose.onNodeWithTag("conversation_share_review_content")
-            preview.performScrollToNode(hasText(SHARE_ANSWER))
-            previewMessage(SHARE_ANSWER).assertIsDisplayed()
+        ConversationShareApiFixture(
+            app.fixture,
+            precedingPrompts = List(8) { "Earlier request ${it + 1}" },
+        )
+        withEnvironment(nonTouch = true, fontScale = 2f) {
+            openShareSelection(selectAll = true)
+            val onlyMe = text("Only me").assertIsFocused()
+            val action = panelAction("Create link").requestFocus().assertIsFocused()
+            assertPreviewMessages(SHARE_ANSWER)
             onlyMe.assertIsNotDisplayed()
             action.assertIsFocused()
-            preview.performScrollToIndex(0)
+            tag("conversation_share_review_content").performScrollToIndex(0)
             onlyMe.assertIsDisplayed()
             action.assertIsFocused()
-        } finally {
-            RuntimeEnvironment.setFontScale(originalScale)
-            instrumentation.resetInTouchMode()
         }
     }
 
@@ -570,8 +443,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val sharing = ConversationShareApiFixture(app.fixture).apply { createStatus = 503 }
         val create = CountDownLatch(1)
         val readback = CountDownLatch(1)
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
+        interceptCommands { request, respond ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {
                 request.method == "POST" && path.endsWith("/shared-threads/visibility") ->
@@ -581,171 +453,228 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             }
             respond(request)
         }
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            openShareSelection()
-            compose.onNodeWithText("Select all").performClick()
-            compose.onNodeWithTag("conversation_share_preview").performClick()
-            compose.onNodeWithText("Only me").assertIsSelected().assertIsFocused()
+        withEnvironment(create, readback, nonTouch = true) {
+            openShareSelection(selectAll = true)
+            text("Only me").assertIsSelected().assertIsFocused()
             val action = panelAction("Create link")
-            val bounds = action.getUnclippedBoundsInRoot()
-            action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            action.performKeyInput { pressKey(Key.Enter) }
-
-            awaitText("Creating link…")
-            val creating = panelAction("Creating link…").assertIsNotEnabled().assertIsFocused()
-            assertEquals(bounds, creating.getUnclippedBoundsInRoot())
-
+            val bounds = action.bounds()
+            action.requestFocus().assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            fun assertPending(label: String) {
+                awaitText(label)
+                assertEquals(
+                    bounds,
+                    panelAction(label).assertIsNotEnabled().assertIsFocused().bounds(),
+                )
+            }
+            assertPending("Creating link…")
             create.countDown()
-            awaitText("Checking…")
-            val checking = panelAction("Checking…").assertIsNotEnabled().assertIsFocused()
-            assertEquals(bounds, checking.getUnclippedBoundsInRoot())
-
+            assertPending("Checking…")
             readback.countDown()
             awaitText("Link created")
             assertEquals(listOf(sharing.creates.single().id), sharing.visibilityReads.toList())
-        } finally {
-            create.countDown()
-            readback.countDown()
-            instrumentation.resetInTouchMode()
         }
     }
 
     @Test
     fun createLinkChecksTheOriginalIdWhenTheReceiptWasLost() {
-        val sharing = ConversationShareApiFixture(app.fixture)
-        sharing.createStatus = 503
-        sharing.linkAvailable = false
-        openShareSelection()
-        compose.onNodeWithText("Select all").performClick()
-        compose.onNodeWithTag("conversation_share_preview").performClick()
-        compose.onNodeWithText("Create link").performClick()
+        val sharing =
+            ConversationShareApiFixture(app.fixture).apply {
+                createStatus = 503
+                linkAvailable = false
+            }
+        openShareSelection(selectAll = true)
+        text("Create link").performClick()
         awaitText("Couldn’t confirm link creation. Use Create link to check the original request.")
-        compose.onNodeWithText("Try again").assertDoesNotExist()
-
+        text("Try again").assertDoesNotExist()
         sharing.linkAvailable = true
-        compose.onNodeWithText("Create link").performClick()
-        awaitText("Link created")
+        createAndAwaitLink()
         assertEquals(listOf(sharing.creates.single().id), sharing.visibilityReads.toList())
     }
 
     @Test
     fun lostAccessReceiptWithholdsLinkActionsUntilSaveConfirmsTheSameLink() {
         val sharing = ConversationShareApiFixture(app.fixture)
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            val response = respond(request)
-            if (
-                request.method == "PUT" &&
-                    request.requestUrl?.encodedPath?.startsWith("/api/shared-threads/") == true
-            )
-                MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-            else response
+        interceptSharedThreadPut { req, respond ->
+            val _ = respond(req)
+            MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
         }
-        openConversation()
-        compose.onNodeWithContentDescription("Share reply").performClick()
-        panelAction("Create link").performClick()
-        awaitText("Link created")
-        compose.onNodeWithText("Manage access").performScrollTo().performClick()
-        compose.onNodeWithText("Anyone with the link").performScrollTo().performClick()
+        openReplyLink(sharing)
+        openAccess()
+        scrollClick("Anyone with the link")
         panelAction("Save").performClick()
         awaitText("Couldn’t confirm access.")
-        compose.onNodeWithText("Anyone with the link").assertIsSelected()
-        compose.onNodeWithText("Current access · Only me").assertDoesNotExist()
-        compose
-            .onNode(
-                hasContentDescription("Back") and
-                    hasAnyAncestor(hasTestTag("conversation_share_panel")),
-            )
-            .performClick()
+        text("Anyone with the link").assertIsSelected()
+        text("Current access · Only me").assertDoesNotExist()
+        panelBack().performClick()
         awaitText("Link created")
-        compose.onNodeWithText("Last confirmed access · Only me").assertIsDisplayed()
-        compose.onNodeWithText("Copy link").assertDoesNotExist()
-        compose.onNodeWithText("Share link").assertDoesNotExist()
-        compose.onNodeWithText("Manage access").performScrollTo().performClick()
-        compose.onNodeWithText("Anyone with the link").assertIsSelected()
+        text("Last confirmed access · Only me").assertIsDisplayed()
+        assertMissing("Copy link", "Share link")
+        openAccess()
+        text("Anyone with the link").assertIsSelected()
         panelAction("Save").performClick()
         awaitText("Current access · Anyone with the link")
-        compose.onNodeWithText("Copy link").assertIsDisplayed()
-        compose.onNodeWithText("Share link").assertIsDisplayed()
+        assertShown("Copy link", "Share link")
         assertEquals(1, sharing.edits.size)
         assertEquals(1, sharing.creates.size)
     }
 
     @Test
     fun aDeletedLinkClearsLinkActionsAndKeepsTheChatDraftAvailable() {
-        val sharing = ConversationShareApiFixture(app.fixture)
-        openShareSelection()
-        compose.onNodeWithText("Select all").performClick()
-        compose.onNodeWithTag("conversation_share_preview").performClick()
-        compose.onNodeWithText("Create link").performClick()
-        awaitText("Link created")
-        compose.onNodeWithText("Manage access").performScrollTo().performClick()
+        val sharing = startSelection(selectAll = true)
+        createAndAwaitLink()
+        openAccess()
         sharing.linkAvailable = false
-        compose.onNodeWithText("Workspace members").performScrollTo().performClick()
-        compose.onNodeWithText("Save").performClick()
-
+        scrollClick("Workspace members")
+        text("Save").performClick()
         awaitText("Link access is unavailable.")
-        compose.onNodeWithText("Copy link").assertDoesNotExist()
-        compose.onNodeWithText("Done").performClick()
-        awaitText("Keep this draft")
-        compose.onNodeWithContentDescription("Chat actions").assertIsDisplayed()
+        text("Copy link").assertDoesNotExist()
+        closeToDraft()
+        desc("Chat actions").assertIsDisplayed()
         assertTrue(sharing.edits.isEmpty())
     }
 
-    private fun createReplyLink() {
-        compose.onNodeWithContentDescription("Share reply").performClick()
+    private fun tag(tag: String) = compose.onNodeWithTag(tag)
+
+    private fun text(label: String, substring: Boolean = false, useUnmergedTree: Boolean = false) =
+        compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
+
+    private fun desc(label: String) = compose.onNodeWithContentDescription(label)
+
+    private fun waitExists(matcher: SemanticsMatcher, timeoutMillis: Long = 10_000) =
+        compose.waitUntilExactlyOneExists(matcher, timeoutMillis)
+
+    private val inPanel = hasAnyAncestor(hasTestTag("conversation_share_panel"))
+
+    private fun panelBack() = compose.onNode(hasContentDescription("Back") and inPanel)
+
+    private fun assertShown(vararg labels: String) = labels.forEach { text(it).assertIsDisplayed() }
+
+    private fun assertMissing(vararg labels: String) = labels.forEach {
+        text(it).assertDoesNotExist()
+    }
+
+    private fun scrollClick(label: String) = text(label).performScrollTo().performClick()
+
+    private fun interceptCommands(
+        handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
+    ) {
+        val previous = app.fixture.commandResponse
+        app.fixture.commandResponse = { request -> handler(request, previous) }
+    }
+
+    private fun interceptSharedThreadPut(
+        handler: (RecordedRequest, (RecordedRequest) -> MockResponse?) -> MockResponse?,
+    ) = interceptCommands { req, respond ->
+        val path = req.requestUrl?.encodedPath.orEmpty()
+        if (req.method == "PUT" && path.startsWith("/api/shared-threads/")) handler(req, respond)
+        else respond(req)
+    }
+
+    private fun withEnvironment(
+        vararg latches: CountDownLatch,
+        nonTouch: Boolean = false,
+        fontScale: Float? = null,
+        recreate: Boolean = true,
+        block: () -> Unit,
+    ) {
+        val input = InstrumentationRegistry.getInstrumentation()
+        val originalScale = RuntimeEnvironment.getFontScale()
+        if (nonTouch) input.setInTouchMode(false)
+        try {
+            if (fontScale != null) RuntimeEnvironment.setFontScale(fontScale)
+            if (recreate) compose.activityRule.scenario.recreate()
+            block()
+        } finally {
+            latches.forEach(CountDownLatch::countDown)
+            try {
+                if (fontScale != null) RuntimeEnvironment.setFontScale(originalScale)
+            } finally {
+                if (nonTouch) input.resetInTouchMode()
+            }
+        }
+    }
+
+    private fun openAccess(awaitTitle: Boolean = false) {
+        scrollClick("Manage access")
+        if (awaitTitle) awaitText("Who can view")
+    }
+
+    private fun createAndAwaitLink() {
+        text("Create link").performClick()
+        awaitText("Link created")
+    }
+
+    private fun closeToDraft() {
+        text("Done").performClick()
+        awaitText("Keep this draft")
+    }
+
+    private fun openReplyLink(
+        sharing: ConversationShareApiFixture = ConversationShareApiFixture(app.fixture),
+    ): ConversationShareApiFixture = sharing.also {
+        openConversation()
+        desc("Share reply").performClick()
         // The reply preview prepares its selection off the main thread.
         awaitText("Create link")
         panelAction("Create link").performClick()
         awaitText("Link created")
     }
 
-    private fun previewMessage(text: String) =
-        compose.onNode(
-            hasText(text) and hasAnyAncestor(hasTestTag("conversation_share_review_content")),
-        )
-
-    private fun panelAction(label: String) =
-        compose.onNode(
-            hasText(label) and
-                hasClickAction() and
-                hasAnyAncestor(hasTestTag("conversation_share_panel")),
-        )
-
-    private fun assertScopeDescriptions() {
-        awaitText("Who can view")
-        for ((scope, description) in
-            listOf(
-                "Only me" to "Only you can open this link.",
-                "Workspace members" to "Members of Workspace A can open this link.",
-                "Anyone with the link" to "Anyone with this link can open it.",
-            )) {
-            compose
-                .onNode(hasText(scope) and hasText(description))
-                .performScrollTo()
-                .assertIsDisplayed()
+    private fun assertPreviewMessages(vararg labels: String) {
+        val preview = tag("conversation_share_review_content")
+        val ancestor = hasAnyAncestor(hasTestTag("conversation_share_review_content"))
+        labels.forEach {
+            preview.performScrollToNode(hasText(it))
+            compose.onNode(hasText(it) and ancestor).assertIsDisplayed()
         }
     }
 
-    private fun openShareSelection() {
+    private fun panelAction(label: String) =
+        compose.onNode(hasText(label) and hasClickAction() and inPanel)
+
+    private fun assertScopeDescriptions() {
+        awaitText("Who can view")
+        listOf(
+                "Only me" to "Only you can open this link.",
+                "Workspace members" to "Members of Workspace A can open this link.",
+                "Anyone with the link" to "Anyone with this link can open it.",
+            )
+            .forEach { (scope, desc) ->
+                compose
+                    .onNode(hasText(scope) and hasText(desc))
+                    .performScrollTo()
+                    .assertIsDisplayed()
+            }
+    }
+
+    private fun startSelection(selectAll: Boolean = false) =
+        ConversationShareApiFixture(app.fixture).also { openShareSelection(selectAll) }
+
+    private fun openShareSelection(selectAll: Boolean = false) {
         openConversation()
         startShareSelection()
+        if (selectAll) {
+            text("Select all").performClick()
+            tag("conversation_share_preview").performClick()
+        }
     }
 
     private fun openConversation() {
         app.responseGate.countDown()
         awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
+        text("Personal chat").performClick()
         awaitText(SHARE_ANSWER, partial = true)
         awaitText("Keep this draft")
     }
 
     private fun startShareSelection() {
-        compose.onNodeWithContentDescription("Chat actions").performClick()
-        compose.onNodeWithText("Share conversation").performClick()
+        desc("Chat actions").performClick()
+        text("Share conversation").performClick()
         awaitText("Selected: 0")
     }
 }
+
+private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+
+private fun SemanticsNodeInteraction.requestFocus() =
+    performSemanticsAction(SemanticsActions.RequestFocus)

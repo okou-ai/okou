@@ -356,6 +356,29 @@ class ConversationSharingTest {
         assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, conflict.audience)
     }
 
+    @Test
+    fun exhaustedRateLimitedAccessSaveRetriesAndKeepsOriginalAudienceConfirmed() = runTest {
+        val service = ShareService().apply { accessError = 429 }
+        val history = transcript(message(1, HistoryRole.User))
+        val visit = ConversationShareVisit("chat", service, this, { history }, { true }, {}, {})
+        visit.prepare()
+        visit.settled()
+        visit.toggleAll()
+        visit.review()
+        visit.create()
+        val initial = checkNotNull(visit.settled().link)
+
+        visit.manageAccess()
+        visit.selectAudience(ConversationShareVisibilityAudience.ORGANIZATION)
+        visit.saveAccess()
+        val settled = visit.settled()
+        assertEquals(3, service.updates.size)
+        assertEquals(initial, settled.link)
+        assertTrue(checkNotNull(settled.link).accessConfirmed)
+        assertEquals(ConversationShareProblem.AccessFailed, settled.problem)
+        assertEquals(ConversationShareVisibilityAudience.ORGANIZATION, settled.audience)
+    }
+
     private suspend fun ConversationShareVisit.settled() = state.first { it.progress == null }
 
     private fun transcript(vararg messages: HistoryMessage) =

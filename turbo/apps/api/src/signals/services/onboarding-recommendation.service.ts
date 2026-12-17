@@ -58,8 +58,8 @@ import {
 } from "./builtin-connector-credential-runtime.service";
 
 import type { ConnectorRuntimeSelection } from "./connector-catalog-runtime.service";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -625,7 +625,7 @@ const runJob$ = command(
         .select(catalogPlan.columns)
         .from(connectorCatalog)
         .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
+        .where(currentCatalogSchema),
     );
     signal.throwIfAborted();
     const collected = await Promise.allSettled(

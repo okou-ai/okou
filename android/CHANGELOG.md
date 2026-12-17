@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.164.1](https://github.com/okou-ai/okou/compare/android-v0.164.0...android-v0.164.1) (2026-12-17)
+
+
+### Refactoring
+
+* **android:** extract :feature:artifacts module from :app ([#57379](https://github.com/okou-ai/okou/issues/57379)) ([4ea8588](https://github.com/okou-ai/okou/commit/4ea858812f7141fb1947b600346659475aa4c45b))
+* **android:** use standard slide-over motion for conversation find ([#57394](https://github.com/okou-ai/okou/issues/57394)) ([110179c](https://github.com/okou-ai/okou/commit/110179cde8981f1791a3a8b7ddb9f71f4e9b33b8))
+
 ## [0.164.0](https://github.com/okou-ai/okou/compare/android-v0.163.0...android-v0.164.0) (2026-12-17)
 
 

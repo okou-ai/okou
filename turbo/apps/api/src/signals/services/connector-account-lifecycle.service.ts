@@ -91,13 +91,14 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  connectorCatalogCurrentWhere,
+  type CatalogCompatibilityEntry,
   connectorCatalogSlugJoin,
   connectorCatalogSlugSourceFromRows,
 } from "./connector-catalog-slug-source.service";
 import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogCompatibilityColumns,
-  materializeConnectorCatalogCompatibilityRow,
 } from "./connector-catalog-columns";
 
 const oauthScopesSchema = array(string());
@@ -411,24 +412,12 @@ function projectConnection(
 function accountAuthLookupFromCatalogRows(
   rows: readonly {
     readonly current: { readonly schemaVersion: number; readonly hash: string };
-    readonly entry:
-      Parameters<typeof materializeConnectorCatalogCompatibilityRow>[0] | null;
+    readonly entry: CatalogCompatibilityEntry | null;
   }[],
   connectorSlugs: readonly ConnectorSlug[],
 ): ConnectorRuntimeAuthLookup {
   // Missing runtime metadata must not erase the saved account's identity.
-  const source = connectorCatalogSlugSourceFromRows(
-    rows.map((row) => {
-      return {
-        ...row,
-        entry:
-          row.entry === null
-            ? null
-            : materializeConnectorCatalogCompatibilityRow(row.entry),
-      };
-    }),
-    connectorSlugs,
-  );
+  const source = connectorCatalogSlugSourceFromRows(rows, connectorSlugs);
   return materializeConnectorRuntimeAuthLookup(source);
 }
 
@@ -445,10 +434,7 @@ function accountCatalogPlan(
   return {
     connectorSlugs,
     columns: {
-      current: {
-        schemaVersion: connectorCatalog.schemaVersion,
-        hash: connectorCatalog.hash,
-      },
+      current: catalogIdentityColumns,
       entry: connectorCatalogCompatibilityColumns,
     },
     join: connectorCatalogSlugJoin(connectorSlugs),
@@ -469,7 +455,7 @@ function connectorAccountAuthLookup(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     return accountAuthLookupFromCatalogRows(rows, plan.connectorSlugs);
   });
 }
@@ -781,7 +767,7 @@ export const readConnectorAccountsByIds$ = command(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     return projectAccounts(
       rows,

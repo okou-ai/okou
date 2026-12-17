@@ -102,7 +102,7 @@ class ForYouComposerLayoutTest {
         val existingChat = frame(R.string.voice_record)
         returnToInbox()
 
-        compose.onNodeWithText(app.getString(R.string.composer_new)).performClick()
+        compose.onNodeWithText(app.getString(UiR.string.composer_new)).performClick()
         if (imeHeight > 0.dp) applyIme(imeHeight)
         val newChat = frame(R.string.voice_record)
         val editorBeforeFocus = compose.onNodeWithTag("message_input").getUnclippedBoundsInRoot()

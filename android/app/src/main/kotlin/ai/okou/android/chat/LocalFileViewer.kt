@@ -19,6 +19,7 @@ import ai.okou.android.artifacts.ArtifactTextPreviewBody
 import ai.okou.android.artifacts.ArtifactZipArchiveBody
 import ai.okou.android.artifacts.AudioMediaPreview
 import ai.okou.android.artifacts.AudioPreviewHeight
+import ai.okou.android.artifacts.ChatArtifactDocumentActions
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
@@ -52,6 +53,7 @@ import ai.okou.android.artifacts.shareOriginalFile
 import ai.okou.android.artifacts.usesImageTransition
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationActivated
@@ -776,7 +778,7 @@ private fun LocalAudioPreviewPage(
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
-                icon = R.drawable.ic_audio_file,
+                icon = UiR.drawable.okou_ic_audio_file,
                 title = filename,
                 metadata = attachmentSummary(mediaType, size),
             ),
@@ -833,6 +835,8 @@ private sealed interface LocalTextRead {
 
     data object TooLarge : LocalTextRead
 
+    data object Binary : LocalTextRead
+
     data class Ready(val text: String) : LocalTextRead
 }
 
@@ -852,7 +856,9 @@ private fun readBoundedLocalText(file: File): LocalTextRead {
                 output.write(chunk, 0, read)
             }
         }
-        LocalTextRead.Ready(String(output.toByteArray(), Charsets.UTF_8).removePrefix("\uFEFF"))
+        val bytes = output.toByteArray()
+        if (bytes.any { it == 0.toByte() }) return LocalTextRead.Binary
+        LocalTextRead.Ready(String(bytes, Charsets.UTF_8).removePrefix("\uFEFF"))
     } catch (_: IOException) {
         LocalTextRead.Unavailable
     } catch (_: SecurityException) {
@@ -872,11 +878,12 @@ private fun rememberLocalMarkdownActions(
         latestFeedback(CopyFeedbackNotice(message, isError = true))
     }
     return remember(context) {
-        ArtifactDocumentActions(
+        ChatArtifactDocumentActions(
             media =
                 ChatArtifactActions(
                     open = { _, _ ->
-                        if (latestInteractive) reportError(R.string.artifact_link_unavailable)
+                        if (latestInteractive)
+                            reportError(ArtifactsR.string.artifact_link_unavailable)
                     },
                     restoreKey = null,
                     restored = {},
@@ -893,7 +900,7 @@ private fun rememberLocalMarkdownActions(
                                 }
                             is ConversationLink.Mail ->
                                 if (!openMailLink(context, link.uri)) {
-                                    reportError(R.string.mail_app_unavailable)
+                                    reportError(UiR.string.mail_app_unavailable)
                                 }
                             is ConversationLink.Chat,
                             is ConversationLink.Workflow ->
@@ -951,7 +958,8 @@ private fun LocalDocumentPreviewPage(
                 loadState =
                     when (read) {
                         LocalTextRead.Unavailable -> LocalDocumentLoadState.Unavailable
-                        LocalTextRead.TooLarge -> LocalDocumentLoadState.Unsupported
+                        LocalTextRead.TooLarge,
+                        LocalTextRead.Binary -> LocalDocumentLoadState.Unsupported
                         is LocalTextRead.Ready -> {
                             val format = artifactDocumentFormat(mediaType, filename)
                             val markdown =
@@ -1095,7 +1103,7 @@ private fun LocalZipPreviewPage(
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
-                icon = R.drawable.ic_folder_zip,
+                icon = UiR.drawable.okou_ic_folder_zip,
                 title = filename,
                 metadata = attachmentSummary(mediaType, size),
             ),
@@ -1121,12 +1129,13 @@ private fun LocalZipPreviewPage(
             LocalZipLoadState.Unavailable ->
                 Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
             LocalZipLoadState.Oversized ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_too_large) }
-            LocalZipLoadState.Empty -> Box(surface) { PreviewStatus(R.string.artifact_zip_empty) }
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_too_large) }
+            LocalZipLoadState.Empty ->
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_empty) }
             LocalZipLoadState.TooManyEntries ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_too_many_entries) }
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_too_many_entries) }
             LocalZipLoadState.Invalid ->
-                Box(surface) { PreviewStatus(R.string.artifact_zip_invalid) }
+                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_invalid) }
             LocalZipLoadState.Loading ->
                 if (showLoading) {
                     Box(surface) {

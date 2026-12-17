@@ -13,6 +13,7 @@ import ai.okou.android.core.ui.R as UiR
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,6 +69,7 @@ internal fun BankingAccessSheet(
                         includeGrantSummary = false,
                         showConnectProgress = !(showsSheetConnectButton && connectingGeneral),
                         showRevokeProgress = activeGrant == null || !revoking,
+                        showRepairNotice = false,
                     )
                 },
             ) {
@@ -122,7 +124,14 @@ internal fun BankingAccessSheet(
                         containerColor = Color.Transparent,
                         disabledContainerColor = Color.Transparent,
                     ),
-                supportingContent = { Text(stringResource(R.string.banking_repair_needed)) },
+                supportingContent = {
+                    Text(
+                        stringResource(R.string.banking_repair_needed),
+                        color =
+                            if (enabled) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                    )
+                },
                 trailingContent = {
                     val repairing =
                         state.activeWrite == BankingWrite.Connect &&
@@ -251,7 +260,6 @@ private val bankingFormStatusLabels =
         R.string.banking_pending,
         R.string.banking_connect_failed,
         UiR.string.access_expired,
-        R.string.banking_repair_needed,
     )
 
 private val SaveBankingGrantRequestDuration.label

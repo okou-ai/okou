@@ -23,7 +23,6 @@ import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.projectMoveDestinations
 import ai.okou.android.chat.rememberListedChat
 import ai.okou.android.chat.rowActions
-import ai.okou.android.state.ChatConnectorVisit
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowConnectorVisit
@@ -134,19 +133,14 @@ internal sealed interface WorkspaceScreen {
         get() =
             when (this) {
                 is Workspace -> "workspace"
-                is DirectConnector -> "direct-connector:$slug:$accountId:$openPermissions"
+                is DirectConnector -> "direct-connector:$slug"
                 is DirectWorkflow -> "direct-workflow:${route.id}"
                 is Settings -> "settings-${page.overviewKey().name}"
             }
 
     data class Workspace(override val depth: Int) : WorkspaceScreen
 
-    data class DirectConnector(
-        val slug: String,
-        val accountId: String?,
-        override val depth: Int,
-        val openPermissions: Boolean,
-    ) : WorkspaceScreen
+    data class DirectConnector(val slug: String, override val depth: Int) : WorkspaceScreen
 
     data class DirectWorkflow(val route: WorkflowsRoute, override val depth: Int) : WorkspaceScreen
 
@@ -245,12 +239,6 @@ internal fun workspaceDetailTransition(
     val destination = to.page
     val direction =
         when {
-            isFindPair(source, destination) ->
-                return WorkspacePageTransition(
-                    if (destination is WorkspaceDetailPage.Find) WorkspacePageDirection.Push
-                    else WorkspacePageDirection.Pop,
-                    WorkspacePageMotion.FadeThrough,
-                )
             to.linkGeneration == from.linkGeneration && to.linkDepth > from.linkDepth ->
                 WorkspacePageDirection.Push
             to.linkGeneration == from.linkGeneration && to.linkDepth < from.linkDepth ->
@@ -272,14 +260,6 @@ internal fun workspaceDetailTransition(
     return WorkspacePageTransition(direction)
 }
 
-private fun isFindPair(source: WorkspaceDetailPage, destination: WorkspaceDetailPage): Boolean =
-    (source is WorkspaceDetailPage.Main &&
-        destination is WorkspaceDetailPage.Find &&
-        source.target == WorkspaceTarget.Chat(destination.visit.threadId)) ||
-        (source is WorkspaceDetailPage.Find &&
-            destination is WorkspaceDetailPage.Main &&
-            destination.target == WorkspaceTarget.Chat(source.visit.threadId))
-
 private fun WorkspaceDetailPage.opensImageViewer(): Boolean =
     when (this) {
         is WorkspaceDetailPage.InlineArtifact -> opensImage
@@ -294,6 +274,7 @@ private fun isConversationSubpage(
     val main = source as? WorkspaceDetailPage.Main ?: return false
     val threadId = (main.target as? WorkspaceTarget.Chat)?.id
     return when (destination) {
+        is WorkspaceDetailPage.Find -> threadId == destination.visit.threadId
         is WorkspaceDetailPage.Resources -> threadId == destination.threadId
         is WorkspaceDetailPage.FullCode -> threadId == destination.visit.threadId
         is WorkspaceDetailPage.InlineArtifact -> main.key == destination.ownerKey
@@ -431,7 +412,6 @@ internal data class ListNavigationError(val inSearch: Boolean, val receipt: Feed
 internal data class NotificationRouteOrigin(
     val navigation: WorkspaceNavigation,
     val workflowMode: WorkflowsMode,
-    val chatConnectorVisit: ChatConnectorVisit?,
     val workflowConnectorVisit: WorkflowConnectorVisit?,
     val findVisit: ConversationFindVisit?,
     val codeVisit: ConversationCodeVisit?,

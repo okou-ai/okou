@@ -11,7 +11,7 @@ import { connectorCatalogColumns } from "../columns/connector-catalog";
 
 export const connectorCatalogVersions = pgTable("connector_catalog_versions", {
   hash: text("hash").primaryKey(),
-  // A legacy, already inactive generation has no known creation time.
+  // The creation time can be unknown for an archived release.
   createdAt: timestamp("created_at").defaultNow(),
   retiredAt: timestamp("retired_at"),
 });
@@ -21,7 +21,7 @@ export const connectorCatalogVersions = pgTable("connector_catalog_versions", {
 export const connectorCatalog = pgTable("connector_catalog", {
   schemaVersion: integer("schema_version").primaryKey(),
   hash: text("hash").notNull(),
-  // Older deployments still publish only hash. Their writes must remain valid.
+  // A publication registers its digest before referencing it here.
   pinnedHash: text("pin_hash").references(() => {
     return connectorCatalogVersions.hash;
   }),

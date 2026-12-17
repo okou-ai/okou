@@ -141,7 +141,7 @@ class ArtifactMarkdownHtmlPreviewTest {
     private fun loadSummaryModel(
         api: ChatListApiFixture,
         fixture: ArtifactApiFixture,
-    ): Pair<ArtifactCatalogModel, ArtifactMarkdownDocument> {
+    ): Pair<ArtifactCatalogModel, ArtifactMarkdownContent> {
         val model = compose.runOnUiThread {
             ViewModelProvider(
                 compose.activity,

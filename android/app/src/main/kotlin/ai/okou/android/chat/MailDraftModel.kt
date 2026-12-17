@@ -5,6 +5,7 @@ import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.MailDraftBatch
 import ai.okou.android.api.generated.MailDraftBatchDraftsItem
 import ai.okou.android.api.generated.MailDraftBatchDraftsItemStatus
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceFeatureSwitches
@@ -1368,8 +1369,7 @@ internal constructor(
                     }
                     error.isDefinitivelyRejectedMailWrite() -> {
                         authFailed =
-                            error.isWorkspaceSessionFailure() ||
-                                (error is ApiFailure.Http && error.status == 403)
+                            error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
                         for (id in activeIds) {
                             unconfirmedWrites.remove(id)
                             mutable.value[id]?.let { put(id, it.copy(error = Error.WriteRejected)) }
@@ -1565,8 +1565,7 @@ internal constructor(
                                         stopLoop = true
                                     }
                                     error.isWorkspaceSessionFailure() ||
-                                        (error is ApiFailure.Http &&
-                                            error.status in setOf(401, 403)) -> {
+                                        error.isAccessDeniedFailure() -> {
                                         authStopped = true
                                         allowPendingRefresh = false
                                         stopLoop = true
@@ -1598,8 +1597,7 @@ internal constructor(
                                 rateLimited = true
                                 stopLoop = true
                             }
-                            error.isWorkspaceSessionFailure() ||
-                                (error is ApiFailure.Http && error.status in setOf(401, 403)) -> {
+                            error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure() -> {
                                 unconfirmedWrites.remove(id)
                                 mutable.value[id]?.let {
                                     put(id, it.copy(error = Error.WriteRejected))

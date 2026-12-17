@@ -8,9 +8,7 @@ import { validateConnectorCatalogCandidateBytes } from "../connector-catalog/art
 
 const CONNECTOR_SLUG = "token-security";
 const CATALOG_VERSION = "2026-09-03.exact-public-slug";
-const STORAGE_NAME = `connector-skill@${CONNECTOR_SLUG}`;
 const VERSION_ID = "a".repeat(64);
-const STORAGE_VERSION_PREFIX = `__system__/volume/${STORAGE_NAME}/${VERSION_ID}`;
 const PRIVATE_NAME = "TOKEN_SECURITY_API_TOKEN";
 const VALUE_REF = `$secrets.${PRIVATE_NAME}`;
 
@@ -78,14 +76,12 @@ function catalogArtifact(
         },
         skill: {
           kind: "bundled",
-          storageName: STORAGE_NAME,
           versionId: VERSION_ID,
-          storageVersionPrefix: STORAGE_VERSION_PREFIX,
           size: 128,
           archiveSize: 256,
           fileCount: 1,
         },
-        firewall: { kind: "none" },
+        firewall: {},
       },
     ],
   };
@@ -153,22 +149,18 @@ describe("connector catalog relationship failure details", () => {
         rule === "firewall-permission-categories"
       ) {
         connector.firewall = {
-          kind: "generated",
           billable: false,
-          config: {
-            apis: [
-              {
-                base: "https://api.example.com",
-                auth: {
-                  headers: {
-                    Authorization:
-                      "Bearer ${{ secrets.UNKNOWN_PRIVATE_TOKEN }}",
-                  },
+          apis: [
+            {
+              base: "https://api.example.com",
+              auth: {
+                headers: {
+                  Authorization: "Bearer ${{ secrets.UNKNOWN_PRIVATE_TOKEN }}",
                 },
-                permissions: [{ name: "read", rules: ["GET /items"] }],
               },
-            ],
-          },
+              permissions: [{ name: "read", rules: ["GET /items"] }],
+            },
+          ],
           categories:
             rule === "firewall-permission-categories"
               ? { byPermission: {}, displayOrder: ["read"] }
@@ -209,33 +201,12 @@ describe("connector catalog public projection", () => {
   });
 
   it.each([
-    ["full bundled skill storage name", STORAGE_NAME],
     ["bundled skill version ID", VERSION_ID],
-    ["full bundled skill storage version prefix", STORAGE_VERSION_PREFIX],
     ["private storage name", PRIVATE_NAME],
     ["private value reference", VALUE_REF],
   ])("rejects a leaked %s", (_name, privateValue) => {
     expect(() => {
       decodeCatalog(catalogArtifact(privateValue));
-    }).toThrow("public-leakage");
-  });
-
-  it("keeps the source version private for contracted Skill descriptors", () => {
-    const artifact = catalogArtifact(VERSION_ID);
-    for (const connector of artifact.connectors) {
-      if (connector.skill.kind === "bundled") {
-        const skill = connector.skill;
-        connector.skill = {
-          kind: skill.kind,
-          versionId: skill.versionId,
-          size: skill.size,
-          archiveSize: skill.archiveSize,
-          fileCount: skill.fileCount,
-        };
-      }
-    }
-    expect(() => {
-      decodeCatalog(artifact);
     }).toThrow("public-leakage");
   });
 
@@ -284,7 +255,7 @@ describe("connector catalog public projection", () => {
     }).toThrow("public-leakage");
   });
 
-  it.each(["defaultValue", "value", "neither"])(
+  it.each(["defaultValue", "value", "neither", "unknown-default"])(
     "checks derived private names in device fields: %s",
     (field) => {
       const artifact = catalogArtifact("Public description");
@@ -307,7 +278,11 @@ describe("connector catalog public projection", () => {
                 label: "Environment",
                 required: true,
                 defaultValue:
-                  field === "defaultValue" ? "token-security-api-token" : null,
+                  field === "defaultValue"
+                    ? "token-security-api-token"
+                    : field === "unknown-default"
+                      ? "unavailable"
+                      : null,
                 options: [
                   {
                     // Keep the default-value case independent: missing its
@@ -325,7 +300,15 @@ describe("connector catalog public projection", () => {
           };
         }
       }
-      if (field === "neither") {
+      if (field === "unknown-default") {
+        expect(() => {
+          decodeCatalog(artifact);
+        }).toThrow(
+          expect.objectContaining({
+            relationshipRule: "device-option-default",
+          }),
+        );
+      } else if (field === "neither") {
         expect(decodeCatalog(artifact)).toEqual(artifact);
       } else {
         expect(() => {

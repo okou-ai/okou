@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.workspaceSearchFocusOutline
 import androidx.compose.foundation.Image
@@ -336,7 +337,7 @@ internal fun ChatAttachmentImage(
             VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
         } else {
             Icon(
-                painterResource(R.drawable.ic_image),
+                painterResource(UiR.drawable.okou_ic_image),
                 null,
                 Modifier.testTag("chat_attachment_image_placeholder"),
                 tint = colors.onSurfaceVariant,

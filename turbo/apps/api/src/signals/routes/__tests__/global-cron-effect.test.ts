@@ -678,13 +678,13 @@ describe("chat thread run estimates", () => {
   );
 });
 
-describe("connector catalog v4 preparation", () => {
+describe("connector catalog preparation", () => {
   const context = testContext();
   const { headers, useCatalogR2Http } =
     createCatalogPublicationFixture(context);
 
   it(
-    "cron-connector-catalog-v4-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
+    "cron-connector-catalog-011 preserves connector policies and skills across warm reuse, partial expansion, and catalog rotation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const [app] = await joinAll([
@@ -807,14 +807,14 @@ describe("connector catalog v4 preparation", () => {
         },
       ]);
       expect(catalogStorage.readUploadedSnapshot(initialDigest)).toMatchObject({
-        schemaVersion: 4,
+        schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
         hash: initialDigest,
         absentSlugs: ["runtime"],
         entries: [
           {
             entry: {
               slug: "figma",
-              firewall: { kind: "generated" },
+              firewall: { kind: "http" },
               skillSourceVersionId: null,
             },
             skillPublication: { bundle: null, sourceVersionId: null },
@@ -911,10 +911,10 @@ describe("connector catalog v4 preparation", () => {
           if (connector.slug !== "figma") {
             return connector;
           }
-          if (connector.firewall.kind !== "generated") {
-            throw new Error("Expected generated Figma firewall in fixture");
+          if (!("apis" in connector.firewall)) {
+            throw new Error("Expected HTTP Figma firewall in fixture");
           }
-          const [primaryApi, ...otherApis] = connector.firewall.config.apis;
+          const [primaryApi, ...otherApis] = connector.firewall.apis;
           if (!primaryApi) {
             throw new Error("Expected primary Figma API in fixture");
           }
@@ -922,9 +922,7 @@ describe("connector catalog v4 preparation", () => {
             ...connector,
             skill: {
               kind: "bundled" as const,
-              storageName: "connector-skill@figma",
               versionId: rotatedFigmaSkillVersionId,
-              storageVersionPrefix: `__system__/volume/connector-skill@figma/${rotatedFigmaSkillVersionId}`,
               size: 128,
               archiveSize: 256,
               fileCount: 1,
@@ -933,22 +931,19 @@ describe("connector catalog v4 preparation", () => {
               ...connector.firewall,
               defaultAllowed: ["file_content:read"],
               defaultUnknownPolicy: "deny" as const,
-              config: {
-                ...connector.firewall.config,
-                apis: [
-                  {
-                    ...primaryApi,
-                    permissions: [
-                      ...(primaryApi.permissions ?? []),
-                      {
-                        name: "file_content:write",
-                        rules: ["POST /v1/files/{file_key}/comments"],
-                      },
-                    ],
-                  },
-                  ...otherApis,
-                ],
-              },
+              apis: [
+                {
+                  ...primaryApi,
+                  permissions: [
+                    ...(primaryApi.permissions ?? []),
+                    {
+                      name: "file_content:write",
+                      rules: ["POST /v1/files/{file_key}/comments"],
+                    },
+                  ],
+                },
+                ...otherApis,
+              ],
             },
           };
         }),
@@ -1032,7 +1027,7 @@ describe("connector catalog v4 preparation", () => {
   );
 
   it(
-    "cron-connector-catalog-v4-012 resolves custom permission-bundle metadata dependencies and delisted connectors across folded bootstrap reads",
+    "cron-connector-catalog-012 resolves custom permission-bundle metadata dependencies and delisted connectors across folded bootstrap reads",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const manualGrant = (
@@ -1268,7 +1263,7 @@ describe("Connector tool catalog promotion", () => {
     createWorkspaceToolsFixture(context);
   type ToolRun = Awaited<ReturnType<typeof startTools>>;
 
-  async function prepareLegacyAccounts() {
+  async function prepareAccountsBeforeKeyChange() {
     const workspace = await prepareWorkspace();
     const connectors = createConnectorBddApi(context);
     await connectors.requestManualGrant(
@@ -1361,7 +1356,6 @@ describe("Connector tool catalog promotion", () => {
     expect(outcome.status).toBe("completed");
   }
 
-  // Exercise restoration on the same v4 generation used for tool promotion.
   async function restorePrunedBaseline(
     setup: ReturnType<typeof workspaceCatalog>,
   ) {
@@ -1389,7 +1383,11 @@ describe("Connector tool catalog promotion", () => {
     await sync();
     expect((await prune()).versions).toBe(0);
     mockNow(start + 23 * hour);
-    expect((await prune()).versions).toBe(0);
+    // The test database seed was retired one hour before the baseline.
+    await expect(prune()).resolves.toStrictEqual({
+      versions: 1,
+      entries: API_TEST_CONNECTOR_CATALOG.connectors.length,
+    });
     setup.restoreBaseline();
     await sync();
     setup.publishNewBaseline();
@@ -1410,7 +1408,7 @@ describe("Connector tool catalog promotion", () => {
     clearMockNow();
   }
 
-  it("cron-connector-catalog-v4-013 restores a pruned baseline, switches all workspaces in one promotion and keeps approvals scoped to each member and connector", async () => {
+  it("cron-connector-catalog-013 restores a pruned baseline, switches all workspaces in one promotion and keeps approvals scoped to each member and connector", async () => {
     const grants = (
       await setupApp({
         context,
@@ -1433,7 +1431,7 @@ describe("Connector tool catalog promotion", () => {
     mockGmailConnectorOAuth({ subject: "other", email: "other@example.test" });
     await createWorkflowsBddApi(context).connectConnector(second, "gmail");
     const sessions = createRouteMocks(context).clerk;
-    const legacyAccounts = await prepareLegacyAccounts();
+    const accountsWithStaleKeys = await prepareAccountsBeforeKeyChange();
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const setup = workspaceCatalog(context);
     const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
@@ -1448,7 +1446,7 @@ describe("Connector tool catalog promotion", () => {
       [200],
     );
     expect(restored.body.connector.slug).toBe("gmail");
-    const legacy = await accept(
+    const httpGrants = await accept(
       grants.apply({
         headers,
         body: {
@@ -1463,51 +1461,70 @@ describe("Connector tool catalog promotion", () => {
       }),
       [200],
     );
-    expect(legacy.body.grants).toHaveLength(3);
+    expect(httpGrants.body.grants).toHaveLength(3);
     // All Runs must use the same promotion, including workspaces with
     // HTTP grants whose names match the new tools.
     const mixed = await prepareWorkspace();
-    const legacyOwner = await prepareWorkspace({ legacyGrant: true });
+    const httpGrantOwner = await prepareWorkspace({ httpGrant: true });
     const team = await prepareWorkspace({ tier: "team" });
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     const release = async () => {
       return (await accept(catalog.release({ headers }), [200])).body.catalog;
     };
     await accept(setup.promote({ catalogHash: setup.baselineHash }), [409]);
-    // Preparation must preserve HTTP rules and direct MCP auth exactly.
+    await accept(setup.promote(), [409]);
     await accept(
-      setup.promote({ catalogHash: setup.publishChangedHttpPolicy() }),
+      setup.promote({ catalogHash: setup.publishUnsupported() }),
       [409],
     );
-    await accept(
-      setup.promote({ catalogHash: setup.publishChangedServiceAuth() }),
-      [409],
-    );
+    expect((await setup.sync()).body).toStrictEqual({
+      outcome: "rejected",
+      failureCode: "unsupported-schema",
+    });
     setup.restoreCandidate();
     setup.corruptCandidate();
     await accept(setup.promote(), [409]);
     setup.restoreCandidate();
-    // A failed Skill receipt leaves prepared v5 entries invisible to readers.
+    // A failed Skill receipt leaves prepared entries invisible to readers.
     setup.corruptBundleReceipt();
     await accept(setup.promote(), [409]);
     await expect(release()).resolves.toMatchObject({
-      schemaVersion: 4,
+      schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
       catalogDigest: setup.baselineHash,
     });
     setup.restoreCandidate();
-    // A v4 sync racing the download must win over a stale promotion.
+    // The publisher can withdraw a release without touching the serving row.
+    const held = setup.holdCandidate();
+    const withdrawn = setup.sync();
+    await held.started;
+    setup.restoreBaseline();
+    held.release();
+    expect((await withdrawn).body).toStrictEqual({
+      outcome: "rejected",
+      failureCode: "invalid-reference",
+    });
+    await expect(release()).resolves.toMatchObject({
+      catalogDigest: setup.baselineHash,
+    });
+    setup.restoreCandidate();
+
+    // A scheduled refresh can change the serving digest while the pinned
+    // download is in flight, even if the requested release is active again.
     const candidate = setup.holdCandidate();
     const pending = setup.promote();
     await candidate.started;
     const baselineHash = setup.publishNewBaseline();
-    const synced = await setup.sync().finally(candidate.release);
+    const synced = await setup.sync().finally(() => {
+      setup.restoreCandidate();
+      candidate.release();
+    });
     await accept(pending, [409]);
     expect(synced.body.outcome).toBe("accepted");
     await expect(release()).resolves.toMatchObject({
-      schemaVersion: 4,
+      schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
       catalogDigest: baselineHash,
     });
-    expect((await read()).grants).toStrictEqual(legacy.body.grants);
+    expect((await read()).grants).toStrictEqual(httpGrants.body.grants);
 
     expect(
       (await accept(setup.promote({ baselineHash }), [200])).body,
@@ -1515,10 +1532,10 @@ describe("Connector tool catalog promotion", () => {
       success: true,
     });
     await expect(release()).resolves.toMatchObject({
-      schemaVersion: 5,
+      schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
       catalogDigest: setup.catalogHash,
     });
-    // A cold API must warm the serving snapshot even while both pointers exist.
+    // A cold API warms only the serving snapshot.
     mockOptionalEnv("VERCEL_REGION", "iad1");
     const builtinFirewalls = setupApp({ context, routes: runnersRoutes })(
       runnersBuiltinFirewallCatalogContract,
@@ -1552,7 +1569,7 @@ describe("Connector tool catalog promotion", () => {
       undefined,
     ]);
     expect(setup.runSnapshot()).toMatchObject({
-      schemaVersion: 5,
+      schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
       entries: expect.arrayContaining([
         {
           entry: expect.objectContaining({
@@ -1595,7 +1612,7 @@ describe("Connector tool catalog promotion", () => {
       { name: "events.read" },
     ]);
     // A name keeps its grant when its catalog route changes.
-    expect((await read()).grants).toStrictEqual(legacy.body.grants);
+    expect((await read()).grants).toStrictEqual(httpGrants.body.grants);
     const beforeReset = await accept(
       catalog.get({ headers, params: { connectorSlug: "gmail" } }),
       [200],
@@ -1775,7 +1792,7 @@ describe("Connector tool catalog promotion", () => {
     await checkRegionalFirewall(mixedRun);
     await checkMixedConnectors(mixedRun);
     clearMockNow();
-    await checkCredentialRenewal(await startTools(legacyOwner), setup);
+    await checkCredentialRenewal(await startTools(httpGrantOwner), setup);
     clearMockNow();
     await createConnectorBddApi(context).updateFeatureSwitches(team.actor, {
       _googleOAuthRemediation: true,
@@ -1796,7 +1813,7 @@ describe("Connector tool catalog promotion", () => {
     );
     await checkTeamApprovals(reviewed);
     clearMockNow();
-    await checkAccountIsolation(legacyAccounts);
+    await checkAccountIsolation(accountsWithStaleKeys);
 
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     expect((await read()).grants).toStrictEqual(permanent.body.grants);
@@ -1909,12 +1926,12 @@ describe("Connector tool catalog promotion", () => {
     if (local.body.kind !== "approval") {
       throw new Error("Expected member authorization");
     }
-    // Changing a v5-only connector must leave the pending Gmail form valid.
+    // Changing another connector must leave the pending Gmail form valid.
     const notion = connectors.find((item) => {
       return item.slug === "notion";
     });
     if (!notion) {
-      throw new Error("Expected a v5-only tool connector");
+      throw new Error("Expected a Notion tool connector");
     }
     const account = { slug: notion.slug, connectionId: notion.connectionId };
     const direct = await accept(api.list({ headers: agent }), [200]);
@@ -2690,7 +2707,10 @@ describe("Connector tool catalog promotion", () => {
     });
     await checkGmailPolicy(initial);
     await run.firewallGmail(undefined, [200]);
+    // A matching digest and version need only the pointer, even if the release object is unavailable.
+    setup.corruptCandidate();
     expect((await setup.sync()).body.outcome).toBe("unchanged");
+    setup.restoreCandidate();
     const inventory = await accept(api.list({ headers: agent }), [200]);
     expect(inventory.body.connectors).toContainEqual(
       expect.objectContaining({

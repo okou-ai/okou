@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.GradientDrawable
@@ -181,8 +182,8 @@ class NativePdfPreviewTest {
 
             desc(app.getString(R.string.chat_search_workspace)).click()
             text(app.getString(R.string.chat_search_artifacts)).click()
-            desc(app.getString(R.string.artifact_type_filter)).click()
-            text(app.getString(R.string.artifact_filter_files)).click()
+            desc(app.getString(ArtifactsR.string.artifact_type_filter)).click()
+            text(app.getString(ArtifactsR.string.artifact_filter_files)).click()
             text(artifacts.checklist.title).click()
 
             val firstOpen =

@@ -464,10 +464,9 @@ use the lock described in its [send outcomes](for-you.md#directions-and-send-out
 | Photos and videos, Take photo, Files | Android system Photo Picker (`Photos and videos`), system camera (`Take photo`, shown when the device has a camera), and system document picker (`Files`). See [attachments](#attachments).                                                                   |
 | Workflow                 | Use the same directory as slash suggestions. Insert editable command at the captured cursor. “Use in chat” from the workflow detail can insert into a new chat. Confirm and run on explicit send.                                                            |
 | Model                    | Open the [shared model panel](settings.md#model-panel), showing current choice in the supporting row. Hide the entry when `Okou` is the only selectable model and is selected. Keep the entry for a saved specific model so the user can return to `Okou`.   |
-| Connectors               | Use the [chat connector picker](connectors.md#connectors-in-chat) to manage workspace member access policies.                                                                                                                                                |
 
 Capture the cursor on open. Transition between Chat Options and its
-sub-panels (`Workflow`, `Model`, and `Connectors`) within the same adaptive
+sub-panels (`Workflow` and `Model`) within the same adaptive
 panel across every chat-style composer, including For You. Use the
 [shared adaptive panel motion](../shared/components.md#motion) for
 drill-down and return. Route active conversation Snackbar feedback over the
@@ -539,8 +538,7 @@ Standard and the model offers Fast or Ultrafast, send only the effort so a
 newer speed selection from another client survives. Reasoning effort alone
 does not add a transcript notice.
 
-Send stays available while a workspace member connector policy is saving.
-Execution uses confirmed access and current authorization. If a model
+If a model
 write is refused, exhausts its retries, or has an unknown result, roll
 back only that local change. Follow the
 [shared feedback pattern](../shared/state-and-feedback.md#error-copy-and-formatting).
@@ -703,11 +701,15 @@ Locally staged audio files open the shared full-screen audio preview (centered
 up to 768dp with 20dp phone / 32dp wide-detail horizontal insets, type icon,
 filename, metadata, shared Material 3 playback controls, and Save and Share
 actions).
-Locally staged Text, Markdown, JSON, CSV, TSV, and log documents up to 256 KiB
-open the shared full-screen document reader (centered up to 768dp with 20dp
-phone / 32dp wide-detail horizontal insets, rendered Markdown, native CSV/TSV
-tables, 2-space formatted syntax-highlighted JSON, or selectable plain text,
-and Save and Share actions).
+Locally staged Text, Markdown, JSON, CSV, TSV, log, and recognized code or
+configuration documents (YAML, XML, TOML, INI/Conf/Properties/Env, Kotlin,
+Java, Python, JS/TS, Rust, Go, C/C++, C#, Swift, Ruby, Shell, SQL, CSS,
+Diff/Patch, `Dockerfile`, `Makefile`, and extensionless plain-text docs) up to
+256 KiB open the shared full-screen document reader (centered up to 768dp with
+20dp phone / 32dp wide-detail horizontal insets, rendered Markdown, native
+CSV/TSV tables, 2-space formatted syntax-highlighted JSON, syntax-highlighted
+code/config cards, or selectable plain text, rejecting NUL-byte binary payloads
+as unsupported, and offering Save and Share actions).
 Restored server-only draft attachments route through the uploaded artifact
 preview.
 Previewable staged draft attachments in workspace composers (existing chats,

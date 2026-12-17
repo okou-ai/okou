@@ -3,12 +3,10 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import {
-  readCatalogEntry,
-  type CatalogEntry,
+import type {
+  CatalogEntry,
+  NetworkFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
-import type { StoredHttpFirewall } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import { servingCatalogCondition } from "./catalog-generation";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import {
   ExternalConnectorCatalogUnavailableError,
@@ -32,12 +30,11 @@ import {
   type ConnectorServerFirewallSelection,
 } from "./connector-server-firewall-catalog.service";
 import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogCompatibilityColumns,
   connectorCatalogRuntimeColumns,
   nullableHttpFirewallSchema,
-  materializeConnectorCatalogCompatibilityRow,
-  readCatalogMetadata,
-  materializeConnectorCatalogRuntimeRow,
   type ConnectorCatalogResolutionConnector,
 } from "./connector-catalog-columns";
 import {
@@ -51,11 +48,6 @@ import {
   type ExternalCatalogIdentity,
 } from "./connector-catalog-view";
 
-/** Pure predicates: the reader executes its SQL on its own connection/transaction. */
-export function connectorCatalogCurrentWhere() {
-  return servingCatalogCondition();
-}
-
 export function connectorCatalogSlugJoin(slugs: readonly ConnectorSlug[]) {
   return and(
     eq(connectorCatalogEntries.hash, connectorCatalog.hash),
@@ -63,7 +55,7 @@ export function connectorCatalogSlugJoin(slugs: readonly ConnectorSlug[]) {
   );
 }
 
-type CatalogCompatibilityEntry = Pick<
+export type CatalogCompatibilityEntry = Pick<
   CatalogEntry,
   "slug" | "authMethods" | "mcp"
 >;
@@ -189,10 +181,7 @@ export function connectorRuntimeAuthSelectionReadPlan(args: {
   ]);
   return {
     columns: {
-      current: {
-        schemaVersion: connectorCatalog.schemaVersion,
-        hash: connectorCatalog.hash,
-      },
+      current: catalogIdentityColumns,
       entry: {
         slug: connectorCatalogCompatibilityColumns.slug,
         authMethods: connectorCatalogCompatibilityColumns.authMethods,
@@ -217,9 +206,9 @@ export function connectorRuntimeAuthSelectionFromRows(
   rows: readonly {
     readonly current: { readonly schemaVersion: number; readonly hash: string };
     readonly entry:
-      | (Parameters<typeof materializeConnectorCatalogCompatibilityRow>[0] & {
+      | (CatalogCompatibilityEntry & {
           readonly label: string | null;
-          readonly firewall: StoredHttpFirewall | null;
+          readonly firewall: NetworkFirewall | null;
         })
       | null;
   }[],
@@ -227,19 +216,7 @@ export function connectorRuntimeAuthSelectionFromRows(
   firewallConnectorSlugs: readonly ConnectorSlug[],
 ): ConnectorRuntimeAuthSelection {
   const source = connectorCatalogSlugSourceFromRows(
-    rows.map(({ current, entry }) => {
-      if (entry === null) {
-        return { current, entry: null };
-      }
-      const { firewall, ...fields } = entry;
-      return {
-        current,
-        entry:
-          firewall === null
-            ? { ...readCatalogMetadata(fields), firewall }
-            : readCatalogEntry({ ...fields, firewall }),
-      };
-    }),
+    rows,
     requestedConnectorSlugs,
   );
   const lookup = materializeConnectorRuntimeAuthLookup(source);
@@ -255,7 +232,7 @@ export function connectorRuntimeAuthSelectionFromRows(
                   slug,
                   label,
                   firewall,
-                  ...(mcp === undefined ? {} : { mcp }),
+                  mcp,
                 },
               ];
         },
@@ -291,7 +268,7 @@ export const readConnectorRuntimeAuthSelection$ = command(
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     return connectorRuntimeAuthSelectionFromRows(
       rows,
@@ -310,7 +287,7 @@ export function createConnectorRuntimeAuthSelection(args: {
       .select(plan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, plan.join)
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     return connectorRuntimeAuthSelectionFromRows(
       rows,
       plan.requestedConnectorSlugs,
@@ -332,10 +309,7 @@ export function connectorRuntimeSlugSelectionReadPlan(args: {
   const metadataConnectorSlugs = args.metadataConnectorSlugs ?? [];
   return {
     columns: {
-      current: {
-        schemaVersion: connectorCatalog.schemaVersion,
-        hash: connectorCatalog.hash,
-      },
+      current: catalogIdentityColumns,
       entry: {
         slug: connectorCatalogRuntimeColumns.slug,
         label: connectorCatalogRuntimeColumns.label,
@@ -367,24 +341,13 @@ export function connectorRuntimeSlugSelectionFromRows(
     readonly connectorSlugs: readonly ConnectorSlug[];
     readonly metadataConnectorSlugs: readonly ConnectorSlug[];
   },
-  rows: readonly {
-    readonly current: { readonly schemaVersion: number; readonly hash: string };
-    readonly entry:
-      Parameters<typeof materializeConnectorCatalogRuntimeRow>[0] | null;
-  }[],
+  rows: readonly CatalogSlugRow[],
 ): ConnectorRuntimeSelection {
-  const materialized = rows.map(({ current, entry }) => {
-    return {
-      current,
-      entry:
-        entry === null ? null : materializeConnectorCatalogRuntimeRow(entry),
-    };
-  });
   return {
-    ...connectorCatalogSlugRuntimeFromRows(materialized, {
+    ...connectorCatalogSlugRuntimeFromRows(rows, {
       runtimeConnectorSlugs: args.connectorSlugs,
       metadataConnectorSlugs: args.metadataConnectorSlugs,
     }),
-    catalogIdentity: connectorCatalogSlugIdentityFromRows(materialized),
+    catalogIdentity: connectorCatalogSlugIdentityFromRows(rows),
   };
 }

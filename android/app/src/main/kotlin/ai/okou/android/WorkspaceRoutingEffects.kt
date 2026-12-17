@@ -24,7 +24,6 @@ import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.attachmentFocusMessage
 import ai.okou.android.chat.conversationRunControls
 import ai.okou.android.chat.rememberConversationReadVisit
-import ai.okou.android.connectors.ConnectorPermissionSave
 import ai.okou.android.connectors.ConnectorVisibilityLifecycle
 import ai.okou.android.push.WorkspaceNotificationTap
 import ai.okou.android.share.IncomingShare
@@ -127,7 +126,6 @@ internal fun rememberWorkspaceConversationSession(
     val activeChatId = state.activeChatId
     val selection = state.selection
     val hub = state.hub
-    val managingChatConnectors = state.managingChatConnectors
     val listWidth = state.listWidth
     val resourcesId = state.resourcesId
     val inlineArtifactLink = state.inlineArtifactLink
@@ -188,12 +186,7 @@ internal fun rememberWorkspaceConversationSession(
         navigation.forYouReturnThread != null &&
             navigation.forYouReturnThread == (target as? WorkspaceTarget.Chat)?.id
     val controlThreadId =
-        if (
-            hub.showingDirectWorkflow ||
-                showingDirectConnector ||
-                hub.hubShowingDirectoryDetail ||
-                managingChatConnectors
-        ) {
+        if (hub.showingDirectWorkflow || showingDirectConnector || hub.hubShowingDirectoryDetail) {
             null
         } else {
             when (target) {
@@ -232,7 +225,6 @@ internal fun rememberWorkspaceConversationSession(
             !hub.showingDirectWorkflow &&
             !showingDirectConnector &&
             !hub.hubShowingDirectoryDetail &&
-            !managingChatConnectors &&
             resourcesId == null &&
             inlineArtifactLink == null &&
             draftPreviewVisit == null &&
@@ -643,7 +635,6 @@ internal fun WorkspaceNavigationEffects(
         NotificationRouteOrigin(
             navigation = state.navigation,
             workflowMode = state.workflowRoute.mode,
-            chatConnectorVisit = state.chatConnectorVisit,
             workflowConnectorVisit = state.workflowConnectorVisit,
             findVisit = findHost.visit,
             codeVisit = state.codeReading.visit,
@@ -707,7 +698,6 @@ internal fun WorkspaceNavigationEffects(
             actions.clearWorkflowDraftReturn(result.draftReturn)
             return@LaunchedEffect
         }
-        if (result.promoteManageConnectors) actions.promoteManageConnectorsToOpenSearch()
         if (chatFromWorkflows) {
             actions.finishWorkflowArtifactSource(restore = false)
             actions.replaceWorkflowReturns(emptyList())
@@ -812,33 +802,11 @@ internal fun WorkspaceNavigationEffects(
             }
         }
     }
-    LaunchedEffect(session.activeComposerKey) {
-        if (state.connectorPermissionsReturnKey != session.activeComposerKey) {
-            state.connectorPermissionsReturnKey = null
-        }
-    }
-    LaunchedEffect(state.chatConnectorVisit, session.activeComposerKey, state.workspaceReady) {
-        val visit = state.chatConnectorVisit
-        if (
-            state.workspaceReady && visit != null && visit.composerKey != session.activeComposerKey
-        ) {
-            if (!hub.connectorsHubOpen && state.workflowConnectorVisit == null) {
-                connectors?.select(null)
-            }
-            actions.dismissComposerOptionsFor(visit.composerKey)
-            actions.leaveConnectorHubSource()
-            state.chatConnectorVisit = null
-            if (visit.slug == null) {
-                state.manageConnectorsSearch.reset()
-            }
-        }
-    }
     LaunchedEffect(
         session.newChat,
         session.provisionalId,
         session.provisionalChat,
         session.createdId,
-        state.composerConnectorOptions,
         state.hasPendingNotification,
     ) {
         val newChat = session.newChat
@@ -855,12 +823,6 @@ internal fun WorkspaceNavigationEffects(
             }
             chrome.conversations.open(provisionalId)
             val draftKey = draftTarget.key
-            if (session.createdId != null && live.createdThreadId == session.createdId) {
-                state.composerConnectorOptions?.handOffPolicyOrigin(
-                    draftKey,
-                    ComposerTarget(threadId = session.createdId).key,
-                )
-            }
             val provisionalChat = session.provisionalChat
             if (provisionalChat != null) {
                 if (session.createdId != null && live.createdThreadId == session.createdId) {
@@ -953,7 +915,6 @@ internal data class WorkspaceBackNavigation(
     val fallbackBackEnabled: Boolean,
     val backStep: WorkspaceBackStep,
     val fallbackBackStep: WorkspaceFallbackBackStep,
-    val managingChatConnectors: Boolean,
     val workflowGuards: WorkspaceWorkflowGuards?,
     val searchPredictiveBackEnabled: Boolean,
     val hubWorkflowHandlesBack: Boolean,
@@ -974,7 +935,6 @@ internal fun rememberWorkspaceBackNavigation(
     val workflowRoute = state.workflowRoute
     val workflowOrigin = state.workflowOrigin
     val workflowConnectorVisit = state.workflowConnectorVisit
-    val chatConnectorVisit = state.chatConnectorVisit
     val linkReturns = state.linkReturns
     val linkDepth = state.linkDepth
     val linkGeneration = state.linkGeneration
@@ -991,7 +951,6 @@ internal fun rememberWorkspaceBackNavigation(
     val activeShare = session.activeShare
     val chatFromWorkflows = state.chatFromWorkflows
     val showingDirectConnector = state.showingDirectConnector
-    val managingChatConnectors = state.managingChatConnectors
     val codeVisit = state.codeVisit
     val paneCodeVisit = state.paneCodeVisit
     val expandedCode = state.expandedCode
@@ -1004,8 +963,6 @@ internal fun rememberWorkspaceBackNavigation(
     val activeChatId = state.activeChatId
     val linkedFrom = state.linkedFrom
     val connectorPermissionsOpen = state.connectorPermissionsOpen
-    val connectorNavigation = state.connectorNavigation
-    val directPermissionTime = state.directPermissionTime
 
     val directTool = hub.showingDirectWorkflow || showingDirectConnector
     val phonePage = settings == null && !directTool && listWidth == null
@@ -1047,13 +1004,11 @@ internal fun rememberWorkspaceBackNavigation(
     val settingsPredictiveBackEnabled =
         !directTool && settings != null && settings != SettingsDestination.Instructions
     val searchOwnsFallbackBack =
-        hub.searchActive &&
-            (listWidth == null || navigation.search == SearchRoute.Open || managingChatConnectors)
+        hub.searchActive && (listWidth == null || navigation.search == SearchRoute.Open)
     val searchPredictiveBackEnabled =
         isSearchPredictiveBackEnabled(
             searchOwnsFallbackBack = searchOwnsFallbackBack,
             selectedHubDetail = hub.selectedHubDetail,
-            managingChatConnectors = managingChatConnectors,
             showList = state.showList,
             hasActiveShare = activeShare != null,
             hasCodeVisit = codeVisit != null,
@@ -1069,17 +1024,13 @@ internal fun rememberWorkspaceBackNavigation(
     val workspaceDepth = if (chatFromWorkflows) workflowDepth + 1 else 0
     val screen =
         resolveOuterScreen(
-            directConnectorSlug = state.directConnectorSlug,
             workflowConnectorVisit = workflowConnectorVisit,
-            chatConnectorVisit = chatConnectorVisit,
-            initialConnectorPermissions = state.initialConnectorPermissions,
             showingDirectWorkflow = hub.showingDirectWorkflow,
             workflowRoute = workflowRoute,
             settings = settings,
             workflowDepth = workflowDepth,
             workspaceDepth = workspaceDepth,
             searchOpen = navigation.search.isOpen,
-            managingChatConnectors = managingChatConnectors,
         )
     val inlineArtifactThreadId = thread?.id ?: session.provisionalId
     val inlineArtifactVisit =
@@ -1195,12 +1146,7 @@ internal fun rememberWorkspaceBackNavigation(
             mainRoute = mainRoute,
             baseDetailAncestors = baseDetailAncestors,
         )
-    val detailBackSuppressed =
-        settings != null ||
-            directTool ||
-            activeShare != null ||
-            expandedCode ||
-            managingChatConnectors
+    val detailBackSuppressed = settings != null || directTool || activeShare != null || expandedCode
     val backStep =
         resolveWorkspaceBackStep(
             settings = settings,
@@ -1213,7 +1159,6 @@ internal fun rememberWorkspaceBackNavigation(
             returnsToForYou = session.returnsToForYou,
             artifactSource = hub.artifactSource,
             searchOpen = navigation.search.isOpen,
-            managingChatConnectors = managingChatConnectors,
             chatFromWorkflows = chatFromWorkflows,
         )
     val backAction: () -> Unit = { actions.back(backStep) }
@@ -1246,54 +1191,20 @@ internal fun rememberWorkspaceBackNavigation(
             phoneHubBack == HubDetailKind.Artifact ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubArtifactDetail)
             phoneHubBack == HubDetailKind.Connector && !connectorPermissionsOpen ->
-                WorkspacePaneBack(
-                    if (managingChatConnectors) WorkspacePane.ContextualHub
-                    else WorkspacePane.Start,
-                    actions::closeHubConnectorDetail,
-                )
-            phoneHubBack == HubDetailKind.Workflow &&
-                !managingChatConnectors &&
-                !workflowGuardActive ->
+                WorkspacePaneBack(WorkspacePane.Start, actions::closeHubConnectorDetail)
+            phoneHubBack == HubDetailKind.Workflow && !workflowGuardActive ->
                 WorkspacePaneBack(WorkspacePane.Start, actions::closeHubWorkflowDetail)
-            phonePage &&
-                hub.searchActive &&
-                managingChatConnectors &&
-                hub.selectedHubDetail == null &&
-                !workflowGuardActive ->
-                WorkspacePaneBack(WorkspacePane.Detail) { actions.closeSearch(managing = true) }
             phoneDetailReturnsToStart -> WorkspacePaneBack(WorkspacePane.Start, backAction)
             else -> null
         }
     val directConnectorPermissionsOwnBack =
-        when (screen) {
-            is WorkspaceScreen.DirectConnector ->
-                if (screen.openPermissions) {
-                    val ownsBack by
-                        remember(connectorNavigation, directPermissionTime) {
-                            derivedStateOf(structuralEqualityPolicy()) {
-                                val connectorState = connectorNavigation?.value
-                                directPermissionTime != null &&
-                                    connectorState != null &&
-                                    (connectorState.permissionSave ==
-                                        ConnectorPermissionSave.Saving ||
-                                        connectorState.permissionSavePlan(directPermissionTime) !=
-                                            null)
-                            }
-                        }
-                    ownsBack
-                } else {
-                    connectorPermissionsOpen
-                }
-            else -> false
-        }
+        screen is WorkspaceScreen.DirectConnector && connectorPermissionsOpen
     val outerBackStack =
         buildOuterBackStack(
             screen = screen,
-            workflowConnectorVisit = workflowConnectorVisit,
             workflowRoute = workflowRoute,
             workflowOriginSearchOpen = workflowOrigin.search.isOpen,
             searchOpen = navigation.search.isOpen,
-            managingChatConnectors = managingChatConnectors,
             workflowDepth = workflowDepth,
             workspaceDepth = workspaceDepth,
             settingsReturnDirectly = navigation.settingsReturnDirectly,
@@ -1372,7 +1283,6 @@ internal fun rememberWorkspaceBackNavigation(
         fallbackBackEnabled = fallbackBackEnabled,
         backStep = backStep,
         fallbackBackStep = fallbackBackStep,
-        managingChatConnectors = managingChatConnectors,
         workflowGuards = workflowGuards,
         searchPredictiveBackEnabled = searchPredictiveBackEnabled,
         hubWorkflowHandlesBack = hubWorkflowHandlesBack,
@@ -1394,8 +1304,7 @@ internal fun WorkspaceBackHandlers(
                     state.actions.closeHubArtifactDetail()
                 WorkspaceFallbackBackStep.CloseHubConnectorDetail ->
                     state.actions.closeHubConnectorDetail()
-                WorkspaceFallbackBackStep.CloseSearch ->
-                    state.actions.closeSearch(managing = backNavigation.managingChatConnectors)
+                WorkspaceFallbackBackStep.CloseSearch -> state.actions.closeSearch()
                 WorkspaceFallbackBackStep.Back -> state.actions.back(backNavigation.backStep)
             }
         }

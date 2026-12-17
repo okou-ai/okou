@@ -90,8 +90,6 @@
     <string name="chat_options_title">채팅 옵션</string>
     <string name="chat_options_settings">대화 설정</string>
     <string name="chat_options_model">모델</string>
-    <string name="chat_connector_manage">커넥터 관리</string>
-    <string name="chat_connector_policies_failed">액세스 정책을 불러올 수 없습니다.</string>
     <string name="workflow_creation_prompt">비공개 워크플로를 만들고 싶습니다. workflow-setup 스킬을 사용하세요. 반복할 작업이 무엇인지 물어보고, 저장하기 전에 지침을 보여 주고 확인을 받으세요. 자동화는 제가 요청할 때만 생성하세요.</string>
     <string name="workflow_draft_unavailable">새 채팅 초안을 열 수 없습니다. 기존 초안은 유지됩니다.</string>
     <string name="workflow_search">워크플로 검색</string>

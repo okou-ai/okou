@@ -576,7 +576,8 @@ export function createAcceptedConnectorServerFirewallCatalogFromConnectors(args:
       return entries.has(connectorSlug);
     },
     isMcp: (connectorSlug) => {
-      return onlyServiceRoutes(entries.get(connectorSlug)?.connector.mcp);
+      const entry = entries.get(connectorSlug);
+      return entry !== undefined && onlyServiceRoutes(entry.connector.mcp);
     },
     getRuntimeFirewall: (connectorSlug) => {
       const entry = entries.get(connectorSlug);

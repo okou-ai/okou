@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -59,7 +60,11 @@ internal fun ProjectMovePicker(
         )
         for (project in projects) {
             add(
-                DestinationOption("project:${project.id}", project.name, R.drawable.ic_folder) {
+                DestinationOption(
+                    "project:${project.id}",
+                    project.name,
+                    UiR.drawable.okou_ic_folder,
+                ) {
                     move(project.id)
                 },
             )
@@ -108,7 +113,7 @@ internal fun FirstInputDestinationSheet(
                 DestinationOption(
                     key = "project:${project.id}",
                     label = project.name,
-                    icon = R.drawable.ic_folder,
+                    icon = UiR.drawable.okou_ic_folder,
                     selected = project.id == selected.projectId,
                     onSelect = { select(DraftSendDestination(project.id)) },
                 ),

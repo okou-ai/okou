@@ -12,6 +12,7 @@ import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
 import ai.okou.android.state.rememberArtifactPageState
 import android.os.Looper
@@ -343,7 +344,7 @@ class ArtifactZipPreviewUiTest {
         val moreDesc = compose.activity.getString(MediaR.string.artifact_more_actions)
         val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
         val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
-        val copyLinkLabel = compose.activity.getString(R.string.artifact_copy_link)
+        val copyLinkLabel = compose.activity.getString(ArtifactsR.string.artifact_copy_link)
 
         // previewOnly archive: neither open nor encrypted entry exposes Save/Share/Link.
         mountZipArtifact(zipBytes, title = "restricted.zip", downloadAllowed = false) { _, _ ->
@@ -374,7 +375,7 @@ class ArtifactZipPreviewUiTest {
         val moreDesc = compose.activity.getString(MediaR.string.artifact_more_actions)
         val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
         val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
-        val copyLinkLabel = compose.activity.getString(R.string.artifact_copy_link)
+        val copyLinkLabel = compose.activity.getString(ArtifactsR.string.artifact_copy_link)
 
         mountZipArtifact(zipBytes, title = "exportable.zip", downloadAllowed = true) { _, _ ->
             // Start on encrypted entry ("locked.txt" sorts before "open.txt") -> More/Export
@@ -464,7 +465,7 @@ class ArtifactZipPreviewUiTest {
         // Swipe to the second local item (corrupt ZIP) -> shows invalid status.
         compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
         compose.waitUntilExactlyOneExists(
-            hasText(compose.activity.getString(R.string.artifact_zip_invalid)),
+            hasText(compose.activity.getString(ArtifactsR.string.artifact_zip_invalid)),
             5_000,
         )
     }
@@ -480,6 +481,30 @@ class ArtifactZipPreviewUiTest {
             compose.waitUntilExactlyOneExists(hasTestTag("artifact_zip_summary"), 5_000)
             compose.onNodeWithText("item-25.txt").performScrollTo().performClick()
             compose.waitUntilExactlyOneExists(hasText("Body 25"), 5_000)
+        }
+    }
+
+    @Test
+    fun zipEntryCodeAndHtmlFilesRenderSyntaxHighlightedCodeCards() {
+        val zipBytes =
+            buildZipBytes(
+                listOf(
+                    "index.html" to "<h1>Hello</h1>\n".toByteArray(),
+                    "src/Main.kt" to "fun main() {\n    println(\"ok\")\n}\n".toByteArray(),
+                ),
+            )
+        mountZipArtifact(zipBytes, title = "sources.zip") { _, _ ->
+            compose.waitUntilExactlyOneExists(hasText("index.html"), 5_000)
+            compose.onNodeWithText("index.html").performClick()
+
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_code_preview"), 5_000)
+            compose.onNodeWithText("HTML").assertIsDisplayed()
+            compose.onNodeWithText("<h1>Hello</h1>", substring = true).assertIsDisplayed()
+
+            // Swipe left to src/Main.kt -> renders Kotlin code card.
+            compose.onNodeWithTag("artifact_preview").performTouchInput { swipeLeft() }
+            compose.waitUntilExactlyOneExists(hasText("Kotlin"), 5_000)
+            compose.onNodeWithText("fun main()", substring = true).assertIsDisplayed()
         }
     }
 }

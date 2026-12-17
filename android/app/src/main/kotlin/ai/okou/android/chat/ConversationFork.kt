@@ -8,6 +8,7 @@ import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.SettingsSheetSidePadding
 import ai.okou.android.WorkspaceFeedbackTimeout
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.showFeedbackAction
@@ -87,13 +88,13 @@ internal fun ConversationForkHost(
         return
     }
     val sending = entry.pending != null
-    val title = thread.title?.takeIf { it.isNotBlank() } ?: stringResource(R.string.composer_new)
+    val title = thread.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
     val destination =
         target.projectId?.let { id ->
             ComposerDestination(
                 projects.firstOrNull { it.id == id }?.name
                     ?: stringResource(R.string.chat_project_name),
-                R.drawable.ic_folder,
+                UiR.drawable.okou_ic_folder,
             )
         }
     val forkSnackbar = remember(target.key) { SnackbarHostState() }

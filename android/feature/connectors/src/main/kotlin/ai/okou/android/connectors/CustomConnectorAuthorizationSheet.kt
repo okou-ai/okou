@@ -2,12 +2,14 @@ package ai.okou.android.connectors
 
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.SettingsSheet
 import ai.okou.android.api.generated.CustomConnectorAuthMode
 import ai.okou.android.api.generated.CustomConnectorFieldKind
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
+import ai.okou.android.okouFormFooterAllowance
 import ai.okou.android.openWebLink
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -121,12 +123,14 @@ fun CustomConnectorAuthorizationSheet(
             (browserVerification ||
                 step is CustomConnectorAuthorizationStep.Receipt ||
                 step == null && directSubmission)
+    val startingAuthorization = !idle && !checkingAuthorization
     val methodSubmitLabel = if (isOAuth) R.string.connector_continue_provider else actionLabel
     val submitLabel =
         when (step) {
             is CustomConnectorAuthorizationStep.Browser ->
                 when {
                     checkingAuthorization -> R.string.connector_checking_code
+                    startingAuthorization -> R.string.connector_submitting
                     browserOpened -> R.string.connector_verify_authorization
                     else -> R.string.connector_open_provider
                 }
@@ -134,7 +138,11 @@ fun CustomConnectorAuthorizationSheet(
                 if (checkingAuthorization) R.string.connector_checking_code
                 else R.string.connector_verify_authorization
             null ->
-                if (checkingAuthorization) R.string.connector_checking_code else methodSubmitLabel
+                when {
+                    checkingAuthorization -> R.string.connector_checking_code
+                    startingAuthorization -> R.string.connector_submitting
+                    else -> methodSubmitLabel
+                }
         }
     val canSubmit =
         when (step) {
@@ -155,27 +163,22 @@ fun CustomConnectorAuthorizationSheet(
         fullScreenInShortWindow = true,
         dismissible = canDismiss,
         secure = hasSecretField,
+        actionStatusHeight = okouFormFooterAllowance(),
         actions = {
-            Column(
-                Modifier.padding(top = OkouFormLayout.ActionGap)
-                    .testTag("connector-authorization-actions"),
-                verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
-            ) {
-                if (!checkingAuthorization) {
-                    val problem = state.problem
-                    if (state.busy) {
-                        ConnectorProgress(
-                            if (
-                                state.reconciling ||
-                                    step is CustomConnectorAuthorizationStep.Browser
+            OkouFormFooter(
+                statusLabels = customConnectorAuthorizationStatusLabels,
+                modifier = Modifier.testTag("connector-authorization-actions"),
+                status = {
+                    if (idle) {
+                        state.problem?.let {
+                            ConnectorAuthorizationFeedback(
+                                it,
+                                Modifier.padding(top = OkouFormLayout.ActionGap),
                             )
-                                R.string.connector_working
-                            else R.string.connector_submitting,
-                        )
-                    } else if (problem != null) {
-                        ConnectorAuthorizationFeedback(problem)
+                        }
                     }
-                }
+                },
+            ) {
                 OkouFormActions(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = stringResource(submitLabel),
@@ -202,11 +205,12 @@ fun CustomConnectorAuthorizationSheet(
                     confirmLayoutLabels =
                         buildList {
                             add(stringResource(methodSubmitLabel))
+                            if (isOAuth) add(stringResource(R.string.connector_submitting))
                             add(stringResource(R.string.connector_checking_code))
                             add(stringResource(R.string.connector_verify_authorization))
                             if (isOAuth) add(stringResource(R.string.connector_open_provider))
                         },
-                    keepConfirmFocusWhilePending = checkingAuthorization,
+                    keepConfirmFocusWhilePending = !idle,
                     secondaryAction = {
                         if (browserVerification || browserReceipt) {
                             ConnectorButton(
@@ -287,3 +291,15 @@ fun CustomConnectorAuthorizationSheet(
         }
     }
 }
+
+private val customConnectorAuthorizationStatusLabels =
+    listOf(
+            ConnectorProblem.Failed,
+            ConnectorProblem.Network,
+            ConnectorProblem.BrowserUnavailable,
+            ConnectorProblem.AuthorizationIncomplete,
+            ConnectorProblem.AuthorizationUnconfirmed,
+            ConnectorProblem.VerificationPending,
+            ConnectorProblem.VerificationNetwork,
+        )
+        .map(::connectorActionProblemMessage)

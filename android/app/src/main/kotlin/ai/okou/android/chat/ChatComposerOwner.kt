@@ -5,6 +5,7 @@ import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.api.continuousRetryDelayMillis
+import ai.okou.android.api.definitivelyRejectedWrite
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ComposerDraft
@@ -2249,11 +2250,9 @@ internal class ChatComposerOwner(
 
     private fun ApiFailure.definitelyUnsentSuggestion(custom: Boolean): Boolean =
         when (this) {
-            is ApiFailure.Unauthenticated -> true
             is ApiFailure.Network -> custom && connectionFailed
-            is ApiFailure.Http -> status in 400..499 && status !in setOf(408, 425, 429)
-            is ApiFailure.UpdateRequired,
-            is ApiFailure.IncompatibleResponse -> false
+            is ApiFailure.Http -> status != 425 && (definitivelyRejectedWrite() || status == 409)
+            else -> definitivelyRejectedWrite()
         }
 
     private suspend fun deliverFirstInput(op: Operation) {

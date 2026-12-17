@@ -6,6 +6,7 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.ComposerDraft
@@ -1649,6 +1650,40 @@ internal class ChatComposerSuggestionModelTest : ChatComposerModelTestFixture() 
                     .filterIsInstance<SendRequestVariant1UserMessagePartsItemVariant9>()
             assertEquals(listOf(uploadedId), sentFiles.map { it.fileId })
         }
+
+    @Test
+    fun presetUpdateRequiredReleasesPendingImmediatelyWhile429Retries() {
+        val failures = mutableListOf<Exception>()
+        check(wallMillis = { 10_000L }, onFailure = failures::add) { service, _, create ->
+            val model = create(false, identity)
+            val accept = service.write
+            service.write = { throw ApiFailure.UpdateRequired(RequiredUpdate("0.3.0")) }
+
+            assertNull(model.sendPreset())
+            assertEquals(1, service.requests.size)
+            val createdId = service.creates.single().clientThreadId
+            val afterUpdate = model.entry(cardTarget)
+            assertNull(afterUpdate.pending)
+            assertNull(afterUpdate.suggestionOption)
+            assertEquals(createdId, afterUpdate.createdThreadId)
+            val failure = failures.single() as ApiFailure.UpdateRequired
+            assertEquals("0.3.0", failure.requirement.minimumSupportedVersion)
+
+            val rateLimitedTarget = ComposerTarget(suggestionId = "card-rate-limited")
+            var attempts = 0
+            service.write = { request ->
+                if (++attempts == 1) throw httpError(429, retryAfter = 1)
+                accept(request)
+            }
+            val retried = async { model.sendPreset(rateLimitedTarget) }
+            runCurrent()
+            assertFalse(retried.isCompleted)
+            advance(1_000)
+            assertTrue(retried.isCompleted)
+            assertEquals(TextDisposition.Accepted, retried.await()?.disposition)
+            assertEquals(2, attempts)
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

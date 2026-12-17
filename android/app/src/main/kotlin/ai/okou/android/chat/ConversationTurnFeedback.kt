@@ -2,12 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.settingsRowRipple
-import ai.okou.android.updateFocusOutline
 import android.content.res.Resources
 import android.text.format.DateFormat
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,7 +29,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -48,16 +42,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
-import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.offset
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -331,43 +322,6 @@ private fun completionTimeLabel(completedAtMillis: Long): String {
         SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, skeleton), locale)
             .apply { timeZone = TimeZone.getTimeZone(timeZoneId) }
             .format(Date(completedAtMillis))
-    }
-}
-
-@Composable
-internal fun ConversationTextAction(
-    onClick: () -> Unit,
-    modifier: Modifier,
-    enabled: Boolean = true,
-    role: Role? = null,
-    endAligned: Boolean = false,
-    content: @Composable (Color) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        Modifier.layout { measurable, constraints ->
-                val outset = 8.dp.roundToPx()
-                val action = measurable.measure(constraints.offset(horizontal = outset))
-                layout(constraints.constrainWidth(action.width - outset), action.height) {
-                    action.placeRelative(if (endAligned) 0 else -outset, 0)
-                }
-            }
-            .then(modifier)
-            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-            .clip(shape)
-            .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true, outlineInset = 3.dp)
-            .clickable(
-                enabled = enabled,
-                role = role,
-                interactionSource = null,
-                indication = settingsRowRipple,
-                onClick = onClick,
-            )
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = if (endAligned) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
-        content(colors.onSurfaceVariant)
     }
 }
 

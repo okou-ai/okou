@@ -10,8 +10,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
-import ai.okou.android.connectors.ChatConnectorOptions
-import ai.okou.android.connectors.ConnectorAccountTarget
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.isAtLeastMediumWindowWidth
 import ai.okou.android.isShortWindowHeight
@@ -281,13 +280,10 @@ internal fun ChatComposerField(
     beforeSend: () -> Unit = {},
     sendAvailable: Boolean = true,
     workspacePreparing: Boolean = false,
-    connectorOptions: ChatConnectorOptions? = null,
-    manageConnectors: (ConnectorAccountTarget?) -> Unit = {},
     defaultModel: DefaultModelSettings? = null,
     modelPicker: ChatModelPickerState? = null,
     conversationSnackbar: SnackbarHostState? = null,
     onOptionsFeedbackInOverlay: (Boolean) -> Unit = {},
-    onConnectorFeedbackInSheet: (Boolean) -> Unit = {},
     attachmentPicker: ChatAttachmentPicker? = null,
     openUploadedAttachment: ((ChatAttachmentReference) -> Unit)? = null,
     attachmentImages: InlineArtifactImages? = null,
@@ -306,8 +302,6 @@ internal fun ChatComposerField(
     editorKey: Any = target.key,
     openModelDirectly: Boolean = false,
     onDirectModelOpened: () -> Unit = {},
-    openConnectorPermissions: ((String) -> Unit)? = null,
-    restoreConnectorPermissionFocus: (() -> Unit)? = null,
     hostDraftPreviewInRoute: Boolean = false,
 ) {
     val inputState = model.uiState.collectAsStateWithLifecycle()
@@ -459,7 +453,7 @@ internal fun ChatComposerField(
                         when {
                             selectedDestination.projectName != null ->
                                 R.drawable.ic_create_new_folder
-                            projectId != null -> R.drawable.ic_folder
+                            projectId != null -> UiR.drawable.okou_ic_folder
                             else -> null
                         },
                         onSelect = openDestination,
@@ -1306,20 +1300,15 @@ internal fun ChatComposerField(
                 }
                 val connectorOptionsButton: @Composable () -> Unit = {
                     ChatConnectorOptionsButton(
-                        connectorOptions,
                         model,
                         hasDraft,
                         target,
                         anyEditorFocused,
                         activeFocus,
-                        manageConnectors,
                         defaultModel,
                         modelPicker,
                         conversationSnackbar = conversationSnackbar,
-                        openConnectorPermissions = openConnectorPermissions,
-                        restoreConnectorPermissionFocus = restoreConnectorPermissionFocus,
                         onOptionsFeedbackInOverlay = onOptionsFeedbackInOverlay,
-                        onConnectorFeedbackInSheet = onConnectorFeedbackInSheet,
                         buttonFocus = attachmentOptionsFocus,
                         workspacePreparing = workspacePreparing,
                         editAvailable = editingEnabled,

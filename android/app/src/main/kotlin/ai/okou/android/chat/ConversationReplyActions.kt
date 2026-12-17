@@ -5,6 +5,7 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberReducedMotion
 import androidx.annotation.DrawableRes
@@ -268,10 +269,13 @@ internal fun ConversationReplyActions(
                 val scope = rememberCoroutineScope()
                 val copyJob = rememberConversationCopyJob()
                 val clipboard = LocalClipboard.current
-                val imageLabel = stringResource(R.string.artifact_image)
+                val imageLabel = stringResource(ArtifactsR.string.artifact_image)
                 val timeFormat = LocalMarkdownTimeFormat.current
                 val currentOnCopyFeedback by rememberUpdatedState(onCopyFeedback)
-                ReplyIconButton(R.drawable.ic_content_copy, R.string.conversation_copy_reply) {
+                ReplyIconButton(
+                    UiR.drawable.okou_ic_content_copy,
+                    R.string.conversation_copy_reply,
+                ) {
                     copyJob.launch(scope) {
                         val text = copy.copyText(imageLabel, artifacts, timeFormat)
                         clipboard

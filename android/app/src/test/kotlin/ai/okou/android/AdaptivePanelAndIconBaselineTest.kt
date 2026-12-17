@@ -19,6 +19,7 @@ import ai.okou.android.chat.ReplyArtifact
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.PaletteSelectionSheet
 import ai.okou.android.updates.UpdateCheck
@@ -219,7 +220,7 @@ class AdaptivePanelAndIconBaselineTest {
                         modifier = Modifier.testTag("choice-selectable"),
                         leading = {
                             Icon(
-                                painterResource(R.drawable.ic_folder),
+                                painterResource(UiR.drawable.okou_ic_folder),
                                 contentDescription = null,
                             )
                         },
@@ -647,7 +648,6 @@ class AdaptivePanelAndIconBaselineTest {
                     )
                     ConnectorAccountPolicyRow(
                         title = policyTitle,
-                        identity = "primary@example.com",
                         policy = policy,
                         enabled = true,
                         update = {},
@@ -702,7 +702,7 @@ class AdaptivePanelAndIconBaselineTest {
         assertDpEquals(48f, (outlinedField.right - outlinedValue.right).value)
 
         val policyRow = compose.onNodeWithTag("connector-policy-row")
-        policyRow.assert(hasText(policyTitle) and hasText("primary@example.com"))
+        policyRow.assert(hasText(policyTitle))
         policyRow.assert(hasText("Allow always"))
         val policyBounds = policyRow.getUnclippedBoundsInRoot()
         val policyLabel =

@@ -91,8 +91,6 @@
     <string name="chat_options_title">Chat options</string>
     <string name="chat_options_settings">Conversation settings</string>
     <string name="chat_options_model">Model</string>
-    <string name="chat_connector_manage">Manage connectors</string>
-    <string name="chat_connector_policies_failed">Couldn’t load access policies.</string>
     <string name="workflow_creation_prompt">Help me create a private workflow. Use the workflow-setup skill. Ask what task I want to repeat and show the instructions for my confirmation before saving. Create no automation unless I ask for it.</string>
     <string name="workflow_draft_unavailable">Couldn’t open the new chat draft. Your draft is kept.</string>
     <string name="workflow_search">Search workflows</string>

@@ -23,8 +23,9 @@ import {
   isConnectorCatalogUnavailableError,
 } from "../services/connector-catalog-reader.service";
 import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogDisplayColumns,
-  readCatalogMetadata,
   type ConnectorCatalogDisplayConnector,
 } from "../services/connector-catalog-columns";
 import {
@@ -38,7 +39,6 @@ import {
   type ConnectorCatalogSlugSource,
 } from "../services/connector-catalog-external-reader.service";
 import {
-  connectorCatalogCurrentWhere,
   connectorCatalogSlugJoin,
   connectorCatalogSlugSourceFromRows,
 } from "../services/connector-catalog-slug-source.service";
@@ -175,24 +175,13 @@ const loadDisplayCatalogSlugs$ = command(
   async ({ get }, slugs: readonly ConnectorSlug[]) => {
     const rows = await get(db$)
       .select({
-        current: {
-          schemaVersion: connectorCatalog.schemaVersion,
-          hash: connectorCatalog.hash,
-        },
+        current: catalogIdentityColumns,
         entry: connectorCatalogDisplayColumns,
       })
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
-      .where(connectorCatalogCurrentWhere());
-    return connectorCatalogSlugSourceFromRows(
-      rows.map((row) => {
-        return {
-          current: row.current,
-          entry: row.entry === null ? null : readCatalogMetadata(row.entry),
-        };
-      }),
-      slugs,
-    );
+      .where(currentCatalogSchema);
+    return connectorCatalogSlugSourceFromRows(rows, slugs);
   },
 );
 
@@ -367,7 +356,7 @@ const getConnectorCatalogIcon$ = command(
         connectorCatalogEntries,
         connectorCatalogSlugJoin([connectorSlug]),
       )
-      .where(connectorCatalogCurrentWhere());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     if (!row) {
       return connectorCatalogUnavailable();
@@ -420,9 +409,14 @@ const getConnectorCatalogPermissionsInner$ = command(
 
 const getConnectorCatalogReleaseInner$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const catalog = await get(acceptedConnectorCatalogRelease$);
+    const release = await get(acceptedConnectorCatalogRelease$);
     signal.throwIfAborted();
     set(setResHeader$, "Cache-Control", "no-store");
+    const catalog = release && {
+      schemaVersion: release.schemaVersion,
+      catalogVersion: release.catalogVersion,
+      catalogDigest: release.hash,
+    };
     return { status: 200 as const, body: { catalog } };
   },
 );

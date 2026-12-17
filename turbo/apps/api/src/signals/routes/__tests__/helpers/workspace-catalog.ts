@@ -26,12 +26,9 @@ function digest(value: string | Buffer) {
 }
 function skill(slug: string, version: number) {
   const versionId = digest(slug + version);
-  const storageName = "connector-skill@" + slug;
   return {
     kind: "bundled" as const,
-    storageName,
     versionId,
-    storageVersionPrefix: "__system__/volume/" + storageName + "/" + versionId,
     size: 117,
     archiveSize: 172,
     fileCount: 1,
@@ -43,7 +40,6 @@ function tokenAuth(name: string, scheme = "Bearer") {
 }
 
 function catalogs() {
-  // The same catalog can keep Calendar on HTTP while migrating Gmail and Drive.
   const entries = API_TEST_CONNECTOR_CATALOG.connectors.filter((entry) => {
     return (
       targets.has(entry.slug) ||
@@ -90,32 +86,29 @@ function catalogs() {
       if (!targets.has(entry.slug)) {
         return entry;
       }
-      const legacy = { ...entry, skill: skill(entry.slug, 4) };
-      if (entry.slug !== "gmail" || entry.firewall.kind !== "generated") {
-        return legacy;
+      const initial = { ...entry, skill: skill(entry.slug, 1) };
+      if (entry.slug !== "gmail" || !("apis" in entry.firewall)) {
+        return initial;
       }
       // An HTTP permission can have the exact same name as a future MCP tool.
       return {
-        ...legacy,
+        ...initial,
         firewall: {
           ...entry.firewall,
-          config: {
-            ...entry.firewall.config,
-            apis: entry.firewall.config.apis.map((api) => {
-              return {
-                ...api,
-                permissions: api.permissions?.map((permission) => {
-                  if (permission.name === "threads.read") {
-                    return { ...permission, name: "trash_message" };
-                  }
-                  if (permission.name === "messages.detail") {
-                    return { ...permission, name: "create_filter" };
-                  }
-                  return permission;
-                }),
-              };
-            }),
-          },
+          apis: entry.firewall.apis.map((api) => {
+            return {
+              ...api,
+              permissions: api.permissions?.map((permission) => {
+                if (permission.name === "threads.read") {
+                  return { ...permission, name: "trash_message" };
+                }
+                if (permission.name === "messages.detail") {
+                  return { ...permission, name: "create_filter" };
+                }
+                return permission;
+              }),
+            };
+          }),
         },
       };
     }),
@@ -132,31 +125,11 @@ function catalogs() {
   const candidate = {
     ...baseline,
     catalogVersion: "tools-next",
-    artifactSchemaVersion: 5,
     connectors: [
-      ...baseline.connectors.map(({ mcp, firewall, ...entry }) => {
+      ...baseline.connectors.map((entry) => {
         const services = targets.get(entry.slug);
         if (!services) {
-          if (firewall.kind !== "generated") {
-            throw new Error("Missing firewall");
-          }
-          const { config, kind: _kind, ...policy } = firewall;
-          if (mcp) {
-            return {
-              ...entry,
-              firewall: {
-                servers: [
-                  {
-                    ...mcp,
-                    id: "primary",
-                    description: config.description,
-                    auth: config.apis[0]?.auth,
-                  },
-                ],
-              },
-            };
-          }
-          return { ...entry, firewall: { ...policy, ...config } };
+          return entry;
         }
         const servers = services.map((id) => {
           const gmail = id === "gmail";
@@ -184,7 +157,7 @@ function catalogs() {
         return {
           ...entry,
           firewall: { servers },
-          skill: skill(entry.slug, 5),
+          skill: skill(entry.slug, 2),
         };
       }),
       {
@@ -287,11 +260,15 @@ export function workspaceCatalog(context: TestContext) {
     endpoint + "/" + env("R2_USER_STORAGES_BUCKET_NAME") + "/connectors/";
   const objects = new Map<string, Buffer>();
   const snapshotReads: string[] = [];
-  function publish(artifact: typeof baseline | typeof candidate) {
-    const { catalogVersion, artifactSchemaVersion } = artifact;
+  function publish(
+    artifact: Omit<typeof candidate, "artifactSchemaVersion"> & {
+      artifactSchemaVersion: number;
+    },
+  ) {
+    const { catalogVersion } = artifact;
     const bytes = Buffer.from(JSON.stringify(artifact));
     const catalogDigest = "sha256:" + digest(bytes);
-    const root = "connectors/v" + artifactSchemaVersion + "/";
+    const root = "connectors/v5/";
     const catalogKey = root + "releases/" + catalogVersion + "/catalog.json";
     objects.set(
       root + "active.json",
@@ -320,8 +297,8 @@ export function workspaceCatalog(context: TestContext) {
     );
     return catalogDigest;
   }
-  const baselineHash = publish(baseline);
   const catalogHash = publish(candidate);
+  const baselineHash = publish(baseline);
   function storageKey(url: string) {
     return (
       "connectors/" +
@@ -366,7 +343,7 @@ export function workspaceCatalog(context: TestContext) {
         "connectors/v5/run-snapshots/v1/" + catalogHash + ".json.gz",
       );
       if (!bytes) {
-        throw new Error("Missing v5 Run snapshot");
+        throw new Error("Missing Run snapshot");
       }
       return JSON.parse(gunzipSync(bytes).toString("utf8"));
     },
@@ -381,7 +358,7 @@ export function workspaceCatalog(context: TestContext) {
       const released = createDeferredPromise<void>(context.signal);
       server.use(
         http.get(
-          prefix + "v5/active.json",
+          prefix + "v5/releases/" + candidate.catalogVersion + "/catalog.json",
           async () => {
             started.resolve();
             await released.promise;
@@ -392,29 +369,12 @@ export function workspaceCatalog(context: TestContext) {
       );
       return { started: started.promise, release: released.resolve };
     },
-    publishChangedHttpPolicy: () => {
-      const changed = structuredClone(candidate);
-      const calendar = changed.connectors.find((entry) => {
-        return entry.slug === "google-calendar";
+    publishUnsupported: () => {
+      return publish({
+        ...candidate,
+        artifactSchemaVersion: 999,
+        catalogVersion: "unsupported",
       });
-      if (!calendar || !("apis" in calendar.firewall)) {
-        throw new Error("Missing Calendar HTTP firewall");
-      }
-      calendar.firewall.defaultUnknownPolicy = "deny";
-      return publish(changed);
-    },
-    publishChangedServiceAuth: () => {
-      const changed = structuredClone(candidate);
-      const service = changed.connectors.find((entry) => {
-        return entry.slug === "automatic-mcp-query";
-      });
-      const target = service?.firewall.servers?.[0];
-      const headers = target?.auth?.headers;
-      if (!headers) {
-        throw new Error("Missing direct MCP credentials");
-      }
-      target.auth = { headers: { ...headers, "X-Toolsets": "changed" } };
-      return publish(changed);
     },
     corruptCandidate: () => {
       objects.set(

@@ -4,14 +4,11 @@ import ai.okou.android.CommittedSearchInput
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
-import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactPreviewVisit
-import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.MAX_SAVED_ARTIFACT_LINK_CHARS
 import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
-import ai.okou.android.artifacts.previewMode
 import ai.okou.android.chat.ComposerProjectNameInputLimit
 import ai.okou.android.chat.ConversationAnchor
 import ai.okou.android.chat.ConversationCodeTarget
@@ -370,48 +367,9 @@ internal fun rememberDraftAttachmentsOpen(): MutableState<Boolean> = rememberSav
     mutableStateOf(false)
 }
 
-internal data class ChatConnectorVisit(
-    val composerKey: String,
-    val slug: String?,
-    val accountId: String?,
-    val openPermissions: Boolean = false,
-)
-
-@Composable
-internal fun rememberChatConnectorVisit(): MutableState<ChatConnectorVisit?> =
-    rememberSaveable(
-        stateSaver =
-            listSaver<ChatConnectorVisit?, String>(
-                save = { visit ->
-                    if (visit == null) emptyList()
-                    else
-                        listOf(
-                            visit.composerKey,
-                            visit.slug.orEmpty(),
-                            visit.accountId.orEmpty(),
-                            visit.openPermissions.toString(),
-                        )
-                },
-                restore = { values ->
-                    values.firstOrNull()?.let {
-                        ChatConnectorVisit(
-                            it,
-                            values[1].ifEmpty { null },
-                            values[2].ifEmpty { null },
-                            values.getOrNull(3) == "true",
-                        )
-                    }
-                },
-            ),
-    ) {
-        mutableStateOf(null)
-    }
-
 internal enum class ComposerOptionsPage {
     Closed,
     Options,
-    Connectors,
-    ConnectorAccounts,
     Model,
     Workflow,
 }
@@ -420,8 +378,6 @@ internal data class ComposerOptionsPresentation(
     val page: ComposerOptionsPage = ComposerOptionsPage.Closed,
     val restoreEditor: Boolean = false,
     val restoreKeyboard: Boolean = false,
-    val returnAccount: String? = null,
-    val connectorSlug: String? = null,
     val directModel: Boolean = false,
 )
 
@@ -436,8 +392,6 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.page.name,
                         value.restoreEditor,
                         value.restoreKeyboard,
-                        value.returnAccount ?: "-",
-                        value.connectorSlug.orEmpty(),
                         value.directModel,
                     )
                 },
@@ -446,9 +400,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         ComposerOptionsPage.valueOf(values[0] as String),
                         values[1] as Boolean,
                         values[2] as Boolean,
-                        (values[3] as String).takeIf { it != "-" },
-                        (values.getOrNull(4) as? String)?.takeIf { it.isNotEmpty() },
-                        values.getOrNull(5) == true,
+                        values.getOrNull(3) == true,
                     )
                 },
             ),
@@ -656,36 +608,6 @@ internal class ChatSearchState(
             this.selection = selection
         }
         commitQuery(text)
-    }
-
-    fun adoptFrom(other: ChatSearchState) {
-        clearDirectoryCardReturn()
-        val saved = other.savedQuery()
-        restoreQuery(saved.text, saved.selection)
-        scope =
-            WorkspaceSearchScope(
-                other.keyword,
-                other.type,
-                other.savedScopeStartMillis()?.let { WorkspaceSearchScopeStart(it, uptimeMillis) },
-            )
-        pendingAnchor = other.savedAnchor()
-        val pendingReturn = other.returnFocus.pending
-        if (pendingReturn != null) {
-            returnFocus.returningFrom(
-                pendingReturn.rowKey,
-                pendingReturn.inputMode,
-                keyboardOnly = false,
-                previousIndex = pendingReturn.previousIndex,
-                rowOffset = pendingReturn.rowOffset,
-            )
-        } else {
-            returnFocus.cancel()
-        }
-        readFailureRound = null
-        position.requestScrollToItem(
-            other.position.firstVisibleItemIndex,
-            other.position.firstVisibleItemScrollOffset,
-        )
     }
 
     private fun resetPosition() {
@@ -948,22 +870,6 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
         "settingsReturnDirectly" to settingsReturnDirectly.takeIf { it },
     )
 }
-
-private fun restoreArtifactPreviewMode(
-    raw: Any?,
-    isImage: Any?,
-    isVideo: Any?,
-    isPdf: Any?,
-    isPresentation: Any?,
-): ArtifactPreviewMode =
-    ArtifactPreviewMode.entries.firstOrNull { it.name == raw }
-        ?: when {
-            isImage == true -> ArtifactPreviewMode.Image
-            isVideo == true -> ArtifactPreviewMode.Video
-            isPdf == true -> ArtifactPreviewMode.Pdf
-            isPresentation == true -> ArtifactPreviewMode.Presentation
-            else -> ArtifactPreviewMode.Standard
-        }
 
 private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
     val id = fields["id"] as? String
@@ -1281,105 +1187,6 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
     }
 }
 
-internal data class ArtifactCatalogOpening(
-    val query: ArtifactQuery,
-    val mode: ArtifactPreviewMode = ArtifactPreviewMode.Standard,
-)
-
-internal class ArtifactPageState(
-    filter: ArtifactFilter = ArtifactFilter.All,
-    selectedId: String? = null,
-    restoreSourceArtifactId: String? = null,
-    pickerArtifactId: String? = null,
-    openingRow: DirectoryOpeningRow? = null,
-    catalogOpening: ArtifactCatalogOpening? = null,
-) {
-    var filter by mutableStateOf(filter)
-    var selectedId by mutableStateOf(selectedId)
-    var restoreSourceArtifactId by mutableStateOf(restoreSourceArtifactId)
-    var pickerArtifactId by mutableStateOf(pickerArtifactId)
-    var openingRow by mutableStateOf(openingRow)
-    var catalogOpening by mutableStateOf(catalogOpening)
-
-    fun reset() {
-        filter = ArtifactFilter.All
-        selectedId = null
-        restoreSourceArtifactId = null
-        pickerArtifactId = null
-        openingRow = null
-        catalogOpening = null
-    }
-}
-
-@Composable
-internal fun rememberArtifactPageState(
-    initialSelectedId: String? = null,
-    resolvedPreviewKind: (String) -> ArtifactKind? = { null },
-): ArtifactPageState =
-    rememberSaveable(
-        saver =
-            Saver<ArtifactPageState, Map<*, *>>(
-                save = { page ->
-                    val opening = page.catalogOpening
-                    val withinQueryBudget =
-                        opening == null ||
-                            opening.query.keyword.length <= MAX_SAVED_SEARCH_QUERY_CHARS
-                    val savedOpeningRow = page.openingRow.takeIf { withinQueryBudget }
-                    val resolvedKind = page.selectedId?.let(resolvedPreviewKind)
-                    val openingMode = opening?.let { resolvedKind?.previewMode() ?: it.mode }
-                    savedRecord(
-                        "filter" to page.filter.name,
-                        "selectedId" to page.selectedId,
-                        "sourceArtifactId" to page.restoreSourceArtifactId,
-                        "pickerArtifactId" to page.pickerArtifactId,
-                        "openingIndex" to savedOpeningRow?.index,
-                        "openingFilter" to opening?.query?.filter?.name,
-                        "openingKeyword" to opening?.query?.keyword?.takeIf { withinQueryBudget },
-                        "openingMode" to openingMode?.name,
-                        "openingOffset" to savedOpeningRow?.offset,
-                    )
-                },
-                restore = { fields ->
-                    val openingFilter =
-                        ArtifactFilter.entries.firstOrNull {
-                            it.name == fields["openingFilter"]
-                        }
-                    ArtifactPageState(
-                        ArtifactFilter.entries.firstOrNull { it.name == fields["filter"] }
-                            ?: ArtifactFilter.All,
-                        (fields["selectedId"] as? String)?.ifEmpty { null },
-                        (fields["sourceArtifactId"] as? String)?.ifEmpty { null },
-                        (fields["pickerArtifactId"] as? String)?.ifEmpty { null },
-                        openingRow =
-                            (fields["openingIndex"] as Int?)?.let { index ->
-                                DirectoryOpeningRow(index, fields["openingOffset"] as Int?)
-                            },
-                        catalogOpening =
-                            openingFilter?.let {
-                                ArtifactCatalogOpening(
-                                    ArtifactQuery(
-                                        it,
-                                        (fields["openingKeyword"] as? String).orEmpty(),
-                                    ),
-                                    restoreArtifactPreviewMode(
-                                        raw = fields["openingMode"],
-                                        isImage = fields["openingImage"],
-                                        isVideo = fields["openingVideo"],
-                                        isPdf = fields["openingPdf"],
-                                        isPresentation = fields["openingPresentation"],
-                                    ),
-                                )
-                            },
-                    )
-                },
-            ),
-    ) {
-        ArtifactPageState(selectedId = initialSelectedId)
-    }
-
-@Composable
-internal fun rememberArtifactPageHolder(): SaveableStateHolder = rememberSaveableStateHolder()
-
 internal class HubArtifactVisit(
     val search: ChatSearchHost,
     val page: ArtifactPageState,
@@ -1401,8 +1208,6 @@ internal class HubArtifactVisit(
 }
 
 internal sealed interface HubArtifactDetour {
-    data class ManageConnectors(val source: WorkspaceNavigation) : HubArtifactDetour
-
     data class WorkflowDraft(val artifactId: String) : HubArtifactDetour
 }
 
@@ -1412,12 +1217,6 @@ internal class HubArtifactNavigation(
     private val first: HubArtifactVisit,
     private val second: HubArtifactVisit,
 ) {
-    private val connectorSource: WorkspaceNavigation?
-        get() = (detour.value as? HubArtifactDetour.ManageConnectors)?.source
-
-    val hasConnectorSource: Boolean
-        get() = connectorSource != null
-
     // A detour keeps the source visit in its original slot while the other slot is active.
     val active: HubArtifactVisit
         get() = if (useSecondWorkspaceVisit.value != (detour.value != null)) second else first
@@ -1432,22 +1231,8 @@ internal class HubArtifactNavigation(
         val suspended = if (active === first) second else first
         if (visit !== suspended) return false
         return when (currentDetour) {
-            is HubArtifactDetour.ManageConnectors ->
-                (currentDetour.source.artifacts?.searchResultId ?: visit.page.selectedId) == id
             is HubArtifactDetour.WorkflowDraft -> currentDetour.artifactId == id
         }
-    }
-
-    fun suspendForConnectors(navigation: WorkspaceNavigation) {
-        detour.value = HubArtifactDetour.ManageConnectors(navigation)
-    }
-
-    fun takeConnectorSource(): WorkspaceNavigation? = connectorSource?.also { detour.value = null }
-
-    fun abandonConnectorSource(currentId: String?, keepCurrentVisit: Boolean): Boolean {
-        val source = connectorSource ?: return false
-        abandonSource(source.artifacts?.searchResultId, currentId, keepCurrentVisit)
-        return true
     }
 
     fun suspendForWorkflowDraft(artifactId: String) {
@@ -1460,20 +1245,11 @@ internal class HubArtifactNavigation(
             active.retire(currentId)
             detour.value = null
         } else {
-            abandonSource(source.artifactId, currentId, keepCurrentVisit = true)
+            detour.value = null
+            active.retire(source.artifactId)
+            useSecondWorkspaceVisit.value = !useSecondWorkspaceVisit.value
         }
         return true
-    }
-
-    private fun abandonSource(suspendedId: String?, currentId: String?, keepCurrentVisit: Boolean) {
-        val current = active
-        detour.value = null
-        active.retire(suspendedId ?: active.page.selectedId)
-        if (keepCurrentVisit) {
-            useSecondWorkspaceVisit.value = !useSecondWorkspaceVisit.value
-        } else {
-            current.retire(currentId)
-        }
     }
 }
 
@@ -1501,11 +1277,6 @@ internal fun rememberHubArtifactNavigation(
                 Saver<HubArtifactDetour?, Map<*, *>>(
                     save = {
                         when (it) {
-                            is HubArtifactDetour.ManageConnectors ->
-                                savedRecord(
-                                    "kind" to "connectors",
-                                    "navigation" to it.source.savedFields(),
-                                )
                             is HubArtifactDetour.WorkflowDraft ->
                                 savedRecord("kind" to "workflow", "artifactId" to it.artifactId)
                             null -> null
@@ -1513,10 +1284,6 @@ internal fun rememberHubArtifactNavigation(
                     },
                     restore = { fields ->
                         when (fields["kind"]) {
-                            "connectors" ->
-                                HubArtifactDetour.ManageConnectors(
-                                    restoreWorkspaceNavigation(fields["navigation"] as Map<*, *>),
-                                )
                             "workflow" ->
                                 HubArtifactDetour.WorkflowDraft(fields["artifactId"] as String)
                             else -> null
@@ -1531,23 +1298,6 @@ internal fun rememberHubArtifactNavigation(
     val second = rememberHubArtifactVisit(resolvedPreviewKind)
     return remember(detour, workspaceVisit, first, second) {
         HubArtifactNavigation(detour, workspaceVisit, first, second)
-    }
-}
-
-internal class ArtifactPreviewPageHistory {
-    private var pages: SaveableStateHolder? = null
-
-    @Composable
-    fun Content(content: @Composable (SaveableStateHolder) -> Unit) {
-        val parentRegistry = LocalSaveableStateRegistry.current
-        // The visit retains reading positions in memory. The Activity saves its own UI metadata.
-        CompositionLocalProvider(LocalSaveableStateRegistry provides null) {
-            val holder = pages ?: rememberSaveableStateHolder()
-            SideEffect { pages = holder }
-            CompositionLocalProvider(LocalSaveableStateRegistry provides parentRegistry) {
-                content(holder)
-            }
-        }
     }
 }
 

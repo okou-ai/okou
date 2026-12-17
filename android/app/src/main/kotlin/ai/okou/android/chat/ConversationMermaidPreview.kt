@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactContent
+import ai.okou.android.artifacts.ArtifactDiagramVisit
 import ai.okou.android.artifacts.ArtifactPreviewEntry
 import ai.okou.android.artifacts.ArtifactPreviewState
 import ai.okou.android.artifacts.ArtifactPreviewVisit
@@ -128,7 +129,7 @@ internal class MermaidDiagramVisit(
     val preview: Bitmap,
     private val renderer: ConversationMermaidRenderer,
     private val request: MermaidRenderRequest,
-) {
+) : ArtifactDiagramVisit {
     var image by mutableStateOf<Bitmap?>(null)
         private set
 

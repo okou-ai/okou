@@ -11,22 +11,15 @@ import android.icu.text.MeasureFormat
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -35,22 +28,18 @@ import kotlin.time.Instant
 @Composable
 fun ConnectorAccountPolicyRow(
     title: String,
-    policy: ConnectorMemberPolicy?,
+    policy: ConnectorMemberPolicy,
     enabled: Boolean,
     update: (ConnectorAccountPolicyRequestPolicy) -> Unit,
     modifier: Modifier = Modifier,
-    identity: String? = null,
 ) {
     val remaining =
-        policy?.expiresAt?.let { expiration ->
+        policy.expiresAt?.let { expiration ->
             // A server-confirmed expiry takes precedence over the device clock.
             if (policy.enabled) policyRemaining(expiration) else Duration.ZERO
         }
-    val colors = MaterialTheme.colorScheme
-    val canChange = enabled && policy != null
     val summary =
         when {
-            policy == null -> null
             !policy.allowed -> stringResource(R.string.connector_access_deny)
             remaining == null -> stringResource(R.string.connector_access_allow_always)
             remaining <= Duration.ZERO -> stringResource(UiR.string.access_expired)
@@ -63,29 +52,14 @@ fun ConnectorAccountPolicyRow(
 
     // A timed grant's expiry contains no record of the original duration choice.
     val selected =
-        if (policy == null || policy.expiresAt != null) null
+        if (policy.expiresAt != null) null
         else if (policy.allowed) ConnectorAccountPolicyRequestPolicy.ALLOW_ALWAYS
         else ConnectorAccountPolicyRequestPolicy.DENY
     ConnectorPolicyMenuRow(
-        enabled = canChange,
+        enabled = enabled,
         modifier = modifier,
-        showExpandIcon = policy != null,
         separatorBefore = policyChoices.lastIndex,
-        supportingContent = {
-            Column {
-                if (identity != null) {
-                    Text(
-                        identity,
-                        color = if (policy == null) colors.onSurfaceVariant else Color.Unspecified,
-                    )
-                }
-                if (summary != null) Text(summary)
-                else {
-                    // Retain a text baseline so M3 computes the same line count while reading.
-                    Text("\u00A0", Modifier.clearAndSetSemantics {})
-                }
-            }
-        },
+        supportingContent = { Text(summary) },
         items = { close ->
             policyChoices.map { (choice, label) ->
                 WorkspaceMenuItem(
@@ -99,7 +73,7 @@ fun ConnectorAccountPolicyRow(
             }
         },
     ) {
-        Text(title, color = if (policy == null) colors.onSurface else Color.Unspecified)
+        Text(title)
     }
 }
 
@@ -109,7 +83,6 @@ fun ConnectorPolicyMenuRow(
     supportingContent: @Composable () -> Unit,
     items: @Composable (close: () -> Unit) -> List<WorkspaceMenuItem>,
     modifier: Modifier = Modifier,
-    showExpandIcon: Boolean = true,
     separatorBefore: Int? = null,
     segmented: SegmentedRowPosition? = null,
     title: @Composable () -> Unit,
@@ -133,11 +106,7 @@ fun ConnectorPolicyMenuRow(
                 enabled = enabled,
                 segmented = segmented,
                 supportingContent = supportingContent,
-                trailingContent = {
-                    if (showExpandIcon)
-                        Icon(painterResource(UiR.drawable.okou_ic_expand_more), null)
-                    else Spacer(Modifier.size(24.dp))
-                },
+                trailingContent = { Icon(painterResource(UiR.drawable.okou_ic_expand_more), null) },
                 content = title,
             )
         }

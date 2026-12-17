@@ -126,7 +126,7 @@ internal fun WorkspaceListPaneHost(
                 frame.target != WorkspaceTarget.List &&
                 hub.artifactSource == null &&
                 returnSearchRoute(frame.navigation.search, listWidth != null).isOpen
-    val closeSearch = { actions.closeSearch(managing = frame.managingChatConnectors) }
+    val closeSearch = { actions.closeSearch() }
     val transition =
         if (listSearch || detailBarMetrics.showHomeToolbar || !interactive) {
             rememberWorkspaceSearchTransition(

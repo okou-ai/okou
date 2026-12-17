@@ -1,6 +1,5 @@
 package ai.okou.android.connectors
 
-import ai.okou.android.ContentIllustrationLayout
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.FeedbackReceipt
@@ -116,17 +115,12 @@ fun ConnectorReadFailureContent(
     failure: ConnectorReadFailure,
     @StringRes unavailable: Int,
     modifier: Modifier,
-    failureLayout: ContentIllustrationLayout = ContentIllustrationLayout.Viewport,
     @StringRes failureTitle: Int = UiR.string.chat_list_first_load_failed,
 ) {
     if (failure == ConnectorReadFailure.Unavailable) {
         ConnectorReadError(unavailable, modifier)
     } else {
-        ContentReadFailure(
-            failureTitle,
-            modifier.fillMaxWidth(),
-            failureLayout = failureLayout,
-        )
+        ContentReadFailure(failureTitle, modifier.fillMaxWidth())
     }
 }
 

@@ -34,4 +34,15 @@
     <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
     <string name="settings_timezone_utc">Coordinated Universal Time</string>
     <string name="workflow_keep_editing" tools:ignore="UnusedResources">Keep editing</string>
+    <string name="browser_input_hide_password" tools:ignore="UnusedResources">Hide password</string>
+    <string name="browser_input_show_password" tools:ignore="UnusedResources">Show password</string>
+    <string name="composer_new" tools:ignore="UnusedResources">New chat</string>
+    <string name="conversation_code_copied" tools:ignore="UnusedResources">Code copied</string>
+    <string name="conversation_code_copy" tools:ignore="UnusedResources">Copy code</string>
+    <string name="conversation_code_copy_failed" tools:ignore="UnusedResources">Couldn’t copy code.</string>
+    <string name="conversation_table_copied" tools:ignore="UnusedResources">Table copied</string>
+    <string name="conversation_table_copy" tools:ignore="UnusedResources">Copy table</string>
+    <string name="conversation_table_copy_failed" tools:ignore="UnusedResources">Couldn’t copy table.</string>
+    <string name="history_missing" tools:ignore="UnusedResources">This conversation was deleted or is unavailable.</string>
+    <string name="mail_app_unavailable" tools:ignore="UnusedResources">Couldn’t open an email app.</string>
 </resources>

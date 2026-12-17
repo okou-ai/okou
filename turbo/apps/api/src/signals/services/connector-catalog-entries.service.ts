@@ -1,4 +1,4 @@
-import { readCatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
+import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
 import {
@@ -21,10 +21,6 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
-import {
-  servingCatalogCondition,
-  supportedCatalogGeneration,
-} from "./catalog-generation";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import {
@@ -52,6 +48,8 @@ import {
 } from "./connector-catalog-runtime.service";
 import { catalogIdentityFromCapture } from "./connector-catalog-view";
 import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogExecutionColumns,
   runCatalogEntrySchema,
   connectorCatalogSkillSourceVersionId,
@@ -103,11 +101,6 @@ interface CapturedEntries {
   readonly entries: readonly ConnectorCatalogExecutionConnector[];
 }
 
-const catalogIdentityColumns = Object.freeze({
-  schemaVersion: connectorCatalog.schemaVersion,
-  hash: connectorCatalog.hash,
-});
-const supportedCatalogSchema = servingCatalogCondition();
 export const bootstrapCatalogIdentitySchema = object({
   schemaVersion: number().int(),
   hash: string(),
@@ -137,8 +130,7 @@ export function bootstrapConnectorCatalogIdentityCte() {
       builder
         .select(catalogIdentityColumns)
         .from(connectorCatalog)
-        .where(supportedCatalogSchema)
-        .limit(1),
+        .where(currentCatalogSchema),
     );
 }
 
@@ -287,7 +279,7 @@ function requireSupportedCapture(
   if (captured === undefined || captured === null) {
     throw new Error("Immutable connector catalog current is missing");
   }
-  if (!supportedCatalogGeneration(captured.schemaVersion)) {
+  if (captured.schemaVersion !== SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION) {
     throw new Error("Immutable connector catalog schema is unsupported");
   }
   return captured;
@@ -323,7 +315,7 @@ function capturedEntries(
             })
             .from(connectorCatalog)
             .leftJoin(connectorCatalogEntries, currentCatalogEntryMatch(slugs))
-            .where(supportedCatalogSchema)
+            .where(currentCatalogSchema)
         : await db
             .select({
               slug: connectorCatalogExecutionColumns.slug,
@@ -346,10 +338,10 @@ function capturedEntries(
       if ("current" in row) {
         captured = row.current;
         if (row.entry !== null) {
-          entries.set(row.entry.slug, readCatalogEntry(row.entry));
+          entries.set(row.entry.slug, row.entry);
         }
       } else {
-        entries.set(row.slug, readCatalogEntry(row));
+        entries.set(row.slug, row);
       }
     }
     return {
@@ -450,7 +442,7 @@ export function currentRunCatalogBootstrapCapture(): RunCatalogBootstrapCapture 
   const cache = runCatalogEntryCache();
   const snapshot = readyRunCatalogSnapshot();
   if (
-    !supportedCatalogGeneration(cache.schemaVersion) ||
+    cache.schemaVersion !== SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION ||
     cache.hash === undefined ||
     cache.capabilityDigest !== capability.digest ||
     cache.generation.entries.size === 0

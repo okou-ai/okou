@@ -43,7 +43,6 @@ import {
 import {
   mcpConnectorOAuthReauthorizationResponseSchema,
   type McpConnectorOAuthReauthorizationResponse,
-  mcpConnectorListResponseSchema,
   mcpConnectorsContract,
   type McpConnector,
 } from "@okouai/api-contracts/contracts/mcp-connectors";
@@ -310,8 +309,7 @@ export async function listRunMcpConnectors(
   });
   const result = await client.list({ headers: {}, fetchOptions: { signal } });
   if (result.status === 200) {
-    const { connectors } = mcpConnectorListResponseSchema.parse(result.body);
-    return connectors;
+    return result.body.connectors;
   }
   handleError(result, "Failed to list MCP connectors for this run");
 }

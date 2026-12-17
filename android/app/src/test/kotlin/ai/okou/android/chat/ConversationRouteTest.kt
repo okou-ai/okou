@@ -5,6 +5,7 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.HISTORY_LAST_EVENT
+import ai.okou.android.HISTORY_RUN
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
@@ -43,6 +44,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -67,6 +70,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.core.view.descendants
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,12 +89,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -117,13 +118,11 @@ class ConversationRouteTest {
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun failureUpgradeKeepsItsGapBelowAnExistingReply() {
-        val reply = scrollEventId(2)
         val rows =
             listOf(
                 RecoveryApiFixture.input(),
-                historyEventWire(reply, 2, payload = """{"content":"Part of the report"}"""),
-                historyEventWire(
-                    scrollEventId(3),
+                seqEvent(2, payload = replyPayload("Part of the report")),
+                seqEvent(
                     3,
                     type = "output.error",
                     payload = """{"error":"Agent execution timed out after 120 seconds"}""",
@@ -131,28 +130,27 @@ class ConversationRouteTest {
             )
         fixture.setHistoryEvents(CHAT_PERSONAL, rows)
         val model = openRoute(CHAT_PERSONAL, timeoutMs = 5_000)
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_failure_card"), 5_000)
-        val card = compose.onNodeWithTag("conversation_failure_card")
-        val body = compose.onNodeWithTag("message_$reply")
-        val activity =
-            compose.onNodeWithText(str(R.string.conversation_replying)).assertIsDisplayed()
-        val legacyBounds = card.getUnclippedBoundsInRoot()
-        assertEquals(8.dp, legacyBounds.top - body.getUnclippedBoundsInRoot().bottom)
-        assertTrue(activity.getUnclippedBoundsInRoot().top >= legacyBounds.bottom)
-        compose.onNodeWithText("Time limit reached").assertIsDisplayed()
+        waitOne(hasTestTag("conversation_failure_card"), 5_000)
+        val card = tag("conversation_failure_card")
+        val body = tag("message_${scrollEventId(2)}")
+        val activity = text(str(R.string.conversation_replying)).assertIsDisplayed()
+        val legacyBounds = card.bounds()
+        assertEquals(8.dp, legacyBounds.top - body.bounds().bottom)
+        assertTrue(activity.bounds().top >= legacyBounds.bottom)
+        text("Time limit reached").assertIsDisplayed()
 
         fixture.setHistoryEvents(
             CHAT_PERSONAL,
             rows + RecoveryApiFixture.failure("provider_request_timeout", seq = 4),
         )
-        compose.runOnIdle { model.history.refresh() }
-        compose.waitUntilExactlyOneExists(hasText("The model response timed out"), 5_000)
-        compose.onNodeWithText("Time limit reached").assertDoesNotExist()
+        onIdle { model.history.refresh() }
+        waitOne(hasText("The model response timed out"), 5_000)
+        text("Time limit reached").assertDoesNotExist()
         activity.assertDoesNotExist()
-        val confirmedBounds = card.getUnclippedBoundsInRoot()
-        assertEquals(8.dp, confirmedBounds.top - body.getUnclippedBoundsInRoot().bottom)
+        val confirmedBounds = card.bounds()
+        assertEquals(8.dp, confirmedBounds.top - body.bounds().bottom)
         assertEquals(legacyBounds.top, confirmedBounds.top)
-        compose.onNodeWithTag("conversation_reply_header").assertIsDisplayed()
+        tag("conversation_reply_header").assertIsDisplayed()
     }
 
     @Test
@@ -164,90 +162,63 @@ class ConversationRouteTest {
         val mcpPrompt = "Please check the release date."
         val clientName = "Fixture MCP client"
         val reply = """{"status":"ready"}"""
+        fun row(seq: Int, type: String = "output.message", payload: String) =
+            seq to seqEvent(seq, type = type, payload = payload)
         val rows =
             listOf(
-                    historyEventWire(
-                        scrollEventId(17),
-                        17,
-                        type = "input.prompt",
-                        payload =
-                            """
-                            {"userMessage":{"version":1,"parts":[
-                                {"type":"text","text":${JsonPrimitive(authored)}},
-                                {"type":"model","selectedModel":"fixture-internal-model"},
-                                {"type":"additional_info","text":"internal context only"},
-                                {"type":"source","kind":"slack"},
-                                {"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":${JsonPrimitive(referenceTitle)}},
-                                {"type":"file","fileId":"internal-file-id","filenameSnapshot":${JsonPrimitive(file)},"contentType":"application/pdf"},
-                                {"type":"future","opaqueKey":8}
-                            ]}}
-                            """
-                                .trimIndent(),
-                    ),
-                    historyEventWire(
-                        scrollEventId(19),
-                        19,
-                        type = "input.prompt",
-                        payload =
-                            """
-                            {"userMessage":{"version":1,"parts":[
-                                {"type":"text","text":${JsonPrimitive(mcpPrompt)}},
-                                {"type":"source","kind":"mcp","clientId":"fixture-client-id","clientName":${JsonPrimitive(clientName)}}
-                            ]}}
-                            """
-                                .trimIndent(),
-                    ),
-                    historyEventWire(
-                        scrollEventId(23),
-                        23,
-                        payload = """{"content":${JsonPrimitive(reply)}}""",
-                    ),
-                    historyEventWire(
-                        scrollEventId(31),
-                        31,
-                        type = "usage.recorded",
-                        payload = """{"usage":{"inputTokens":9}}""",
-                    ),
-                    historyEventWire(
-                        scrollEventId(37),
-                        37,
-                        type = "run.completed",
-                        payload = "null",
-                    ),
-                )
-                .map { Json.parseToJsonElement(it).jsonObject }
-        fixture.historyRows = { request ->
-            val after = request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L
-            val tail = JsonArray(rows.filter { it.getValue("seqId").jsonPrimitive.long > after })
-            jsonResponse(
-                """{"rows":$tail,"cursor":{"lastEventId":"${scrollEventId(37)}","lastSeqId":37},"hasMore":false}""",
+                row(
+                    17,
+                    "input.prompt",
+                    """{"userMessage":{"version":1,"parts":[""" +
+                        """{"type":"text","text":${JsonPrimitive(authored)}},""" +
+                        """{"type":"model","selectedModel":"fixture-internal-model"},""" +
+                        """{"type":"additional_info","text":"internal context only"},""" +
+                        """{"type":"source","kind":"slack"},""" +
+                        """{"type":"chat_thread","threadId":"$CHAT_IN_PROJECT","titleSnapshot":${JsonPrimitive(referenceTitle)}},""" +
+                        """{"type":"file","fileId":"internal-file-id","filenameSnapshot":${JsonPrimitive(file)},"contentType":"application/pdf"},""" +
+                        """{"type":"future","opaqueKey":8}]}}""",
+                ),
+                row(
+                    19,
+                    "input.prompt",
+                    """{"userMessage":{"version":1,"parts":[""" +
+                        """{"type":"text","text":${JsonPrimitive(mcpPrompt)}},""" +
+                        """{"type":"source","kind":"mcp","clientId":"fixture-client-id","clientName":${JsonPrimitive(clientName)}}]}}""",
+                ),
+                row(23, payload = replyPayload(reply)),
+                row(31, "usage.recorded", """{"usage":{"inputTokens":9}}"""),
+                row(37, "run.completed", "null"),
             )
+        fixture.historyRows = { req ->
+            val after = sinceSeq(req)
+            rowsJson(rows.filter { it.first > after }.joinToString(",") { it.second }, 37)
         }
         val model = openRoute(CHAT_PERSONAL, waitReady = true)
-        val history = model.history.uiState.value
-        assertTrue(scrollEventId(31) in history.transcript?.persistedIds.orEmpty())
-        listOf(
+        assertTrue(
+            scrollEventId(31) in model.history.uiState.value.transcript?.persistedIds.orEmpty(),
+        )
+        val shown =
+            listOf(
                 reply,
                 "$authored$referenceTitle",
                 file,
                 mcpPrompt,
                 str(R.string.history_unsupported),
             )
-            .forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        shown.forEach { text(it).assertIsDisplayed() }
         compose
             .onNode(hasText(clientName) or hasText(str(R.string.history_reference)))
             .assertDoesNotExist()
-        for (internal in
+        val hidden =
             listOf(
                 "fixture-internal-model",
                 "internal context only",
                 "internal-file-id",
                 "opaqueKey",
                 "inputTokens",
-            )) {
-            compose.onNodeWithText(internal, substring = true).assertDoesNotExist()
-        }
-        compose.onNodeWithTag("message_${scrollEventId(31)}").assertDoesNotExist()
+            )
+        hidden.forEach { text(it, substring = true).assertDoesNotExist() }
+        tag("message_${scrollEventId(31)}").assertDoesNotExist()
     }
 
     @Test
@@ -263,43 +234,37 @@ class ConversationRouteTest {
         val nextReply = mutableStateOf<HistoryMessage?>(null)
         compose.setContent {
             OkouTheme {
-                val rows =
+                val message =
                     conversationTurns(listOfNotNull(displayed.value, nextReply.value), emptySet())
-                val message = rows.messages.single()
+                        .messages
+                        .single()
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     ConversationMessageRow(message)
                     ConversationReplyActions(
                         actions =
-                            ResolvedTurnActions(
-                                copyReply = message.turnActions?.reply?.message,
-                            ),
+                            ResolvedTurnActions(copyReply = message.turnActions?.reply?.message),
                     )
                 }
             }
         }
-        val header = compose.onNodeWithText(str(UiR.string.app_name))
-        val row = compose.onNodeWithTag("conversation_reply_header").getUnclippedBoundsInRoot()
-        val avatar = compose.onNodeWithTag("conversation_reply_avatar").getUnclippedBoundsInRoot()
-        val copy =
-            compose.onNode(
-                hasContentDescription(str(R.string.conversation_copy_reply)) and hasClickAction(),
-            )
+        val row = tag("conversation_reply_header").bounds()
+        val avatar = tag("conversation_reply_avatar").bounds()
+        val copy = compose.onNode(desc(R.string.conversation_copy_reply) and hasClickAction())
         copy.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
         assertEquals(48.dp, row.bottom - row.top)
         assertEquals(32.dp, avatar.right - avatar.left)
         assertEquals(32.dp, avatar.bottom - avatar.top)
-        assertEquals(8.dp, header.getUnclippedBoundsInRoot().left - avatar.right)
-        val complete = "First chunk and the [release notes](https://example.org/releases)."
+        assertEquals(8.dp, text(str(UiR.string.app_name)).bounds().left - avatar.right)
         val rendered = "First chunk and the release notes (https://example.org/releases)."
-        compose.runOnIdle { displayed.value = reply(complete) }
-        compose.waitUntilExactlyOneExists(hasText(rendered), 5_000)
-        compose.onNodeWithText(rendered).assertIsDisplayed()
-        assertEquals(
-            avatar,
-            compose.onNodeWithTag("conversation_reply_avatar").getUnclippedBoundsInRoot(),
-        )
+        onIdle {
+            displayed.value =
+                reply("First chunk and the [release notes](https://example.org/releases).")
+        }
+        waitOne(hasText(rendered), 5_000)
+        text(rendered).assertIsDisplayed()
+        assertEquals(avatar, tag("conversation_reply_avatar").bounds())
         // A following reply can receive whitespace before its usable body arrives.
-        compose.runOnIdle { nextReply.value = reply(" ", id = "next-output") }
+        onIdle { nextReply.value = reply(" ", id = "next-output") }
         copy.assertIsDisplayed().performTouchInput { click() }
         val clipboard =
             checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
@@ -310,8 +275,8 @@ class ConversationRouteTest {
     @After
     fun close() {
         try {
-            compose.runOnIdle { owners.clear() }
-            compose.waitUntil(10_000) { compose.runOnIdle { ownerJob?.isCompleted != false } }
+            onIdle { owners.clear() }
+            waitOnIdle { ownerJob?.isCompleted != false }
         } finally {
             try {
                 runBlocking { cache?.close() }
@@ -325,98 +290,87 @@ class ConversationRouteTest {
     fun visibleVisitsTrackSelectionLifecycleAndReadRecovery() {
         val originalRows =
             listOf(
-                historyEventWire(scrollEventId(23), 23, CHAT_IN_PROJECT),
+                seqEvent(23, CHAT_IN_PROJECT),
                 historyEventWire(HISTORY_LAST_EVENT, 37, CHAT_IN_PROJECT, "run.completed", "null"),
-                historyEventWire(scrollEventId(38), 38, CHAT_IN_PROJECT, "usage.recorded", "null"),
+                seqEvent(38, CHAT_IN_PROJECT, "usage.recorded", "null"),
             )
         fixture.setHistoryEvents(CHAT_IN_PROJECT, originalRows)
         val readBoundaries = CopyOnWriteArrayList<String?>()
         fixture.beforeHistoryResponse = { request ->
             val url = checkNotNull(request.requestUrl)
-            if (url.pathSegments.last() == "mark-read") {
+            if (url.pathSegments.last() == "mark-read")
                 readBoundaries += url.queryParameter("throughEventId")
-            }
         }
         val visible = mutableStateOf(true)
         val model = createListModel()
+        val h = model.history
+        fun setVisible(shown: Boolean) {
+            onIdle { visible.value = shown }
+            if (!shown) compose.waitForIdle()
+        }
+        fun awaitReads(count: Int, confirmed: Boolean = false) {
+            waitOnIdle {
+                fixture.readRequests.get() >= count &&
+                    (!confirmed || h.uiState.value.confirmation != null)
+            }
+            assertEquals(count, fixture.readRequests.get())
+        }
         setRouteContent(model) {
-            ConversationRoute(model.history, CHAT_IN_PROJECT, it, visible = visible.value)
+            ConversationRoute(h, CHAT_IN_PROJECT, it, visible = visible.value)
         }
         compose.mainClock.advanceTimeBy(300)
-        compose.onNode(hasContentDescription(str(R.string.history_loading))).assertDoesNotExist()
+        compose.onNode(desc(R.string.history_loading)).assertDoesNotExist()
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
         awaitReadAcknowledgment(model, 1)
-        compose.onNodeWithText("Native history", substring = true).assertIsDisplayed()
+        text("Native history", substring = true).assertIsDisplayed()
         fixture.setHistoryEvents(
             CHAT_IN_PROJECT,
-            originalRows +
-                historyEventWire(scrollEventId(39), 39, CHAT_IN_PROJECT, "usage.recorded", "null"),
+            originalRows + seqEvent(39, CHAT_IN_PROJECT, "usage.recorded", "null"),
         )
-        compose.runOnIdle { model.history.refresh() }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                model.history.uiState.value.confirmation?.cursor?.seqId == 39L
-            }
-        }
+        onIdle { h.refresh() }
+        waitOnIdle { h.uiState.value.confirmation?.cursor?.seqId == 39L }
         compose.waitForIdle()
         assertEquals(1, fixture.readRequests.get())
-        compose.runOnIdle {
+        onIdle {
             val threads = model.uiState.value.threads
-            model.history.open(threads.single { it.id == CHAT_PERSONAL })
-            model.history.open(threads.single { it.id == CHAT_IN_PROJECT })
+            h.open(threads.single { it.id == CHAT_PERSONAL })
+            h.open(threads.single { it.id == CHAT_IN_PROJECT })
         }
         waitHistoryPhase(model, HistoryPhase.Ready)
-        compose.onNodeWithText("Native history", substring = true).assertExists()
-        compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 2 } }
-        assertEquals(2, fixture.readRequests.get())
-        compose.runOnIdle { visible.value = false }
-        compose.waitForIdle()
-        compose.runOnIdle { model.history.refresh() }
+        text("Native history", substring = true).assertExists()
+        awaitReads(2)
+        setVisible(false)
+        onIdle { h.refresh() }
         waitHistoryPhase(model, HistoryPhase.Ready)
         compose.waitForIdle()
         assertEquals(2, fixture.readRequests.get())
-        compose.runOnIdle { visible.value = true }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                fixture.readRequests.get() >= 3 && model.history.uiState.value.confirmation != null
-            }
-        }
-        assertEquals(3, fixture.readRequests.get())
-        val beforeBackground = checkNotNull(model.history.uiState.value.confirmation).revision
+        setVisible(true)
+        awaitReads(3, confirmed = true)
+        val beforeBackground = checkNotNull(h.uiState.value.confirmation).revision
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        compose.runOnUiThread { model.history.refresh() }
+        compose.runOnUiThread { h.refresh() }
         compose.waitUntil("history refresh while stopped", 10_000) {
             // The stopped activity has no resumed Compose root, but refresh posts to main.
             shadowOf(Looper.getMainLooper()).idle()
-            (model.history.uiState.value.confirmation?.revision ?: 0) > beforeBackground
+            (h.uiState.value.confirmation?.revision ?: 0) > beforeBackground
         }
         assertEquals(3, fixture.readRequests.get())
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                fixture.readRequests.get() >= 4 && model.history.uiState.value.confirmation != null
-            }
-        }
-        assertEquals(4, fixture.readRequests.get())
-        compose.onNodeWithTag("conversation").performScrollToIndex(0)
-        compose.runOnIdle { visible.value = false }
-        compose.waitForIdle()
+        awaitReads(4, confirmed = true)
+        tag("conversation").performScrollToIndex(0)
+        setVisible(false)
         val successfulRead = fixture.historyMarkRead
         fixture.historyMarkRead = { MockResponse().setResponseCode(503) }
-        compose.runOnIdle { visible.value = true }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                model.history.readSessionFor(CHAT_IN_PROJECT)?.readState?.value ==
-                    HistoryReadState.Failed
-            }
+        setVisible(true)
+        waitOnIdle {
+            h.readSessionFor(CHAT_IN_PROJECT)?.readState?.value == HistoryReadState.Failed
         }
-        compose.onNodeWithText(str(R.string.retry)).assertDoesNotExist()
-        compose.onNodeWithText("Native history", substring = true).assertExists()
+        text(str(R.string.retry)).assertDoesNotExist()
+        text("Native history", substring = true).assertExists()
         assertEquals(5, fixture.readRequests.get())
         fixture.historyMarkRead = successfulRead
-        compose.runOnIdle { model.history.invalidate() }
-        compose.waitUntil(10_000) { compose.runOnIdle { fixture.readRequests.get() >= 6 } }
-        assertEquals(6, fixture.readRequests.get())
+        onIdle { h.invalidate() }
+        awaitReads(6)
         assertEquals(List(6) { HISTORY_LAST_EVENT }, readBoundaries)
     }
 
@@ -426,19 +380,14 @@ class ConversationRouteTest {
         val artifact = "/artifacts/aaaaaaaaaa.md"
         val replies =
             listOf(
-                historyEventWire(
-                    scrollEventId(1),
-                    1,
-                    payload = """{"content":"[Release checklist]($artifact)"}""",
-                ),
-                historyEventWire(
-                    scrollEventId(2),
-                    2,
-                    payload = """{"content":"The rollout is now scheduled."}""",
-                ),
+                seqEvent(1, payload = replyPayload("[Release checklist]($artifact)")),
+                seqEvent(2, payload = replyPayload("The rollout is now scheduled.")),
             )
         val available = AtomicInteger(1)
-        serveConversationRows(replies, available::get)
+        fixture.historyRows = { req ->
+            val last = available.get()
+            rowsJson(replies.subList(sinceSeq(req).toInt(), last).joinToString(","), last)
+        }
         val model = createListModel()
         var opened: Pair<String, String>? = null
         val restoreKey = mutableStateOf<String?>(null)
@@ -457,18 +406,18 @@ class ConversationRouteTest {
         }
         openThread(model, CHAT_PERSONAL, waitReady = true, timeoutMs = 5_000)
         val card = hasText("Release checklist") and hasClickAction()
-        compose.waitUntilExactlyOneExists(card, 5_000)
+        waitOne(card, 5_000)
         compose.onNode(card).performClick()
-        val source = compose.runOnIdle { checkNotNull(opened) }
+        val source = onIdle { checkNotNull(opened) }
         assertEquals(artifact, source.first)
 
-        compose.runOnIdle {
+        onIdle {
             available.set(2)
             model.history.refresh()
         }
-        compose.waitUntilExactlyOneExists(hasText("The rollout is now scheduled."), 5_000)
-        compose.waitUntilExactlyOneExists(card, 5_000)
-        compose.runOnIdle { restoreKey.value = source.second }
+        waitOne(hasText("The rollout is now scheduled."), 5_000)
+        waitOne(card, 5_000)
+        onIdle { restoreKey.value = source.second }
         compose.onNode(card).assertIsFocused()
     }
 
@@ -476,38 +425,24 @@ class ConversationRouteTest {
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun staleHistoryUsesRecoveryFeedbackUntilTheBarIsVisible() {
         var now = System.currentTimeMillis()
-        val model = createListModel(wallMillis = { now })
+        val model = createListModel { now }
         val recovering = mutableStateOf(true)
-        val controls = compose.runOnUiThread {
-            ViewModelProvider(
-                owners,
-                viewModelFactory {
-                    initializer {
-                        RunControlsModel(
-                            fixture.service,
-                            RunControlOwners(),
-                            fixture.identity,
-                            model.history,
-                            { true },
-                            {},
-                        )
-                    }
-                },
-            )[RunControlsModel::class.java]
+        val controls = provideModel {
+            RunControlsModel(
+                fixture.service,
+                RunControlOwners(),
+                fixture.identity,
+                model.history,
+                { true },
+                {},
+            )
         }
         setRouteContent(model) { list ->
             val state by model.history.uiState.collectAsStateWithLifecycle()
             val output by model.history.output.state.collectAsStateWithLifecycle()
             val recoveryControls =
-                if (recovering.value) {
-                    val presentation =
-                        conversationContent(
-                            state.transcript,
-                            output,
-                            CHAT_IN_PROJECT,
-                            emptyList(),
-                            emptySet(),
-                        )
+                if (!recovering.value) null
+                else
                     ConversationRunControls(
                         controls,
                         CHAT_IN_PROJECT,
@@ -515,191 +450,129 @@ class ConversationRouteTest {
                         state,
                         null,
                         emptyList(),
-                        presentation,
+                        conversationContent(
+                            state.transcript,
+                            output,
+                            CHAT_IN_PROJECT,
+                            emptyList(),
+                            emptySet(),
+                        ),
                         recoveryInProgress = true,
                         output = output,
                     )
-                } else null
             ConversationRoute(model.history, CHAT_IN_PROJECT, list, controls = recoveryControls)
         }
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
-        val conversation = compose.onNodeWithTag("conversation")
-        val reply = compose.onNodeWithTag("message_output").assertIsDisplayed()
-        val bounds = reply.getUnclippedBoundsInRoot()
-        val progress = hasContentDescription(str(R.string.history_syncing))
-
-        withGatedHistoryRows(
-            trigger = {
-                now += 600_001
-                model.history.refresh()
-            },
-        ) {
+        val reply = tag("message_output").assertIsDisplayed()
+        val bounds = reply.bounds()
+        val progress = desc(R.string.history_syncing)
+        withGatedHistoryRows({
+            now += 600_001
+            model.history.refresh()
+        }) {
             compose.onNode(progress).assertDoesNotExist()
-            compose.runOnIdle { recovering.value = false }
+            onIdle { recovering.value = false }
             compose.onNode(progress).assertIsDisplayed()
-            val bar = compose.onNodeWithTag("history_sync_progress").getUnclippedBoundsInRoot()
-            val viewport = conversation.getUnclippedBoundsInRoot()
+            val bar = tag("history_sync_progress").bounds()
+            val viewport = tag("conversation").bounds()
             assertEquals(viewport.top, bar.top)
             assertEquals(viewport.left, bar.left)
             assertEquals(viewport.right, bar.right)
             assertEquals(4.dp, bar.bottom - bar.top)
-            assertEquals(bounds, reply.getUnclippedBoundsInRoot())
-            compose.runOnIdle { recovering.value = true }
+            assertEquals(bounds, reply.bounds())
+            onIdle { recovering.value = true }
             compose.onNode(progress).assertIsDisplayed()
         }
-        compose.waitUntilDoesNotExist(progress, 5_000)
-        assertEquals(bounds, reply.getUnclippedBoundsInRoot())
+        waitNone(progress)
+        assertEquals(bounds, reply.bounds())
     }
 
     @Test
     fun staleHistoryShowsProgressWhenThereAreNoVisibleMessages() {
-        val eventId = scrollEventId(1)
-        val usage =
-            historyEventWire(
-                id = eventId,
-                seq = 1,
-                thread = CHAT_IN_PROJECT,
-                type = "usage.recorded",
-                payload = "null",
-            )
-        fixture.historyRows = { request ->
-            val rows = if (request.requestUrl?.queryParameter("sinceSeqId") == "1") "" else usage
-            jsonResponse(
-                """{"rows":[$rows],"cursor":{"lastEventId":"$eventId","lastSeqId":1},"hasMore":false}""",
-            )
-        }
+        val usage = seqEvent(1, CHAT_IN_PROJECT, "usage.recorded", "null")
+        fixture.historyRows = { req -> rowsJson(if (sinceSeq(req) == 1L) "" else usage, 1) }
         var now = System.currentTimeMillis()
         val model = openRoute(CHAT_IN_PROJECT, wallMillis = { now })
         val emptyHistory = str(R.string.history_empty)
-        compose.waitUntilExactlyOneExists(hasText(emptyHistory), 10_000)
-        val art = compose.onNodeWithTag("content-empty-illustration")
-        art.assertIsDisplayed()
-        val progress = hasContentDescription(str(R.string.history_syncing))
-        withGatedHistoryRows(
-            trigger = {
-                now += 600_001
-                model.history.refresh()
-            },
-        ) {
+        waitOne(hasText(emptyHistory))
+        val art = tag("content-empty-illustration").assertIsDisplayed()
+        val progress = desc(R.string.history_syncing)
+        withGatedHistoryRows({
+            now += 600_001
+            model.history.refresh()
+        }) {
             compose.onNode(progress).assertIsDisplayed()
-            compose.onNodeWithText(emptyHistory).assertIsDisplayed()
+            text(emptyHistory).assertIsDisplayed()
             art.assertIsDisplayed()
         }
-        compose.waitUntilDoesNotExist(progress, 5_000)
+        waitNone(progress)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun staleSyncLetsTheRunningStatusProvideFeedbackWithoutMovingIt() {
         var now = System.currentTimeMillis()
-        val model = openScrollHistory(AtomicInteger(12), wallMillis = { now })
-        val status =
-            compose.onNodeWithText(str(R.string.conversation_processing)).assertIsDisplayed()
-        val statusBounds = status.getUnclippedBoundsInRoot()
-        val syncLabel = str(R.string.history_syncing)
-        withGatedHistoryRows(
-            trigger = {
-                now += 600_001
-                model.history.refresh()
-            },
-        ) {
-            assertTrue(model.history.uiState.value.refreshStartedStale)
-            compose.onNode(hasContentDescription(syncLabel)).assertDoesNotExist()
-            assertEquals(statusBounds, status.assertIsDisplayed().getUnclippedBoundsInRoot())
+        val model = openScrollHistory(wallMillis = { now })
+        val (status, statusBounds) =
+            verifyStaleSyncHiddenByStatus(
+                model,
+                R.string.conversation_processing,
+                { now += 600_001 },
+            )
+        waitOnIdle(5_000, "the stale refresh is confirmed") {
+            model.history.uiState.value.phase == HistoryPhase.Ready
         }
-        compose.waitUntil("the stale refresh is confirmed", 5_000) {
-            compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
-        }
-        assertEquals(statusBounds, status.assertIsDisplayed().getUnclippedBoundsInRoot())
+        assertEquals(statusBounds, status.assertIsDisplayed().bounds())
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun staleSyncLetsTheQueuedTaskStatusProvideFeedback() {
-        val eventId = scrollEventId(40)
-        val prompt = "Please check the launch notes"
-        val queuedInput =
-            historyEventWire(
-                id = eventId,
-                seq = 40,
-                thread = CHAT_IN_PROJECT,
-                type = "input.prompt",
-                payload =
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(prompt)}}]}}""",
+        val queued =
+            seqEvent(
+                40,
+                CHAT_IN_PROJECT,
+                "input.prompt",
+                textPromptPayload("Please check the launch notes"),
                 run = null,
             )
-        fixture.historyRows = { request ->
-            val after = request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0
-            val rows = if (after < 40) queuedInput else ""
-            jsonResponse(
-                """{"rows":[$rows],"cursor":{"lastEventId":"$eventId","lastSeqId":40},"hasMore":false}""",
-            )
-        }
+        fixture.historyRows = { req -> rowsJson(if (sinceSeq(req) < 40) queued else "", 40) }
         var now = System.currentTimeMillis()
         val model = openRoute(CHAT_IN_PROJECT, wallMillis = { now }, waitReady = true)
-        val status =
-            compose.onNodeWithText(str(R.string.conversation_run_queued)).assertIsDisplayed()
-        val statusBounds = status.getUnclippedBoundsInRoot()
-        withGatedHistoryRows(
-            trigger = {
-                now += 600_001
-                model.history.refresh()
-            },
-            interceptBeforeResponse = true,
-        ) {
-            assertTrue(model.history.uiState.value.refreshStartedStale)
-            compose
-                .onNode(hasContentDescription(str(R.string.history_syncing)))
-                .assertDoesNotExist()
-            assertEquals(statusBounds, status.assertIsDisplayed().getUnclippedBoundsInRoot())
-        }
+        verifyStaleSyncHiddenByStatus(
+            model,
+            R.string.conversation_run_queued,
+            { now += 600_001 },
+            true,
+        )
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun queueScrollsThroughAutomationsInServerOrderWithoutMovingTheTranscript() {
+        fun automation(seq: Int, name: String, brief: String? = null) =
+            seqEvent(
+                seq,
+                CHAT_IN_PROJECT,
+                "input.automation",
+                """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"$name"${brief?.let { ""","automationBrief":"$it"""" }.orEmpty()}}]}}""",
+                run = null,
+            )
         val events =
             listOf(
-                historyEventWire(
-                    scrollEventId(39),
-                    39,
-                    CHAT_IN_PROJECT,
-                    "output.message",
-                    """{"content":"Keep reading this reply"}""",
-                ),
-                historyEventWire(
-                    scrollEventId(40),
+                seqEvent(39, CHAT_IN_PROJECT, payload = replyPayload("Keep reading this reply")),
+                seqEvent(
                     40,
                     CHAT_IN_PROJECT,
                     "input.prompt",
-                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"First waiting message"}]}}""",
+                    textPromptPayload("First waiting message"),
                     run = null,
                 ),
-                historyEventWire(
-                    scrollEventId(41),
-                    41,
-                    CHAT_IN_PROJECT,
-                    "input.automation",
-                    """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Morning brief","automationBrief":"Every day at 9:00 AM"}]}}""",
-                    run = null,
-                ),
-            ) +
-                (42..45).map { seq ->
-                    historyEventWire(
-                        scrollEventId(seq),
-                        seq.toLong(),
-                        CHAT_IN_PROJECT,
-                        "input.automation",
-                        """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowName":"Waiting automation $seq"}]}}""",
-                        run = null,
-                    )
-                }
-        fixture.historyRows = { request ->
-            val after = request.requestUrl?.queryParameter("sinceSeqId")?.toInt() ?: 0
-            val rows = events.drop((after - 38).coerceIn(0, events.size)).joinToString(",")
-            jsonResponse(
-                """{"rows":[$rows],"cursor":{"lastEventId":"${scrollEventId(45)}","lastSeqId":45},"hasMore":false}""",
-            )
+                automation(41, "Morning brief", "Every day at 9:00 AM"),
+            ) + (42..45).map { automation(it, "Waiting automation $it") }
+        fixture.historyRows = { req ->
+            val drop = (sinceSeq(req).toInt() - 38).coerceIn(0, events.size)
+            rowsJson(events.drop(drop).joinToString(","), 45)
         }
         val model = createListModel()
         val queueOpen = mutableStateOf(false)
@@ -713,15 +586,15 @@ class ConversationRouteTest {
             )
         }
         openThread(model, CHAT_IN_PROJECT)
-        compose.waitUntilExactlyOneExists(hasText("Keep reading this reply"), 10_000)
-        val reply = compose.onNodeWithText("Keep reading this reply").assertIsDisplayed()
-        compose.onNodeWithText("First waiting message").assertIsDisplayed()
-        val beforeScroll = reply.getUnclippedBoundsInRoot()
-        compose.runOnIdle { queueOpen.value = true }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_queue"), 10_000)
-        val queue = compose.onNodeWithTag("conversation_queue").assertIsDisplayed()
-        compose.onNodeWithText("Queue (5)").assertIsDisplayed()
-        compose.onNodeWithText("Morning brief").assertIsDisplayed()
+        waitOne(hasText("Keep reading this reply"))
+        val reply = text("Keep reading this reply").assertIsDisplayed()
+        text("First waiting message").assertIsDisplayed()
+        val beforeScroll = reply.bounds()
+        onIdle { queueOpen.value = true }
+        waitOne(hasTestTag("conversation_queue"))
+        val queue = tag("conversation_queue").assertIsDisplayed()
+        text("Queue (5)").assertIsDisplayed()
+        text("Morning brief").assertIsDisplayed()
         compose
             .onNode(
                 hasText(str(R.string.conversation_queue_automation)) and
@@ -729,14 +602,12 @@ class ConversationRouteTest {
                 useUnmergedTree = true,
             )
             .assertIsDisplayed()
-        compose
-            .onNode(hasContentDescription("Skip this automation, Morning brief"))
-            .assertIsDisplayed()
+        compose.onNode(desc("Skip this automation, Morning brief")).assertIsDisplayed()
         queue.performScrollToIndex(3)
-        compose.onNodeWithText("Waiting automation 44").assertIsDisplayed()
-        compose.runOnIdle { queueOpen.value = false }
-        assertEquals(beforeScroll, reply.assertIsDisplayed().getUnclippedBoundsInRoot())
-        compose.onNodeWithText("First waiting message").assertIsDisplayed()
+        text("Waiting automation 44").assertIsDisplayed()
+        onIdle { queueOpen.value = false }
+        assertEquals(beforeScroll, reply.assertIsDisplayed().bounds())
+        text("First waiting message").assertIsDisplayed()
     }
 
     @Test
@@ -750,18 +621,17 @@ class ConversationRouteTest {
         fixture.historyCatchUp = { MockResponse().setResponseCode(503) }
         compose.setContent {
             val list = model.uiState.collectAsStateWithLifecycle()
-            if (mounted.value) {
+            if (mounted.value)
                 OkouTheme {
                     ConversationRoute(model.history, CHAT_IN_PROJECT, list, visible = visible.value)
                 }
-            }
         }
         openThread(model, CHAT_IN_PROJECT)
         val retryLabel = str(R.string.retry)
-        val skeleton = hasContentDescription(str(R.string.history_loading))
+        val skeleton = desc(R.string.history_loading)
         waitHistoryPhase(model, HistoryPhase.Failed, 5_000)
         withManualClock {
-            compose.runOnIdle {
+            onIdle {
                 org.robolectric.shadows.ShadowSystemClock.advanceBy(
                     java.time.Duration.ofMillis(250),
                 )
@@ -772,29 +642,23 @@ class ConversationRouteTest {
                 )
                 mounted.value = true
             }
-            compose.mainClock.advanceTimeUntil(128) {
-                compose.onAllNodes(skeleton).fetchSemanticsNodes().isNotEmpty()
-            }
+            compose.mainClock.advanceTimeUntil(128) { hasNode(skeleton) }
             compose.onNode(skeleton).assertIsDisplayed()
         }
-        compose.onNode(skeleton).assertIsDisplayed()
-        val bounds = compose.onNode(skeleton).getUnclippedBoundsInRoot()
-        compose.onNodeWithText(retryLabel).assertDoesNotExist()
-        compose.runOnIdle { visible.value = true }
-        compose.waitUntil(5_000) {
-            compose.runOnIdle { model.history.uiState.value.consecutiveReadFailures > 0 }
-        }
-        compose.onNode(skeleton).assertIsDisplayed()
-        assertEquals(bounds, compose.onNode(skeleton).getUnclippedBoundsInRoot())
-        compose.onNodeWithText(retryLabel).assertDoesNotExist()
+        val bounds = compose.onNode(skeleton).assertIsDisplayed().bounds()
+        text(retryLabel).assertDoesNotExist()
+        onIdle { visible.value = true }
+        waitOnIdle(5_000) { model.history.uiState.value.consecutiveReadFailures > 0 }
+        assertEquals(bounds, compose.onNode(skeleton).assertIsDisplayed().bounds())
+        text(retryLabel).assertDoesNotExist()
         withManualClock {
             fixture.historyRows = historyRows
             compose.waitThroughRetries {
-                compose.runOnIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
+                onIdle { model.history.uiState.value.phase == HistoryPhase.Ready }
             }
             val message = hasText("Hello history")
             compose.mainClock.advanceTimeUntil(1_000) {
-                if (compose.onAllNodes(message).fetchSemanticsNodes().isNotEmpty()) true
+                if (hasNode(message)) true
                 else {
                     compose.onNode(skeleton).assertIsDisplayed()
                     false
@@ -813,11 +677,12 @@ class ConversationRouteTest {
         val feedback = SnackbarHostState()
         val model = openScrollHistory(received, feedback = feedback)
         val readCount = fixture.readRequests.get()
-        compose.onNodeWithTag("conversation").performScrollToIndex(7)
-        val jump = compose.onNodeWithTag("conversation_jump")
-        val anchor = compose.onNodeWithTag("message_${scrollEventId(6)}").assertIsDisplayed()
-        val bounds = anchor.getUnclippedBoundsInRoot()
-        compose.runOnIdle {
+        val conversation = tag("conversation")
+        conversation.performScrollToIndex(7)
+        val jump = tag("conversation_jump")
+        val anchor = tag("message_${scrollEventId(6)}").assertIsDisplayed()
+        val bounds = anchor.bounds()
+        onIdle {
             model.viewModelScope.launch {
                 feedback.showSnackbar(
                     "Could not stop the task",
@@ -825,40 +690,35 @@ class ConversationRouteTest {
                 )
             }
         }
-        compose.onNodeWithText("Could not stop the task").assertIsDisplayed()
-        assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
+        text("Could not stop the task").assertIsDisplayed()
+        assertEquals(bounds, anchor.bounds())
         receiveFirstReply(model, received)
         val surface =
             resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false).surfaceContainerLow
-        val newReplyPixels = jump.assertIsDisplayed().captureToImage().toPixelMap()
-        assertEquals(surface, newReplyPixels[newReplyPixels.width / 2, newReplyPixels.height / 6])
-        assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
+        fun assertJumpSurface() {
+            val pixels = jump.assertIsDisplayed().captureToImage().toPixelMap()
+            assertEquals(surface, pixels[pixels.width / 2, pixels.height / 6])
+        }
+        assertJumpSurface()
+        assertEquals(bounds, anchor.bounds())
         assertEquals(readCount, fixture.readRequests.get())
-        val fadeWhileScrolled =
-            compose
-                .onNodeWithTag("conversation_reading_fade")
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        assertEquals(24f, (fadeWhileScrolled.bottom - fadeWhileScrolled.top).value, 1f)
-        val jumpBounds = jump.getUnclippedBoundsInRoot()
-        val feedbackBounds =
-            compose.onNodeWithTag("conversation_feedback").getUnclippedBoundsInRoot()
-        assertEquals(8f, (feedbackBounds.top - jumpBounds.bottom).value, 1f)
+        val fade = tag("conversation_reading_fade").assertIsDisplayed().bounds()
+        assertEquals(24f, (fade.bottom - fade.top).value, 1f)
+        assertEquals(
+            8f,
+            (tag("conversation_feedback").bounds().top - jump.bounds().bottom).value,
+            1f,
+        )
         jump.performClick()
-        compose.onNodeWithText("The first reply").assertIsDisplayed()
-        compose.onNodeWithTag("conversation").assertIsFocused()
-        compose.onNodeWithTag("conversation_reading_fade").assertDoesNotExist()
+        text("The first reply").assertIsDisplayed()
+        conversation.assertIsFocused()
+        tag("conversation_reading_fade").assertDoesNotExist()
         awaitReadAcknowledgment(model, readCount + 1)
         jump.assertDoesNotExist()
 
-        compose.onNodeWithTag("conversation").performScrollToIndex(7)
-        val latestPixels =
-            jump
-                .assertContentDescriptionEquals(str(R.string.conversation_jump_latest))
-                .assertIsDisplayed()
-                .captureToImage()
-                .toPixelMap()
-        assertEquals(surface, latestPixels[latestPixels.width / 2, latestPixels.height / 6])
+        conversation.performScrollToIndex(7)
+        jump.assertContentDescriptionEquals(str(R.string.conversation_jump_latest))
+        assertJumpSurface()
     }
 
     @Test
@@ -867,16 +727,16 @@ class ConversationRouteTest {
         val received = AtomicInteger(12)
         val model = openScrollHistory(received)
         val readCount = fixture.readRequests.get()
-        val anchor = compose.onNodeWithTag("message_${scrollEventId(12)}").assertIsDisplayed()
-        val atEnd = anchor.getUnclippedBoundsInRoot()
+        val anchor = tag("message_${scrollEventId(12)}").assertIsDisplayed()
+        val atEnd = anchor.bounds()
         val density = compose.activity.resources.displayMetrics.density
-        compose.onNodeWithTag("conversation").performSemanticsAction(SemanticsActions.ScrollBy) {
+        tag("conversation").performSemanticsAction(SemanticsActions.ScrollBy) {
             assertTrue(it(0f, 8f * density))
         }
-        val reading = anchor.getUnclippedBoundsInRoot()
+        val reading = anchor.bounds()
         assertEquals(8.dp.value, (reading.bottom - atEnd.bottom).value, 1f)
         receiveFirstReply(model, received)
-        assertEquals(reading, anchor.getUnclippedBoundsInRoot())
+        assertEquals(reading, anchor.bounds())
         assertEquals(readCount, fixture.readRequests.get())
     }
 
@@ -887,10 +747,10 @@ class ConversationRouteTest {
         val model = openScrollHistory(received)
         val readCount = fixture.readRequests.get()
         received.incrementAndGet()
-        compose.runOnIdle { model.history.refresh() }
-        compose.waitUntilExactlyOneExists(hasText("The first reply"), 10_000)
-        compose.onNodeWithText("The first reply").assertIsDisplayed()
-        compose.onNodeWithTag("conversation_jump").assertDoesNotExist()
+        onIdle { model.history.refresh() }
+        waitOne(hasText("The first reply"))
+        text("The first reply").assertIsDisplayed()
+        tag("conversation_jump").assertDoesNotExist()
         awaitReadAcknowledgment(model, readCount + 1)
     }
 
@@ -914,60 +774,52 @@ class ConversationRouteTest {
             )
         val readCountBeforeReply = fixture.readRequests.get()
         received.incrementAndGet()
-        compose.runOnIdle { model.history.refresh() }
-        compose.waitUntilExactlyOneExists(hasText("The first reply"), 10_000)
-        compose.onNodeWithText("The first reply").assertIsDisplayed()
+        onIdle { model.history.refresh() }
+        waitOne(hasText("The first reply"))
+        text("The first reply").assertIsDisplayed()
         awaitReadAcknowledgment(model, readCountBeforeReply + 1)
 
-        val conversation = compose.onNodeWithTag("conversation")
         val jump = hasTestTag("conversation_jump")
-        val newReply = jump and hasContentDescription(str(R.string.conversation_new_reply))
-        conversation.performScrollToIndex(7)
-        compose.waitUntilExactlyOneExists(jump, 10_000)
+        val newReply = jump and desc(R.string.conversation_new_reply)
+        tag("conversation").performScrollToIndex(7)
+        waitOne(jump)
         val anchorTag = "message_${scrollEventId(6)}"
-        val anchor = compose.onNodeWithTag(anchorTag).assertIsDisplayed()
-        val bounds = anchor.getUnclippedBoundsInRoot()
-        compose.waitUntil("the older anchor is recorded", 5_000) {
-            compose.runOnIdle {
-                runBlocking { model.history.restoreReadingAnchor(CHAT_IN_PROJECT) } != null
-            }
+        val anchor = tag(anchorTag).assertIsDisplayed()
+        val bounds = anchor.bounds()
+        waitOnIdle(5_000, "the older anchor is recorded") {
+            runBlocking { model.history.restoreReadingAnchor(CHAT_IN_PROJECT) } != null
         }
-
-        compose.runOnIdle { showConversation.value = false }
-        compose.waitUntilDoesNotExist(hasTestTag("conversation"), 5_000)
+        fun hideConversation() {
+            onIdle { showConversation.value = false }
+            waitNone(hasTestTag("conversation"))
+        }
+        hideConversation()
         withManualClock {
-            compose.runOnIdle { showConversation.value = true }
+            onIdle { showConversation.value = true }
             compose.mainClock.advanceTimeUntil(1_000) {
-                compose.onNodeWithText("The first reply").assertIsNotDisplayed()
-                compose.onAllNodes(hasTestTag(anchorTag)).fetchSemanticsNodes().isNotEmpty()
+                text("The first reply").assertIsNotDisplayed()
+                hasNode(hasTestTag(anchorTag))
             }
         }
-        compose.waitUntilExactlyOneExists(jump, 10_000)
-        assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
+        waitOne(jump)
+        assertEquals(bounds, anchor.bounds())
         compose.onNode(newReply).assertDoesNotExist()
         assertEquals(readCountBeforeReply + 1, fixture.readRequests.get())
 
-        compose.runOnIdle { showConversation.value = false }
-        compose.waitUntilDoesNotExist(hasTestTag("conversation"), 5_000)
+        hideConversation()
         // The first reopen can restore the anchor while its history refresh is still running.
-        compose.waitUntil(10_000) {
-            compose.runOnIdle {
-                model.uiState.value.indicatorsPhase != ChatReadPhase.Loading &&
-                    model.history.uiState.value.confirmation?.cursor?.seqId == 13L
-            }
+        waitOnIdle {
+            model.uiState.value.indicatorsPhase != ChatReadPhase.Loading &&
+                model.history.uiState.value.confirmation?.cursor?.seqId == 13L
         }
         received.incrementAndGet()
         unread.set(true)
-        compose.runOnIdle { model.refreshIndicators() }
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { model.uiState.value.isUnread(CHAT_IN_PROJECT) }
-        }
-        compose.runOnIdle { showConversation.value = true }
-        compose.waitUntilExactlyOneExists(newReply, 10_000)
-        compose.waitUntil(10_000) {
-            compose.runOnIdle { model.history.uiState.value.confirmation?.cursor?.seqId == 14L }
-        }
-        assertEquals(bounds, anchor.getUnclippedBoundsInRoot())
+        onIdle { model.refreshIndicators() }
+        waitOnIdle { model.uiState.value.isUnread(CHAT_IN_PROJECT) }
+        onIdle { showConversation.value = true }
+        waitOne(newReply)
+        waitOnIdle { model.history.uiState.value.confirmation?.cursor?.seqId == 14L }
+        assertEquals(bounds, anchor.bounds())
         assertEquals(readCountBeforeReply + 1, fixture.readRequests.get())
     }
 
@@ -976,76 +828,64 @@ class ConversationRouteTest {
     fun firstReplyPreservesTheMessageUnderAnActiveDrag() {
         val received = AtomicInteger(12)
         val model = openScrollHistory(received)
-        fun animatedAvatarCount() = compose.runOnIdle {
+        fun animatedAvatarCount() = onIdle {
             (compose.activity.window.decorView as ViewGroup)
                 .descendants
                 .filterIsInstance<ImageView>()
                 .count { it.drawable is AnimatedVectorDrawable }
         }
         val readCount = fixture.readRequests.get()
-        val conversation = compose.onNodeWithTag("conversation")
-        val anchor = compose.onNodeWithTag("message_${scrollEventId(12)}").assertIsDisplayed()
-        val latest = anchor.getUnclippedBoundsInRoot()
-        conversation.performTouchInput {
-            down(center)
-            moveBy(Offset(x = 0f, y = 22.dp.toPx()))
-        }
+        val conversation = tag("conversation")
+        val anchor = tag("message_${scrollEventId(12)}").assertIsDisplayed()
+        val latest = anchor.bounds()
         val afterDrag =
-            try {
-                val reading = anchor.getUnclippedBoundsInRoot()
+            withActiveDrag(conversation) {
+                val reading = anchor.bounds()
                 assertTrue(reading.bottom > latest.bottom)
                 assertEquals(1, animatedAvatarCount())
                 receiveFirstReply(model, received)
-                assertEquals(reading, anchor.getUnclippedBoundsInRoot())
+                assertEquals(reading, anchor.bounds())
                 // The retained activity header belongs to the run before the incoming reply.
                 assertEquals(0, animatedAvatarCount())
                 conversation.performTouchInput { moveBy(Offset(x = 0f, y = 4.dp.toPx())) }
-                val moved = anchor.getUnclippedBoundsInRoot()
+                val moved = anchor.bounds()
                 assertEquals(4f, (moved.bottom - reading.bottom).value, 1f)
                 moved
-            } finally {
-                conversation.performTouchInput { cancel() }
             }
-        assertEquals(afterDrag, anchor.getUnclippedBoundsInRoot())
+        assertEquals(afterDrag, anchor.bounds())
         assertEquals(readCount, fixture.readRequests.get())
-        compose.onNodeWithTag("conversation_jump").performClick()
-        compose.onNodeWithText("The first reply").assertIsDisplayed()
+        tag("conversation_jump").performClick()
+        text("The first reply").assertIsDisplayed()
         awaitReadAcknowledgment(model, readCount + 1)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun losingConversationAccessClearsAnActivelyDraggedTimeline() {
-        val model = openScrollHistory(AtomicInteger(12))
-        val conversation = compose.onNodeWithTag("conversation")
-        val working = compose.onNodeWithText(str(R.string.conversation_processing))
+        val model = openScrollHistory()
+        val conversation = tag("conversation")
+        val working = text(str(R.string.conversation_processing))
         conversation.performScrollToIndex(1)
-        conversation.performTouchInput {
-            down(center)
-            moveBy(Offset(x = 0f, y = 22.dp.toPx()))
-        }
-        try {
+        withActiveDrag(conversation) {
             working.assertIsDisplayed()
             fixture.historyDetail = { MockResponse().setResponseCode(403) }
-            compose.runOnIdle { model.history.invalidateDetail(CHAT_IN_PROJECT) }
+            onIdle { model.history.invalidateDetail(CHAT_IN_PROJECT) }
             waitHistoryPhase(model, HistoryPhase.Missing, 5_000)
-            compose.onNodeWithText(str(R.string.history_missing)).assertIsDisplayed()
+            text(str(UiR.string.history_missing)).assertIsDisplayed()
             working.assertDoesNotExist()
-        } finally {
-            conversation.performTouchInput { cancel() }
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w400dp-h320dp")
     fun confirmedAccessLossRemainsVisibleUntilAnAuthorizedHistoryRead() {
-        val model = openScrollHistory(AtomicInteger(12))
+        val model = openScrollHistory()
         val originalRows = fixture.historyRows
-        val missing = hasText(str(R.string.history_missing))
+        val missing = hasText(str(UiR.string.history_missing))
         val lastMessage = hasText("Prompt number 12")
         fixture.historyRows = { MockResponse().setResponseCode(403) }
-        compose.runOnIdle { model.history.invalidate(CHAT_IN_PROJECT) }
-        compose.waitUntilExactlyOneExists(missing, 5_000)
+        onIdle { model.history.invalidate(CHAT_IN_PROJECT) }
+        waitOne(missing, 5_000)
 
         fixture.historyRows = originalRows
         withGatedHistoryRows(
@@ -1055,15 +895,72 @@ class ConversationRouteTest {
             compose.onNode(missing).assertIsDisplayed()
             compose.onNode(lastMessage).assertDoesNotExist()
         }
-
-        compose.waitUntilExactlyOneExists(lastMessage, 5_000)
+        waitOne(lastMessage, 5_000)
         compose.onNode(missing).assertDoesNotExist()
     }
 
     private fun str(resId: Int): String = compose.activity.getString(resId)
 
+    private fun tag(name: String) = compose.onNodeWithTag(name)
+
+    private fun text(value: String, substring: Boolean = false) =
+        compose.onNodeWithText(value, substring = substring)
+
+    private fun desc(text: String) = hasContentDescription(text)
+
+    private fun desc(resId: Int) = hasContentDescription(str(resId))
+
+    private fun hasNode(matcher: SemanticsMatcher) =
+        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
+
+    private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
+
+    private fun <T> onIdle(block: () -> T): T = compose.runOnIdle(block)
+
+    private fun waitOne(matcher: SemanticsMatcher, timeoutMs: Long = 10_000) =
+        compose.waitUntilExactlyOneExists(matcher, timeoutMs)
+
+    private fun waitNone(matcher: SemanticsMatcher, timeoutMs: Long = 5_000) =
+        compose.waitUntilDoesNotExist(matcher, timeoutMs)
+
+    private fun waitOnIdle(
+        timeoutMs: Long = 10_000,
+        description: String? = null,
+        condition: () -> Boolean,
+    ) {
+        val check = { compose.runOnIdle(condition) }
+        if (description != null) compose.waitUntil(description, timeoutMs, check)
+        else compose.waitUntil(timeoutMs, check)
+    }
+
     private fun scrollEventId(sequence: Int) =
         "aaaaaaaa-aaaa-4aaa-8aaa-${sequence.toString().padStart(12, '0')}"
+
+    private fun seqEvent(
+        seq: Int,
+        thread: String = CHAT_PERSONAL,
+        type: String = "output.message",
+        payload: String = "{\"content\":\"**Native history** reply\"}",
+        run: String? = HISTORY_RUN,
+    ) = historyEventWire(scrollEventId(seq), seq.toLong(), thread, type, payload, run)
+
+    private fun replyPayload(content: String) = """{"content":${JsonPrimitive(content)}}"""
+
+    private fun textPromptPayload(content: String) =
+        """{"userMessage":{"version":1,"parts":[{"type":"text","text":${JsonPrimitive(content)}}]}}"""
+
+    private fun sinceSeq(request: RecordedRequest) =
+        request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0L
+
+    private fun rowsJson(rows: String, lastSeqId: Int) =
+        jsonResponse(
+            """{"rows":[$rows],"cursor":{"lastEventId":"${scrollEventId(lastSeqId)}","lastSeqId":$lastSeqId},"hasMore":false}""",
+        )
+
+    private inline fun <reified T : ViewModel> provideModel(crossinline create: () -> T): T =
+        compose.runOnUiThread {
+            ViewModelProvider(owners, viewModelFactory { initializer { create() } })[T::class.java]
+        }
 
     private fun setRouteContent(
         model: ChatListModel,
@@ -1080,12 +977,11 @@ class ConversationRouteTest {
         wallMillis: () -> Long = System::currentTimeMillis,
         waitReady: Boolean = false,
         timeoutMs: Long = 10_000,
-    ): ChatListModel {
-        val model = createListModel(wallMillis = wallMillis)
-        setRouteContent(model) { ConversationRoute(model.history, threadId, it) }
-        openThread(model, threadId, waitReady = waitReady, timeoutMs = timeoutMs)
-        return model
-    }
+    ): ChatListModel =
+        createListModel(wallMillis).also { model ->
+            setRouteContent(model) { ConversationRoute(model.history, threadId, it) }
+            openThread(model, threadId, waitReady, timeoutMs)
+        }
 
     private fun openThread(
         model: ChatListModel,
@@ -1093,16 +989,10 @@ class ConversationRouteTest {
         waitReady: Boolean = false,
         timeoutMs: Long = 10_000,
     ) {
-        compose.waitUntil(timeoutMs) {
-            compose.runOnIdle { model.uiState.value.listPhase == ChatReadPhase.Ready }
-        }
-        compose.runOnIdle {
-            model.history.open(model.uiState.value.threads.single { it.id == threadId })
-        }
+        waitOnIdle(timeoutMs) { model.uiState.value.listPhase == ChatReadPhase.Ready }
+        onIdle { model.history.open(model.uiState.value.threads.single { it.id == threadId }) }
         if (waitReady) {
-            compose.waitUntil(timeoutMs) {
-                compose.runOnIdle { model.history.uiState.value.phase != HistoryPhase.Loading }
-            }
+            waitOnIdle(timeoutMs) { model.history.uiState.value.phase != HistoryPhase.Loading }
             assertEquals(HistoryPhase.Ready, model.history.uiState.value.phase)
         }
     }
@@ -1111,11 +1001,7 @@ class ConversationRouteTest {
         model: ChatListModel,
         phase: HistoryPhase,
         timeoutMs: Long = 10_000,
-    ) {
-        compose.waitUntil(timeoutMs) {
-            compose.runOnIdle { model.history.uiState.value.phase == phase }
-        }
-    }
+    ) = waitOnIdle(timeoutMs) { model.history.uiState.value.phase == phase }
 
     private fun withManualClock(block: () -> Unit) {
         compose.mainClock.autoAdvance = false
@@ -1125,6 +1011,40 @@ class ConversationRouteTest {
             compose.mainClock.autoAdvance = true
         }
     }
+
+    private fun <T> withActiveDrag(conversation: SemanticsNodeInteraction, block: () -> T): T {
+        conversation.performTouchInput {
+            down(center)
+            moveBy(Offset(x = 0f, y = 22.dp.toPx()))
+        }
+        return try {
+            block()
+        } finally {
+            conversation.performTouchInput { cancel() }
+        }
+    }
+
+    private fun verifyStaleSyncHiddenByStatus(
+        model: ChatListModel,
+        statusRes: Int,
+        advanceClock: () -> Unit,
+        interceptBeforeResponse: Boolean = false,
+    ) =
+        text(str(statusRes)).assertIsDisplayed().let { status ->
+            val bounds = status.bounds()
+            withGatedHistoryRows(
+                {
+                    advanceClock()
+                    model.history.refresh()
+                },
+                interceptBeforeResponse = interceptBeforeResponse,
+            ) {
+                assertTrue(model.history.uiState.value.refreshStartedStale)
+                compose.onNode(desc(R.string.history_syncing)).assertDoesNotExist()
+                assertEquals(bounds, status.assertIsDisplayed().bounds())
+            }
+            status to bounds
+        }
 
     private fun withGatedHistoryRows(
         trigger: () -> Unit,
@@ -1150,29 +1070,16 @@ class ConversationRouteTest {
             }
         }
         try {
-            compose.runOnIdle(trigger)
-            compose.waitUntil(awaitDescription, 5_000) {
-                compose.runOnIdle { requested.count == 0L }
-            }
+            onIdle(trigger)
+            waitOnIdle(5_000, awaitDescription) { requested.count == 0L }
             block()
         } finally {
             allowResponse.countDown()
         }
     }
 
-    private fun serveConversationRows(rows: List<String>, published: () -> Int = { rows.size }) {
-        fixture.historyRows = { request ->
-            val after = request.requestUrl?.queryParameter("sinceSeqId")?.toInt() ?: 0
-            val last = published()
-            val tail = rows.subList(after, last).joinToString(",")
-            jsonResponse(
-                """{"rows":[$tail],"cursor":{"lastEventId":"${scrollEventId(last)}","lastSeqId":$last},"hasMore":false}""",
-            )
-        }
-    }
-
     private fun openScrollHistory(
-        received: AtomicInteger,
+        received: AtomicInteger = AtomicInteger(12),
         showConversation: State<Boolean>? = null,
         wallMillis: () -> Long = System::currentTimeMillis,
         indicators: () -> MockResponse = { jsonResponse("""{"threads":{},"unreadAt":{}}""") },
@@ -1180,42 +1087,31 @@ class ConversationRouteTest {
     ): ChatListModel {
         fixture.indicators = indicators
         fixture.historyRows = { request ->
-            val after = request.requestUrl?.queryParameter("sinceSeqId")?.toInt() ?: 0
             val last = received.get()
             val rows =
-                ((after + 1)..last).joinToString(",") { sequence ->
-                    val isReply = sequence > 12
-                    historyEventWire(
-                        id = scrollEventId(sequence),
-                        seq = sequence.toLong(),
-                        thread = CHAT_IN_PROJECT,
-                        type =
-                            when {
-                                sequence == 1 || isReply -> "run.completed"
-                                else -> "input.prompt"
-                            },
-                        payload =
-                            when (sequence) {
-                                1 -> "null"
-                                13 -> """{"content":"The first reply"}"""
-                                14 -> """{"content":"The next reply"}"""
-                                else ->
-                                    """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt number $sequence"}]}}"""
-                            },
-                        run = "bbbbbbbb-bbbb-4bbb-8bbb-${sequence.toString().padStart(12, '0')}",
+                ((sinceSeq(request).toInt() + 1)..last).joinToString(",") { seq ->
+                    seqEvent(
+                        seq,
+                        CHAT_IN_PROJECT,
+                        if (seq == 1 || seq > 12) "run.completed" else "input.prompt",
+                        when (seq) {
+                            1 -> "null"
+                            13 -> replyPayload("The first reply")
+                            14 -> replyPayload("The next reply")
+                            else -> textPromptPayload("Prompt number $seq")
+                        },
+                        "bbbbbbbb-bbbb-4bbb-8bbb-${seq.toString().padStart(12, '0')}",
                     )
                 }
-            jsonResponse(
-                """{"rows":[$rows],"cursor":{"lastEventId":"${scrollEventId(last)}","lastSeqId":$last},"hasMore":false}""",
-            )
+            rowsJson(rows, last)
         }
-        val model = createListModel(wallMillis = wallMillis)
+        val model = createListModel(wallMillis)
         setRouteContent(model) { list ->
             if (showConversation?.value != false)
                 ConversationRoute(model.history, CHAT_IN_PROJECT, list, feedback = feedback)
         }
         openThread(model, CHAT_IN_PROJECT, waitReady = true)
-        compose.onNodeWithText("Prompt number 12").assertIsDisplayed()
+        text("Prompt number 12").assertIsDisplayed()
         awaitReadAcknowledgment(model, 1)
         return model
     }
@@ -1224,13 +1120,11 @@ class ConversationRouteTest {
         var requests = 0
         var readState: HistoryReadState? = null
         try {
-            compose.waitUntil("mark-read request $expectedRequests is acknowledged", 10_000) {
+            waitOnIdle(10_000, "mark-read request $expectedRequests is acknowledged") {
                 // Advancing the Compose clock alone does not drain Robolectric's main looper.
-                compose.runOnIdle {
-                    requests = fixture.readRequests.get()
-                    readState = model.history.readSessionFor(CHAT_IN_PROJECT)?.readState?.value
-                    requests >= expectedRequests && readState == HistoryReadState.Confirmed
-                }
+                requests = fixture.readRequests.get()
+                readState = model.history.readSessionFor(CHAT_IN_PROJECT)?.readState?.value
+                requests >= expectedRequests && readState == HistoryReadState.Confirmed
             }
         } catch (error: ComposeTimeoutException) {
             throw AssertionError(
@@ -1244,39 +1138,29 @@ class ConversationRouteTest {
 
     private fun receiveFirstReply(model: ChatListModel, received: AtomicInteger) {
         received.incrementAndGet()
-        compose.runOnIdle { model.history.invalidateLive(CHAT_IN_PROJECT) }
-        compose.waitUntilExactlyOneExists(
-            hasTestTag("conversation_jump") and
-                hasContentDescription(str(R.string.conversation_new_reply)),
-            10_000,
-        )
+        onIdle { model.history.invalidateLive(CHAT_IN_PROJECT) }
+        waitOne(hasTestTag("conversation_jump") and desc(R.string.conversation_new_reply))
     }
 
-    private fun createListModel(
-        wallMillis: () -> Long = System::currentTimeMillis,
-    ): ChatListModel = compose.runOnUiThread {
-        val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
-        cache = storage
-        ViewModelProvider(
-                owners,
-                viewModelFactory {
-                    initializer {
-                        ChatListModel(
-                            fixture.service,
-                            storage,
-                            fixture.identity,
-                            { true },
-                            {},
-                            wallMillis = wallMillis,
-                        )
-                    }
-                },
-            )[ChatListModel::class.java]
-            .also {
+    private fun createListModel(wallMillis: () -> Long = System::currentTimeMillis): ChatListModel =
+        provideModel {
+            val storage = ChatCacheStore(compose.activity.application, temporary.newFolder())
+            cache = storage
+            ChatListModel(
+                fixture.service,
+                storage,
+                fixture.identity,
+                { true },
+                {},
+                wallMillis = wallMillis,
+            )
+        }
+        .also {
+            compose.runOnUiThread {
                 ownerJob = it.viewModelScope.coroutineContext[Job]
                 it.refresh()
             }
-    }
+        }
 
     @Test
     fun anEffectCannotAcknowledgeContentThatArrivedAfterItsComposition() {
@@ -1284,49 +1168,29 @@ class ConversationRouteTest {
         val markedSequences = mutableListOf<Long>()
         val advanceAfterComposition = AtomicBoolean()
         val service =
-            object : BaseHistoryService() {
-                override suspend fun historyRows(
-                    threadId: String,
-                    cursor: HistoryCursor,
-                ): HistoryPage {
-                    if (cursor.seqId >= sequence) return HistoryPage(emptyList(), cursor, false)
-                    val id = "aaaaaaaa-aaaa-4aaa-8aaa-${sequence.toString().padStart(12, '0')}"
-                    return HistoryPage(
+            directHistoryService(
+                onMarkRead = { _, through ->
+                    markedSequences += checkNotNull(through).substringAfterLast('-').toLong()
+                    ReadState(CHAT_DATE)
+                },
+            ) { threadId, cursor ->
+                if (cursor.seqId >= sequence) HistoryPage(emptyList(), cursor, false)
+                else {
+                    val id = scrollEventId(sequence.toInt())
+                    HistoryPage(
                         listOf(
                             HistoryEvent.decode(
-                                historyEventWire(id, sequence, threadId, type = "run.completed"),
+                                historyEventWire(id, sequence, threadId, "run.completed"),
                             ),
                         ),
                         HistoryCursor(id, sequence),
                         false,
                     )
                 }
-
-                override suspend fun markRead(
-                    threadId: String,
-                    throughEventId: String?,
-                ): ReadState {
-                    markedSequences += checkNotNull(throughEventId).substringAfterLast('-').toLong()
-                    return ReadState(CHAT_DATE)
-                }
             }
         val thread = decodeThreads(CHAT_PERSONAL to "History thread").single()
         // Real, immediate IO failure lets the fixture deliver results during composition apply.
-        withDirectHistoryModel(
-            ioDispatcher = Dispatchers.Unconfined,
-            scopeDispatcher = Dispatchers.Unconfined,
-            createModel = { lease, scope ->
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    scope,
-                    { true },
-                    {},
-                    {},
-                    Dispatchers.Unconfined,
-                )
-            },
-        ) { model ->
+        withDirectHistoryModel(service, Dispatchers.Unconfined, Dispatchers.Unconfined) { model ->
             compose.runOnUiThread { model.open(thread) }
             compose.setContent {
                 val confirmation = model.uiState.collectAsStateWithLifecycle().value.confirmation
@@ -1346,17 +1210,17 @@ class ConversationRouteTest {
                 }
             }
             compose.waitForIdle()
-            compose.runOnIdle { assertEquals(listOf(37L), markedSequences) }
+            onIdle { assertEquals(listOf(37L), markedSequences) }
             withManualClock {
-                compose.runOnIdle {
+                onIdle {
                     sequence = 53
                     advanceAfterComposition.set(true)
                     model.refresh()
                 }
                 compose.mainClock.advanceTimeByFrame()
-                compose.runOnIdle { assertEquals(listOf(37L), markedSequences) }
+                onIdle { assertEquals(listOf(37L), markedSequences) }
                 compose.mainClock.advanceTimeByFrame()
-                compose.runOnIdle { assertEquals(listOf(37L, 73L), markedSequences) }
+                onIdle { assertEquals(listOf(37L, 73L), markedSequences) }
             }
         }
     }
@@ -1366,67 +1230,42 @@ class ConversationRouteTest {
         val runByThread = mapOf(CHAT_PERSONAL to "run-personal", CHAT_IN_PROJECT to "run-project")
         val creditsByThread = mapOf(CHAT_PERSONAL to 11L, CHAT_IN_PROJECT to 29L)
         val usageReads = CopyOnWriteArrayList<Pair<String, List<String>>>()
-        val service =
-            object : BaseHistoryService() {
-                override suspend fun historyRows(
-                    threadId: String,
-                    cursor: HistoryCursor,
-                ): HistoryPage {
-                    if (cursor.seqId >= 2L) return HistoryPage(emptyList(), cursor, false)
-                    val run = runByThread.getValue(threadId)
-                    val prefix = if (threadId == CHAT_PERSONAL) "1" else "2"
-                    val replyId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}1"
-                    val usageId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}2"
-                    return HistoryPage(
-                        listOf(
-                            HistoryEvent.decode(
-                                historyEventWire(
-                                    replyId,
-                                    1,
-                                    threadId,
-                                    payload = """{"content":"Reply for $threadId"}""",
-                                    run = run,
-                                ),
-                            ),
-                            HistoryEvent.decode(
-                                historyEventWire(
-                                    usageId,
-                                    2,
-                                    threadId,
-                                    type = "run.completed",
-                                    payload = "null",
-                                    run = run,
-                                ),
-                            ),
-                        ),
-                        HistoryCursor(usageId, 2),
-                        false,
+        val service = directHistoryService { threadId, cursor ->
+            if (cursor.seqId >= 2L) HistoryPage(emptyList(), cursor, false)
+            else {
+                val run = runByThread.getValue(threadId)
+                val prefix = if (threadId == CHAT_PERSONAL) "1" else "2"
+                val replyId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}1"
+                val usageId = "bbbbbbbb-bbbb-4bbb-8bbb-0000000000${prefix}2"
+                val reply =
+                    historyEventWire(
+                        replyId,
+                        1,
+                        threadId,
+                        payload = replyPayload("Reply for $threadId"),
+                        run = run,
                     )
-                }
+                val done = historyEventWire(usageId, 2, threadId, "run.completed", "null", run)
+                HistoryPage(
+                    listOf(HistoryEvent.decode(reply), HistoryEvent.decode(done)),
+                    HistoryCursor(usageId, 2),
+                    false,
+                )
             }
+        }
         val threads = decodeThreads(CHAT_PERSONAL to "First", CHAT_IN_PROJECT to "Second")
         val activeThreadId = mutableStateOf(CHAT_PERSONAL)
         val visible = mutableStateOf(true)
         withDirectHistoryModel(
-            ioDispatcher = Dispatchers.IO,
-            scopeDispatcher = Dispatchers.Main.immediate,
-            createModel = { lease, scope ->
-                ConversationHistoryModel(
-                    service,
-                    lease,
-                    scope,
-                    { true },
-                    {},
-                    {},
-                    Dispatchers.IO,
-                    runUsageService = { threadId, runIds ->
-                        usageReads += threadId to runIds
-                        val total = creditsByThread.getValue(threadId)
-                        runIds.associateWith {
-                            SettledRunUsage(CanonicalInteger1, total, CHAT_DATE, emptyList())
-                        }
-                    },
-                )
+            service,
+            Dispatchers.IO,
+            Dispatchers.Main.immediate,
+            runUsageService = { threadId, runIds ->
+                usageReads += threadId to runIds
+                val total = creditsByThread.getValue(threadId)
+                runIds.associateWith {
+                    SettledRunUsage(CanonicalInteger1, total, CHAT_DATE, emptyList())
+                }
             },
         ) { model ->
             compose.runOnUiThread { model.open(threads[0]) }
@@ -1440,20 +1279,18 @@ class ConversationRouteTest {
                     )
                 }
             }
-            compose.waitUntilExactlyOneExists(hasText("11"), 10_000)
-            compose.onNode(hasContentDescription("Credit usage")).performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("conversation_credit_usage_panel"), 10_000)
-
-            compose.runOnIdle { visible.value = false }
-            compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
-            compose.runOnIdle { visible.value = true }
-            compose.onNodeWithTag("conversation_credit_usage_panel").assertDoesNotExist()
-
-            compose.runOnIdle {
+            waitOne(hasText("11"))
+            compose.onNode(desc("Credit usage")).performClick()
+            waitOne(hasTestTag("conversation_credit_usage_panel"))
+            onIdle { visible.value = false }
+            tag("conversation_credit_usage_panel").assertDoesNotExist()
+            onIdle { visible.value = true }
+            tag("conversation_credit_usage_panel").assertDoesNotExist()
+            onIdle {
                 activeThreadId.value = CHAT_IN_PROJECT
                 model.open(threads[1])
             }
-            compose.waitUntilExactlyOneExists(hasText("29"), 10_000)
+            waitOne(hasText("29"))
             assertTrue(usageReads.any { it == (CHAT_IN_PROJECT to listOf("run-project")) })
         }
     }
@@ -1469,9 +1306,10 @@ class ConversationRouteTest {
             .chatThreads
 
     private fun withDirectHistoryModel(
+        service: ConversationHistoryService,
         ioDispatcher: CoroutineDispatcher,
         scopeDispatcher: CoroutineDispatcher,
-        createModel: (ChatCacheStore.Lease, CoroutineScope) -> ConversationHistoryModel,
+        runUsageService: ConversationRunUsageService? = null,
         block: (ConversationHistoryModel) -> Unit,
     ) {
         val storage =
@@ -1480,11 +1318,21 @@ class ConversationRouteTest {
             }
         val lease = storage.open(fixture.identity) { true }
         val scope = CoroutineScope(Job() + scopeDispatcher)
-        val model = createModel(lease, scope)
+        val model =
+            ConversationHistoryModel(
+                service,
+                lease,
+                scope,
+                { true },
+                {},
+                {},
+                ioDispatcher,
+                runUsageService = runUsageService,
+            )
         try {
             block(model)
         } finally {
-            compose.runOnIdle {
+            onIdle {
                 model.close()
                 scope.cancel()
                 lease.close()
@@ -1492,16 +1340,23 @@ class ConversationRouteTest {
         }
     }
 
-    private abstract class BaseHistoryService : ConversationHistoryService {
-        override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
+    private fun directHistoryService(
+        onMarkRead: suspend (String, String?) -> ReadState = { _, _ -> ReadState(CHAT_DATE) },
+        rows: suspend (String, HistoryCursor) -> HistoryPage,
+    ) =
+        object : ConversationHistoryService {
+            override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
-        override suspend fun historySnapshot(threadId: String): HistorySnapshot =
-            throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
+            override suspend fun historySnapshot(threadId: String): HistorySnapshot =
+                throw ApiFailure.Http(404, "CHAT_EVENT_SNAPSHOT_NOT_FOUND", null, null)
 
-        override suspend fun historyArchive(url: String): List<HistoryEvent> =
-            error("No archive for this fixture")
+            override suspend fun historyArchive(url: String): List<HistoryEvent> =
+                error("No archive for this fixture")
 
-        override suspend fun markRead(threadId: String, throughEventId: String?) =
-            ReadState(CHAT_DATE)
-    }
+            override suspend fun historyRows(threadId: String, cursor: HistoryCursor) =
+                rows(threadId, cursor)
+
+            override suspend fun markRead(threadId: String, throughEventId: String?) =
+                onMarkRead(threadId, throughEventId)
+        }
 }

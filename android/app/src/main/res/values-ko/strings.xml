@@ -34,8 +34,6 @@
     <string name="auth_create_workspace">워크스페이스 만들기</string>
     <string name="auth_create_workspace_pending">워크스페이스 만드는 중</string>
     <string name="auth_create_workspace_failed">워크스페이스를 만들 수 없습니다.</string>
-    <string name="mail_app_unavailable">이메일 앱을 열지 못했습니다</string>
-    <string name="composer_new">새 대화</string>
     <string name="composer_new_project">이 프로젝트에서 새 대화</string>
     <string name="composer_message">메시지</string>
     <string name="composer_empty_prompt">무엇을 도와드릴까요?</string>
@@ -176,8 +174,6 @@
     <string name="browser_input_files_failed">이 파일을 사용할 수 없습니다. 파일 제한을 확인하거나 다시 선택하세요.</string>
     <string name="browser_input_fields_changed">웹사이트의 일부 입력 항목이 변경되었습니다. 적용하기 전에 입력 내용을 검토하세요.</string>
     <string name="browser_input_field_invalid">웹사이트 요구사항에 맞는 값을 입력하세요.</string>
-    <string name="browser_input_show_password">비밀번호 표시</string>
-    <string name="browser_input_hide_password">비밀번호 숨기기</string>
     <string name="browser_input_choose_option">옵션 선택</string>
     <string name="browser_input_no_options">사용 가능한 옵션 없음</string>
     <string name="browser_input_no_selection">선택 안 함</string>

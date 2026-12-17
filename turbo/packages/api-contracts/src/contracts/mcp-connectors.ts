@@ -57,7 +57,12 @@ export const mcpConnectorSchema = object({
   runtimeAvailable: boolean(),
   connectionStatus: connectorResponseConnectionStatusSchema,
   reconnectReason: connectorReconnectReasonSchema.nullable(),
-});
+}).refine(
+  ({ target, server }) => {
+    return target.kind === "custom" || server !== undefined;
+  },
+  { path: ["server"], message: "A built-in MCP endpoint requires a server ID" },
+);
 export type McpConnector = zInfer<typeof mcpConnectorSchema>;
 
 const account = { slug: connectorSlugSchema, connectionId: uuid() };

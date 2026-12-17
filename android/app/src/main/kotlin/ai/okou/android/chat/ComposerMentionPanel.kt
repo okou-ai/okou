@@ -194,7 +194,7 @@ private fun MentionRow(
         ) {
             Icon(
                 painterResource(
-                    if (project) R.drawable.ic_folder else UiR.drawable.okou_ic_chat_bubble,
+                    if (project) UiR.drawable.okou_ic_folder else UiR.drawable.okou_ic_chat_bubble,
                 ),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),
