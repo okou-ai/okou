@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -99,6 +100,19 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             push = true,
             list = chatList,
             listBounds = listBounds,
+            onMidMotion = {
+                val backBounds =
+                    compose
+                        .onAllNodesWithContentDescription("Back", useUnmergedTree = true)
+                        .fetchSemanticsNodes()
+                        .map { it.boundsInRoot.left }
+                assertEquals(
+                    "Expected departing match conversation and entering Find to both keep Back " +
+                        "buttons during exit, saw $backBounds",
+                    2,
+                    backBounds.size,
+                )
+            },
         ) {
             compose.onNodeWithContentDescription("Back").performClick()
         }
@@ -315,6 +329,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
         imeHeight: Dp? = null,
         list: SemanticsNodeInteraction,
         listBounds: DpRect,
+        onMidMotion: () -> Unit = {},
         navigate: () -> Unit,
     ) {
         compose.mainClock.autoAdvance = false
@@ -365,6 +380,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             assertEquals(listBounds.left, currentList.left)
             assertEquals(listBounds.right, currentList.right)
             assertEquals(listBounds.top, currentList.top)
+            onMidMotion()
             compose.mainClock.advanceTimeBy(300)
         } finally {
             compose.mainClock.autoAdvance = true

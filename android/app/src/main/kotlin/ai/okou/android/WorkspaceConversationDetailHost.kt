@@ -496,7 +496,11 @@ internal fun WorkspaceDetailBarHost(
     val actions = state.actions
     val target = frame.target
     val shareVisit = session.shareVisit
-    val findVisit = frame.findVisit
+    val findMatchOpen =
+        retainLivePageContent(
+            LocalDestinationInteractive.current,
+            frame.findVisit?.target != null,
+        )
     ConversationShareChrome(
         session.shareChromeConversation,
         shareVisit != null,
@@ -524,7 +528,7 @@ internal fun WorkspaceDetailBarHost(
                 else MaterialTheme.typography.titleLarge,
             onBack =
                 if (sharing) actions::finishShare
-                else if (frame.showWorkspaceBack || findVisit?.target != null) {
+                else if (frame.showWorkspaceBack || findMatchOpen) {
                     {
                         platform.focus.clearFocus()
                         platform.keyboard?.hide()
@@ -536,7 +540,7 @@ internal fun WorkspaceDetailBarHost(
                     if (sharing) UiR.string.updates_close
                     else if (
                         (frame.hub.artifactSource != null ||
-                            frame.linkedFrom?.fromPreview == true) && findVisit?.target == null
+                            frame.linkedFrom?.fromPreview == true) && !findMatchOpen
                     )
                         R.string.artifact_return_preview
                     else UiR.string.back,
@@ -1151,7 +1155,12 @@ private fun WorkspaceConversationTranscriptHost(
                     htmlPreviewEnabled = models.htmlPreviewEnabled,
                     onFollowup = if (hasComposer && confirmedTarget != null) onFollowup else null,
                     artifactActions = artifactActions,
-                    findTarget = frame.findVisit?.target.takeIf { currentMain },
+                    findTarget =
+                        retainLivePageContent(
+                                LocalDestinationInteractive.current,
+                                frame.findVisit?.target,
+                            )
+                            .takeIf { currentMain },
                     linkPosition = frame.linkPosition.takeIf { currentMain && chatTarget != null },
                     onLink =
                         if (chatTarget != null) {
