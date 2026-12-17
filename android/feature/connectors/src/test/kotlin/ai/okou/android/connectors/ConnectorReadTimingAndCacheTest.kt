@@ -826,25 +826,26 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 assertNull(afterResumed.policies.startedAt)
                 assertEquals(listOf(policyRead), policyReads())
 
-                // Subsequent visit (opening = true) rechecks policies without advancing clock.
+                // Invalidation clears the settled denial so a resumed refresh recovers.
                 fixture.denyPolicyReads = false
-                options.showAccounts(CONNECTOR_CALENDAR, opening = true)
-                val recovered =
+                options.invalidate(CONNECTOR_CALENDAR)
+                options.showOverview(opening = false)
+                withTimeout(10.seconds) { options.state.first { it.overview.confirmedAt != null } }
+                options.showAccounts(CONNECTOR_CALENDAR, opening = false)
+                val afterInvalidate =
                     withTimeout(10.seconds) {
                         options.state
                             .first { it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null }
                             .details
                             .getValue(CONNECTOR_CALENDAR)
                     }
-                assertNotNull(recovered.policies.data?.get(CONNECTOR_CALENDAR_PRIMARY))
+                assertNotNull(afterInvalidate.policies.data?.get(CONNECTOR_CALENDAR_PRIMARY))
                 assertEquals(2, policyReads().size)
 
-                // Invalidation clears the settled denial so a resumed refresh recovers.
+                // Subsequent visit (opening = true) rechecks policies without advancing clock.
+                clock += 10.minutes
                 fixture.denyPolicyReads = true
-                options.invalidate(CONNECTOR_CALENDAR)
-                options.showOverview(opening = false)
-                withTimeout(10.seconds) { options.state.first { it.overview.confirmedAt != null } }
-                options.showAccounts(CONNECTOR_CALENDAR, opening = false)
+                options.showAccounts(CONNECTOR_CALENDAR, opening = true)
                 withTimeout(10.seconds) {
                     options.state.first { state ->
                         val policies = state.details[CONNECTOR_CALENDAR]?.policies
@@ -859,15 +860,15 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 assertEquals(3, policyReads().size)
 
                 fixture.denyPolicyReads = false
-                options.invalidate(CONNECTOR_CALENDAR)
-                options.showOverview(opening = false)
-                withTimeout(10.seconds) { options.state.first { it.overview.confirmedAt != null } }
-                options.showAccounts(CONNECTOR_CALENDAR, opening = false)
-                withTimeout(10.seconds) {
-                    options.state.first {
-                        it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
+                options.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                val recoveredOnRevisit =
+                    withTimeout(10.seconds) {
+                        options.state
+                            .first { it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null }
+                            .details
+                            .getValue(CONNECTOR_CALENDAR)
                     }
-                }
+                assertNotNull(recoveredOnRevisit.policies.data?.get(CONNECTOR_CALENDAR_PRIMARY))
                 assertEquals(4, policyReads().size)
 
                 // 10-minute expiry refreshes accounts and rechecks denied policies on resume.
