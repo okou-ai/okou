@@ -53,6 +53,33 @@ async function createTemplateFixture(sourceDir, release, outputFormat) {
     ]);
     return;
   }
+  if (release.packageKind === "presentation-cmf") {
+    await Promise.all([
+      mkdir(path.join(templateDir, "color-systems"), { recursive: true }),
+      mkdir(path.join(templateDir, "layouts"), { recursive: true }),
+      mkdir(path.join(templateDir, "tools"), { recursive: true }),
+    ]);
+    await Promise.all([
+      writeFile(
+        path.join(templateDir, "SKILL.md"),
+        `# ${release.slug}\n${"Use this presentation-cmf guidance.\n".repeat(64)}`,
+      ),
+      writeFile(path.join(templateDir, "design-system.md"), "# Design system\n"),
+      writeFile(path.join(templateDir, "authoring-core.md"), "# Authoring\n"),
+      writeFile(
+        path.join(templateDir, "manifest.json"),
+        JSON.stringify({ slug: release.slug }),
+      ),
+      writeFile(path.join(templateDir, "layouts/theme.css"), ":root {}\n"),
+      writeFile(path.join(templateDir, "layouts/player.js"), "// player\n"),
+      writeFile(path.join(templateDir, "tools/build.py"), "# build\n"),
+      writeFile(
+        path.join(templateDir, `color-systems/${release.defaultColorSystem}.css`),
+        ":root { --paper: #ffffff; }\n",
+      ),
+    ]);
+    return;
+  }
   if (outputFormat === "website") {
     await mkdir(templateDir, { recursive: true });
     await Promise.all([
@@ -229,7 +256,9 @@ for (const outputFormat of ["html", "pptx", "website"]) {
           const expectedFiles =
             release?.packageKind === "presentation-lite"
               ? 5
-              : FILE_COUNTS[outputFormat];
+              : release?.packageKind === "presentation-cmf"
+                ? 8
+                : FILE_COUNTS[outputFormat];
           assert.equal(pkg.fileCount, expectedFiles);
           assert.ok(
             (await stat(path.join(outputDir, pkg.archive.path))).size > 0,

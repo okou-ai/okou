@@ -157,6 +157,23 @@ async function build(label, outputFormat = "html") {
       await writeFile(path.join(dir, "build.py"), "# build\n");
       await writeFile(path.join(dir, "chalk.py"), "# chalk\n");
       await writeFile(path.join(dir, "qa.mjs"), "// qa\n");
+    } else if (release.packageKind === "presentation-cmf") {
+      await mkdir(path.join(dir, "color-systems"), { recursive: true });
+      await mkdir(path.join(dir, "layouts"), { recursive: true });
+      await mkdir(path.join(dir, "tools"), { recursive: true });
+      await writeFile(path.join(dir, "design-system.md"), "# Design system\n");
+      await writeFile(path.join(dir, "authoring-core.md"), "# Authoring\n");
+      await writeFile(
+        path.join(dir, "manifest.json"),
+        JSON.stringify({ slug: release.slug, label }),
+      );
+      await writeFile(path.join(dir, "layouts/theme.css"), ":root {}\n");
+      await writeFile(path.join(dir, "layouts/player.js"), "// player\n");
+      await writeFile(path.join(dir, "tools/build.py"), "# build\n");
+      await writeFile(
+        path.join(dir, `color-systems/${release.defaultColorSystem}.css`),
+        ":root { --paper: #ffffff; }\n",
+      );
     } else if (outputFormat === "website") {
       await writeFile(
         path.join(dir, "template.json"),
