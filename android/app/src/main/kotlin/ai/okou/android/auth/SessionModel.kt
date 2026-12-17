@@ -338,6 +338,7 @@ class SessionModel(
     private val appEntrySwitch = ExternalWorkspaceSwitchState()
     private var shortcutSyncJob: Job? = null
     private var shortcutSyncIdentity: WorkspaceIdentity? = null
+    private var widgetClearJob: Job? = null
     private var signOutJob: Job? = null
     private val foreground = MutableStateFlow(false)
 
@@ -611,6 +612,14 @@ class SessionModel(
         syncDynamicShortcuts(state)
     }
 
+    private fun scheduleWidgetClear(snapshotPublisher: StatusChatsWidgetPublisher) {
+        val previous = widgetClearJob
+        widgetClearJob = viewModelScope.launch {
+            previous?.join()
+            snapshotPublisher.clear()
+        }
+    }
+
     private fun syncDynamicShortcuts(state: SessionUiState) {
         val shortcutPublisher = dynamicShortcuts
         val snapshotPublisher = widgetSnapshot
@@ -629,7 +638,7 @@ class SessionModel(
             shortcutSyncIdentity = null
             shortcutPublisher?.clear()
             if (snapshotPublisher != null) {
-                viewModelScope.launch { snapshotPublisher.clear() }
+                scheduleWidgetClear(snapshotPublisher)
             }
             return
         }
@@ -644,7 +653,7 @@ class SessionModel(
             shortcutSyncIdentity = null
             shortcutPublisher?.clear()
             if (snapshotPublisher != null) {
-                viewModelScope.launch { snapshotPublisher.clear() }
+                scheduleWidgetClear(snapshotPublisher)
             }
         }
         val ready = state.ready ?: return
@@ -654,7 +663,9 @@ class SessionModel(
         val targetIdentity = ready.identity
         val chats = ready.chats
         val composer = ready.composer
+        val pendingClear = widgetClearJob
         shortcutSyncJob = viewModelScope.launch {
+            pendingClear?.join()
             if (snapshotPublisher == null) {
                 chats.uiState.collect { chatState ->
                     shortcutPublisher?.publish(targetIdentity, chatState)
@@ -2374,6 +2385,7 @@ class SessionModel(
         shortcutSyncJob?.cancel()
         shortcutSyncJob = null
         shortcutSyncIdentity = null
+        widgetClearJob = null
         cancelSignOut()
         retire()
     }

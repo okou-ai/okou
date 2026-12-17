@@ -221,6 +221,20 @@ class StatusChatsWidgetSnapshotTest {
                             hasDraft = true,
                             sortAtMillis = 4_000L,
                         ),
+                        WidgetChatRow(
+                            threadId = "t-pinned-old",
+                            title = "Pinned spec",
+                            state = WidgetChatState.Idle,
+                            hasDraft = false,
+                            sortAtMillis = 1_000L,
+                        ),
+                        WidgetChatRow(
+                            threadId = "t-recent-new",
+                            title = "Recent note",
+                            state = WidgetChatState.Idle,
+                            hasDraft = false,
+                            sortAtMillis = 3_000L,
+                        ),
                     ),
             )
         store.write(initial)
@@ -238,12 +252,16 @@ class StatusChatsWidgetSnapshotTest {
         val afterComplete = checkNotNull(lastSnapshot)
         assertEquals(1, afterComplete.unreadCount)
         assertEquals(0, afterComplete.workingCount)
-        assertEquals("t-running", afterComplete.chats.first().threadId)
+        assertEquals(
+            listOf("t-running", "t-pinned-old", "t-recent-new"),
+            afterComplete.chats.map { it.threadId },
+        )
         assertEquals("Build report", afterComplete.chats.first().title)
         assertEquals(WidgetChatState.Unread, afterComplete.chats.first().state)
         assertTrue(afterComplete.chats.first().hasDraft)
 
-        // Unseen thread fails in background -> inserted at top as Unread with payload title.
+        // Unseen thread fails in background -> inserted at top as Unread while keeping pinned
+        // order.
         clock = 20_000L
         assertTrue(
             publisher.onRunPushReceived(
@@ -257,7 +275,10 @@ class StatusChatsWidgetSnapshotTest {
         val afterFailed = checkNotNull(lastSnapshot)
         assertEquals(2, afterFailed.unreadCount)
         assertEquals(0, afterFailed.workingCount)
-        assertEquals(listOf("t-failed", "t-running"), afterFailed.chats.map { it.threadId })
+        assertEquals(
+            listOf("t-failed", "t-running", "t-pinned-old", "t-recent-new"),
+            afterFailed.chats.map { it.threadId },
+        )
         assertEquals("Nightly check", afterFailed.chats.first().title)
     }
 

@@ -118,19 +118,17 @@ internal fun applyPushReceiptToSnapshot(
             sortAtMillis = maxOf(nowMillis, existing?.sortAtMillis ?: 0L),
         )
     val remaining = current.chats.filterNot { it.threadId == payload.threadId }
+    // Stable sort keeps existing unread/working/pinned-before-recent order while placing
+    // the newly completed/failed thread at the top of the unread group.
     val reordered =
         (listOf(updatedRow) + remaining)
-            .sortedWith(
-                compareBy<WidgetChatRow> {
-                        when (it.state) {
-                            WidgetChatState.Unread -> 0
-                            WidgetChatState.Working -> 1
-                            WidgetChatState.Idle -> 2
-                        }
-                    }
-                    .thenByDescending { it.sortAtMillis }
-                    .thenBy { it.threadId },
-            )
+            .sortedBy {
+                when (it.state) {
+                    WidgetChatState.Unread -> 0
+                    WidgetChatState.Working -> 1
+                    WidgetChatState.Idle -> 2
+                }
+            }
             .take(MAX_WIDGET_CHATS)
 
     val nextUnread =

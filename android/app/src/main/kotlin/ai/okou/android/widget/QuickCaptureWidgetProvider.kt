@@ -105,13 +105,13 @@ internal fun buildQuickCaptureRemoteViews(context: Context, options: Bundle?): R
             mapOf(
                 SizeF(110f, 40f) to
                     buildQuickCaptureLayout(context, QuickCaptureWidgetSize.Size2x1),
-                SizeF(250f, 40f) to
+                SizeF(200f, 40f) to
                     buildQuickCaptureLayout(context, QuickCaptureWidgetSize.Size4x1),
-                SizeF(320f, 40f) to
+                SizeF(310f, 40f) to
                     buildQuickCaptureLayout(context, QuickCaptureWidgetSize.Size5x1),
-                SizeF(110f, 110f) to
+                SizeF(110f, 100f) to
                     buildQuickCaptureLayout(context, QuickCaptureWidgetSize.Size2x2),
-                SizeF(250f, 110f) to
+                SizeF(220f, 100f) to
                     buildQuickCaptureLayout(context, QuickCaptureWidgetSize.Size4x2),
             ),
         )

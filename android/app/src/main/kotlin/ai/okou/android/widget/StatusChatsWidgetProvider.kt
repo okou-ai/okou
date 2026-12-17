@@ -393,14 +393,14 @@ internal fun buildStatusChatsRemoteViews(
                         snapshot,
                         nowMillis,
                     ),
-                SizeF(250f, 110f) to
+                SizeF(220f, 110f) to
                     buildStatusChatsLayout(
                         context,
                         StatusChatsWidgetSize.Size4x2,
                         snapshot,
                         nowMillis,
                     ),
-                SizeF(250f, 190f) to
+                SizeF(220f, 180f) to
                     buildStatusChatsLayout(
                         context,
                         StatusChatsWidgetSize.SizeLarge,
@@ -471,6 +471,8 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
             try {
                 val snapshot = store.read()
                 updateWidgets(context, appWidgetManager, appWidgetIds, snapshot, explicitOptions)
+            } catch (_: RuntimeException) {
+                // Best-effort launcher IPC must never crash the broadcast process.
             } finally {
                 pendingResult.finish()
             }

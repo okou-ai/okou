@@ -284,6 +284,14 @@ class MainActivityAppEntryTest {
                 WorkspaceMembership("org-a", "Workspace A", "org:member"),
                 WorkspaceMembership("org-b", "Workspace B", "org:member"),
             )
+        val widgetStore = RecordingWidgetSnapshotStore()
+        app.widgetSnapshotStoreOverride = widgetStore
+        app.widgetSnapshotPublisherOverride =
+            StatusChatsWidgetPublisher(
+                store = widgetStore,
+                untitledLabel = { "New chat" },
+                onChanged = {},
+            )
         app.chatServicesByWorkspace =
             mapOf(
                 "org-a" to
@@ -298,6 +306,7 @@ class MainActivityAppEntryTest {
 
         withMainController { activity, sendNewIntent ->
             waitForNode(hasContentDescription("Settings"))
+            waitUntilIdle { widgetStore.latest?.workspaceId == "org-a" }
             compose.onNodeWithContentDescription("Settings").performClick()
             compose.onNodeWithText("Display mode").assertIsDisplayed()
 
@@ -318,7 +327,12 @@ class MainActivityAppEntryTest {
 
             waitForText("Answer in B", substring = true)
             compose.onNodeWithText("Display mode").assertDoesNotExist()
-            waitUntilIdle { readyWorkspaceId(activity) == "org-b" }
+            waitUntilIdle {
+                readyWorkspaceId(activity) == "org-b" &&
+                    widgetStore.clearCount >= 1 &&
+                    widgetStore.latest?.workspaceId == "org-b" &&
+                    widgetStore.latest?.chats?.map { it.threadId } == listOf(THREAD_B)
+            }
             assertNull(app.appEntries.pending.value)
         }
     }
