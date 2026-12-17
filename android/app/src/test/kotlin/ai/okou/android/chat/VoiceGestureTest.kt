@@ -273,6 +273,15 @@ class VoiceGestureTest {
         }
     }
 
+    private fun SemanticsNodeInteraction.screenCenter(): Offset {
+        val node = fetchSemanticsNode()
+        return compose.runOnIdle {
+            node.layoutInfo.coordinates.localToScreen(
+                Offset(node.size.width / 2f, node.size.height / 2f),
+            )
+        }
+    }
+
     @Test
     fun targetsStayAtTheOriginalMicAsTheKeyboardRetracts() {
         inset = 132
@@ -280,18 +289,22 @@ class VoiceGestureTest {
         val start = mic.getUnclippedBoundsInRoot()
         val popupMic = compose.onNodeWithTag("voice_overlay_mic")
         val anchor = popupMic.getUnclippedBoundsInRoot()
+        val text = compose.onNodeWithText(compose.activity.getString(R.string.voice_text))
+        val textCenter = text.screenCenter()
         val targets = compose.runOnIdle { checkNotNull(recording?.targets) }
         compose.runOnIdle { inset = 0 }
         assertEquals(start.top + 132.dp, mic.getUnclippedBoundsInRoot().top)
         assertEquals(anchor, popupMic.getUnclippedBoundsInRoot())
+        assertEquals(textCenter, text.screenCenter())
         compose.runOnIdle { assertEquals(targets, recording?.targets) }
         mic.performTouchInput {
             // The button dropped 132dp while the finger stayed at its original screen position.
             moveTo(center - Offset(0f, 132.dp.toPx()))
         }
         compose.runOnIdle { assertEquals(VoiceAction.Draft, recording?.action) }
+        val toText = textCenter - mic.screenCenter()
         mic.performTouchInput {
-            moveTo(center - Offset(132.dp.toPx(), 160.dp.toPx()))
+            moveTo(center + toText)
             up()
         }
         compose.runOnIdle {
@@ -303,15 +316,7 @@ class VoiceGestureTest {
     @Test
     @Config(qualifiers = "ar-rEG-ldrtl-w320dp-h568dp")
     fun rtlHoldKeepsTheMicAndSlideTargetsAtTheirScreenPositions() {
-        fun SemanticsNodeInteraction.screenCenter(): Offset {
-            val node = fetchSemanticsNode()
-            return compose.runOnIdle {
-                node.layoutInfo.coordinates.localToScreen(
-                    Offset(node.size.width / 2f, node.size.height / 2f),
-                )
-            }
-        }
-
+        inset = 132
         val mic = holdMic()
         val origin = mic.screenCenter()
         val popupMic = compose.onNodeWithTag("voice_overlay_mic")
@@ -322,7 +327,9 @@ class VoiceGestureTest {
         fun label(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
         val text = label(R.string.voice_text).screenCenter()
         val send = label(R.string.composer_send).screenCenter()
-        assertTrue(text.x > origin.x && send.y < origin.y)
+        label(R.string.voice_recording).assertIsDisplayed()
+        assertTrue(text.x > origin.x && send.x > origin.x)
+        assertTrue(text.y > origin.y && send.y < origin.y)
         mic.performTouchInput { moveTo(center + (text - origin)) }
         label(R.string.voice_release_text).assertIsDisplayed()
         mic.performTouchInput {

@@ -115,9 +115,12 @@ slide targets still while the keyboard retracts. Leave the keyboard closed
 on draft or direct send.
 In RTL, start the reveal at the left-hand mic and keep the visible
 controls aligned with their screen-space hit areas.
-Place two large circular targets within a thumb sweep, To text towards the
-centre and Send above. When a landscape keyboard leaves too little space
-above the mic, place both targets towards the centre.
+Place two large circular targets within a thumb sweep. With room above the
+mic, place To text towards the centre and Send above. As the starting mic
+position rises, move both inward and use the space below the mic for To text.
+Keep Send above the thumb and leave room for the timer, waveform and release
+hint. Size the waveform to the space left by the text. In a very short
+landscape window, place the targets side by side towards the centre.
 Keep the mic touch area neutral. Match hit testing to the actual on-screen
 circles even when system bars inset the overlay. Highlight and provide haptic
 feedback on crossing without moving either target. Show the current release
@@ -962,7 +965,9 @@ position throughout.
   final heights, editor focus, and that only current controls are available.
   Hold with the keyboard open and closed. Check the mic size and center,
   the chat outside the expanding circle and coverage of every corner.
-  Repeat in RTL and slide to the visible To text and Send labels.
+  With a raised mic, check that the recording feedback has room above
+  Send and that To text stays above the navigation bar. Repeat in RTL and
+  slide to the visible To text and Send labels.
   Watch for a second mic as the keyboard retracts and during the exit fade.
   Also release early enough for the draft to switch the button to Send
   before the keyboard moves it. Check that no mic lingers at the old position.

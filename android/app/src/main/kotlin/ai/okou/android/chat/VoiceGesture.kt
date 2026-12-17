@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -96,6 +97,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
@@ -115,11 +117,13 @@ internal data class VoiceTargets(val text: Offset, val send: Offset, val radius:
         }
 }
 
+private val FullFeedbackHeight = 244.dp
+
 /** Place both targets in the recording surface, leaving the entire mic touch area neutral. */
 internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceTargets {
-    // The mic can sit just above the IME. Preserve room for the timer above the Send target.
-    val reachRatio = 2.55f
-    val aboveMic = ((origin.y - 116f * density) / (1f + reachRatio)).coerceAtLeast(40f * density)
+    // Leave a gap below the recording hint and between the two bubbles.
+    val feedback = (FullFeedbackHeight + 16.dp).value * density
+    val gap = 8f * density
     val short = origin.y < 238f * density
     val radius =
         if (short) {
@@ -129,10 +133,12 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
                 size.height * .45f,
                 ((room - 44f * density) / 4).coerceAtLeast(24f * density),
             )
-        } else minOf(52f * density, size.width / 5f, size.height / 6f, aboveMic)
+        } else {
+            val aboveMic = ((origin.y - feedback - gap) / 2).coerceAtLeast(40f * density)
+            minOf(52f * density, size.width / 5f, size.height / 6f, aboveMic)
+        }
     val inset = radius + 4f * density
     val direction = if (origin.x >= size.width / 2f) -1 else 1
-    val reach = radius * reachRatio
     fun center(dx: Float, dy: Float) =
         Offset(
             (origin.x + direction * dx).coerceIn(inset, maxOf(inset, size.width - inset)),
@@ -142,9 +148,22 @@ internal fun voiceTargets(origin: Offset, size: IntSize, density: Float): VoiceT
         // With a landscape IME the mic can be almost at the top. Clamping Send above it
         // would put the release target under a stationary thumb.
         val near = radius + 32f * density
-        return VoiceTargets(center(near + 2 * radius + 8f * density, 0f), center(near, 0f), radius)
+        return VoiceTargets(center(near + 2 * radius + gap, 0f), center(near, 0f), radius)
     }
-    return VoiceTargets(center(reach, radius * .44f), center(radius * .44f, reach), radius)
+    // As the mic rises, move the arc inward until it straddles the thumb. Only use
+    // space below the mic that is actually available in this window.
+    val reach = radius * 2.55f
+    val side = radius * .44f
+    val halfSpacing = radius + gap
+    val inward = radius * 2.25f
+    val needed = (feedback + radius + reach - origin.y) / (reach - halfSpacing)
+    val roomBelow = (size.height - inset - origin.y + side) / (halfSpacing + side)
+    val shift = minOf(needed, roomBelow).coerceIn(0f, 1f)
+    return VoiceTargets(
+        text = center(lerp(reach, inward, shift), lerp(side, -halfSpacing, shift)),
+        send = center(lerp(side, inward, shift), lerp(reach, halfSpacing, shift)),
+        radius = radius,
+    )
 }
 
 // A press can end before the popup is positioned or the recorder returns its result.
@@ -424,14 +443,17 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 }
             }
             // The popup can resize and shift as the keyboard closes.
+            val navigationBars = WindowInsets.navigationBars
             val screenTargets =
                 remember(capture) {
-                    voiceTargets(origin, size, density.density).translated(popup)
+                    val bounds =
+                        IntSize(size.width, size.height - navigationBars.getBottom(density))
+                    voiceTargets(origin, bounds, density.density).translated(popup)
                 }
             SideEffect { capture.targets = screenTargets }
             val targets = screenTargets.translated(-popup)
             val available = with(density) { (targets.send.y - targets.radius).toDp() }
-            val compact = available < 244.dp * density.fontScale
+            val compact = available < FullFeedbackHeight * density.fontScale
             val beside = available < 96.dp
             val feedback =
                 if (beside) {
@@ -455,7 +477,10 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
                         ),
                     )
-                    .padding(horizontal = if (beside) 4.dp else 16.dp),
+                    .padding(
+                        horizontal = if (beside) 4.dp else 16.dp,
+                        vertical = if (compact) 0.dp else 16.dp,
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement =
                     Arrangement.spacedBy(if (compact) 6.dp else 16.dp, Alignment.CenterVertically),
@@ -470,7 +495,9 @@ internal fun VoiceOverlay(held: VoiceHold?, composerSize: IntSize = IntSize.Zero
                 if (available > 148.dp * density.fontScale) {
                     VoiceWaveform(
                         capture.levels,
-                        Modifier.fillMaxWidth(.84f).height(if (compact) 40.dp else 88.dp),
+                        Modifier.fillMaxWidth(.84f)
+                            .weight(1f, fill = false)
+                            .height(if (compact) 40.dp else 88.dp),
                     )
                 }
                 val hint =
