@@ -152,6 +152,7 @@ export function useRelay(
   const logListeners = new Set<(message: string) => void>();
   let runtime: Miniflare | undefined;
   let origin: URL | undefined;
+  let teardown: (() => Promise<void>) | undefined;
 
   beforeAll(async () => {
     const instance = new Miniflare(
@@ -161,6 +162,7 @@ export function useRelay(
         ...workerSource(options.advanceTo),
         compatibilityDate: "2026-09-03",
         telemetry: { enabled: false },
+        cacheAPI: false,
         cf: false,
         bindings:
           workerSecret === null ? {} : { PIPE_SIGNING_SECRET: workerSecret },
@@ -175,20 +177,42 @@ export function useRelay(
         },
       }),
     );
+    let disposal: Promise<void> | undefined;
+    const dispose = () => {
+      if (runtime === instance) {
+        runtime = undefined;
+        origin = undefined;
+        teardown = undefined;
+      }
+      disposal ??= instance.dispose();
+      return disposal;
+    };
+    // Register teardown before awaiting ready so afterAll still disposes
+    // workerd if Vitest aborts beforeAll on HookTimeoutError.
+    runtime = instance;
+    teardown = dispose;
     try {
-      origin = await instance.ready;
-      runtime = instance;
+      const readyOrigin = await instance.ready;
+      if (runtime === instance) {
+        origin = readyOrigin;
+      }
     } catch (error) {
-      await instance.dispose();
-      throw error;
+      if (runtime === instance) {
+        try {
+          await dispose();
+        } catch (disposeError) {
+          throw new AggregateError(
+            [error, disposeError],
+            "Pipe relay startup failed and cleanup threw",
+          );
+        }
+        throw error;
+      }
     }
   });
 
   afterAll(async () => {
-    const current = runtime;
-    runtime = undefined;
-    origin = undefined;
-    if (current) await current.dispose();
+    await teardown?.();
   });
 
   function relayGrant(ttlSeconds = 3600, id = pipeId(), managed = false) {
