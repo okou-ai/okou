@@ -24,16 +24,10 @@ import org.junit.Test
 class BuiltInToolsSettingsTest {
     @Test
     fun catalogFeedbackFollowsTheVisibleReadAndPreservesConfirmedRows() = runTest {
-        val fixture = ToolFixture()
         var catalog = CompletableDeferred<List<DataToolFamily>>()
         val clock = TestTimeSource()
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun catalog() = catalog.await()
-            }
-        val settings = model(service, catalogClock = clock)
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture().apply { catalogOverride = { catalog.await() } }
+        val settings = openedModel(fixture, catalogClock = clock)
         assertFalse(settings.state.value.catalog.refreshing)
         assertEquals(true, settings.state.value.enabled(webSearchTool))
         val firstRead = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
@@ -43,23 +37,19 @@ class BuiltInToolsSettingsTest {
         runCurrent()
         assertTrue(checkNotNull(settings.state.value.catalog.initialReadStartedAt) !== firstRead)
 
-        catalog.completeExceptionally(ApiFailure.Http(400, null, null, null))
+        catalog.completeExceptionally(httpError(400))
         runCurrent()
         assertTrue(settings.state.value.catalog.initialFailure)
         assertNull(settings.state.value.catalog.initialReadStartedAt)
         assertNull(settings.state.value.catalog.refreshFailure)
 
         catalog = CompletableDeferred(fixture.families)
-        settings.hidePage()
-        settings.show()
-        runCurrent()
+        reopen(settings)
         assertEquals(fixture.families, settings.state.value.catalog.value)
 
         // Fresh re-entry revalidates silently while keeping confirmed rows visible.
         catalog = CompletableDeferred()
-        settings.hidePage()
-        settings.show()
-        runCurrent()
+        reopen(settings)
         assertEquals(fixture.families, settings.state.value.catalog.value)
         assertFalse(settings.state.value.catalog.refreshing)
         assertNull(settings.state.value.catalog.initialReadStartedAt)
@@ -73,7 +63,7 @@ class BuiltInToolsSettingsTest {
         runCurrent()
         assertTrue(settings.state.value.catalog.refreshing)
         assertEquals(fixture.families, settings.state.value.catalog.value)
-        catalog.completeExceptionally(ApiFailure.Http(400, null, null, null))
+        catalog.completeExceptionally(httpError(400))
         runCurrent()
         assertEquals(fixture.families, settings.state.value.catalog.value)
         assertFalse(settings.state.value.catalog.refreshing)
@@ -89,36 +79,29 @@ class BuiltInToolsSettingsTest {
         assertNull(settings.state.value.catalog.value)
         assertFalse(settings.state.value.catalog.refreshing)
         assertNotNull(settings.state.value.catalog.initialReadStartedAt)
-        catalog.completeExceptionally(ApiFailure.Http(400, null, null, null))
+        catalog.completeExceptionally(httpError(400))
         runCurrent()
         assertNull(settings.state.value.catalog.value)
         assertTrue(settings.state.value.catalog.initialFailure)
         assertNull(settings.state.value.catalog.refreshFailure)
 
         catalog = CompletableDeferred(fixture.families.reversed())
-        settings.hidePage()
-        settings.show()
-        runCurrent()
+        reopen(settings)
         assertEquals(fixture.families.reversed(), settings.state.value.catalog.value)
         assertNull(settings.state.value.catalog.refreshFailure)
     }
 
     @Test
     fun catalogRetriesNetworkIoWithoutReportingSessionFailure() = runTest {
-        val fixture = ToolFixture()
         val attempts = mutableListOf<Long>()
         val sessionFailures = mutableListOf<Exception>()
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun catalog(): List<DataToolFamily> {
-                    attempts += testScheduler.currentTime
-                    if (attempts.size == 1) throw IOException("Catalog read timed out")
-                    return fixture.families
-                }
-            }
-        val settings = model(service, onSessionFailure = { sessionFailures += it })
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture()
+        fixture.catalogOverride = {
+            attempts += testScheduler.currentTime
+            if (attempts.size == 1) throw IOException("Catalog read timed out")
+            fixture.families
+        }
+        val settings = openedModel(fixture, onSessionFailure = { sessionFailures += it })
         val startedAt = checkNotNull(settings.state.value.catalog.initialReadStartedAt)
         assertEquals(listOf(0L), attempts)
         advanceTimeBy(2_999L)
@@ -160,9 +143,7 @@ class BuiltInToolsSettingsTest {
     @Test
     fun freeWorkspaceUsesTheEffectiveDefaultAndPreservesTheSavedPaidModel() = runTest {
         val service = ToolFixture().apply { paidModels = false }
-        val settings = model(service)
-        settings.show()
-        runCurrent()
+        val settings = openedModel(service)
         assertEquals(initialImage, settings.state.value.confirmedImage)
         assertEquals("gpt-image-2", settings.state.value.displayedImage)
 
@@ -179,15 +160,8 @@ class BuiltInToolsSettingsTest {
 
     @Test
     fun billingFailureStillAllowsUnrestrictedImageChoices() = runTest {
-        val fixture = ToolFixture()
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun paidImageModelsAvailable(): Boolean =
-                    throw ApiFailure.Http(403, null, null, null)
-            }
-        val settings = model(service)
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture().apply { paidModelsOverride = { throw httpError(403) } }
+        val settings = openedModel(fixture)
         assertNull(settings.state.value.paidImageModelsAvailable)
         assertTrue(settings.state.value.imagePlanUnavailable)
         settings.chooseImage(otherImage)
@@ -205,9 +179,7 @@ class BuiltInToolsSettingsTest {
     fun rejectedImageChoiceRollsBackAndCanBeRetried() = runTest {
         val service = ToolFixture().apply { failImage = true }
         val notices = mutableListOf<SettingsNotice>()
-        val settings = model(service, notice = { notices += it })
-        settings.show()
-        runCurrent()
+        val settings = openedModel(service, notice = { notices += it })
 
         settings.chooseImage(otherImage)
         assertEquals(otherImage, settings.state.value.displayedImage)
@@ -238,9 +210,7 @@ class BuiltInToolsSettingsTest {
     @Test
     fun lostImageWriteResponseRollsBackUntilNormalRefresh() = runTest {
         val service = ToolFixture().apply { loseImageResponse = true }
-        val settings = model(service)
-        settings.show()
-        runCurrent()
+        val settings = openedModel(service)
 
         settings.chooseImage(otherImage)
         runCurrent()
@@ -255,26 +225,19 @@ class BuiltInToolsSettingsTest {
 
     @Test
     fun reconnectRefreshesMemberSettingsWhileTheCatalogIsStillLoading() = runTest {
-        val fixture = ToolFixture()
         val catalog = CompletableDeferred<List<DataToolFamily>>()
         var online = false
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun catalog() = catalog.await()
-
-                override suspend fun disabledTools(): Set<String> {
-                    if (!online) throw ApiFailure.Network(UnknownHostException())
-                    return fixture.disabledTools()
-                }
-
-                override suspend fun imageModel(): String? {
-                    if (!online) throw ApiFailure.Network(UnknownHostException())
-                    return fixture.imageModel()
-                }
-            }
-        val settings = model(service)
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture()
+        fixture.catalogOverride = { catalog.await() }
+        fixture.disabledToolsOverride = {
+            if (!online) throw ApiFailure.Network(UnknownHostException())
+            fixture.defaultDisabledTools()
+        }
+        fixture.imageModelOverride = {
+            if (!online) throw ApiFailure.Network(UnknownHostException())
+            fixture.defaultImageModel()
+        }
+        val settings = openedModel(fixture)
         advanceTimeBy(6_000)
         runCurrent()
         assertNull(settings.state.value.enabled(webSearchTool))
@@ -290,23 +253,17 @@ class BuiltInToolsSettingsTest {
 
     @Test
     fun reopeningDuringAToolSaveRefreshesTheOtherTogglesAfterTheSave() = runTest {
-        val fixture = ToolFixture()
         val pending = CompletableDeferred<Unit>()
-        val settings =
-            model(
-                object : BuiltInToolsService by fixture {
-                    override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                        pending.await()
-                        return fixture.setEnabled(id, enabled)
-                    }
-                },
-            )
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture()
+        fixture.setEnabledOverride = { id, enabled ->
+            pending.await()
+            fixture.applyEnabled(id, enabled)
+        }
+        val settings = openedModel(fixture)
         settings.toggle(webSearchTool, false)
         runCurrent()
         settings.hidePage()
-        fixture.setEnabled(imageGenerationTool, false)
+        fixture.applyEnabled(imageGenerationTool, false)
         settings.show()
         runCurrent()
 
@@ -318,25 +275,20 @@ class BuiltInToolsSettingsTest {
 
     @Test
     fun overlappingRejectedImageChoiceAndDisableRestoreIndependentValues() = runTest {
-        val fixture = ToolFixture()
         val modelSave = CompletableDeferred<Unit>()
         val toolSave = CompletableDeferred<Unit>()
-        val settings =
-            model(
-                object : BuiltInToolsService by fixture {
-                    override suspend fun selectImageModel(id: String): String {
-                        modelSave.await()
-                        throw ApiFailure.Http(400, null, null, null)
-                    }
-
-                    override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                        toolSave.await()
-                        throw ApiFailure.Http(400, null, null, null)
-                    }
-                },
-            )
-        settings.show()
-        runCurrent()
+        val fixture =
+            ToolFixture().apply {
+                selectImageOverride = {
+                    modelSave.await()
+                    throw httpError(400)
+                }
+                setEnabledOverride = { _, _ ->
+                    toolSave.await()
+                    throw httpError(400)
+                }
+            }
+        val settings = openedModel(fixture)
         settings.chooseImage(otherImage)
         settings.toggle(imageGenerationTool, false)
         runCurrent()
@@ -353,21 +305,15 @@ class BuiltInToolsSettingsTest {
 
     @Test
     fun pendingImageWriteSendsOnlyTheLatestChoiceAfterConfirmation() = runTest {
-        val fixture = ToolFixture()
         val pending = CompletableDeferred<Unit>()
         val writes = mutableListOf<String>()
-        val settings =
-            model(
-                object : BuiltInToolsService by fixture {
-                    override suspend fun selectImageModel(id: String): String {
-                        writes += id
-                        if (id == otherImage) pending.await()
-                        return fixture.selectImageModel(id)
-                    }
-                },
-            )
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture()
+        fixture.selectImageOverride = { id ->
+            writes += id
+            if (id == otherImage) pending.await()
+            fixture.applyImageModel(id)
+        }
+        val settings = openedModel(fixture)
         settings.chooseImage(otherImage)
         runCurrent()
         settings.chooseImage("gpt-image-2")
@@ -384,33 +330,25 @@ class BuiltInToolsSettingsTest {
 
     @Test
     fun aNewerImageChoiceFollowsAnAmbiguousWriteWithoutReadingBack() = runTest {
-        val fixture = ToolFixture()
         val release = CompletableDeferred<Unit>()
         var reads = 0
         val writes = mutableListOf<String>()
         val notices = mutableListOf<SettingsNotice>()
-        val settings =
-            model(
-                object : BuiltInToolsService by fixture {
-                    override suspend fun imageModel(): String? {
-                        reads++
-                        return fixture.imageModel()
-                    }
-
-                    override suspend fun selectImageModel(id: String): String {
-                        writes += id
-                        if (id == otherImage) {
-                            fixture.selectImageModel(id)
-                            release.await()
-                            throw ApiFailure.Http(503, null, null, null)
-                        }
-                        return fixture.selectImageModel(id)
-                    }
-                },
-                notice = { notices += it },
-            )
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture()
+        fixture.imageModelOverride = {
+            reads++
+            fixture.defaultImageModel()
+        }
+        fixture.selectImageOverride = { id ->
+            writes += id
+            if (id == otherImage) {
+                fixture.applyImageModel(id)
+                release.await()
+                throw httpError(503)
+            }
+            fixture.applyImageModel(id)
+        }
+        val settings = openedModel(fixture, notice = { notices += it })
         settings.chooseImage(otherImage)
         runCurrent()
         settings.chooseImage("gpt-image-2")
@@ -426,20 +364,15 @@ class BuiltInToolsSettingsTest {
 
     @Test
     fun pendingToolChangeOnlySendsTheLatestChoiceAfterConfirmation() = runTest {
-        val fixture = ToolFixture()
         val pending = CompletableDeferred<Unit>()
         val writes = mutableListOf<Boolean>()
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                    writes += enabled
-                    pending.await()
-                    return fixture.setEnabled(id, enabled)
-                }
-            }
-        val settings = model(service)
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture()
+        fixture.setEnabledOverride = { id, enabled ->
+            writes += enabled
+            pending.await()
+            fixture.applyEnabled(id, enabled)
+        }
+        val settings = openedModel(fixture)
         settings.toggle(webSearchTool, false)
         runCurrent()
         settings.toggle(webSearchTool, true)
@@ -453,30 +386,25 @@ class BuiltInToolsSettingsTest {
         assertEquals(listOf(false, true), writes)
         assertEquals(true, settings.state.value.enabled(webSearchTool))
         assertTrue(settings.state.value.savingTools.isEmpty())
-        assertTrue(webSearchTool !in fixture.disabledTools())
+        assertTrue(webSearchTool !in fixture.defaultDisabledTools())
     }
 
     @Test
     fun aNewerToolChoiceFollowsAnUndocumentedConflictWithoutReadingBack() = runTest {
-        val fixture = ToolFixture()
         val loseResponse = CompletableDeferred<Unit>()
         val writes = mutableListOf<Boolean>()
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                    writes += enabled
-                    if (!enabled) {
-                        fixture.setEnabled(id, enabled)
-                        loseResponse.await()
-                        throw ApiFailure.Http(409, null, null, null)
-                    }
-                    return fixture.setEnabled(id, enabled)
-                }
-            }
         val notices = mutableListOf<SettingsNotice>()
-        val settings = model(service, notice = { notices += it })
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture()
+        fixture.setEnabledOverride = { id, enabled ->
+            writes += enabled
+            if (!enabled) {
+                fixture.applyEnabled(id, enabled)
+                loseResponse.await()
+                throw httpError(409)
+            }
+            fixture.applyEnabled(id, enabled)
+        }
+        val settings = openedModel(fixture, notice = { notices += it })
         settings.toggle(webSearchTool, false)
         runCurrent()
         settings.toggle(webSearchTool, true)
@@ -486,26 +414,23 @@ class BuiltInToolsSettingsTest {
         assertEquals(listOf(false, true), writes)
         assertEquals(true, settings.state.value.enabled(webSearchTool))
         assertTrue(settings.state.value.savingTools.isEmpty())
-        assertTrue(webSearchTool !in fixture.disabledTools())
+        assertTrue(webSearchTool !in fixture.defaultDisabledTools())
         assertTrue(notices.isEmpty())
     }
 
     @Test
     fun latestChoiceInAReopenedSettingsVisitReceivesItsSaveFailure() = runTest {
-        val fixture = ToolFixture()
         val release = CompletableDeferred<Unit>()
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                    if (enabled) throw ApiFailure.Http(403, null, null, null)
+        val notices = mutableListOf<SettingsNotice>()
+        val fixture =
+            ToolFixture().apply {
+                setEnabledOverride = { _, enabled ->
+                    if (enabled) throw httpError(403)
                     release.await()
-                    throw ApiFailure.Http(503, null, null, null)
+                    throw httpError(503)
                 }
             }
-        val notices = mutableListOf<SettingsNotice>()
-        val settings = model(service, notice = { notices += it })
-        settings.show()
-        runCurrent()
+        val settings = openedModel(fixture, notice = { notices += it })
         settings.toggle(webSearchTool, false)
         runCurrent()
 
@@ -526,26 +451,20 @@ class BuiltInToolsSettingsTest {
 
     @Test
     fun ambiguousToolSaveRollsBackAndReportsUncertainty() = runTest {
-        val fixture = ToolFixture()
         val writes = mutableListOf<Boolean>()
         var reads = 0
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun disabledTools(): Set<String> {
-                    reads++
-                    return fixture.disabledTools()
-                }
-
-                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                    writes += enabled
-                    fixture.setEnabled(id, enabled)
-                    throw ApiFailure.Http(503, null, null, null)
-                }
-            }
         val notices = mutableListOf<SettingsNotice>()
-        val settings = model(service, notice = { notices += it })
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture()
+        fixture.disabledToolsOverride = {
+            reads++
+            fixture.defaultDisabledTools()
+        }
+        fixture.setEnabledOverride = { id, enabled ->
+            writes += enabled
+            fixture.applyEnabled(id, enabled)
+            throw httpError(503)
+        }
+        val settings = openedModel(fixture, notice = { notices += it })
         settings.toggle(webSearchTool, false)
         runCurrent()
         assertEquals(1, reads)
@@ -564,25 +483,18 @@ class BuiltInToolsSettingsTest {
 
     @Test
     fun rejectedToolWriteRestoresTheConfirmedValueAndReportsFailure() = runTest {
-        val fixture = ToolFixture()
-        val service =
-            object : BuiltInToolsService by fixture {
-                override suspend fun disabledTools(): Set<String> {
-                    if (settingsWriteRejected) throw ApiFailure.Http(403, null, null, null)
-                    return fixture.disabledTools()
-                }
-
-                private var settingsWriteRejected = false
-
-                override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-                    settingsWriteRejected = true
-                    throw ApiFailure.Http(403, null, null, null)
-                }
-            }
+        var settingsWriteRejected = false
         val notices = mutableListOf<SettingsNotice>()
-        val settings = model(service, notice = { notices += it })
-        settings.show()
-        runCurrent()
+        val fixture = ToolFixture()
+        fixture.disabledToolsOverride = {
+            if (settingsWriteRejected) throw httpError(403)
+            fixture.defaultDisabledTools()
+        }
+        fixture.setEnabledOverride = { _, _ ->
+            settingsWriteRejected = true
+            throw httpError(403)
+        }
+        val settings = openedModel(fixture, notice = { notices += it })
         settings.toggle(webSearchTool, false)
         assertEquals(false, settings.state.value.enabled(webSearchTool))
         runCurrent()
@@ -592,11 +504,29 @@ class BuiltInToolsSettingsTest {
         assertEquals(listOf(SettingsNotice.ToolSaveFailed), notices)
     }
 
+    private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
+
+    private fun TestScope.reopen(settings: BuiltInToolsSettings) {
+        settings.hidePage()
+        settings.show()
+        runCurrent()
+    }
+
+    private fun TestScope.openedModel(
+        service: BuiltInToolsService,
+        notice: (SettingsNotice) -> Unit = {},
+        onSessionFailure: (Exception) -> Unit = {},
+        catalogClock: TimeSource = TimeSource.Monotonic,
+    ): BuiltInToolsSettings =
+        model(service, notice, onSessionFailure, catalogClock).also {
+            it.show()
+            runCurrent()
+        }
+
     private fun TestScope.model(
         service: BuiltInToolsService,
         notice: (SettingsNotice) -> Unit = {},
         onSessionFailure: (Exception) -> Unit = {},
-        nowMillis: () -> Long = System::currentTimeMillis,
         catalogClock: TimeSource = TimeSource.Monotonic,
     ) =
         BuiltInToolsSettings(
@@ -606,7 +536,7 @@ class BuiltInToolsSettingsTest {
             cache = null,
             authorized = { true },
             onSessionFailure = onSessionFailure,
-            nowMillis = nowMillis,
+            nowMillis = System::currentTimeMillis,
             catalogClock = catalogClock,
             notice = notice,
         )
@@ -618,29 +548,45 @@ class BuiltInToolsSettingsTest {
         var failImage = false
         var loseImageResponse = false
         var paidModels = true
+        var catalogOverride: (suspend () -> List<DataToolFamily>)? = null
+        var disabledToolsOverride: (suspend () -> Set<String>)? = null
+        var setEnabledOverride: (suspend (String, Boolean) -> Boolean)? = null
+        var imageModelOverride: (suspend () -> String?)? = null
+        var paidModelsOverride: (suspend () -> Boolean)? = null
+        var selectImageOverride: (suspend (String) -> String)? = null
         private var disabled = emptySet<String>()
         private var image = initialImage
 
-        override suspend fun catalog() = families
+        fun defaultDisabledTools() = disabled
 
-        override suspend fun disabledTools() = disabled
+        fun defaultImageModel() = image
 
-        override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
+        fun applyEnabled(id: String, enabled: Boolean): Boolean {
             disabled = if (enabled) disabled - id else disabled + id
             return enabled
         }
 
-        override suspend fun imageModel() = image
-
-        override suspend fun paidImageModelsAvailable() = paidModels
-
-        override suspend fun selectImageModel(id: String): String {
+        fun applyImageModel(id: String): String {
             imageWrites += id
             if (failImage) throw ApiFailure.Http(400, null, null, null)
             image = id
             if (loseImageResponse) throw ApiFailure.Http(503, null, null, null)
             return image
         }
+
+        override suspend fun catalog() = catalogOverride?.invoke() ?: families
+
+        override suspend fun disabledTools() = disabledToolsOverride?.invoke() ?: disabled
+
+        override suspend fun setEnabled(id: String, enabled: Boolean) =
+            setEnabledOverride?.invoke(id, enabled) ?: applyEnabled(id, enabled)
+
+        override suspend fun imageModel() = imageModelOverride?.invoke() ?: image
+
+        override suspend fun paidImageModelsAvailable() = paidModelsOverride?.invoke() ?: paidModels
+
+        override suspend fun selectImageModel(id: String) =
+            selectImageOverride?.invoke(id) ?: applyImageModel(id)
     }
 
     private companion object {

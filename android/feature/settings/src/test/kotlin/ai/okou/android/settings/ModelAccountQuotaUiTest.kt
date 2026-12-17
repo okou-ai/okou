@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,59 +49,88 @@ class ModelAccountQuotaUiTest {
 
     private val fixedNowMillis = 1_765_000_000_000L // 2025-12-06T05:46:40Z
 
-    @Test
-    fun claudeAccountDisplaysModelWeeklyWindowFullWidthBelowOverallRow() {
-        val usage =
-            RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                fiveHour =
-                    RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
-                        usedPercent = 20.0,
-                        remainingPercent = 80.0,
-                        resetAt = "2025-12-06T08:46:40Z",
-                        windowSeconds = 18_000.0,
-                    ),
-                weekly =
-                    RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
-                        usedPercent = 40.0,
-                        remainingPercent = 60.0,
-                        resetAt = "2025-12-09T12:00:00Z",
-                        windowSeconds = 604_800.0,
-                    ),
-                modelWindows =
+    @Composable
+    private fun RenderAccounts(
+        state: WorkspaceSettingsState,
+        modifier: Modifier = Modifier.width(360.dp),
+    ) {
+        Column(modifier) {
+            ModelAccounts(
+                workspace = "Test workspace",
+                state = state,
+                viewportHeight = 800.dp,
+                activateAccount = {},
+                openOnWeb = {},
+                nowMillis = { fixedNowMillis },
+            )
+        }
+    }
+
+    private fun setAccountContent(state: () -> WorkspaceSettingsState) {
+        compose.setContent { OkouTheme(dark = false) { RenderAccounts(state()) } }
+    }
+
+    private fun fiveHour(used: Double = 20.0, resetAt: String? = null) =
+        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
+            usedPercent = used,
+            remainingPercent = 100.0 - used,
+            resetAt = resetAt,
+            windowSeconds = 18_000.0,
+        )
+
+    private fun weekly(used: Double = 40.0, resetAt: String? = null) =
+        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
+            usedPercent = used,
+            remainingPercent = 100.0 - used,
+            resetAt = resetAt,
+            windowSeconds = 604_800.0,
+        )
+
+    private fun modelWindow(key: String, label: String, used: Double, resetAt: String? = null) =
+        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
+            usedPercent = used,
+            remainingPercent = 100.0 - used,
+            resetAt = resetAt,
+            windowSeconds = 604_800.0,
+            key = key,
+            label = label,
+        )
+
+    private fun claudeState(
+        fiveHour: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour? = fiveHour(),
+        weekly: RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly? = weekly(),
+        modelWindows:
+            List<RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem>? =
+            null,
+    ) =
+        WorkspaceSettingsState(
+            accounts =
+                SettingsRead(
                     listOf(
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
-                            usedPercent = 55.0,
-                            remainingPercent = 45.0,
-                            resetAt = "2025-12-10T10:00:00Z",
-                            windowSeconds = 604_800.0,
-                            key = "fable",
-                            label = "Fable",
+                        claudeAccount(
+                            RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
+                                fiveHour = fiveHour,
+                                weekly = weekly,
+                                modelWindows = modelWindows,
+                            ),
                         ),
                     ),
+                ),
+        )
+
+    @Test
+    fun claudeAccountDisplaysModelWeeklyWindowFullWidthBelowOverallRow() {
+        val state =
+            claudeState(
+                fiveHour = fiveHour(20.0, "2025-12-06T08:46:40Z"),
+                weekly = weekly(40.0, "2025-12-09T12:00:00Z"),
+                modelWindows = listOf(modelWindow("fable", "Fable", 55.0, "2025-12-10T10:00:00Z")),
             )
-        val claude = claudeAccount(usage)
+        setAccountContent { state }
 
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column(Modifier.width(360.dp)) {
-                    ModelAccounts(
-                        workspace = "Test workspace",
-                        state = WorkspaceSettingsState(accounts = SettingsRead(listOf(claude))),
-                        viewportHeight = 800.dp,
-                        activateAccount = {},
-                        openOnWeb = {},
-                        nowMillis = { fixedNowMillis },
-                    )
-                }
-            }
+        listOf("5-hour quota", "80%", "Weekly quota", "60%", "Fable weekly quota", "45%").forEach {
+            compose.onNodeWithText(it).assertIsDisplayed()
         }
-
-        compose.onNodeWithText("5-hour quota").assertIsDisplayed()
-        compose.onNodeWithText("80%").assertIsDisplayed()
-        compose.onNodeWithText("Weekly quota").assertIsDisplayed()
-        compose.onNodeWithText("60%").assertIsDisplayed()
-        compose.onNodeWithText("Fable weekly quota").assertIsDisplayed()
-        compose.onNodeWithText("45%").assertIsDisplayed()
         compose.onAllNodesWithText("Resets", substring = true).assertCountEquals(3)
 
         val shortBar =
@@ -123,43 +153,16 @@ class ModelAccountQuotaUiTest {
         val width = mutableIntStateOf(360)
         val fontScale = mutableFloatStateOf(1.0f)
         val dark = mutableStateOf(false)
-        val usage =
-            RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                fiveHour =
-                    RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
-                        usedPercent = 20.0,
-                        remainingPercent = 80.0,
-                        resetAt = "2025-12-06T08:46:40Z",
-                        windowSeconds = 18_000.0,
-                    ),
-                weekly =
-                    RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
-                        usedPercent = 40.0,
-                        remainingPercent = 60.0,
-                        resetAt = "2025-12-09T12:00:00Z",
-                        windowSeconds = 604_800.0,
-                    ),
+        val state =
+            claudeState(
+                fiveHour = fiveHour(20.0, "2025-12-06T08:46:40Z"),
+                weekly = weekly(40.0, "2025-12-09T12:00:00Z"),
                 modelWindows =
                     listOf(
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
-                            usedPercent = 55.0,
-                            remainingPercent = 45.0,
-                            resetAt = "2025-12-10T10:00:00Z",
-                            windowSeconds = 604_800.0,
-                            key = "fable",
-                            label = "Fable",
-                        ),
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
-                            usedPercent = 70.0,
-                            remainingPercent = 30.0,
-                            resetAt = "2025-12-11T10:00:00Z",
-                            windowSeconds = 604_800.0,
-                            key = "sonnet",
-                            label = "Sonnet",
-                        ),
+                        modelWindow("fable", "Fable", 55.0, "2025-12-10T10:00:00Z"),
+                        modelWindow("sonnet", "Sonnet", 70.0, "2025-12-11T10:00:00Z"),
                     ),
             )
-        val state = WorkspaceSettingsState(accounts = SettingsRead(listOf(claudeAccount(usage))))
 
         compose.setContent {
             val window = LocalWindowInfo.current
@@ -174,39 +177,27 @@ class ModelAccountQuotaUiTest {
                     },
             ) {
                 OkouTheme(dark = dark.value) {
-                    Column(
+                    RenderAccounts(
+                        state,
                         Modifier.width(width.intValue.dp)
                             .padding(horizontal = 24.dp)
                             .verticalScroll(rememberScrollState()),
-                    ) {
-                        ModelAccounts(
-                            workspace = "Test workspace",
-                            state = state,
-                            viewportHeight = 800.dp,
-                            activateAccount = {},
-                            openOnWeb = {},
-                            nowMillis = { fixedNowMillis },
-                        )
-                    }
+                    )
                 }
             }
         }
 
-        val shortQuota = compose.onNodeWithContentDescription("5-hour quota")
-        val weeklyQuota = compose.onNodeWithContentDescription("Weekly quota")
-        val fableQuota = compose.onNodeWithContentDescription("Fable weekly quota")
-        val sonnetQuota = compose.onNodeWithContentDescription("Sonnet weekly quota")
-
-        val shortWide = shortQuota.getUnclippedBoundsInRoot()
-        val weeklyWide = weeklyQuota.getUnclippedBoundsInRoot()
-        val fableWide = fableQuota.getUnclippedBoundsInRoot()
-        val sonnetWide = sonnetQuota.getUnclippedBoundsInRoot()
+        val labels =
+            listOf("5-hour quota", "Weekly quota", "Fable weekly quota", "Sonnet weekly quota")
+        val wideBars = labels.map {
+            compose.onNodeWithContentDescription(it).getUnclippedBoundsInRoot()
+        }
         val fableLabelWide = compose.onNodeWithText("Fable weekly quota").getUnclippedBoundsInRoot()
-        assertTrue(shortWide.right <= weeklyWide.left)
-        assertTrue(fableWide.right <= sonnetWide.left)
-        assertTrue(fableLabelWide.top >= shortWide.bottom)
-        assertEquals(shortWide.left, fableWide.left)
-        assertEquals(weeklyWide.right, sonnetWide.right)
+        assertTrue(wideBars[0].right <= wideBars[1].left)
+        assertTrue(wideBars[2].right <= wideBars[3].left)
+        assertTrue(fableLabelWide.top >= wideBars[0].bottom)
+        assertEquals(wideBars[0].left, wideBars[2].left)
+        assertEquals(wideBars[1].right, wideBars[3].right)
 
         compose.runOnIdle {
             width.intValue = 320
@@ -214,121 +205,44 @@ class ModelAccountQuotaUiTest {
         }
         for (isDark in listOf(false, true)) {
             compose.runOnIdle { dark.value = isDark }
-            val shortStacked = shortQuota.getUnclippedBoundsInRoot()
-            val weeklyStacked = weeklyQuota.getUnclippedBoundsInRoot()
-            val fableStacked = fableQuota.getUnclippedBoundsInRoot()
-            val sonnetStacked = sonnetQuota.getUnclippedBoundsInRoot()
-            val shortLabel = compose.onNodeWithText("5-hour quota").getUnclippedBoundsInRoot()
-            val weeklyLabel = compose.onNodeWithText("Weekly quota").getUnclippedBoundsInRoot()
-            val fableLabel = compose.onNodeWithText("Fable weekly quota").getUnclippedBoundsInRoot()
-            val sonnetLabel =
-                compose.onNodeWithText("Sonnet weekly quota").getUnclippedBoundsInRoot()
-
-            assertEquals(shortStacked.left, weeklyStacked.left)
-            assertEquals(shortStacked.right, weeklyStacked.right)
-            assertEquals(shortStacked.left, fableStacked.left)
-            assertEquals(shortStacked.right, fableStacked.right)
-            assertEquals(shortStacked.left, sonnetStacked.left)
-            assertEquals(shortStacked.right, sonnetStacked.right)
-            assertTrue(shortLabel.bottom <= weeklyLabel.top)
-            assertTrue(weeklyLabel.bottom <= fableLabel.top)
-            assertTrue(fableLabel.bottom <= sonnetLabel.top)
-
-            compose.onNodeWithText("5-hour quota").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Weekly quota").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Fable weekly quota").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Sonnet weekly quota").performScrollTo().assertIsDisplayed()
+            val stackedBars = labels.map {
+                compose.onNodeWithContentDescription(it).getUnclippedBoundsInRoot()
+            }
+            val stackedLabels = labels.map { compose.onNodeWithText(it).getUnclippedBoundsInRoot() }
+            stackedBars.drop(1).forEach { bar ->
+                assertEquals(stackedBars[0].left, bar.left)
+                assertEquals(stackedBars[0].right, bar.right)
+            }
+            stackedLabels.zipWithNext().forEach { (prev, next) ->
+                assertTrue(prev.bottom <= next.top)
+            }
+            labels.forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
         }
     }
 
     @Test
     fun sharedWeeklyPoolClampingUpdatesRenderedPercentagesWithoutClampingOverallWindows() {
-        val modelExhausted =
-            claudeAccount(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                    fiveHour =
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
-                            usedPercent = 20.0,
-                            remainingPercent = 80.0,
-                            resetAt = null,
-                            windowSeconds = 18_000.0,
-                        ),
-                    weekly =
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
-                            usedPercent = 40.0,
-                            remainingPercent = 60.0,
-                            resetAt = null,
-                            windowSeconds = 604_800.0,
-                        ),
-                    modelWindows =
-                        listOf(
-                            RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
-                                usedPercent = 100.0,
-                                remainingPercent = 0.0,
-                                resetAt = null,
-                                windowSeconds = 604_800.0,
-                                key = "fable",
-                                label = "Fable",
-                            ),
-                        ),
-                ),
-            )
-        val weeklyExhausted =
-            claudeAccount(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                    fiveHour =
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
-                            usedPercent = 20.0,
-                            remainingPercent = 80.0,
-                            resetAt = null,
-                            windowSeconds = 18_000.0,
-                        ),
-                    weekly =
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
-                            usedPercent = 100.0,
-                            remainingPercent = 0.0,
-                            resetAt = null,
-                            windowSeconds = 604_800.0,
-                        ),
-                    modelWindows =
-                        listOf(
-                            RecoverySubscriptionsSubscriptionsItemSubscriptionUsageModelWindowsItem(
-                                usedPercent = 45.0,
-                                remainingPercent = 55.0,
-                                resetAt = null,
-                                windowSeconds = 604_800.0,
-                                key = "fable",
-                                label = "Fable",
-                            ),
-                        ),
-                ),
-            )
         val state =
             mutableStateOf(
-                WorkspaceSettingsState(accounts = SettingsRead(listOf(modelExhausted))),
+                claudeState(
+                    fiveHour = fiveHour(20.0),
+                    weekly = weekly(40.0),
+                    modelWindows = listOf(modelWindow("fable", "Fable", 100.0)),
+                ),
             )
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column(Modifier.width(360.dp)) {
-                    ModelAccounts(
-                        workspace = "Test workspace",
-                        state = state.value,
-                        viewportHeight = 800.dp,
-                        activateAccount = {},
-                        openOnWeb = {},
-                        nowMillis = { fixedNowMillis },
-                    )
-                }
-            }
-        }
+        setAccountContent { state.value }
 
         compose.onNodeWithText("80%").assertIsDisplayed()
         compose.onNodeWithText("60%").assertIsDisplayed()
         compose.onAllNodesWithText("0%").assertCountEquals(1)
 
         compose.runOnIdle {
-            state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(weeklyExhausted)))
+            state.value =
+                claudeState(
+                    fiveHour = fiveHour(20.0),
+                    weekly = weekly(100.0),
+                    modelWindows = listOf(modelWindow("fable", "Fable", 45.0)),
+                )
         }
         compose.onAllNodesWithText("0%").assertCountEquals(3)
         compose.onNodeWithText("80%").assertDoesNotExist()
@@ -337,57 +251,8 @@ class ModelAccountQuotaUiTest {
 
     @Test
     fun accountsWithoutModelWindowsKeepOneAndTwoWindowLayoutsUnchanged() {
-        val twoWindows =
-            claudeAccount(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                    fiveHour =
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageFiveHour(
-                            usedPercent = 25.0,
-                            remainingPercent = 75.0,
-                            resetAt = null,
-                            windowSeconds = 18_000.0,
-                        ),
-                    weekly =
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
-                            usedPercent = 50.0,
-                            remainingPercent = 50.0,
-                            resetAt = null,
-                            windowSeconds = 604_800.0,
-                        ),
-                    modelWindows = null,
-                ),
-            )
-        val oneWindow =
-            claudeAccount(
-                RecoverySubscriptionsSubscriptionsItemSubscriptionUsage(
-                    fiveHour = null,
-                    weekly =
-                        RecoverySubscriptionsSubscriptionsItemSubscriptionUsageWeekly(
-                            usedPercent = 50.0,
-                            remainingPercent = 50.0,
-                            resetAt = null,
-                            windowSeconds = 604_800.0,
-                        ),
-                    modelWindows = emptyList(),
-                ),
-            )
-        val state =
-            mutableStateOf(WorkspaceSettingsState(accounts = SettingsRead(listOf(twoWindows))))
-
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Column(Modifier.width(360.dp)) {
-                    ModelAccounts(
-                        workspace = "Test workspace",
-                        state = state.value,
-                        viewportHeight = 800.dp,
-                        activateAccount = {},
-                        openOnWeb = {},
-                        nowMillis = { fixedNowMillis },
-                    )
-                }
-            }
-        }
+        val state = mutableStateOf(claudeState(fiveHour = fiveHour(25.0), weekly = weekly(50.0)))
+        setAccountContent { state.value }
 
         val shortDual =
             compose.onNodeWithContentDescription("5-hour quota").getUnclippedBoundsInRoot()
@@ -397,7 +262,8 @@ class ModelAccountQuotaUiTest {
         compose.onNodeWithText("Fable weekly quota").assertDoesNotExist()
 
         compose.runOnIdle {
-            state.value = WorkspaceSettingsState(accounts = SettingsRead(listOf(oneWindow)))
+            state.value =
+                claudeState(fiveHour = null, weekly = weekly(50.0), modelWindows = emptyList())
         }
         compose.onNodeWithContentDescription("5-hour quota").assertDoesNotExist()
         val weeklySingle =

@@ -20,6 +20,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -33,7 +34,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -135,117 +135,33 @@ class WorkspaceFeedbackTimingTest {
     }
 
     @Test
-    fun focusedDismissibleSnackbarRestoresPaneFocusOnTimeout() = withKeyboard {
-        val snackbar = SnackbarHostState()
-        val restored = mutableListOf<String?>()
-        compose.setContent {
-            val paneFocus = remember { FocusRequester() }
-            OkouTheme {
-                Column {
-                    Button(
-                        onClick = {},
-                        modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
-                    ) {
-                        Text("Pane")
-                    }
-                    WorkspaceFeedbackHost(
-                        snackbar,
-                        Modifier,
-                        restorePaneFocus = { threadId ->
-                            restored += threadId
-                            paneFocus.requestFocus()
-                        },
-                    )
-                }
-            }
-            LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }
+    fun focusedDismissibleSnackbarRestoresPaneFocusOnTimeout() =
+        testFocusedUndoSnackbar { dismiss, restored ->
+            compose.mainClock.advanceTimeBy(5_500)
+            dismiss.assertDoesNotExist()
+            compose.onNodeWithTag("pane_target").assertIsFocused()
+            assertEquals(listOf("thread-1"), restored)
         }
-
-        val dismiss = compose.onNodeWithContentDescription("Dismiss")
-        dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-
-        compose.mainClock.advanceTimeBy(5_500)
-        dismiss.assertDoesNotExist()
-        compose.onNodeWithTag("pane_target").assertIsFocused()
-        assertEquals(listOf("thread-1"), restored)
-    }
 
     @Test
-    fun focusedDismissibleSnackbarRestoresPaneFocusOnDismissActivation() = withKeyboard {
-        val snackbar = SnackbarHostState()
-        val restored = mutableListOf<String?>()
-        compose.setContent {
-            val paneFocus = remember { FocusRequester() }
-            OkouTheme {
-                Column {
-                    Button(
-                        onClick = {},
-                        modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
-                    ) {
-                        Text("Pane")
-                    }
-                    WorkspaceFeedbackHost(
-                        snackbar,
-                        Modifier,
-                        restorePaneFocus = { threadId ->
-                            restored += threadId
-                            paneFocus.requestFocus()
-                        },
-                    )
-                }
-            }
-            LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }
+    fun focusedDismissibleSnackbarRestoresPaneFocusOnDismissActivation() =
+        testFocusedUndoSnackbar { dismiss, restored ->
+            dismiss.performKeyInput { pressKey(Key.Enter) }
+            dismiss.assertDoesNotExist()
+            compose.onNodeWithTag("pane_target").assertIsFocused()
+            assertEquals(listOf("thread-1"), restored)
         }
-
-        val dismiss = compose.onNodeWithContentDescription("Dismiss")
-        dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        dismiss.performKeyInput { pressKey(Key.Enter) }
-
-        dismiss.assertDoesNotExist()
-        compose.onNodeWithTag("pane_target").assertIsFocused()
-        assertEquals(listOf("thread-1"), restored)
-    }
 
     @Test
-    fun movingFocusOutOfSnackbarBeforeTimeoutPreservesManualFocus() = withKeyboard {
-        val snackbar = SnackbarHostState()
-        val restores = AtomicInteger()
-        compose.setContent {
-            val paneFocus = remember { FocusRequester() }
-            OkouTheme {
-                Column {
-                    Button(
-                        onClick = {},
-                        modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
-                    ) {
-                        Text("Pane")
-                    }
-                    Button(onClick = {}, modifier = Modifier.testTag("other_target")) {
-                        Text("Other")
-                    }
-                    WorkspaceFeedbackHost(
-                        snackbar,
-                        Modifier,
-                        restorePaneFocus = {
-                            restores.incrementAndGet()
-                            paneFocus.requestFocus()
-                        },
-                    )
-                }
-            }
-            LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }
+    fun movingFocusOutOfSnackbarBeforeTimeoutPreservesManualFocus() =
+        testFocusedUndoSnackbar(includeOtherTarget = true) { dismiss, restored ->
+            val other = compose.onNodeWithTag("other_target")
+            other.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            compose.mainClock.advanceTimeBy(5_500)
+            dismiss.assertDoesNotExist()
+            other.assertIsFocused()
+            assertEquals(emptyList<String?>(), restored)
         }
-
-        val dismiss = compose.onNodeWithContentDescription("Dismiss")
-        dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val other = compose.onNodeWithTag("other_target")
-        other.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-
-        compose.mainClock.advanceTimeBy(5_500)
-        dismiss.assertDoesNotExist()
-        other.assertIsFocused()
-        assertEquals(0, restores.get())
-    }
 
     @Test
     fun snackbarResizeKeepsBottomAnchoredAndMessageTopAligned() {
@@ -292,26 +208,39 @@ class WorkspaceFeedbackTimingTest {
 
         compose.mainClock.autoAdvance = false
         try {
-            compose.runOnIdle { content.value = content.value.copy(message = shortMessage) }
-            compose.waitForIdle()
-            val shrinkHeights = mutableListOf<Dp>()
-            repeat(6) {
-                compose.mainClock.advanceTimeByFrame()
+            fun sampleTransition(
+                message: String,
+                textNode: SemanticsNodeInteraction,
+                phase: String,
+                requireNonNegativeTop: Boolean = false,
+            ): List<Dp> {
+                compose.runOnIdle { content.value = content.value.copy(message = message) }
                 compose.waitForIdle()
-                val bounds = surface.getUnclippedBoundsInRoot()
-                shrinkHeights += bounds.bottom - bounds.top
-                assertTrue(
-                    "Snackbar bottom should remain anchored while shrinking: $restingBottom vs ${bounds.bottom}",
-                    abs(restingBottom.value - bounds.bottom.value) <= 1f,
-                )
-                val offset = shortText.getUnclippedBoundsInRoot().top - bounds.top
-                assertTrue(
-                    "Short message should stay top-aligned without jumping down: expected ~$restingTopOffset, saw $offset",
-                    abs(offset.value - restingTopOffset.value) <= 2f,
-                )
+                return buildList {
+                    repeat(6) {
+                        compose.mainClock.advanceTimeByFrame()
+                        compose.waitForIdle()
+                        val bounds = surface.getUnclippedBoundsInRoot()
+                        add(bounds.bottom - bounds.top)
+                        assertTrue(
+                            "Snackbar bottom should remain anchored while $phase: $restingBottom vs ${bounds.bottom}",
+                            abs(restingBottom.value - bounds.bottom.value) <= 1f,
+                        )
+                        val offset = textNode.getUnclippedBoundsInRoot().top - bounds.top
+                        assertTrue(
+                            "Message should stay top-aligned while $phase: expected ~$restingTopOffset, saw $offset",
+                            (!requireNonNegativeTop || offset >= 0.dp) &&
+                                abs(offset.value - restingTopOffset.value) <= 2f,
+                        )
+                    }
+                }
+                    .also {
+                        compose.mainClock.advanceTimeBy(300)
+                        compose.waitForIdle()
+                    }
             }
-            compose.mainClock.advanceTimeBy(300)
-            compose.waitForIdle()
+
+            val shrinkHeights = sampleTransition(shortMessage, shortText, "shrinking")
             val shortBounds = surface.getUnclippedBoundsInRoot()
             val shortHeight = shortBounds.bottom - shortBounds.top
             assertTrue(
@@ -323,26 +252,8 @@ class WorkspaceFeedbackTimingTest {
                 shrinkHeights.any { it < tallHeight - 2.dp && it > shortHeight + 2.dp },
             )
 
-            compose.runOnIdle { content.value = content.value.copy(message = longMessage) }
-            compose.waitForIdle()
-            val growHeights = mutableListOf<Dp>()
-            repeat(6) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-                val bounds = surface.getUnclippedBoundsInRoot()
-                growHeights += bounds.bottom - bounds.top
-                assertTrue(
-                    "Snackbar bottom should remain anchored while growing: $restingBottom vs ${bounds.bottom}",
-                    abs(restingBottom.value - bounds.bottom.value) <= 1f,
-                )
-                val offset = longText.getUnclippedBoundsInRoot().top - bounds.top
-                assertTrue(
-                    "Growing message must stay top-aligned without top clipping: expected ~$restingTopOffset, saw $offset",
-                    offset >= 0.dp && abs(offset.value - restingTopOffset.value) <= 2f,
-                )
-            }
-            compose.mainClock.advanceTimeBy(300)
-            compose.waitForIdle()
+            val growHeights =
+                sampleTransition(longMessage, longText, "growing", requireNonNegativeTop = true)
             assertTrue(
                 "Expected intermediate growing height between $shortHeight and $tallHeight, saw $growHeights",
                 growHeights.any { it > shortHeight + 2.dp && it < tallHeight - 2.dp },
@@ -350,6 +261,45 @@ class WorkspaceFeedbackTimingTest {
         } finally {
             compose.mainClock.autoAdvance = true
         }
+    }
+
+    private fun testFocusedUndoSnackbar(
+        includeOtherTarget: Boolean = false,
+        verify: (dismiss: SemanticsNodeInteraction, restored: List<String?>) -> Unit,
+    ) = withKeyboard {
+        val snackbar = SnackbarHostState()
+        val restored = mutableListOf<String?>()
+        compose.setContent {
+            val paneFocus = remember { FocusRequester() }
+            OkouTheme {
+                Column {
+                    Button(
+                        onClick = {},
+                        modifier = Modifier.focusRequester(paneFocus).testTag("pane_target"),
+                    ) {
+                        Text("Pane")
+                    }
+                    if (includeOtherTarget) {
+                        Button(onClick = {}, modifier = Modifier.testTag("other_target")) {
+                            Text("Other")
+                        }
+                    }
+                    WorkspaceFeedbackHost(
+                        snackbar,
+                        Modifier,
+                        restorePaneFocus = { threadId ->
+                            restored += threadId
+                            paneFocus.requestFocus()
+                        },
+                    )
+                }
+            }
+            LaunchedEffect(snackbar) { snackbar.showSnackbar(undoSnackbar("thread-1")) }
+        }
+
+        val dismiss = compose.onNodeWithContentDescription("Dismiss")
+        dismiss.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        verify(dismiss, restored)
     }
 
     private fun undoSnackbar(threadId: String): ChatFeedbackSnackbar =

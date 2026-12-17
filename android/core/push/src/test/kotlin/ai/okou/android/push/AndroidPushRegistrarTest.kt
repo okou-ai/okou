@@ -10,9 +10,13 @@ import ai.okou.android.api.generated.UnregisterAndroidPushRequest
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
@@ -37,7 +41,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AndroidPushRegistrarTest {
@@ -69,10 +73,8 @@ class AndroidPushRegistrarTest {
     @Test
     fun storePersistsInstallationIdAndMonotonicRevisionAcrossReopen() = runTest {
         val file = temporary.newFolder().resolve("push.preferences_pb")
-        val job1 = SupervisorJob(backgroundScope.coroutineContext[Job])
-        val scope1 = CoroutineScope(backgroundScope.coroutineContext + job1)
-        try {
-            val store1 = AndroidPushStore.create(scope1, { "install-uuid-1" }) { file }
+        withChildScope { scope ->
+            val store1 = AndroidPushStore.create(scope, { "install-uuid-1" }) { file }
             val (id1, rev1) =
                 store1.nextMutation(AttemptedPushSession("https://api.okou.ai", "user-a", "sess-a"))
             assertEquals("install-uuid-1", id1)
@@ -90,14 +92,10 @@ class AndroidPushRegistrarTest {
             val (id2, rev2) = store1.nextMutation()
             assertEquals("install-uuid-1", id2)
             assertEquals(2L, rev2)
-        } finally {
-            job1.cancelAndJoin()
         }
 
-        val job2 = SupervisorJob(backgroundScope.coroutineContext[Job])
-        val scope2 = CoroutineScope(backgroundScope.coroutineContext + job2)
-        try {
-            val store2 = AndroidPushStore.create(scope2, { "should-not-replace" }) { file }
+        withChildScope { scope ->
+            val store2 = AndroidPushStore.create(scope, { "should-not-replace" }) { file }
             val restored = store2.read()
             assertEquals("install-uuid-1", restored.installationId)
             assertEquals(2L, restored.revision)
@@ -105,43 +103,31 @@ class AndroidPushRegistrarTest {
             val (id3, rev3) = store2.nextMutation()
             assertEquals("install-uuid-1", id3)
             assertEquals(3L, rev3)
-        } finally {
-            job2.cancelAndJoin()
         }
 
         val corruptFile = temporary.newFolder().resolve("corrupt.preferences_pb")
         corruptFile.writeBytes(byteArrayOf(0xFF.toByte(), 0x00, 0x7F, 0x13))
-        val job3 = SupervisorJob(backgroundScope.coroutineContext[Job])
-        val scope3 = CoroutineScope(backgroundScope.coroutineContext + job3)
-        try {
-            val store3 = AndroidPushStore.create(scope3, { "recovered-uuid" }) { corruptFile }
+        withChildScope { scope ->
+            val store3 = AndroidPushStore.create(scope, { "recovered-uuid" }) { corruptFile }
             assertEquals(AndroidPushRecord(), store3.read())
             val (recoveredId, recoveredRev) = store3.nextMutation()
             assertEquals("recovered-uuid", recoveredId)
             assertEquals(1L, recoveredRev)
-        } finally {
-            job3.cancelAndJoin()
         }
     }
 
     @Test
     fun registersDeduplicatesReRegistersOnNewTokenAndAccountSwitch() = runTest {
-        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
+        val auth = defaultAuth()
         val service = RecordingPushService()
-        val storeFile = temporary.newFolder().resolve("push-registrar.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-1" }) { storeFile }
         var channelCalls = 0
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
+        val (_, registrar) =
+            createRegistrar(
+                auth = auth,
                 service = service,
-                tokenProvider = { PushTokenResult.Available("token-1") },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
-                notificationsEnabled = { true },
+                installId = "install-1",
+                fileName = "push-registrar.preferences_pb",
                 ensureChannel = { channelCalls++ },
-                scope = backgroundScope,
             )
 
         registrar.syncNow()
@@ -174,28 +160,22 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun unregistersWhenOsNotificationsDisabledAndSkipsDeleteWhenNeverRegistered() = runTest {
-        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
-        val storeFile = temporary.newFolder().resolve("push-disabled.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-2" }) { storeFile }
         var enabled = false
         var available = true
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
+        val (store, registrar) =
+            createRegistrar(
                 service = service,
+                installId = "install-2",
+                fileName = "push-disabled.preferences_pb",
+                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                notificationsEnabled = { enabled },
                 tokenProvider =
                     object : PushTokenProvider {
                         override suspend fun isAvailable() = available
 
                         override suspend fun fetchToken() = PushTokenResult.Available("token-1")
                     },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
-                notificationsEnabled = { enabled },
-                ensureChannel = {},
-                scope = backgroundScope,
             )
 
         // Never registered -> no DELETE call.
@@ -247,21 +227,14 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun nonGmsDevicesDegradeGracefullyWithoutCrashesOrNetworkCalls() = runTest {
-        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
-        val storeFile = temporary.newFolder().resolve("push-nongms.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-3" }) { storeFile }
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
+        val (_, registrar) =
+            createRegistrar(
                 service = service,
-                tokenProvider = { PushTokenResult.Unavailable },
-                apiOrigin = "https://api.okou.ai",
+                installId = "install-3",
+                fileName = "push-nongms.preferences_pb",
                 applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
-                notificationsEnabled = { true },
-                ensureChannel = {},
-                scope = backgroundScope,
+                tokenProvider = { PushTokenResult.Unavailable },
             )
 
         registrar.syncNow()
@@ -272,26 +245,16 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun handles409ConflictAnd400TokenRejectionCleanly() = runTest {
-        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
-        val storeFile = temporary.newFolder().resolve("push-409.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-4" }) { storeFile }
         var enabled = true
         var providerCalls = 0
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
+        val (store, registrar) =
+            createRegistrar(
                 service = service,
-                tokenProvider = {
-                    providerCalls++
-                    PushTokenResult.Available("token-$providerCalls")
-                },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                installId = "install-4",
+                fileName = "push-409.preferences_pb",
                 notificationsEnabled = { enabled },
-                ensureChannel = {},
-                scope = backgroundScope,
+                tokenProvider = { PushTokenResult.Available("token-${++providerCalls}") },
             )
 
         service.registerAction = { _, _ -> throw ApiFailure.Http(409, "CONFLICT", null, null) }
@@ -330,20 +293,14 @@ class AndroidPushRegistrarTest {
         val active = testPushAuthState("user-a", "sess-a", "org-a")
         val auth = FakePushAuthentication(active)
         val service = RecordingPushService()
-        val storeFile = temporary.newFolder().resolve("push-auth-errors.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-auth" }) { storeFile }
         val diagnostics = PushDiagnostics(auth, backgroundScope)
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
+        val (store, registrar) =
+            createRegistrar(
+                auth = auth,
                 service = service,
+                installId = "install-auth",
+                fileName = "push-auth-errors.preferences_pb",
                 tokenProvider = { PushTokenResult.Available("token") },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
-                notificationsEnabled = { true },
-                ensureChannel = {},
-                scope = backgroundScope,
                 diagnostics = diagnostics,
             )
         for (code in listOf(401, 403)) {
@@ -377,49 +334,23 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun canonicalServiceRenewsTokenOn401AndSendsRegisterAndUnregisterRequests() = runTest {
-        val server = MockWebServer()
-        server.start()
-        val origin = server.url("/").toString().trimEnd('/')
-        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
         var renewed = 0
-        auth.tokenAction = { "stale-jwt" }
-        auth.renewTokenAction = {
-            renewed++
-            "fresh-jwt"
-        }
-        val service =
-            CanonicalAndroidPushService(
-                origin,
-                auth,
-                appVersion = TEST_PUSH_APP_VERSION,
-                allowLoopbackCleartext = true,
-            )
-        try {
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(401)
-                    .setBody("""{"error":{"code":"UNAUTHORIZED"}}"""),
-            )
+        withCanonicalServer(
+            setupAuth = {
+                tokenAction = { "stale-jwt" }
+                renewTokenAction = {
+                    renewed++
+                    "fresh-jwt"
+                }
+            },
+        ) { server, auth, service, _ ->
+            server.enqueue(unauthorizedResponse())
             server.enqueue(MockResponse().setResponseCode(204))
             server.enqueue(MockResponse().setResponseCode(204))
 
             val session = checkNotNull(auth.state.value.session)
-            service.register(
-                session,
-                RegisterAndroidPushRequest(
-                    installationId = "11111111-1111-4111-8111-111111111111",
-                    revision = 1L,
-                    fcmToken = "fcm-tok",
-                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
-                ),
-            )
-            service.unregister(
-                session,
-                UnregisterAndroidPushRequest(
-                    installationId = "11111111-1111-4111-8111-111111111111",
-                    revision = 2L,
-                ),
-            )
+            service.register(session, registerRequest(1L, "fcm-tok"))
+            service.unregister(session, UnregisterAndroidPushRequest(testInstallUuid, 2L))
 
             assertEquals(1, renewed)
             val first = server.requireRequest()
@@ -453,15 +384,7 @@ class AndroidPushRegistrarTest {
                 auth.state.value = testPushAuthState("user-a", "sess-a", "org-c")
                 "session-jwt"
             }
-            service.register(
-                session,
-                RegisterAndroidPushRequest(
-                    installationId = "11111111-1111-4111-8111-111111111111",
-                    revision = 3L,
-                    fcmToken = "fcm-tok-2",
-                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
-                ),
-            )
+            service.register(session, registerRequest(3L, "fcm-tok-2"))
             assertEquals(1, sessionTokenCalls)
             val fourth = server.requireRequest()
             assertEquals("POST", fourth.method)
@@ -474,48 +397,30 @@ class AndroidPushRegistrarTest {
             }
             auth.state.value = testPushAuthState("user-b", "sess-b", "org-c")
             val rejected = runCatching {
-                service.register(
-                    session,
-                    RegisterAndroidPushRequest(
-                        installationId = "11111111-1111-4111-8111-111111111111",
-                        revision = 4L,
-                        fcmToken = "fcm-tok-3",
-                        applicationId =
-                            RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
-                    ),
-                )
+                service.register(session, registerRequest(4L, "fcm-tok-3"))
             }
             assertTrue(rejected.exceptionOrNull() is ApiFailure.Unauthenticated)
             assertEquals(4, server.requestCount)
-        } finally {
-            service.close()
-            server.shutdown()
         }
     }
 
     @Test
     fun queuedSyncDoesNotConfirmBindingAfterSessionSignsOut() = runTest {
-        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
+        val auth = defaultAuth()
         val service = RecordingPushService()
-        val storeFile = temporary.newFolder().resolve("push-race.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-race" }) { storeFile }
         val registerStarted = CompletableDeferred<Unit>()
         val releaseRegister = CompletableDeferred<Unit>()
         service.registerAction = { _, _ ->
             registerStarted.complete(Unit)
             releaseRegister.await()
         }
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
+        val (store, registrar) =
+            createRegistrar(
+                auth = auth,
                 service = service,
+                installId = "install-race",
+                fileName = "push-race.preferences_pb",
                 tokenProvider = { PushTokenResult.Available("tok-race") },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
-                notificationsEnabled = { true },
-                ensureChannel = {},
-                scope = backgroundScope,
             )
 
         val job = launch { registrar.syncNow() }
@@ -531,10 +436,7 @@ class AndroidPushRegistrarTest {
 
     @Test
     fun onForegroundCoalescesInFlightRegistrationWithoutCancellingOrDoublePosting() = runTest {
-        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
         val service = RecordingPushService()
-        val storeFile = temporary.newFolder().resolve("push-coalesce.preferences_pb")
-        val store = AndroidPushStore.create(backgroundScope, { "install-coalesce" }) { storeFile }
         var enabled = true
         val postEntered = CompletableDeferred<Unit>()
         val releasePost = CompletableDeferred<Unit>()
@@ -542,17 +444,13 @@ class AndroidPushRegistrarTest {
             postEntered.complete(Unit)
             releasePost.await()
         }
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
+        val (_, registrar) =
+            createRegistrar(
                 service = service,
-                tokenProvider = { PushTokenResult.Available("tok-1") },
-                apiOrigin = "https://api.okou.ai",
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+                installId = "install-coalesce",
+                fileName = "push-coalesce.preferences_pb",
                 notificationsEnabled = { enabled },
-                ensureChannel = {},
-                scope = backgroundScope,
+                tokenProvider = { PushTokenResult.Available("tok-1") },
             )
 
         registrar.start()
@@ -594,13 +492,10 @@ class AndroidPushRegistrarTest {
     @Test
     fun nonGmsAndroid13ReportsUnavailableBeforePermissionCheckAndPreservesPermissionPrompted() =
         runTest {
-            val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
             val service = RecordingPushService()
             val storeFile = temporary.newFolder().resolve("push-nongms-13.preferences_pb")
-            val job1 = SupervisorJob(backgroundScope.coroutineContext[Job])
-            val scope1 = CoroutineScope(backgroundScope.coroutineContext + job1)
-            try {
-                val store = AndroidPushStore.create(scope1, { "install-nongms" }) { storeFile }
+            withChildScope { scope ->
+                val store = AndroidPushStore.create(scope, { "install-nongms" }) { storeFile }
                 val nonGmsProvider =
                     object : PushTokenProvider {
                         override suspend fun isAvailable(): Boolean = false
@@ -610,7 +505,7 @@ class AndroidPushRegistrarTest {
                     }
                 val registrar =
                     AndroidPushRegistrar(
-                        authentication = auth,
+                        authentication = defaultAuth(),
                         store = store,
                         service = service,
                         tokenProvider = nonGmsProvider,
@@ -618,7 +513,7 @@ class AndroidPushRegistrarTest {
                         applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
                         notificationsEnabled = { false },
                         ensureChannel = {},
-                        scope = scope1,
+                        scope = scope,
                     )
 
                 registrar.syncNow()
@@ -639,95 +534,58 @@ class AndroidPushRegistrarTest {
                 assertTrue(registrar.permissionPrompted.value)
                 store.clearBindingsOutsideSession("https://api.okou.ai", null, null)
                 assertTrue(store.hasPromptedPermission())
-            } finally {
-                job1.cancelAndJoin()
             }
 
-            val job2 = SupervisorJob(backgroundScope.coroutineContext[Job])
-            val scope2 = CoroutineScope(backgroundScope.coroutineContext + job2)
-            try {
-                val reopened = AndroidPushStore.create(scope2) { storeFile }
+            withChildScope { scope ->
+                val reopened = AndroidPushStore.create(scope) { storeFile }
                 assertTrue(reopened.hasPromptedPermission())
-            } finally {
-                job2.cancelAndJoin()
             }
         }
 
     @Test
     fun canonicalServiceReconcilesNotificationsAndRenewsOn401() = runTest {
-        val server = MockWebServer()
-        server.start()
-        val origin = server.url("/").toString().trimEnd('/')
-        val auth = FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
         var renewed = 0
-        auth.tokenAction = { "stale-jwt" }
-        auth.renewTokenAction = {
-            renewed++
-            "fresh-jwt"
-        }
-        val service =
-            CanonicalAndroidPushService(
-                origin,
-                auth,
-                appVersion = TEST_PUSH_APP_VERSION,
-                allowLoopbackCleartext = true,
-            )
-        try {
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(401)
-                    .setBody("""{"error":{"code":"UNAUTHORIZED"}}"""),
-            )
+        withCanonicalServer(
+            setupAuth = {
+                tokenAction = { "stale-jwt" }
+                renewTokenAction = {
+                    renewed++
+                    "fresh-jwt"
+                }
+            },
+        ) { server, auth, service, _ ->
+            server.enqueue(unauthorizedResponse())
             server.enqueue(
                 MockResponse()
                     .setResponseCode(200)
                     .setBody("""{"removeIdentifiers":["run-1:completed"]}"""),
             )
             val session = checkNotNull(auth.state.value.session)
-            val response =
-                service.reconcile(
-                    session,
-                    ReconcileAndroidNotificationsRequest(
-                        notifications =
-                            listOf(
-                                ReconcileAndroidNotificationsRequestNotificationsItem(
-                                    identifier = "run-1:completed",
-                                    threadId = "11111111-1111-4111-8111-111111111111",
-                                    runId = "22222222-2222-4222-8222-222222222222",
-                                ),
-                            ),
-                    ),
-                )
+            val response = service.reconcile(session, reconcileRequest())
             assertEquals(1, renewed)
             assertEquals(listOf("run-1:completed"), response.removeIdentifiers)
-            val first = server.requireRequest()
-            assertEquals("POST", first.method)
-            assertEquals("/api/android-notifications/reconcile", first.path)
-            assertEquals("Bearer stale-jwt", first.getHeader("Authorization"))
-            val second = server.requireRequest()
-            assertEquals("POST", second.method)
-            assertEquals("/api/android-notifications/reconcile", second.path)
-            assertEquals("Bearer fresh-jwt", second.getHeader("Authorization"))
-        } finally {
-            service.close()
-            server.shutdown()
+            for (expectedAuth in listOf("Bearer stale-jwt", "Bearer fresh-jwt")) {
+                val req = server.requireRequest()
+                assertEquals("POST", req.method)
+                assertEquals("/api/android-notifications/reconcile", req.path)
+                assertEquals(expectedAuth, req.getHeader("Authorization"))
+            }
         }
     }
 
     @Test
     fun sharedCanonicalServiceAllowsSignOutUnregisterWhileReconcileIsInFlight() = runBlocking {
-        val reconcileEntered = java.util.concurrent.CountDownLatch(1)
-        val releaseReconcile = java.util.concurrent.CountDownLatch(1)
-        val unregisterAuthHeader = java.util.concurrent.atomic.AtomicReference<String?>()
-        val unregisterReceived = java.util.concurrent.CountDownLatch(1)
-        val server = MockWebServer()
-        server.dispatcher =
+        val reconcileEntered = CountDownLatch(1)
+        val releaseReconcile = CountDownLatch(1)
+        val unregisterAuthHeader = AtomicReference<String?>()
+        val unregisterReceived = CountDownLatch(1)
+        val dispatcher =
             object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse =
                     when (request.path) {
                         "/api/android-notifications/reconcile" -> {
                             reconcileEntered.countDown()
-                            releaseReconcile.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                            releaseReconcile.await(5, TimeUnit.SECONDS)
                             MockResponse()
                                 .setResponseCode(200)
                                 .setBody("""{"removeIdentifiers":[]}""")
@@ -742,12 +600,113 @@ class AndroidPushRegistrarTest {
                         else -> MockResponse().setResponseCode(404)
                     }
             }
+        withCanonicalServer(
+            dispatcher = dispatcher,
+            setupAuth = { sessionTokenAction = { _, sessionId -> "jwt-$sessionId" } },
+        ) { _, auth, service, origin ->
+            val scopeJob = SupervisorJob()
+            val scope = CoroutineScope(Dispatchers.Default + scopeJob)
+            val storeFile = temporary.newFolder().resolve("push-shared-service.preferences_pb")
+            val store = AndroidPushStore.create(scope, { "install-shared" }) { storeFile }
+            val registrar =
+                AndroidPushRegistrar(
+                    authentication = auth,
+                    store = store,
+                    service = service,
+                    tokenProvider = { PushTokenResult.Available("fcm-shared") },
+                    apiOrigin = origin,
+                    applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
+                    notificationsEnabled = { true },
+                    ensureChannel = {},
+                    scope = scope,
+                )
+            try {
+                val session = checkNotNull(auth.state.value.session)
+                registrar.syncNow()
+                assertTrue(registrar.state.value is PushRegistrationState.Registered)
+
+                val inFlightReconcile =
+                    scope.launch(Dispatchers.IO) {
+                        service.reconcile(session, reconcileRequest())
+                    }
+                assertTrue(reconcileEntered.await(5, TimeUnit.SECONDS))
+
+                // Sign-out unregister must not wait behind the slow in-flight reconcile call.
+                registrar.unregisterForSignOut(session)
+                assertTrue(unregisterReceived.await(2, TimeUnit.SECONDS))
+                assertEquals("Bearer jwt-sess-a", unregisterAuthHeader.get())
+                assertNull(store.read().confirmed)
+
+                releaseReconcile.countDown()
+                inFlightReconcile.join()
+            } finally {
+                releaseReconcile.countDown()
+                scopeJob.cancelAndJoin()
+            }
+        }
+    }
+
+    private fun defaultAuth() =
+        FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a"))
+
+    private suspend fun TestScope.withChildScope(block: suspend (CoroutineScope) -> Unit) {
+        val job = SupervisorJob(backgroundScope.coroutineContext[Job])
+        val scope = CoroutineScope(backgroundScope.coroutineContext + job)
+        try {
+            block(scope)
+        } finally {
+            job.cancelAndJoin()
+        }
+    }
+
+    private fun TestScope.createRegistrar(
+        auth: FakePushAuthentication = defaultAuth(),
+        service: AndroidPushService = RecordingPushService(),
+        installId: String = "install-1",
+        fileName: String = "push.preferences_pb",
+        tokenProvider: PushTokenProvider = PushTokenProvider {
+            PushTokenResult.Available("token-1")
+        },
+        applicationId: RegisterAndroidPushRequestApplicationId =
+            RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+        notificationsEnabled: () -> Boolean = { true },
+        ensureChannel: () -> Unit = {},
+        diagnostics: PushDiagnostics? = null,
+    ): Pair<AndroidPushStore, AndroidPushRegistrar> {
+        val storeFile = temporary.newFolder().resolve(fileName)
+        val store = AndroidPushStore.create(backgroundScope, { installId }) { storeFile }
+        val registrar =
+            AndroidPushRegistrar(
+                authentication = auth,
+                store = store,
+                service = service,
+                tokenProvider = tokenProvider,
+                apiOrigin = "https://api.okou.ai",
+                applicationId = applicationId,
+                notificationsEnabled = notificationsEnabled,
+                ensureChannel = ensureChannel,
+                scope = backgroundScope,
+                diagnostics = diagnostics,
+            )
+        return store to registrar
+    }
+
+    private suspend fun withCanonicalServer(
+        dispatcher: Dispatcher? = null,
+        setupAuth: FakePushAuthentication.() -> Unit = {},
+        block:
+            suspend (
+                MockWebServer,
+                FakePushAuthentication,
+                CanonicalAndroidPushService,
+                String,
+            ) -> Unit,
+    ) {
+        val server = MockWebServer()
+        if (dispatcher != null) server.dispatcher = dispatcher
         server.start()
         val origin = server.url("/").toString().trimEnd('/')
-        val auth =
-            FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a")).apply {
-                sessionTokenAction = { _, sessionId -> "jwt-$sessionId" }
-            }
+        val auth = defaultAuth().apply(setupAuth)
         val service =
             CanonicalAndroidPushService(
                 origin,
@@ -755,58 +714,38 @@ class AndroidPushRegistrarTest {
                 appVersion = TEST_PUSH_APP_VERSION,
                 allowLoopbackCleartext = true,
             )
-        val scopeJob = SupervisorJob()
-        val scope = CoroutineScope(Dispatchers.Default + scopeJob)
-        val storeFile = temporary.newFolder().resolve("push-shared-service.preferences_pb")
-        val store = AndroidPushStore.create(scope, { "install-shared" }) { storeFile }
-        val registrar =
-            AndroidPushRegistrar(
-                authentication = auth,
-                store = store,
-                service = service,
-                tokenProvider = { PushTokenResult.Available("fcm-shared") },
-                apiOrigin = origin,
-                applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID,
-                notificationsEnabled = { true },
-                ensureChannel = {},
-                scope = scope,
-            )
         try {
-            val session = checkNotNull(auth.state.value.session)
-            registrar.syncNow()
-            assertTrue(registrar.state.value is PushRegistrationState.Registered)
-
-            val inFlightReconcile =
-                scope.launch(Dispatchers.IO) {
-                    service.reconcile(
-                        session,
-                        ReconcileAndroidNotificationsRequest(
-                            notifications =
-                                listOf(
-                                    ReconcileAndroidNotificationsRequestNotificationsItem(
-                                        identifier = "run-1:completed",
-                                        threadId = "11111111-1111-4111-8111-111111111111",
-                                        runId = "22222222-2222-4222-8222-222222222222",
-                                    ),
-                                ),
-                        ),
-                    )
-                }
-            assertTrue(reconcileEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
-
-            // Sign-out unregister must not wait behind the slow in-flight reconcile call.
-            registrar.unregisterForSignOut(session)
-            assertTrue(unregisterReceived.await(2, java.util.concurrent.TimeUnit.SECONDS))
-            assertEquals("Bearer jwt-sess-a", unregisterAuthHeader.get())
-            assertNull(store.read().confirmed)
-
-            releaseReconcile.countDown()
-            inFlightReconcile.join()
+            block(server, auth, service, origin)
         } finally {
-            releaseReconcile.countDown()
-            scopeJob.cancelAndJoin()
             service.close()
             server.shutdown()
         }
+    }
+
+    private fun unauthorizedResponse() =
+        MockResponse().setResponseCode(401).setBody("""{"error":{"code":"UNAUTHORIZED"}}""")
+
+    private fun registerRequest(revision: Long, fcmToken: String) =
+        RegisterAndroidPushRequest(
+            installationId = testInstallUuid,
+            revision = revision,
+            fcmToken = fcmToken,
+            applicationId = RegisterAndroidPushRequestApplicationId.AI_OKOU_ANDROID_DEBUG,
+        )
+
+    private fun reconcileRequest() =
+        ReconcileAndroidNotificationsRequest(
+            notifications =
+                listOf(
+                    ReconcileAndroidNotificationsRequestNotificationsItem(
+                        identifier = "run-1:completed",
+                        threadId = testInstallUuid,
+                        runId = "22222222-2222-4222-8222-222222222222",
+                    ),
+                ),
+        )
+
+    private companion object {
+        const val testInstallUuid = "11111111-1111-4111-8111-111111111111"
     }
 }

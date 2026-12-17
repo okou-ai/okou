@@ -30,6 +30,19 @@ class ConversationUrlScannerTest {
     private fun bareLinks(source: String): List<BareConversationLink> =
         markdownNodes(source).filterIsInstance<BareConversationLink>()
 
+    private fun assertUnavailable(urls: List<String>, webOrigin: String? = null) {
+        for (url in urls) {
+            val actual =
+                if (webOrigin == null) classifyConversationActionUrl(url, context)
+                else classifyConversationActionUrl(url, context, webOrigin = webOrigin)
+            assertEquals(
+                "Expected unavailable action card for: $url",
+                ConversationActionBlock.Unavailable(url),
+                actual,
+            )
+        }
+    }
+
     @Test
     fun elicitationLinkKeepsThePayloadAndWaitsForTheStreamingBoundary() {
         val link = elicitationFixtureLink(thread = threadId)
@@ -135,28 +148,20 @@ class ConversationUrlScannerTest {
     @Test
     fun incompleteInlineHtmlKeepsQuotedValuesLiteralAcrossSoftBreaks() {
         val visible = "https://example.com/visible"
-        val source =
-            """
-            Example <a title="https://example.com/title >
-            /artifacts/inside.png" href='/artifacts/second.png'
-            After $visible
-            """
-                .trimIndent()
-        assertEquals(listOf(visible), bareLinks(source).map { it.destination })
-        assertEquals(
-            listOf(visible),
-            bareLinks("Compare <10, then $visible").map { it.destination },
-        )
-        assertEquals(
-            listOf(visible),
-            bareLinks("Write `<a title=\"https://example.com/example` before $visible").map {
-                it.destination
-            },
-        )
-        assertEquals(
-            listOf(visible),
-            bareLinks("Write \\<a title=\"text before $visible").map { it.destination },
-        )
+        for (source in
+            listOf(
+                """
+                Example <a title="https://example.com/title >
+                /artifacts/inside.png" href='/artifacts/second.png'
+                After $visible
+                """
+                    .trimIndent(),
+                "Compare <10, then $visible",
+                "Write `<a title=\"https://example.com/example` before $visible",
+                "Write \\<a title=\"text before $visible",
+            )) {
+            assertEquals(listOf(visible), bareLinks(source).map { it.destination })
+        }
     }
 
     @Test
@@ -421,19 +426,15 @@ class ConversationUrlScannerTest {
             ),
             classifyConversationActionUrl(url, context),
         )
-        for (invalid in
+        assertUnavailable(
             listOf(
                 url.replace(threadId, otherThreadId),
                 "$url#fragment",
                 "$url&threadId=$threadId",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Bad%ZZ",
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Bad%FF",
-            )) {
-            assertEquals(
-                ConversationActionBlock.Unavailable(invalid),
-                classifyConversationActionUrl(invalid, context),
-            )
-        }
+            ),
+        )
         val validUrls =
             listOf(
                 // Non-app service origins stay ordinary links on /connectors/:slug/connect
@@ -479,7 +480,7 @@ class ConversationUrlScannerTest {
             ),
             classifyConversationActionUrl(reset, context),
         )
-        for (invalid in
+        assertUnavailable(
             listOf(
                 "/browser/authorize/not-a-request-token",
                 "$authorization?threadId=$otherThreadId&callbackPrompt=Continue",
@@ -488,12 +489,8 @@ class ConversationUrlScannerTest {
                 "$authorization#stale",
                 "$reset&idempotencyKey=$deviceId",
                 "$reset&callbackPrompt=Continue",
-            )) {
-            assertEquals(
-                ConversationActionBlock.Unavailable(invalid),
-                classifyConversationActionUrl(invalid, context),
-            )
-        }
+            ),
+        )
         assertNull(classifyConversationActionUrl("https://other.example$authorization", context))
         assertNull(classifyConversationActionUrl(reset, null))
     }
@@ -544,7 +541,7 @@ class ConversationUrlScannerTest {
         )
         assertTrue(conversationLink(source) is ConversationLink.Web)
         assertNull(classifyConversationActionUrl("https://example.org$source", context))
-        for (invalid in
+        assertUnavailable(
             listOf(
                 "$source&actionId=$requestId",
                 "$source&%74hreadId=$threadId",
@@ -554,12 +551,8 @@ class ConversationUrlScannerTest {
                 "/chats/$otherThreadId?$query",
                 "$withoutCallback&remoteService=ssh",
                 "/chats/$threadId?remoteDeviceApproval=$deviceId&actionId=$actionId&reason=Diagnose+build",
-            )) {
-            assertEquals(
-                ConversationActionBlock.Unavailable(invalid),
-                classifyConversationActionUrl(invalid, context),
-            )
-        }
+            ),
+        )
     }
 
     @Test
@@ -627,13 +620,7 @@ class ConversationUrlScannerTest {
                 "/browser/actions/$validToken?threadId=$threadId&callbackPrompt=Continue&extra=1",
                 "/browser/actions/$validToken/nested?threadId=$threadId&callbackPrompt=Continue",
             )
-        for (url in invalidUrls) {
-            assertEquals(
-                "Expected unavailable action card for: $url",
-                ConversationActionBlock.Unavailable(url),
-                classifyConversationActionUrl(url, context),
-            )
-        }
+        assertUnavailable(invalidUrls)
     }
 
     @Test
@@ -685,13 +672,7 @@ class ConversationUrlScannerTest {
                 "$valid&expiresIn=30d",
                 "$valid#frag",
             )
-        for (url in invalidBatchUrls) {
-            assertEquals(
-                "Expected invalid batch URL: $url",
-                ConversationActionBlock.Unavailable(url),
-                classify(url),
-            )
-        }
+        assertUnavailable(invalidBatchUrls, webOrigin = origin)
     }
 
     @Test

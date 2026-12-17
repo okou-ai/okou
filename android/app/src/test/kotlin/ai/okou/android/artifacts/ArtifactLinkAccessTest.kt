@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,65 +38,56 @@ import org.robolectric.annotation.Config
 class ArtifactLinkAccessTest {
     @Test
     fun backgroundRefreshKeepsConfirmedAccessUsableAndUpdatesSilently() = runTest {
-        ChatListApiFixture().use { api ->
-            val id = "10000000-1000-4000-8000-000000000101"
-            val secondStarted = CountDownLatch(1)
-            val releaseSecond = CountDownLatch(1)
-            val reads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.path == "/api/artifacts/$id/visibility") {
-                    when (reads.incrementAndGet()) {
-                        1 -> filePolicy(id, "private")
-                        else -> {
-                            secondStarted.countDown()
-                            check(releaseSecond.await(10, TimeUnit.SECONDS))
-                            filePolicy(id, "public", "viewer")
-                        }
+        val id = artifactId(101)
+        val secondStarted = CountDownLatch(1)
+        val releaseSecond = CountDownLatch(1)
+        val reads = AtomicInteger()
+        withFileEditor(
+            id = id,
+            onFinally = { releaseSecond.countDown() },
+            visibility = {
+                when (reads.incrementAndGet()) {
+                    1 -> filePolicy(id, "private")
+                    else -> {
+                        secondStarted.countDown()
+                        check(releaseSecond.await(10, TimeUnit.SECONDS))
+                        filePolicy(id, "public", "viewer")
                     }
-                } else previous(request)
-            }
-            val editor = editor(api, ArtifactLinkSource.File(id))
-            try {
-                editor.refresh()
-                val first = editor.state.first { it.phase == ArtifactLinkPhase.Ready }
-                assertEquals(ArtifactAudience.PRIVATE, first.usable?.audience)
-                assertFalse(first.refreshing)
+                }
+            },
+        ) { editor ->
+            val first = editor.refreshReady()
+            assertEquals(ArtifactAudience.PRIVATE, first.usable?.audience)
+            assertFalse(first.refreshing)
 
-                editor.refresh()
-                testScheduler.runCurrent()
-                assertTrue(secondStarted.await(10, TimeUnit.SECONDS))
-                val inFlight = editor.state.value
-                assertEquals(ArtifactLinkPhase.Ready, inFlight.phase)
-                assertTrue(inFlight.refreshing)
-                assertEquals(ArtifactAudience.PRIVATE, inFlight.usable?.audience)
+            editor.refresh()
+            testScheduler.runCurrent()
+            assertTrue(secondStarted.await(10, TimeUnit.SECONDS))
+            val inFlight = editor.state.value
+            assertEquals(ArtifactLinkPhase.Ready, inFlight.phase)
+            assertTrue(inFlight.refreshing)
+            assertEquals(ArtifactAudience.PRIVATE, inFlight.usable?.audience)
 
-                releaseSecond.countDown()
-                val updated = editor.state.first { !it.refreshing }
-                assertEquals(ArtifactLinkPhase.Ready, updated.phase)
-                assertEquals(ArtifactAudience.PUBLIC, updated.usable?.audience)
-                assertEquals(ArtifactVisibilityAudienceRole.VIEWER, updated.usable?.audienceRole)
-            } finally {
-                releaseSecond.countDown()
-            }
+            releaseSecond.countDown()
+            val updated = editor.state.first { !it.refreshing }
+            assertEquals(ArtifactLinkPhase.Ready, updated.phase)
+            assertEquals(ArtifactAudience.PUBLIC, updated.usable?.audience)
+            assertEquals(ArtifactVisibilityAudienceRole.VIEWER, updated.usable?.audienceRole)
         }
     }
 
     @Test
     fun transientBackgroundRefreshFailureKeepsConfirmedAccessUsable() = runTest {
-        ChatListApiFixture().use { api ->
-            val id = "10000000-1000-4000-8000-000000000102"
-            val reads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.path == "/api/artifacts/$id/visibility") {
-                    if (reads.incrementAndGet() == 1) filePolicy(id, "organization", "viewer")
-                    else MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
-                } else previous(request)
-            }
-            val editor = editor(api, ArtifactLinkSource.File(id))
-            editor.refresh()
-            val initial = editor.state.first { it.phase == ArtifactLinkPhase.Ready }
+        val id = artifactId(102)
+        val reads = AtomicInteger()
+        withFileEditor(
+            id = id,
+            visibility = {
+                if (reads.incrementAndGet() == 1) filePolicy(id, "organization", "viewer")
+                else MockResponse().setResponseCode(503).setHeader("Retry-After", "0")
+            },
+        ) { editor ->
+            val initial = editor.refreshReady()
             assertEquals(ArtifactAudience.ORGANIZATION, initial.usable?.audience)
 
             editor.refresh()
@@ -109,20 +101,16 @@ class ArtifactLinkAccessTest {
     @Test
     fun backgroundRefreshRevocationClearsConfirmedAccess() = runTest {
         for (status in listOf(403, 404, 410)) {
-            ChatListApiFixture().use { api ->
-                val id = "10000000-1000-4000-8000-000000000$status"
-                val reads = AtomicInteger()
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    if (request.path == "/api/artifacts/$id/visibility") {
-                        if (reads.incrementAndGet() == 1) filePolicy(id, "public")
-                        else MockResponse().setResponseCode(status)
-                    } else previous(request)
-                }
-                val editor = editor(api, ArtifactLinkSource.File(id))
-                editor.refresh()
-                editor.state.first { it.phase == ArtifactLinkPhase.Ready }
-
+            val id = artifactId(status)
+            val reads = AtomicInteger()
+            withFileEditor(
+                id = id,
+                visibility = {
+                    if (reads.incrementAndGet() == 1) filePolicy(id, "public")
+                    else MockResponse().setResponseCode(status)
+                },
+            ) { editor ->
+                editor.refreshReady()
                 editor.refresh()
                 val revoked = editor.state.first { it.phase == ArtifactLinkPhase.Unavailable }
                 assertNull(revoked.confirmed)
@@ -135,18 +123,14 @@ class ArtifactLinkAccessTest {
     @Test
     fun backgroundRefreshSiteReassignmentClearsConfirmedAccess() = runTest {
         ChatListApiFixture().use { api ->
-            val siteId = "10000000-1000-4000-8000-000000000104"
-            val otherSiteId = "10000000-1000-4000-8000-000000000199"
+            val siteId = artifactId(104)
+            val otherSiteId = artifactId(199)
             val reads = AtomicInteger()
             val previous = api.commandResponse
             api.commandResponse = { request ->
                 when (request.requestUrl?.encodedPath) {
-                    "/api/host/sites/fixture/url" -> {
-                        val returnedId = if (reads.incrementAndGet() == 1) siteId else otherSiteId
-                        jsonResponse(
-                            """{"siteId":"$returnedId","publicSlug":"fixture","url":"https://fixture.okou.app/","isActive":true,"effectiveUrl":"https://launch.example.com/"}""",
-                        )
-                    }
+                    "/api/host/sites/fixture/url" ->
+                        siteUrlResponse(if (reads.incrementAndGet() == 1) siteId else otherSiteId)
                     "/api/artifacts/$siteId/visibility" ->
                         sitePolicy(siteId, "public", "viewer", "https://launch.example.com/")
                     else -> previous(request)
@@ -159,8 +143,7 @@ class ArtifactLinkAccessTest {
                     artifactId = siteId,
                 )
             val editor = editor(api, source)
-            editor.refresh()
-            val initial = editor.state.first { it.phase == ArtifactLinkPhase.Ready }
+            val initial = editor.refreshReady()
             assertEquals("https://launch.example.com/", initial.usable?.address?.toString())
 
             editor.refresh()
@@ -173,169 +156,138 @@ class ArtifactLinkAccessTest {
 
     @Test
     fun unconfirmedSaveForcesBlockingReloadOnNextRefresh() = runTest {
-        ChatListApiFixture().use { api ->
-            val id = "10000000-1000-4000-8000-000000000105"
-            val secondReadStarted = CountDownLatch(1)
-            val releaseSecondRead = CountDownLatch(1)
-            val reads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.path == "/api/artifacts/$id/visibility") {
-                    if (request.method == "PATCH") {
+        val id = artifactId(105)
+        val secondReadStarted = CountDownLatch(1)
+        val releaseSecondRead = CountDownLatch(1)
+        val reads = AtomicInteger()
+        withFileEditor(
+            id = id,
+            onFinally = { releaseSecondRead.countDown() },
+            visibility = { request ->
+                when {
+                    request.method == "PATCH" ->
                         MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                    } else if (reads.incrementAndGet() == 1) {
-                        filePolicy(id, "private")
-                    } else {
+                    reads.incrementAndGet() == 1 -> filePolicy(id, "private")
+                    else -> {
                         secondReadStarted.countDown()
                         check(releaseSecondRead.await(10, TimeUnit.SECONDS))
                         filePolicy(id, "public")
                     }
-                } else previous(request)
-            }
-            val editor = editor(api, ArtifactLinkSource.File(id))
-            try {
-                editor.refresh()
-                editor.state.first { it.phase == ArtifactLinkPhase.Ready }
-                editor.select(ArtifactAudience.PUBLIC)
-                editor.save()
-                val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveFailed }
-                assertTrue(failed.accessUnconfirmed)
-                assertNull(failed.usable)
+                }
+            },
+        ) { editor ->
+            editor.refreshReady()
+            editor.select(ArtifactAudience.PUBLIC)
+            editor.save()
+            val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveFailed }
+            assertTrue(failed.accessUnconfirmed)
+            assertNull(failed.usable)
 
-                editor.refresh()
-                testScheduler.runCurrent()
-                assertTrue(secondReadStarted.await(10, TimeUnit.SECONDS))
-                val reloading = editor.state.value
-                assertEquals(ArtifactLinkPhase.Loading, reloading.phase)
-                assertFalse(reloading.refreshing)
-                assertNull(reloading.usable)
+            editor.refresh()
+            testScheduler.runCurrent()
+            assertTrue(secondReadStarted.await(10, TimeUnit.SECONDS))
+            val reloading = editor.state.value
+            assertEquals(ArtifactLinkPhase.Loading, reloading.phase)
+            assertFalse(reloading.refreshing)
+            assertNull(reloading.usable)
 
-                releaseSecondRead.countDown()
-                val recovered = editor.state.first { it.phase == ArtifactLinkPhase.Ready }
-                assertFalse(recovered.accessUnconfirmed)
-                assertEquals(ArtifactAudience.PUBLIC, recovered.usable?.audience)
-            } finally {
-                releaseSecondRead.countDown()
-            }
+            releaseSecondRead.countDown()
+            val recovered = editor.state.first { it.phase == ArtifactLinkPhase.Ready }
+            assertFalse(recovered.accessUnconfirmed)
+            assertEquals(ArtifactAudience.PUBLIC, recovered.usable?.audience)
         }
     }
 
     @Test
     fun saveCancelsInFlightBackgroundRefreshAndIgnoresStaleResult() = runTest {
-        ChatListApiFixture().use { api ->
-            val id = "10000000-1000-4000-8000-000000000106"
-            val refreshStarted = CountDownLatch(1)
-            val releaseRefresh = CountDownLatch(1)
-            val reads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.path == "/api/artifacts/$id/visibility") {
-                    if (request.method == "PATCH") {
-                        filePolicy(id, "public")
-                    } else if (reads.incrementAndGet() == 1) {
-                        filePolicy(id, "private")
-                    } else {
+        val id = artifactId(106)
+        val refreshStarted = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        val reads = AtomicInteger()
+        withFileEditor(
+            id = id,
+            onFinally = { releaseRefresh.countDown() },
+            visibility = { request ->
+                when {
+                    request.method == "PATCH" -> filePolicy(id, "public")
+                    reads.incrementAndGet() == 1 -> filePolicy(id, "private")
+                    else -> {
                         refreshStarted.countDown()
                         check(releaseRefresh.await(10, TimeUnit.SECONDS))
                         filePolicy(id, "private")
                     }
-                } else previous(request)
-            }
-            val editor = editor(api, ArtifactLinkSource.File(id))
-            try {
-                editor.refresh()
-                editor.state.first { it.phase == ArtifactLinkPhase.Ready }
+                }
+            },
+        ) { editor ->
+            editor.refreshReady()
 
-                editor.refresh()
-                testScheduler.runCurrent()
-                assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
-                assertTrue(editor.state.value.refreshing)
+            editor.refresh()
+            testScheduler.runCurrent()
+            assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
+            assertTrue(editor.state.value.refreshing)
 
-                editor.select(ArtifactAudience.PUBLIC)
-                editor.save()
-                val saved = editor.state.first { it.confirmed?.audience == ArtifactAudience.PUBLIC }
-                assertEquals(ArtifactLinkPhase.Ready, saved.phase)
-                assertFalse(saved.refreshing)
+            editor.select(ArtifactAudience.PUBLIC)
+            editor.save()
+            val saved = editor.state.first { it.confirmed?.audience == ArtifactAudience.PUBLIC }
+            assertEquals(ArtifactLinkPhase.Ready, saved.phase)
+            assertFalse(saved.refreshing)
 
-                releaseRefresh.countDown()
-                testScheduler.advanceUntilIdle()
-                assertEquals(ArtifactAudience.PUBLIC, editor.state.value.confirmed?.audience)
-                assertEquals(ArtifactLinkPhase.Ready, editor.state.value.phase)
-            } finally {
-                releaseRefresh.countDown()
-            }
+            releaseRefresh.countDown()
+            testScheduler.advanceUntilIdle()
+            assertEquals(ArtifactAudience.PUBLIC, editor.state.value.confirmed?.audience)
+            assertEquals(ArtifactLinkPhase.Ready, editor.state.value.phase)
         }
     }
 
     @Test
     fun backgroundRefreshPreservesActiveDraftAndNormalizesIncompatibleRole() = runTest {
-        ChatListApiFixture().use { api ->
-            val id = "10000000-1000-4000-8000-000000000107"
-            val refreshStarted = CountDownLatch(1)
-            val releaseRefresh = CountDownLatch(1)
-            val reads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.path == "/api/artifacts/$id/visibility") {
-                    when (reads.incrementAndGet()) {
-                        1 -> filePolicy(id, "public", "viewer")
-                        2 -> {
-                            refreshStarted.countDown()
-                            check(releaseRefresh.await(10, TimeUnit.SECONDS))
-                            filePolicy(id, "public", "viewer")
-                        }
-                        else -> filePolicy(id, "private", "viewer")
+        val id = artifactId(107)
+        val refreshStarted = CountDownLatch(1)
+        val releaseRefresh = CountDownLatch(1)
+        val reads = AtomicInteger()
+        withFileEditor(
+            id = id,
+            onFinally = { releaseRefresh.countDown() },
+            visibility = {
+                when (reads.incrementAndGet()) {
+                    1 -> filePolicy(id, "public", "viewer")
+                    2 -> {
+                        refreshStarted.countDown()
+                        check(releaseRefresh.await(10, TimeUnit.SECONDS))
+                        filePolicy(id, "public", "viewer")
                     }
-                } else previous(request)
-            }
-            val editor = editor(api, ArtifactLinkSource.File(id))
-            try {
-                editor.refresh()
-                editor.state.first { it.phase == ArtifactLinkPhase.Ready }
+                    else -> filePolicy(id, "private", "viewer")
+                }
+            },
+        ) { editor ->
+            editor.refreshReady()
 
-                // Same server state preserves active draft edit.
-                editor.refresh()
-                testScheduler.runCurrent()
-                assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
-                editor.selectRole(ArtifactVisibilityAudienceRole.EDITOR)
-                assertEquals(
-                    ArtifactAccessDraft(
-                        ArtifactAudience.PUBLIC,
-                        ArtifactVisibilityAudienceRole.EDITOR,
-                    ),
-                    editor.state.value.draft,
-                )
-                releaseRefresh.countDown()
-                val sameServer = editor.state.first { !it.refreshing }
-                assertEquals(
-                    ArtifactAccessDraft(
-                        ArtifactAudience.PUBLIC,
-                        ArtifactVisibilityAudienceRole.EDITOR,
-                    ),
-                    sameServer.draft,
-                )
+            // Same server state preserves active draft edit.
+            editor.refresh()
+            testScheduler.runCurrent()
+            assertTrue(refreshStarted.await(10, TimeUnit.SECONDS))
+            editor.selectRole(ArtifactVisibilityAudienceRole.EDITOR)
+            val editorDraft =
+                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactVisibilityAudienceRole.EDITOR)
+            assertEquals(editorDraft, editor.state.value.draft)
+            releaseRefresh.countDown()
+            assertEquals(editorDraft, editor.state.first { !it.refreshing }.draft)
 
-                // Server switching to private normalizes PUBLIC/EDITOR to PUBLIC/VIEWER.
-                editor.refresh()
-                val changedServer = editor.state.first { !it.refreshing && reads.get() == 3 }
-                assertEquals(ArtifactAudience.PRIVATE, changedServer.confirmed?.audience)
-                assertEquals(
-                    ArtifactAccessDraft(
-                        ArtifactAudience.PUBLIC,
-                        ArtifactVisibilityAudienceRole.VIEWER,
-                    ),
-                    changedServer.draft,
-                )
-            } finally {
-                releaseRefresh.countDown()
-            }
+            // Server switching to private normalizes PUBLIC/EDITOR to PUBLIC/VIEWER.
+            editor.refresh()
+            val changedServer = editor.state.first { !it.refreshing && reads.get() == 3 }
+            assertEquals(ArtifactAudience.PRIVATE, changedServer.confirmed?.audience)
+            assertEquals(
+                ArtifactAccessDraft(ArtifactAudience.PUBLIC, ArtifactVisibilityAudienceRole.VIEWER),
+                changedServer.draft,
+            )
         }
     }
 
     @Test
     fun catalogWebsiteLookupRunsUrlAndVisibilityInParallel() = runTest {
         ChatListApiFixture().use { api ->
-            val siteId = "10000000-1000-4000-8000-000000000108"
+            val siteId = artifactId(108)
             val bothArrived = CountDownLatch(2)
             val previous = api.commandResponse
             api.commandResponse = { request ->
@@ -343,9 +295,7 @@ class ArtifactLinkAccessTest {
                     "/api/host/sites/fixture/url" -> {
                         bothArrived.countDown()
                         check(bothArrived.await(5, TimeUnit.SECONDS))
-                        jsonResponse(
-                            """{"siteId":"$siteId","publicSlug":"fixture","url":"https://fixture.okou.app/","isActive":true,"effectiveUrl":"https://launch.example.com/"}""",
-                        )
+                        siteUrlResponse(siteId)
                     }
                     "/api/artifacts/$siteId/visibility" -> {
                         bothArrived.countDown()
@@ -373,94 +323,58 @@ class ArtifactLinkAccessTest {
 
     @Test
     fun linkEditorCacheReusesEvictsLeastRecentlyUsedAndInvalidatesOnDenial() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val owners = ViewModelStore()
         val blockedRead = CountDownLatch(1)
         val releaseRead = CountDownLatch(1)
-        try {
-            ChatListApiFixture().use { api ->
-                try {
-                    val evictedSource =
-                        ArtifactLinkSource.File("10000000-1000-4000-8000-000000000000")
-                    val previous = api.commandResponse
-                    api.commandResponse = { request ->
-                        if (request.path == "/api/artifacts/${evictedSource.id}/visibility") {
-                            blockedRead.countDown()
-                            check(releaseRead.await(10, TimeUnit.SECONDS))
-                            filePolicy(evictedSource.id, "private")
-                        } else previous(request)
-                    }
-                    val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
-                    owners.put("catalog", model)
-
-                    val first = model.linkEditor(evictedSource)
-                    assertSame(first, model.linkEditor(evictedSource))
-                    first.refresh()
-                    testScheduler.runCurrent()
-                    assertTrue(blockedRead.await(10, TimeUnit.SECONDS))
-                    assertEquals(ArtifactLinkPhase.Loading, first.state.value.phase)
-
-                    val kept = ArtifactLinkSource.File("10000000-1000-4000-8000-000000000001")
-                    val previousHandler = api.commandResponse
-                    api.commandResponse = { request ->
-                        if (request.path == "/api/artifacts/${kept.id}/visibility")
-                            filePolicy(kept.id, "public")
-                        else previousHandler(request)
-                    }
-                    val keptEditor = model.linkEditor(kept)
-                    keptEditor.refresh()
-                    assertEquals(
-                        ArtifactAudience.PUBLIC,
-                        keptEditor.state
-                            .first { it.phase == ArtifactLinkPhase.Ready }
-                            .usable
-                            ?.audience,
-                    )
-                    for (index in 2..MaxCachedLinkEditors) {
-                        model.linkEditor(
-                            ArtifactLinkSource.File(
-                                "10000000-1000-4000-8000-" + index.toString().padStart(12, '0'),
-                            ),
-                        )
-                    }
-
-                    // Evicting the oldest entry cancels its in-flight read and returns a fresh
-                    // editor.
-                    assertEquals(ArtifactLinkPhase.Idle, first.state.value.phase)
-                    assertSame(keptEditor, model.linkEditor(kept))
-                    assertNotSame(first, model.linkEditor(evictedSource))
-
-                    // Denial invalidation clears confirmed access even on an already-held editor.
-                    model.evictDeniedCatalogs()
-                    assertEquals(ArtifactLinkPhase.Idle, keptEditor.state.value.phase)
-                    assertNull(keptEditor.state.value.usable)
-                    assertNotSame(keptEditor, model.linkEditor(kept))
-                } finally {
-                    releaseRead.countDown()
-                }
+        withMainViewModels(onFinally = { releaseRead.countDown() }) { api, owners ->
+            val evictedSource = ArtifactLinkSource.File(artifactId(0))
+            val kept = ArtifactLinkSource.File(artifactId(1))
+            api.onVisibility(evictedSource.id) {
+                blockedRead.countDown()
+                check(releaseRead.await(10, TimeUnit.SECONDS))
+                filePolicy(evictedSource.id, "private")
             }
-        } finally {
-            owners.clear()
-            Dispatchers.resetMain()
+            api.onVisibility(kept.id) { filePolicy(kept.id, "public") }
+            val model = ArtifactCatalogModel(api.service.artifacts) { throw it }
+            owners.put("catalog", model)
+
+            val first = model.linkEditor(evictedSource)
+            assertSame(first, model.linkEditor(evictedSource))
+            first.refresh()
+            testScheduler.runCurrent()
+            assertTrue(blockedRead.await(10, TimeUnit.SECONDS))
+            assertEquals(ArtifactLinkPhase.Loading, first.state.value.phase)
+
+            val keptEditor = model.linkEditor(kept)
+            assertEquals(ArtifactAudience.PUBLIC, keptEditor.refreshReady().usable?.audience)
+            for (index in 2..MaxCachedLinkEditors) {
+                model.linkEditor(ArtifactLinkSource.File(artifactId(index)))
+            }
+
+            // Evicting the oldest entry cancels its in-flight read and returns a fresh editor.
+            assertEquals(ArtifactLinkPhase.Idle, first.state.value.phase)
+            assertSame(keptEditor, model.linkEditor(kept))
+            assertNotSame(first, model.linkEditor(evictedSource))
+
+            // Denial invalidation clears confirmed access even on an already-held editor.
+            model.evictDeniedCatalogs()
+            assertEquals(ArtifactLinkPhase.Idle, keptEditor.state.value.phase)
+            assertNull(keptEditor.state.value.usable)
+            assertNotSame(keptEditor, model.linkEditor(kept))
         }
     }
 
     @Test
     fun resetDraftClearsAbandonedEditWithoutClearingUnconfirmedSave() = runTest {
-        ChatListApiFixture().use { api ->
-            val id = "10000000-1000-4000-8000-000000000110"
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.path == "/api/artifacts/$id/visibility") {
-                    if (request.method == "PATCH")
-                        MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                    else filePolicy(id, "private")
-                } else previous(request)
-            }
-            val editor = editor(api, ArtifactLinkSource.File(id))
-            editor.refresh()
-            editor.state.first { it.phase == ArtifactLinkPhase.Ready }
-
+        val id = artifactId(110)
+        withFileEditor(
+            id = id,
+            visibility = { request ->
+                if (request.method == "PATCH")
+                    MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                else filePolicy(id, "private")
+            },
+        ) { editor ->
+            editor.refreshReady()
             editor.select(ArtifactAudience.PUBLIC)
             assertEquals(ArtifactAudience.PUBLIC, editor.state.value.draft?.audience)
             editor.resetDraft()
@@ -468,8 +382,9 @@ class ArtifactLinkAccessTest {
 
             editor.select(ArtifactAudience.PUBLIC)
             editor.save()
-            val failed = editor.state.first { it.phase == ArtifactLinkPhase.SaveFailed }
-            assertTrue(failed.accessUnconfirmed)
+            assertTrue(
+                editor.state.first { it.phase == ArtifactLinkPhase.SaveFailed }.accessUnconfirmed,
+            )
             editor.resetDraft()
             assertEquals(ArtifactLinkPhase.SaveFailed, editor.state.value.phase)
             assertTrue(editor.state.value.accessUnconfirmed)
@@ -480,67 +395,52 @@ class ArtifactLinkAccessTest {
 
     @Test
     fun sharedLinkCacheSharesConfirmedAccessAndInvalidationAcrossModels() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val owners = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val id = "10000000-1000-4000-8000-000000000111"
-                val source = ArtifactLinkSource.File(id)
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    if (request.path == "/api/artifacts/$id/visibility") {
-                        filePolicy(id, "public", "viewer")
-                    } else previous(request)
+        withMainViewModels { api, owners ->
+            val id = artifactId(111)
+            val source = ArtifactLinkSource.File(id)
+            api.onVisibility(id) { filePolicy(id, "public", "viewer") }
+            val chatArtifacts = ArtifactCatalogModel(api.service.artifacts) { throw it }
+            val workspaceArtifacts =
+                ArtifactCatalogModel(
+                    api.service.artifacts,
+                    sharedInlineImages = chatArtifacts.inlineImages,
+                    sharedLinkEditors = chatArtifacts.linkEditors,
+                ) {
+                    throw it
                 }
-                val chatArtifacts = ArtifactCatalogModel(api.service.artifacts) { throw it }
-                val workspaceArtifacts =
-                    ArtifactCatalogModel(
-                        api.service.artifacts,
-                        sharedInlineImages = chatArtifacts.inlineImages,
-                        sharedLinkEditors = chatArtifacts.linkEditors,
-                    ) {
-                        throw it
-                    }
-                owners.put("chat-artifacts", chatArtifacts)
-                owners.put("artifacts", workspaceArtifacts)
+            owners.put("chat-artifacts", chatArtifacts)
+            owners.put("artifacts", workspaceArtifacts)
 
-                val chatEditor = chatArtifacts.linkEditor(source)
-                assertSame(chatEditor, workspaceArtifacts.linkEditor(source))
+            val chatEditor = chatArtifacts.linkEditor(source)
+            assertSame(chatEditor, workspaceArtifacts.linkEditor(source))
 
-                chatEditor.refresh()
-                val ready =
-                    workspaceArtifacts.linkEditor(source).state.first {
-                        it.phase == ArtifactLinkPhase.Ready
-                    }
-                assertEquals(ArtifactAudience.PUBLIC, ready.usable?.audience)
+            chatEditor.refresh()
+            val ready =
+                workspaceArtifacts.linkEditor(source).state.first {
+                    it.phase == ArtifactLinkPhase.Ready
+                }
+            assertEquals(ArtifactAudience.PUBLIC, ready.usable?.audience)
 
-                chatArtifacts.evictDeniedCatalogs()
-                assertEquals(ArtifactLinkPhase.Idle, chatEditor.state.value.phase)
-                assertNull(chatEditor.state.value.usable)
-                assertNotSame(chatEditor, workspaceArtifacts.linkEditor(source))
-            }
-        } finally {
-            owners.clear()
-            Dispatchers.resetMain()
+            chatArtifacts.evictDeniedCatalogs()
+            assertEquals(ArtifactLinkPhase.Idle, chatEditor.state.value.phase)
+            assertNull(chatEditor.state.value.usable)
+            assertNotSame(chatEditor, workspaceArtifacts.linkEditor(source))
         }
     }
 
     @Test
     fun linkCacheTrimRetainsNewlyCreatedEntryWhenExistingEntriesAreBusy() = runTest {
+        val firstId = artifactId(112)
+        val secondId = artifactId(113)
+        val releaseSave = CountDownLatch(1)
+        val saveStarted = CountDownLatch(1)
         ChatListApiFixture().use { api ->
-            val firstId = "10000000-1000-4000-8000-000000000112"
-            val secondId = "10000000-1000-4000-8000-000000000113"
-            val releaseSave = CountDownLatch(1)
-            val saveStarted = CountDownLatch(1)
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                if (request.path == "/api/artifacts/$firstId/visibility") {
-                    if (request.method == "PATCH") {
-                        saveStarted.countDown()
-                        check(releaseSave.await(5, TimeUnit.SECONDS))
-                        filePolicy(firstId, "public", "viewer")
-                    } else filePolicy(firstId, "private")
-                } else previous(request)
+            api.onVisibility(firstId) { request ->
+                if (request.method == "PATCH") {
+                    saveStarted.countDown()
+                    check(releaseSave.await(5, TimeUnit.SECONDS))
+                    filePolicy(firstId, "public", "viewer")
+                } else filePolicy(firstId, "private")
             }
             val cache =
                 ArtifactLinkCache(api.service.artifacts.links, backgroundScope, {}, maxEntries = 1)
@@ -548,8 +448,7 @@ class ArtifactLinkAccessTest {
                 val first = ArtifactLinkSource.File(firstId)
                 val second = ArtifactLinkSource.File(secondId)
                 val firstEditor = cache.editor(first)
-                firstEditor.refresh()
-                firstEditor.state.first { it.phase == ArtifactLinkPhase.Ready }
+                firstEditor.refreshReady()
                 firstEditor.select(ArtifactAudience.PUBLIC)
                 firstEditor.save()
                 testScheduler.runCurrent()
@@ -568,27 +467,94 @@ class ArtifactLinkAccessTest {
         }
     }
 
+    private fun artifactId(suffix: Int) =
+        "10000000-1000-4000-8000-${suffix.toString().padStart(12, '0')}"
+
+    private fun ChatListApiFixture.onVisibility(
+        id: String,
+        handler: (RecordedRequest) -> MockResponse,
+    ) {
+        val previous = commandResponse
+        commandResponse = { request ->
+            if (request.path == "/api/artifacts/$id/visibility") handler(request)
+            else previous(request)
+        }
+    }
+
+    private suspend fun TestScope.withFileEditor(
+        id: String,
+        onFinally: () -> Unit = {},
+        visibility: (RecordedRequest) -> MockResponse,
+        block: suspend (ArtifactLinkEditor) -> Unit,
+    ) {
+        ChatListApiFixture().use { api ->
+            api.onVisibility(id, visibility)
+            try {
+                block(editor(api, ArtifactLinkSource.File(id)))
+            } finally {
+                onFinally()
+            }
+        }
+    }
+
+    private suspend fun TestScope.withMainViewModels(
+        onFinally: () -> Unit = {},
+        block: suspend (ChatListApiFixture, ViewModelStore) -> Unit,
+    ) {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                try {
+                    block(api, owners)
+                } finally {
+                    onFinally()
+                }
+            }
+        } finally {
+            owners.clear()
+            Dispatchers.resetMain()
+        }
+    }
+
+    private suspend fun ArtifactLinkEditor.refreshReady(): ArtifactLinkState {
+        refresh()
+        return state.first { it.phase == ArtifactLinkPhase.Ready }
+    }
+
     private fun TestScope.editor(api: ChatListApiFixture, source: ArtifactLinkSource) =
         ArtifactLinkEditor(source, api.service.artifacts.links, backgroundScope) {}
 
-    private fun filePolicy(id: String, audience: String, role: String? = null): MockResponse {
-        val share = if (audience == "private") "null" else "\"https://app.okou.ai/artifacts/s1\""
-        val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
-        return jsonResponse(
-            """{"artifactId":"$id","kind":"file","visibility":"$audience"$grant,"ownerUrl":"https://app.okou.ai/artifacts/o1","shareUrl":$share,"shortUrl":$share,"organization":{"id":"org","name":"Launch team"}}""",
+    private fun siteUrlResponse(siteId: String) =
+        jsonResponse(
+            """{"siteId":"$siteId","publicSlug":"fixture","url":"https://fixture.okou.app/","isActive":true,"effectiveUrl":"https://launch.example.com/"}""",
         )
-    }
 
-    private fun sitePolicy(
+    private fun filePolicy(id: String, audience: String, role: String? = null) =
+        visibilityPolicy(
+            id,
+            "file",
+            audience,
+            role,
+            "https://app.okou.ai/artifacts/o1",
+            "https://app.okou.ai/artifacts/s1",
+        )
+
+    private fun sitePolicy(id: String, audience: String, role: String?, address: String) =
+        visibilityPolicy(id, "hosted-site", audience, role, address, address)
+
+    private fun visibilityPolicy(
         id: String,
+        kind: String,
         audience: String,
         role: String?,
-        address: String,
+        ownerUrl: String,
+        shareAddress: String,
     ): MockResponse {
-        val share = if (audience == "private") "null" else "\"$address\""
+        val share = if (audience == "private") "null" else "\"$shareAddress\""
         val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
         return jsonResponse(
-            """{"artifactId":"$id","kind":"hosted-site","visibility":"$audience"$grant,"ownerUrl":"$address","shareUrl":$share,"shortUrl":$share,"organization":{"id":"org","name":"Launch team"}}""",
+            """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$share,"shortUrl":$share,"organization":{"id":"org","name":"Launch team"}}""",
         )
     }
 }
