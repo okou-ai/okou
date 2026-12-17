@@ -51,7 +51,8 @@ test(
     await executable(
       "stripe",
       `
-    if (process.env.STRIPE_API_KEY !== "sk_test_example") process.exit(1);
+    if (process.env.STRIPE_API_KEY !== "sk_test_example" ||
+        !process.argv.includes("--all-snapshot")) process.exit(1);
     console.error("Ready! Your webhook signing secret is whsec_example (^C to quit)");
     console.log("<--  [200] POST http://127.0.0.1:3001/api/webhooks/stripe");
     setInterval(() => {}, 60000);
