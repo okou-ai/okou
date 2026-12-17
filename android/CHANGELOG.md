@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.162.1](https://github.com/okou-ai/okou/compare/android-v0.162.0...android-v0.162.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **android:** clear platform dialog window animations on settings modal ([#57296](https://github.com/okou-ai/okou/issues/57296)) ([a8e13d5](https://github.com/okou-ai/okou/commit/a8e13d5af317fa7d56ae1553148280819bd445c9))
+* **android:** clear stale rectmanager offset on predictive-back layout detach ([#57287](https://github.com/okou-ai/okou/issues/57287)) ([fdb05f7](https://github.com/okou-ai/okou/commit/fdb05f742d320389d5c3b286b7a484ea4d566c6c))
+* **android:** include table links and appended cards in reply previews ([#57259](https://github.com/okou-ai/okou/issues/57259)) ([7db47d8](https://github.com/okou-ai/okou/commit/7db47d8398d86a5b4a727c0b6546f028a4c2d5ad))
+
+
+### CI
+
+* **android:** rebalance jvm and device test shards ([#57308](https://github.com/okou-ai/okou/issues/57308)) ([1aadd16](https://github.com/okou-ai/okou/commit/1aadd163f9be0224436a9f894a6b72a340c4136a))
+
 ## [0.162.0](https://github.com/okou-ai/okou/compare/android-v0.161.1...android-v0.162.0) (2026-12-17)
 
 

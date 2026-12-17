@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.106.1](https://github.com/okou-ai/okou/compare/ios-v0.106.0...ios-v0.106.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **ios,desktop:** accept web passkeys in session reverification ([#57277](https://github.com/okou-ai/okou/issues/57277)) ([9ac11da](https://github.com/okou-ai/okou/commit/9ac11da7aa2eb7d77688f4cfdcee38958600444d))
+
 ## [0.106.0](https://github.com/okou-ai/okou/compare/ios-v0.105.0...ios-v0.106.0) (2026-12-17)
 
 
