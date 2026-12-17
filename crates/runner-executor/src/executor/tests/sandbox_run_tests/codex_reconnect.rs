@@ -302,3 +302,163 @@ async fn codex_reconnect_only_uses_complete_rows_in_a_bounded_log_suffix() {
     .await;
     assert_eq!(failure.diagnostic.unwrap().failure_reason, None);
 }
+
+#[tokio::test]
+async fn codex_local_firewall_auth_failures_classify_as_firewall_auth_failed() {
+    for (status, firewall_error) in [
+        (502, "auth_failed"),
+        (502, "invalid_auth_expiry"),
+        (502, "invalid_resolved_auth_header"),
+        (503, "firewall_auth_fetch_saturated"),
+    ] {
+        let entry = json!({
+            "type": "http",
+            "action": "ALLOW",
+            "method": "GET",
+            "url": "https://chatgpt.com/backend-api/wham/accounts/check?workspace=default",
+            "status": status,
+            "firewall_name": "model-provider:codex-oauth-token",
+            "firewall_error": firewall_error,
+        });
+        let failure = run_discovery_failure(
+            Some(&jsonl(&entry)),
+            AgentFramework::Codex,
+            None,
+            "workspace routing discovery failed",
+        )
+        .await;
+        let diagnostic = failure.diagnostic.unwrap();
+        assert_eq!(
+            diagnostic.failure_reason,
+            Some(FailureReason::FirewallAuthFailed),
+            "{status} {firewall_error}"
+        );
+        assert_eq!(diagnostic.failure_detail_source, None);
+    }
+
+    for entry in [
+        json!({
+            "type": "http",
+            "action": "DENY",
+            "method": "GET",
+            "url": "https://chatgpt.com/backend-api/wham/accounts/check",
+            "status": 502,
+            "firewall_name": "model-provider:codex-oauth-token",
+            "firewall_error": "auth_failed",
+        }),
+        json!({
+            "type": "http",
+            "method": "GET",
+            "url": "https://chatgpt.com/backend-api/wham/accounts/check",
+            "status": 502,
+            "firewall_name": "model-provider:codex-oauth-token",
+            "firewall_error": "auth_failed",
+        }),
+    ] {
+        let failure = run_discovery_failure(
+            Some(&jsonl(&entry)),
+            AgentFramework::Codex,
+            None,
+            "workspace routing discovery failed",
+        )
+        .await;
+        assert_eq!(failure.diagnostic.unwrap().failure_reason, None);
+    }
+}
+
+#[tokio::test]
+async fn codex_deferred_completion_handoff_patches_reclassified_reason_and_preserves_outputs() {
+    use api_contracts::generated::types::webhooks::agent::complete::{
+        RequestCompletion, RequestFailureReason,
+    };
+    use guest_contracts::deferred_completion::{DeferredCompletion, GuestOutputs};
+    use guest_contracts::stdout_framing::CompletionOwner;
+
+    for (network_entry, expected_reason) in [
+        (reconnect_entry(), RequestFailureReason::ReconnectRequired),
+        (
+            json!({
+                "type": "http",
+                "action": "ALLOW",
+                "method": "GET",
+                "url": "https://chatgpt.com/backend-api/wham/accounts/check",
+                "status": 502,
+                "firewall_name": "model-provider:codex-oauth-token",
+                "firewall_error": "auth_failed",
+            }),
+            RequestFailureReason::FirewallAuthFailed,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let config = test_executor_config(dir.path()).await;
+        let context = codex_oauth_context();
+        tokio::fs::write(
+            config.log_paths.network_log(context.run_id),
+            jsonl(&network_entry),
+        )
+        .await
+        .unwrap();
+        let overrides = Arc::new(sandbox_mock::MockSandboxOverrides::new());
+        let (sender, receiver) = tokio::sync::mpsc::channel(4);
+        sender
+            .send(ProcessOutputChunk {
+                bytes: CompletionOwner::Runner.marker().to_vec(),
+                truncated: false,
+            })
+            .await
+            .unwrap();
+        drop(sender);
+        overrides.push_start_agent_process_handle(GuestProcessHandle::new(
+            42,
+            Some(receiver),
+            Some(GuestProcessControlHandle::new_with_outcome(
+                |message_id, _, _| {
+                    Box::pin(async move {
+                        ProcessControlOutcome::Delivered(ProcessControlAck { message_id })
+                    })
+                },
+            )),
+            GuestProcessWaiter::new(|_| {
+                Box::pin(async { Ok(ProcessExit::new(42, 1, Vec::new(), Vec::new())) })
+            }),
+        ));
+        let diagnostic = FailureDiagnostic::new(
+            FailureClass::CliNonzero,
+            AgentFramework::Codex,
+            PromptMetadata::from_prompt("continue"),
+        )
+        .with_cli_exit_code(1)
+        .with_failure_detail_source(FailureDetailSource::CodexJsonl);
+        let completion: RequestCompletion = serde_json::from_value(json!({})).unwrap();
+        let staged = DeferredCompletion::Guest {
+            exit_code: 1,
+            failure_reason: Some(RequestFailureReason::Unknown),
+            outputs: Box::new(GuestOutputs {
+                completion: Some(completion),
+                last_event_sequence: Some(29),
+                diagnostics: None,
+            }),
+        }
+        .encode(&context.run_id.to_string(), &context.sandbox_token)
+        .unwrap();
+        overrides.push_read_file_result(Ok(Some(serde_json::to_vec(&diagnostic).unwrap())));
+        overrides.push_read_file_result(Ok(Some(b"workspace routing discovery failed".to_vec())));
+        overrides.push_read_file_result(Ok(Some(staged)));
+        let factory = sandbox_mock::MockSandboxFactory::with_overrides(overrides);
+
+        let outcome = run_new_sandbox_outcome(&factory, &context, &config, &default_params())
+            .await
+            .unwrap();
+        let Some(DeferredCompletion::Guest {
+            exit_code: 1,
+            failure_reason,
+            outputs,
+        }) = outcome.deferred_completion
+        else {
+            panic!("expected patched DeferredCompletion::Guest");
+        };
+        assert_eq!(failure_reason, Some(expected_reason));
+        assert!(outputs.completion.is_some());
+        assert_eq!(outputs.last_event_sequence, Some(29));
+    }
+}

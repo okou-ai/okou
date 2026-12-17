@@ -252,6 +252,124 @@ fn success_finalization_follows_semantic_run_success() {
 }
 
 #[test]
+fn defer_completion_for_host_classification_matches_eligible_failures_only() {
+    let _test_state_guard = lock_test_state();
+    let _runtime_root_guard = TestRuntimeRootGuard::new();
+    let server = &*COMPLETE_EXECUTION_MOCK_SERVER;
+    let config = test_guest_config(server, Some("continue"));
+
+    let antigravity_unsupported = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Antigravity,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(1)
+    .with_failure_reason(FailureReason::UnsupportedModel);
+    assert!(should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(&antigravity_unsupported),
+        Some("Antigravity reported that the selected model is unavailable"),
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        0,
+        false,
+        Some(&antigravity_unsupported),
+        None,
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        true,
+        Some(&antigravity_unsupported),
+        None,
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(
+            &antigravity_unsupported
+                .clone()
+                .with_cli_termination(CliTerminationDiagnostic::new(
+                    CliTerminationReason::ExecutionTimeout,
+                )),
+        ),
+        None,
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(
+            &FailureDiagnostic::new(
+                FailureClass::CliNonzero,
+                AgentFramework::Antigravity,
+                PromptMetadata::from_prompt("continue"),
+            )
+            .with_failure_reason(FailureReason::UsageLimit),
+        ),
+        None,
+    ));
+
+    let codex = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::Codex,
+        PromptMetadata::from_prompt("continue"),
+    )
+    .with_cli_exit_code(1);
+    assert!(should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(&codex),
+        Some("workspace routing discovery failed"),
+    ));
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(&codex),
+        Some("other error"),
+    ));
+
+    let claude = FailureDiagnostic::new(
+        FailureClass::CliNonzero,
+        AgentFramework::ClaudeCode,
+        PromptMetadata::from_prompt("continue"),
+    );
+    assert!(!should_defer_completion_for_host_classification(
+        &config,
+        1,
+        false,
+        Some(&claude),
+        Some("workspace routing discovery failed"),
+    ));
+
+    let mut no_token_config = config.clone();
+    no_token_config.api_token.clear();
+    assert!(!should_defer_completion_for_host_classification(
+        &no_token_config,
+        1,
+        false,
+        Some(&antigravity_unsupported),
+        None,
+    ));
+
+    let mut no_url_config = config;
+    no_url_config.api_url.clear();
+    assert!(!should_defer_completion_for_host_classification(
+        &no_url_config,
+        1,
+        false,
+        Some(&antigravity_unsupported),
+        None,
+    ));
+}
+
+#[test]
 fn final_telemetry_success_does_not_record_recursive_upload_op() {
     let _test_state_guard = lock_test_state();
     tokio::runtime::Builder::new_current_thread()

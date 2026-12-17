@@ -43,3 +43,247 @@ async fn completion_stops_waiting_for_a_stalled_diagnostics_rpc() {
     assert!(diagnostics.is_none());
     assert_eq!(start.elapsed(), std::time::Duration::from_millis(500));
 }
+
+#[tokio::test]
+async fn finish_run_defers_to_runner_for_host_classification_without_posting_complete() {
+    use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
+    use httpmock::prelude::*;
+    use std::time::Duration;
+
+    let server = MockServer::start();
+    let complete_mock = server.mock(|when, then| {
+        when.method(POST).path("/api/webhooks/run/complete");
+        then.status(200);
+    });
+
+    for defer_on_home_pressure in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime_dir = dir.path().join("runtime");
+        let payload_dir = runtime_dir.join(guest_contracts::env::RUN_PAYLOAD_PRIVATE_DIR_NAME);
+        std::fs::create_dir_all(&payload_dir).unwrap();
+        let payload_path = payload_dir.join(guest_contracts::env::RUN_PAYLOAD_FILENAME);
+        std::fs::write(
+            &payload_path,
+            serde_json::to_vec(&guest_contracts::env::RunPayload::default()).unwrap(),
+        )
+        .unwrap();
+        let mut config = crate::env::GuestConfig::from_raw(crate::env::GuestConfigRaw {
+            run_id: format!("host-classify-{defer_on_home_pressure}"),
+            api_url: server.base_url(),
+            api_token: "test-token".to_string(),
+            home: Some(dir.path().to_string_lossy().into_owned()),
+            run_payload_file: payload_path.to_string_lossy().into_owned(),
+            guest_runtime_dir: Some(runtime_dir.clone()),
+            ..crate::env::GuestConfigRaw::default()
+        })
+        .unwrap();
+        config.defer_on_home_pressure = defer_on_home_pressure;
+        let http = crate::http::HttpClient::with_api_config(
+            server.base_url(),
+            "test-token",
+            &config.run_id,
+            Duration::ZERO,
+        )
+        .unwrap();
+        let runtime = GuestRuntime {
+            config,
+            paths: crate::paths::GuestPaths::from_runtime_dir(&runtime_dir),
+            http,
+            workload_containment: None,
+            process_control_endpoint: None,
+        };
+        let prepared =
+            crate::finalization::prepare_recovery_finalization_for_runtime(&runtime).await;
+        let stage_dir = dir.path().join("shm");
+        std::fs::create_dir_all(&stage_dir).unwrap();
+
+        let (owner, result) = finish_run_in_dir(
+            &runtime,
+            1,
+            Some(FailureReason::UnsupportedModel),
+            false,
+            Some(17),
+            prepared,
+            true,
+            &stage_dir,
+        )
+        .await;
+
+        assert!(
+            result.is_ok(),
+            "defer_on_home_pressure={defer_on_home_pressure}: {result:?}"
+        );
+        assert_eq!(owner, Some(CompletionOwner::Runner));
+        let staged_bytes = std::fs::read(stage_dir.join(RESULT_FILE)).unwrap();
+        let Some(DeferredCompletion::Guest {
+            exit_code,
+            failure_reason,
+            outputs,
+        }) = DeferredCompletion::decode(
+            &staged_bytes,
+            &runtime.config.run_id,
+            &runtime.config.api_token,
+        )
+        else {
+            panic!("expected staged DeferredCompletion::Guest");
+        };
+        assert_eq!(exit_code, 1);
+        assert_eq!(failure_reason, Some(RequestFailureReason::UnsupportedModel));
+        assert!(outputs.completion.is_some());
+        assert_eq!(outputs.last_event_sequence, Some(17));
+    }
+
+    complete_mock.assert_calls_async(0).await;
+}
+
+#[tokio::test]
+async fn finish_run_defers_for_host_classification_even_when_recovery_finalization_fails() {
+    use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
+    use httpmock::prelude::*;
+    use std::time::Duration;
+
+    let server = MockServer::start();
+    let complete_mock = server.mock(|when, then| {
+        when.method(POST).path("/api/webhooks/run/complete");
+        then.status(200);
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let runtime_dir = dir.path().join("runtime");
+    let payload_dir = runtime_dir.join(guest_contracts::env::RUN_PAYLOAD_PRIVATE_DIR_NAME);
+    std::fs::create_dir_all(&payload_dir).unwrap();
+    let payload_path = payload_dir.join(guest_contracts::env::RUN_PAYLOAD_FILENAME);
+    std::fs::write(
+        &payload_path,
+        serde_json::to_vec(&guest_contracts::env::RunPayload::default()).unwrap(),
+    )
+    .unwrap();
+    let config = crate::env::GuestConfig::from_raw(crate::env::GuestConfigRaw {
+        run_id: "host-classify-recovery-err".to_string(),
+        api_url: server.base_url(),
+        api_token: "test-token".to_string(),
+        home: Some(dir.path().to_string_lossy().into_owned()),
+        run_payload_file: payload_path.to_string_lossy().into_owned(),
+        guest_runtime_dir: Some(runtime_dir.clone()),
+        ..crate::env::GuestConfigRaw::default()
+    })
+    .unwrap();
+    let http = crate::http::HttpClient::with_api_config(
+        server.base_url(),
+        "test-token",
+        &config.run_id,
+        Duration::ZERO,
+    )
+    .unwrap();
+    let runtime = GuestRuntime {
+        config,
+        paths: crate::paths::GuestPaths::from_runtime_dir(&runtime_dir),
+        http,
+        workload_containment: None,
+        process_control_endpoint: None,
+    };
+    let stage_dir = dir.path().join("shm");
+    std::fs::create_dir_all(&stage_dir).unwrap();
+
+    let (owner, result) = finish_run_in_dir(
+        &runtime,
+        1,
+        None,
+        false,
+        Some(9),
+        Err(AgentError::Http("recovery upload failed".to_string())),
+        true,
+        &stage_dir,
+    )
+    .await;
+
+    assert!(result.is_err());
+    assert_eq!(owner, Some(CompletionOwner::Runner));
+    let staged_bytes = std::fs::read(stage_dir.join(RESULT_FILE)).unwrap();
+    let Some(DeferredCompletion::Guest {
+        exit_code,
+        failure_reason,
+        outputs,
+    }) = DeferredCompletion::decode(
+        &staged_bytes,
+        &runtime.config.run_id,
+        &runtime.config.api_token,
+    )
+    else {
+        panic!("expected staged DeferredCompletion::Guest");
+    };
+    assert_eq!(exit_code, 1);
+    assert_eq!(failure_reason, Some(RequestFailureReason::Unknown));
+    assert!(outputs.completion.is_none());
+    assert_eq!(outputs.last_event_sequence, Some(9));
+    complete_mock.assert_calls_async(0).await;
+}
+
+#[tokio::test]
+async fn finish_run_posts_complete_directly_when_not_deferred() {
+    use httpmock::prelude::*;
+    use std::time::Duration;
+
+    let server = MockServer::start();
+    let complete_mock = server.mock(|when, then| {
+        when.method(POST)
+            .path("/api/webhooks/run/complete")
+            .json_body_includes(r#"{"exitCode":1,"failureReason":"usage_limit","completion":{}}"#);
+        then.status(200);
+    });
+
+    let dir = tempfile::tempdir().unwrap();
+    let runtime_dir = dir.path().join("runtime");
+    let payload_dir = runtime_dir.join(guest_contracts::env::RUN_PAYLOAD_PRIVATE_DIR_NAME);
+    std::fs::create_dir_all(&payload_dir).unwrap();
+    let payload_path = payload_dir.join(guest_contracts::env::RUN_PAYLOAD_FILENAME);
+    std::fs::write(
+        &payload_path,
+        serde_json::to_vec(&guest_contracts::env::RunPayload::default()).unwrap(),
+    )
+    .unwrap();
+    let config = crate::env::GuestConfig::from_raw(crate::env::GuestConfigRaw {
+        run_id: "host-classify-direct".to_string(),
+        api_url: server.base_url(),
+        api_token: "test-token".to_string(),
+        home: Some(dir.path().to_string_lossy().into_owned()),
+        run_payload_file: payload_path.to_string_lossy().into_owned(),
+        guest_runtime_dir: Some(runtime_dir.clone()),
+        ..crate::env::GuestConfigRaw::default()
+    })
+    .unwrap();
+    let http = crate::http::HttpClient::with_api_config(
+        server.base_url(),
+        "test-token",
+        &config.run_id,
+        Duration::ZERO,
+    )
+    .unwrap();
+    let runtime = GuestRuntime {
+        config,
+        paths: crate::paths::GuestPaths::from_runtime_dir(&runtime_dir),
+        http,
+        workload_containment: None,
+        process_control_endpoint: None,
+    };
+    let prepared = crate::finalization::prepare_recovery_finalization_for_runtime(&runtime).await;
+    let stage_dir = dir.path().join("shm");
+    std::fs::create_dir_all(&stage_dir).unwrap();
+
+    let (owner, result) = finish_run_in_dir(
+        &runtime,
+        1,
+        Some(FailureReason::UsageLimit),
+        false,
+        Some(5),
+        prepared,
+        false,
+        &stage_dir,
+    )
+    .await;
+
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(owner, None);
+    assert!(!stage_dir.join(RESULT_FILE).exists());
+    complete_mock.assert_calls_async(1).await;
+}
