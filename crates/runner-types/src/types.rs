@@ -1809,6 +1809,19 @@ pub struct HeartbeatState {
 // Complete
 // ---------------------------------------------------------------------------
 
+/// Output fields handed to the Runner instead of posting an early completion
+/// while a low-space Home is still owned by the Guest. The host supplies all
+/// identifiers and the terminal result from the assigned execution.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GuestCompletion {
+    pub completion: api_contracts::generated::types::webhooks::agent::complete::RequestCompletion,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_event_sequence: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub diagnostics: Option<serde_json::Value>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CompleteRequest {
@@ -1824,6 +1837,8 @@ pub struct CompleteRequest {
     /// reuse status.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sandbox_id: Option<SandboxId>,
+    #[serde(flatten)]
+    pub guest: Option<Box<GuestCompletion>>,
 }
 
 /// Outcome of the sandbox-reuse decision made at job dispatch time. `Reused`

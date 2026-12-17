@@ -3,7 +3,10 @@
 #[cfg(test)]
 mod tests;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 
 use base64::Engine;
 use runner_rpc_proto::{Delivery, ErrorCode, Response, ResponseWriter};
@@ -15,7 +18,11 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-use runner_types::{ids::RunId, types::ExecutionContext};
+use runner_types::{
+    ids::RunId,
+    types::{ExecutionContext, GuestCompletion},
+};
+use subtle::ConstantTimeEq;
 
 use crate::{browser, run_usage};
 
@@ -89,6 +96,7 @@ pub(crate) struct Request {
 
 #[derive(Clone)]
 struct Consumers {
+    completion: Option<Arc<CompletionSlot>>,
     browser: Option<Arc<browser::Run>>,
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
@@ -97,9 +105,44 @@ struct Consumers {
 
 #[derive(Default)]
 struct RunServices {
+    completion: Option<Arc<CompletionSlot>>,
     usage: Option<Arc<run_usage::Run>>,
     debug_events: Option<crate::debug_events::RunSink>,
     browser_endpoint: Option<Arc<dyn LazyGuestRpcEndpoint>>,
+}
+
+/// One assignment, one set of outputs. A workload with access to the RPC
+/// socket alone must not be able to replace the agent's completion.
+struct CompletionSlot {
+    token: zeroize::Zeroizing<String>,
+    outputs: OnceLock<Box<GuestCompletion>>,
+}
+
+impl CompletionSlot {
+    fn for_context(context: &ExecutionContext) -> Option<Arc<Self>> {
+        context.reuse_key()?;
+        if context.sandbox_token.is_empty() {
+            return None;
+        }
+        Some(Arc::new(Self {
+            token: zeroize::Zeroizing::new(context.sandbox_token.clone()),
+            outputs: OnceLock::new(),
+        }))
+    }
+
+    fn accept(&self, params: &str) -> bool {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Params<'a> {
+            token: &'a str,
+            outputs: Box<GuestCompletion>,
+        }
+        let Ok(params) = serde_json::from_str::<Params>(params) else {
+            return false;
+        };
+        bool::from(self.token.as_bytes().ct_eq(params.token.as_bytes()))
+            && self.outputs.set(params.outputs).is_ok()
+    }
 }
 
 impl Runtime {
@@ -154,6 +197,7 @@ impl Runtime {
             context.run_id,
             cancel,
             RunServices {
+                completion: CompletionSlot::for_context(context),
                 usage,
                 debug_events,
                 browser_endpoint,
@@ -202,6 +246,7 @@ impl Runtime {
         services: RunServices,
     ) -> Run {
         let RunServices {
+            completion,
             usage,
             debug_events,
             browser_endpoint,
@@ -218,6 +263,7 @@ impl Runtime {
             run,
             cancel.clone(),
             Consumers {
+                completion: completion.clone(),
                 browser: browser.clone(),
                 usage,
                 debug_events,
@@ -225,6 +271,7 @@ impl Runtime {
             },
         ));
         Run {
+            completion,
             cancel,
             task: Some(task),
             browser,
@@ -296,6 +343,7 @@ async fn dispatch(
     consumers: Consumers,
 ) {
     let Consumers {
+        completion,
         browser,
         usage,
         debug_events,
@@ -310,7 +358,17 @@ async fn dispatch(
             return;
         }
     };
-    if request.method == runner_rpc_proto::debug_events::METHOD {
+    if request.method == "run.deferCompletion" {
+        if completion.is_some_and(|slot| slot.accept(request.params.get())) {
+            let Ok(data) = serde_json::value::to_raw_value(&true) else {
+                return;
+            };
+            let mut writer = ResponseWriter::new(input);
+            let _ = scope.wait(writer.send(&Response::Result { data })).await;
+        } else {
+            scope.error(input, ErrorCode::Unavailable).await;
+        }
+    } else if request.method == runner_rpc_proto::debug_events::METHOD {
         if let Some(sink) = debug_events {
             sink.receive(input, &request.params, started, scope).await;
         } else {
@@ -413,12 +471,19 @@ async fn reject(accepted: AcceptedGuestRpc, cancel: &CancellationToken) {
 }
 
 pub struct Run {
+    completion: Option<Arc<CompletionSlot>>,
     cancel: CancellationToken,
     task: Option<JoinHandle<()>>,
     browser: Option<Arc<browser::Run>>,
 }
 
 impl Run {
+    /// The Guest waits for the acknowledgment before exiting. Only accept
+    /// outputs from this attempt, never from an earlier VM assignment.
+    pub fn deferred_completion(&self) -> Option<Box<GuestCompletion>> {
+        self.completion.as_ref()?.outputs.get().cloned()
+    }
+
     fn close(&self) {
         self.cancel.cancel();
         if let Some(browser) = &self.browser {

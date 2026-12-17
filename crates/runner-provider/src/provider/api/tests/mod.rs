@@ -1,5 +1,4 @@
 use super::*;
-use api_contracts::generated::types::webhooks::agent::complete::RequestFailureReason;
 use httpmock::{HttpMockRequest, HttpMockResponse, Method::POST, MockServer};
 use serde_json::Value;
 use tokio::io::AsyncWriteExt;
@@ -571,6 +570,7 @@ fn complete_request(run_id: RunId) -> CompleteRequest {
         failure_reason: None,
         error: None,
         sandbox_id: None,
+        guest: None,
     }
 }
 
@@ -1145,6 +1145,7 @@ async fn api_client_complete_non_success_includes_status_and_body() {
         failure_reason: None,
         error: Some("boom".to_string()),
         sandbox_id: None,
+        guest: None,
     };
     let completion = api
         .complete("sandbox-token", &request)
@@ -1217,12 +1218,59 @@ async fn api_client_complete_serializes_sandbox_identity() {
             failure_reason: Some(RequestFailureReason::Unknown),
             error: Some("provider diagnostic with private details".to_string()),
             sandbox_id: Some(sandbox_id),
+            guest: None,
         },
     )
     .await
     .unwrap();
 
     mock.assert_async().await;
+}
+
+#[tokio::test]
+async fn deferred_completion_reports_guest_outputs_and_falls_back_only_on_failure() {
+    use serde_json::json;
+    let run_id = RunId::new_v4();
+    let sandbox_id = sandbox::SandboxId::new_v4();
+    let outputs = json!({"storageOutputs":[{"name":"data","version":"v1"}]});
+    for reject in [false, true] {
+        let mut server =
+            complete_sequence_server(if reject { vec![400, 200] } else { vec![200] }).await;
+        let provider = api_provider_for_test(server.url(), CancellationToken::new());
+        let mut request = complete_request(run_id);
+        request.sandbox_id = Some(sandbox_id);
+        request.guest = Some(Box::new(runner_types::types::GuestCompletion {
+            completion: serde_json::from_value(outputs.clone()).unwrap(),
+            last_event_sequence: Some(42),
+            diagnostics: Some(json!({"usage":{"input":7}})),
+        }));
+        provider
+            .complete(
+                request,
+                CompletionAuth::sandbox_token(run_id, "sandbox-token".to_string()),
+            )
+            .await;
+        let body = |request: &str| {
+            assert_complete_authorization(request, "sandbox-token");
+            serde_json::from_str::<Value>(request.split_once("\r\n\r\n").unwrap().1).unwrap()
+        };
+        assert_eq!(
+            body(&server.next_request("deferred completion").await),
+            json!({
+                "runId":run_id,"sandboxId":sandbox_id,"exitCode":0,"completion":outputs,
+                "diagnostics":{"usage":{"input":7}},"lastEventSequence":42
+            })
+        );
+        if reject {
+            assert_eq!(
+                body(&server.next_request("metadata-free fallback").await),
+                json!({
+                    "runId":run_id,"sandboxId":sandbox_id,"exitCode":1,"failureReason":"finalization_failed"
+                })
+            );
+        }
+        server.assert_finished().await;
+    }
 }
 
 #[tokio::test]

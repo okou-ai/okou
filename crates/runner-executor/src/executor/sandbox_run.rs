@@ -2039,6 +2039,9 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
     )
     .await;
 
+    let deferred_completion = guest_rpc
+        .as_ref()
+        .and_then(crate::guest_rpc::Run::deferred_completion);
     let remote_cleanup = match guest_rpc {
         Some(guest_rpc) => guest_rpc.shutdown().await,
         None => Ok(()),
@@ -2131,6 +2134,7 @@ async fn execute_prepared_sandbox_attempt_with_process_cancel_timeouts(
     PreparedSandboxAttempt {
         retry_inputs,
         outcome: ExecuteOutcome {
+            deferred_completion,
             failure: agent_result.failure,
             sandbox_reuse_disposition: agent_result.sandbox_reuse_disposition,
             storage_fingerprints,

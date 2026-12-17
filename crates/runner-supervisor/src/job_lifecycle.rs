@@ -94,6 +94,7 @@ pub(crate) async fn report_pre_executor_failure(
                 failure_reason: completion_failure_reason(exit_code, false, Some(&failure)),
                 error: Some(failure.error),
                 sandbox_id: None,
+                guest: None,
             },
             completion_auth,
         )
@@ -237,6 +238,7 @@ impl BudgetOwnership {
 
 /// Data required for the provider completion call.
 pub struct CompletionPayload {
+    pub(crate) guest: Option<Box<runner_types::types::GuestCompletion>>,
     run_id: RunId,
     exit_code: i32,
     failure_reason: Option<RequestFailureReason>,
@@ -281,6 +283,7 @@ impl CompletionPayload {
         completion_auth: CompletionAuth,
     ) -> Self {
         Self {
+            guest: None,
             run_id,
             exit_code,
             failure_reason,
@@ -338,7 +341,16 @@ impl CompletionPayload {
         C: FnOnce() -> F,
         F: Future,
     {
-        match provider.completion_report_timing() {
+        // API completion releases the thread. Finish recovery first, including
+        // Home exhaustion that prevented the Guest from preparing outputs.
+        let timing = if self.guest.is_some()
+            || self.failure_reason == Some(RequestFailureReason::GuestHomeFilesystemFull)
+        {
+            CompletionReportTiming::AfterFinalization
+        } else {
+            provider.completion_report_timing()
+        };
+        match timing {
             CompletionReportTiming::ConcurrentWithFinalization => {
                 tokio::join!(self.report(provider), make_finalization())
             }
@@ -352,6 +364,7 @@ impl CompletionPayload {
 
     pub async fn report(self, provider: &dyn JobProvider) -> CompletionReportObservation {
         let Self {
+            guest,
             run_id,
             exit_code,
             failure_reason,
@@ -368,6 +381,7 @@ impl CompletionPayload {
                     failure_reason,
                     error,
                     sandbox_id: Some(sandbox_id),
+                    guest,
                 },
                 completion_auth,
             )

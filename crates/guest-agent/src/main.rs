@@ -739,10 +739,8 @@ async fn complete_execution(
         match finalization_result {
             Ok(finalization) => {
                 let published = finalization.memory_published();
-                // Persist the prepared finalization and terminal state together
-                // before returning to the top-level final telemetry pass. See
-                // the `complete` module docs for the runner's idempotent fallback
-                // and provider-specific finalization ordering.
+                // Persist outputs and terminal state together, or delegate both
+                // to the Runner if Home recovery needs exclusive ownership.
                 log_info!(LOG_TAG, "▷ Cleanup");
                 let result = complete::report_finalization_for_run(
                     runtime,

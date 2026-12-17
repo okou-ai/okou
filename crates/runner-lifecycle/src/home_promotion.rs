@@ -11,6 +11,7 @@ use guest_contracts::home_cache_history::{
 };
 use runner_host::home_observation::HomeObservationOutcome;
 use sandbox::{EXEC_OUTPUT_LIMIT_64_KIB, ExecRequest, Sandbox};
+use tokio::time::{Instant, timeout_at};
 use tracing::{Level, warn};
 
 use crate::error::LifecycleError;
@@ -23,6 +24,9 @@ use crate::home_image_cache::{
 use crate::home_mount::{ensure_home_drive_mounted, freeze_home_drive};
 
 const TERMINAL_CACHE_PREPARATION_TIMEOUT: Duration = Duration::from_secs(10);
+// Staging, replacing the drive and installing share one budget. An
+// unfinished switch dirties the VM and the terminal owner destroys it.
+const SESSION_MIGRATION_TIMEOUT: Duration = Duration::from_secs(10);
 
 enum HomePromotionAction {
     Promoted,
@@ -230,7 +234,11 @@ pub(crate) async fn prepare_terminal_cache_runtime(
             home_available_inodes = home.available_inodes, "home package cache cleanup");
     }
     if rejection.is_some() {
-        if let Err(reason) = recover_session(sandbox, promotion).await {
+        let deadline = Instant::now() + SESSION_MIGRATION_TIMEOUT;
+        let migration = timeout_at(deadline, recover_session(sandbox, promotion, deadline))
+            .await
+            .unwrap_or(Err("session_migration_timeout"));
+        if let Err(reason) = migration {
             tracing::info!(run_id = %promotion.run_id(), sandbox_id = %promotion.sandbox_id(),
                 reason, "home Session migration failed");
             promotion.observe_publication(HomeObservationOutcome::Skipped, reason);
@@ -244,19 +252,20 @@ pub(crate) async fn prepare_terminal_cache_runtime(
     Ok(true)
 }
 
-// Session contents stay inside the Guest. The timeout bounds each transfer
-// separately, outside the short cleanup deadline and off the healthy path.
+// Session contents stay inside the Guest. The outer deadline also bounds
+// the drive replacement and both helper transports together.
 async fn session_helper(
     sandbox: &dyn Sandbox,
     run_id: &str,
     action: &'static str,
+    deadline: Instant,
 ) -> Option<SessionRecoveryReport> {
     let command = format!("{AGENT_PATH} {action}");
     let result = sandbox
         .exec_with_diagnostic_label(
             &ExecRequest {
                 cmd: &command,
-                timeout: Duration::from_secs(120),
+                timeout: deadline.checked_duration_since(Instant::now())?,
                 env: &[],
                 sudo: true,
                 expected_exit_codes: &[],
@@ -276,9 +285,10 @@ async fn session_helper(
 async fn recover_session(
     sandbox: &mut dyn Sandbox,
     promotion: &mut HomeImagePromotionContext,
+    deadline: Instant,
 ) -> Result<(), &'static str> {
     let run_id = promotion.run_id().to_string();
-    if session_helper(sandbox, &run_id, "stage-home-session").await
+    if session_helper(sandbox, &run_id, "stage-home-session", deadline).await
         != Some(SessionRecoveryReport::Staged)
     {
         return Err("session_stage_failed");
@@ -288,7 +298,7 @@ async fn recover_session(
         .await
         .map_err(|_| "session_drive_replacement_failed")?;
     let Some(SessionRecoveryReport::Installed(capacity)) =
-        session_helper(sandbox, &run_id, "install-home-session").await
+        session_helper(sandbox, &run_id, "install-home-session", deadline).await
     else {
         return Err("session_install_failed");
     };

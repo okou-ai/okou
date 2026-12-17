@@ -39,6 +39,49 @@ async fn full_home_without_a_valid_copy_is_not_replaced_frozen_or_published() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn session_staging_and_installation_share_one_deadline_and_never_freeze_partial_data() {
+    let fixture = HomePromotionFixture::new("thread:session-timeout").await;
+    let mut report = terminal_report();
+    report.cleanup.home.available_bytes = 0;
+    let overrides = Arc::new(MockSandboxOverrides::new());
+    overrides.add_exec_result_matcher(
+        "prepare-for-cache",
+        ExecResult::new(0, serde_json::to_vec(&report).unwrap(), vec![]),
+    );
+    overrides.add_exec_result_matcher(
+        "stage-home-session",
+        ExecResult::new(
+            0,
+            serde_json::to_vec(&SessionRecoveryReport::Staged).unwrap(),
+            vec![],
+        ),
+    );
+    let gate = sandbox_mock::MockLifecycleGate::new();
+    overrides.set_exec_lifecycle_gate(gate.clone());
+    gate.release_one(); // Private file cleanup is outside the migration budget.
+    let mut sandbox =
+        MockSandbox::with_overrides(fixture.sandbox_id.to_string(), overrides.clone());
+    let mut prepare = Box::pin(prepare_home_image_from_active_sandbox(
+        &mut sandbox,
+        Some(fixture.promotion),
+        "test",
+    ));
+    let started = tokio::time::Instant::now();
+    assert!(futures_util::poll!(&mut prepare).is_pending());
+    assert_eq!(gate.entered_count(), 2);
+    tokio::time::advance(Duration::from_secs(6)).await;
+    gate.release_one();
+    assert!(futures_util::poll!(&mut prepare).is_pending());
+    assert_eq!(gate.entered_count(), 3);
+    assert_eq!(overrides.home_drive_replacements().len(), 1);
+    assert_eq!(overrides.exec_calls()[2].timeout, Duration::from_secs(4));
+    assert!(prepare.await.is_none());
+    assert_eq!(started.elapsed(), Duration::from_secs(10));
+    assert_eq!(gate.entered_count(), 3, "must not freeze after timeout");
+    assert!(fixture.cache.held_home_states().await.is_empty());
+}
+
 #[tokio::test]
 async fn failed_drive_change_or_insufficient_replacement_never_freezes() {
     for reject_mount in [true, false] {

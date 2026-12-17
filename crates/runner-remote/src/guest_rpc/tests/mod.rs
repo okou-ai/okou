@@ -180,6 +180,7 @@ async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_method
     let h = Harness::new();
     for (method, code) in [
         ("run.usage", "unavailable"),
+        ("run.deferCompletion", "unavailable"),
         (runner_rpc_proto::debug_events::METHOD, "unavailable"),
         ("connector.account.sync", "unavailable"),
         ("run.usage.extra", "unknown_method"),
@@ -195,6 +196,55 @@ async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_method
         .await;
         assert_eq!(frames(guest).await, error(code));
     }
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn deferred_completion_accepts_only_the_current_assignment_once() {
+    use sandbox::Sandbox;
+    let (incoming, receiver) = mpsc::channel(1);
+    let run_id = runner_types::ids::RunId::new_v4();
+    let cancelled = CancellationToken::new();
+    let mut sandbox = sandbox_mock::MockSandbox::new("assigned-sandbox")
+        .with_guest_rpc(Arc::new(Acceptor(Mutex::new(receiver))));
+    sandbox.bind_run_control(&run_id.to_string()).unwrap();
+    let mut context = crate::test_fixtures::execution_context::execution_context_for_test(run_id);
+    context.sandbox_token = "current-token".into();
+    context.reuse_key = Some("thread:assigned".into());
+    let run = Runtime::new(None)
+        .install(&sandbox, &context, &cancelled)
+        .unwrap();
+    let h = Harness {
+        run_id,
+        run: Some(run),
+        incoming,
+        cancelled,
+        lifecycle: CancellationToken::new(),
+    };
+    let outputs = json!({"completion":{"storageOutputs":[{"name":"data","version":"v1"}]}, "lastEventSequence":7});
+    for (token, body, accepted) in [
+        ("expired-token", outputs.clone(), false),
+        (
+            "current-token",
+            json!({"runId":"other","completion":{}}),
+            false,
+        ),
+        ("current-token", outputs.clone(), true),
+        ("current-token", json!({"completion":{}}), false),
+    ] {
+        let mut guest = h.open("assigned-sandbox").await;
+        let request = json!({"version":1,"method":"run.deferCompletion","remaining_ms":60000,
+            "params": {"token":token,"outputs":body}});
+        send(&mut guest, request.to_string().as_bytes()).await;
+        let response = frames(guest).await;
+        if accepted {
+            assert_eq!(response, vec![json!({"type":"result","data":true})]);
+        } else {
+            assert_eq!(response, error("unavailable"));
+        }
+    }
+    let captured = h.run.as_ref().unwrap().deferred_completion().unwrap();
+    assert_eq!(serde_json::to_value(captured).unwrap(), outputs);
     h.shutdown().await;
 }
 

@@ -119,6 +119,16 @@ finalization omits the object. Preserve this distinction during
 
 ## Terminal publication
 
+The Guest checks Home capacity after preparing Run outputs. Under pressure,
+it offers those outputs to the assigned Runner via
+[`run.deferCompletion`](runner-rpc-transport.md#low-space-run-completion).
+After acknowledgement the Guest exits without calling `/complete`. The Runner
+finishes Home finalization before posting the outputs and terminal state
+together. A continuation dispatched by that API transition can immediately
+select the published Home. The same ordering applies when Home exhaustion
+prevented the Guest from preparing outputs and the Runner reports that failure.
+Normal Runs keep their existing completion order.
+
 After private cleanup, Home needs at least 64 MiB and 128 available inodes.
 If either is low the Guest tries npm's cache and logs and the pip cache once,
 then checks both reserves again. A private Run marker on the Guest's devtmpfs
@@ -144,6 +154,10 @@ prevents publication.
    stored length and SHA-256 and returns the available bytes and inodes. The
    Runner requires both reserves and drops old storage and artifact fingerprints
    so the next Run populates its own mounts.
+
+Staging, drive replacement and installation share a single 10-second
+deadline. On timeout the Runner abandons the image and retires the VM.
+Preparation, freeze, shutdown and publication have separate lifetimes.
 
 Missing facts, insufficient scratch space, a failed transfer, uncertain cleanup,
 failed freeze or unconfirmed termination prevents publication. Required

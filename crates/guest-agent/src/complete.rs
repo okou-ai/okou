@@ -2,12 +2,15 @@
 //!
 //! The guest sends native history metadata and published file versions to
 //! `/complete` after execution or recovery. The API saves those outputs and the
-//! terminal state together before final telemetry and shutdown work.
+//! terminal state together. Normally that happens before final telemetry.
+//! Under Home pressure, hand the prepared outputs to the assigned Runner
+//! so it can publish the replacement before releasing the thread.
 //!
 //! After the executor returns, the API-backed runner posts a finalization-less
 //! fallback concurrently with sandbox park-or-destroy finalization
 //! (`ConcurrentWithFinalization`). A subsequent call for an already-terminal run
-//! is idempotent. The VM may remain alive for reuse, and a parked sandbox retains
+//! is idempotent. When it accepted the Guest outputs it instead reports them
+//! after finalization. The VM may remain alive for reuse, and a parked sandbox retains
 //! capacity. Completion alone does not prove that sandbox ownership or active
 //! status has settled, or that capacity has been released.
 //!
@@ -38,6 +41,7 @@ use api_contracts::generated::types::webhooks::agent::complete;
 use guest_contracts::diagnostics::FailureReason;
 use guest_telemetry::{log_info, log_warn};
 use serde::Serialize;
+use std::io;
 use std::time::Instant;
 
 const LOG_TAG: &str = "sandbox:guest-agent";
@@ -87,6 +91,34 @@ fn as_optional(value: &str) -> Option<&str> {
     if value.is_empty() { None } else { Some(value) }
 }
 
+/// Only the terminal owner can clean private files, switch drives and
+/// publish. Probe after writeback so a full Home never depends on another
+/// write there. If the Runner cannot accept the outputs, keep the ordinary
+/// idempotent webhook as the persistence path.
+async fn defer_for_home_recovery<F: Future<Output = io::Result<tokio::net::UnixStream>>>(
+    capacity: io::Result<guest_contracts::reuse_preparation::FilesystemCapacity>,
+    token: &str,
+    payload: &CompletePayload<'_>,
+    connect: impl FnOnce() -> F,
+) -> bool {
+    if !capacity.is_ok_and(|home| home.home_rejection_reason().is_some()) {
+        return false;
+    }
+    let params = serde_json::json!({
+        "token": token,
+        "outputs": {
+            "completion": payload.completion,
+            "lastEventSequence": payload.last_event_sequence,
+            "diagnostics": payload.diagnostics,
+        },
+    });
+    let handoff = runner_rpc_client::call("run.deferCompletion", params, connect);
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_millis(500), handoff).await,
+        Ok(runner_rpc_proto::Response::Result { data }) if data.get() == "true"
+    )
+}
+
 /// Atomically persist a prepared finalization and complete the run.
 ///
 /// Sandbox and home reuse fields are relayed analytics values;
@@ -125,6 +157,20 @@ pub async fn report_finalization_for_run(
             .is_some_and(|v| v == "1"),
     )
     .await;
+    if defer_for_home_recovery(
+        crate::reuse_preparation::home_capacity(),
+        &runtime.config.api_token,
+        &payload,
+        runner_rpc_client::connect_vsock,
+    )
+    .await
+    {
+        log_info!(
+            LOG_TAG,
+            "Runner accepted completion pending Home finalization"
+        );
+        return Ok(());
+    }
     let result = report_payload(&runtime.http, payload, constants::HTTP_MAX_ATTEMPTS).await;
     let api_elapsed = api_started_at.elapsed();
     match result {

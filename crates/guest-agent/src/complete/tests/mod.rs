@@ -1,4 +1,70 @@
 use super::*;
+use guest_contracts::reuse_preparation::FilesystemCapacity;
+
+#[tokio::test(start_paused = true)]
+async fn home_recovery_only_delegates_completion_on_pressure_and_positive_acknowledgement() {
+    use runner_rpc_proto::{Response, ResponseWriter, read_request};
+    use serde_json::json;
+
+    let outputs = complete::RequestCompletion {
+        storage_outputs: None,
+    };
+    let payload = CompletePayload {
+        run_id: "current",
+        exit_code: 0,
+        failure_reason: None,
+        last_event_sequence: Some(11),
+        sandbox_id: Some("assigned"),
+        diagnostics: Some(json!({"usage":{"input":42}})),
+        completion: Some(&outputs),
+    };
+    let healthy = FilesystemCapacity {
+        available_bytes: 256 << 20,
+        available_inodes: 2048,
+    };
+    for capacity in [Ok(healthy), Err(io::Error::other("no Home"))] {
+        assert!(
+            !defer_for_home_recovery(capacity, "token", &payload, || async {
+                panic!("ordinary completion must skip the handoff")
+            })
+            .await
+        );
+    }
+    let full = FilesystemCapacity {
+        available_bytes: 0,
+        ..healthy
+    };
+    let no_inodes = FilesystemCapacity {
+        available_inodes: 0,
+        ..healthy
+    };
+    for (capacity, accepted) in [(full, true), (no_inodes, true), (full, false)] {
+        let (guest, mut host) = tokio::net::UnixStream::pair().unwrap();
+        let runner = async {
+            let request = read_request(&mut host).await.unwrap();
+            assert_eq!(request.method, "run.deferCompletion");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(request.params.get()).unwrap(),
+                json!({
+                    "token":"token",
+                    "outputs":{"completion":{}, "lastEventSequence":11, "diagnostics":payload.diagnostics}
+                })
+            );
+            ResponseWriter::new(host)
+                .send(&Response::Result {
+                    data: serde_json::value::to_raw_value(&accepted).unwrap(),
+                })
+                .await
+                .unwrap();
+        };
+        let (deferred, ()) = tokio::join!(
+            defer_for_home_recovery(Ok(capacity), "token", &payload, || async { Ok(guest) }),
+            runner
+        );
+        assert_eq!(deferred, accepted);
+    }
+    assert!(!defer_for_home_recovery(Ok(full), "token", &payload, std::future::pending).await);
+}
 
 #[test]
 fn payload_uses_the_generated_failure_reason_contract() {

@@ -387,6 +387,7 @@ fn complete_request_camel_case() {
         failure_reason: None,
         error: None,
         sandbox_id: None,
+        guest: None,
     };
     let json = serde_json::to_value(&req).unwrap();
     assert!(json.get("runId").is_some());
@@ -407,6 +408,7 @@ fn complete_request_with_pre_sandbox_error_omits_sandbox_fields() {
         failure_reason: Some(RequestFailureReason::ProviderRateLimited),
         error: Some("timeout".into()),
         sandbox_id: None,
+        guest: None,
     };
     let json = serde_json::to_value(&req).unwrap();
     assert!(json.get("error").is_none());
@@ -428,6 +430,7 @@ fn complete_request_serializes_input_too_large_failure_reason() {
                     .into(),
             ),
             sandbox_id: None,
+            guest: None,
         };
 
     let json = serde_json::to_value(&req).unwrap();
@@ -446,6 +449,7 @@ fn complete_request_with_sandbox_identity() {
         failure_reason: None,
         error: None,
         sandbox_id: Some(sid),
+        guest: None,
     };
     let json = serde_json::to_value(&req).unwrap();
     assert_eq!(json["sandboxId"], "11111111-2222-3333-4444-555555555555");

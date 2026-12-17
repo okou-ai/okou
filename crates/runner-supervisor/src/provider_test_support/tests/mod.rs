@@ -13,6 +13,7 @@ fn complete_request(run_id: RunId) -> CompleteRequest {
         failure_reason: None,
         error: None,
         sandbox_id: None,
+        guest: None,
     }
 }
 

@@ -321,7 +321,13 @@ impl runner_provider::LocalJobSource for SequencingProvider {
     }
 }
 
-async fn assert_completion_order(timing: CompletionReportTiming) {
+enum HomeStatus {
+    Healthy,
+    Deferred,
+    Full,
+}
+
+async fn assert_completion_order(timing: CompletionReportTiming, home: HomeStatus) {
     let run_id = RunId::new_v4();
     let sandbox_id = SandboxId::new_v4();
     let (budget, lease) = test_budget_lease();
@@ -339,11 +345,15 @@ async fn assert_completion_order(timing: CompletionReportTiming) {
         finalized: Arc::new(tokio::sync::Notify::new()),
         report_release: None,
     };
+    let expected = match home {
+        HomeStatus::Healthy => timing,
+        HomeStatus::Deferred | HomeStatus::Full => CompletionReportTiming::AfterFinalization,
+    };
     let finalize = || {
         events.lock().unwrap().push("finalize_constructed");
         async {
             events.lock().unwrap().push("finalize_started");
-            if matches!(timing, CompletionReportTiming::ConcurrentWithFinalization) {
+            if matches!(expected, CompletionReportTiming::ConcurrentWithFinalization) {
                 provider.report_started.notified().await;
             }
             events.lock().unwrap().push("finalize_finished");
@@ -351,14 +361,18 @@ async fn assert_completion_order(timing: CompletionReportTiming) {
             FinalizationReady::new(BudgetOwnership::active(ActiveBudgetLease::new(lease)))
         }
     };
-    let payload = CompletionPayload::new(
+    let home_full = matches!(home, HomeStatus::Full);
+    let mut payload = CompletionPayload::new(
         run_id,
-        0,
-        None,
+        i32::from(home_full),
+        home_full.then_some(RequestFailureReason::GuestHomeFilesystemFull),
         None,
         sandbox_id,
         CompletionAuth::sandbox_token(run_id, "completion-token".to_owned()),
     );
+    if matches!(home, HomeStatus::Deferred) {
+        payload.guest = Some(serde_json::from_value(serde_json::json!({"completion":{}})).unwrap());
+    }
     let completion = payload.report_with_finalization(&provider, finalize);
     assert!(events.lock().unwrap().is_empty());
     assert_eq!(budget.allocated().2, 1);
@@ -375,7 +389,7 @@ async fn assert_completion_order(timing: CompletionReportTiming) {
     );
     let recorded = events.lock().unwrap().clone();
     assert_eq!(recorded[0], "finalize_constructed");
-    match timing {
+    match expected {
         CompletionReportTiming::ConcurrentWithFinalization => {
             assert_eq!(recorded.len(), 5);
             let position = |event| {
@@ -415,12 +429,27 @@ async fn assert_completion_order(timing: CompletionReportTiming) {
 
 #[tokio::test]
 async fn completion_reports_concurrently_with_finalization_before_settlement() {
-    assert_completion_order(CompletionReportTiming::ConcurrentWithFinalization).await;
+    assert_completion_order(
+        CompletionReportTiming::ConcurrentWithFinalization,
+        HomeStatus::Healthy,
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn completion_reports_after_finalization_before_settlement() {
-    assert_completion_order(CompletionReportTiming::AfterFinalization).await;
+    assert_completion_order(
+        CompletionReportTiming::AfterFinalization,
+        HomeStatus::Healthy,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn home_recovery_finishes_before_api_completion_even_when_output_preparation_failed() {
+    let api = CompletionReportTiming::ConcurrentWithFinalization;
+    assert_completion_order(api, HomeStatus::Deferred).await;
+    assert_completion_order(api, HomeStatus::Full).await;
 }
 
 #[tokio::test]

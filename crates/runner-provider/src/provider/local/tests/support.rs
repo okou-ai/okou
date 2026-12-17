@@ -49,6 +49,7 @@ pub(super) fn complete_request(
         failure_reason: None,
         error: error.map(str::to_owned),
         sandbox_id: None,
+        guest: None,
     }
 }
 
