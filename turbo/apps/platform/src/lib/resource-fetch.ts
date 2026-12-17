@@ -50,7 +50,7 @@ function classifyNetwork(
     return "browser_offline";
   }
   // XHR hides both CORS-blocked responses and transport failures behind zero.
-  return status === 0 ? "no_readable_response" : "unknown";
+  return "no_readable_response";
 }
 
 /** Transfer a presigned object with native upload progress and no app credentials. */

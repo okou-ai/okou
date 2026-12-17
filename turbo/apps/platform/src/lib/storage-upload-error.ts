@@ -12,11 +12,7 @@ export interface StorageUploadObservation extends StorageUploadContext {
   readonly target_origin: "cloudflare_r2" | "other";
   readonly target_protocol: "https" | "http";
   readonly network_observation:
-    | "http_response"
-    | "timeout"
-    | "browser_offline"
-    | "no_readable_response"
-    | "unknown";
+    "http_response" | "timeout" | "browser_offline" | "no_readable_response";
   /** XHR upload load is a client-side milestone, not a storage acknowledgement. */
   readonly upload_completed: boolean;
   readonly response_status: number;
