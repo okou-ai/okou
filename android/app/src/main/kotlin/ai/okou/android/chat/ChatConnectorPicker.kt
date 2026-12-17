@@ -167,11 +167,7 @@ internal fun ChatConnectorOptionsButton(
 
     val modelState = modelPicker?.defaults
     val catalogUnavailable = modelState?.catalogUnavailable == true && modelState.options == null
-    val conversationModel = modelPicker?.conversation
-    val selectedId = modelPicker?.selectedId
-    val choice = modelPicker?.choice
     val showModel = workspacePreparing || modelPicker?.visible == true
-    val modelChoices = modelPicker?.choices
     val modelEnabled = modelPicker?.enabled == true
 
     val canPickAttachments = pickAttachment != null && hasDraft
@@ -272,223 +268,50 @@ internal fun ChatConnectorOptionsButton(
         }
     val pageContent: @Composable ColumnScope.(ChatOptionsSheetPage) -> Unit = { entryPage ->
         when (entryPage) {
-            ChatOptionsSheetPage.Workflow -> {
-                val catalog = workflowCatalog
-                if (catalog != null && selectWorkflow != null) {
-                    ComposerWorkflowPickerContent(
-                        catalog,
-                        rememberComposerSuggestionPickerState(),
-                    ) { workflow ->
-                        selectWorkflow(workflow)
+            ChatOptionsSheetPage.Workflow ->
+                ChatOptionsWorkflowPage(
+                    catalog = workflowCatalog,
+                    selectWorkflow = selectWorkflow,
+                    onDismissToEditor = {
                         restoreEntry = null
                         presentation =
                             presentation.copy(
                                 page = ComposerOptionsPage.Closed,
                                 restoreEditor = true,
                             )
-                    }
-                }
-            }
-            ChatOptionsSheetPage.Model -> {
-                val picker = modelPicker
-                if (picker != null) {
-                    val selection = picker.selection
-                    ModelPickerContent(
-                        choices = modelChoices,
-                        selectedId = selectedId,
-                        selectionKnown = picker.selectionKnown,
-                        effort = choice?.let { selection.effortFor(it) },
-                        fast = selection.fast && choice?.fastMultiplier != null,
-                        select = { id ->
-                            val selectedChoice = modelChoices?.firstOrNull {
-                                it.id == id && it.canSelect
-                            }
-                            if (id == null || selectedChoice != null) {
-                                if (conversationModel != null) {
-                                    if (id != selectedId)
-                                        conversationModel.chats.saveConversationModel(
-                                            conversationModel.confirmed.id,
-                                            id,
-                                            null,
-                                            false,
-                                            selectingModel = true,
-                                        )
-                                } else {
-                                    val next =
-                                        selectedChoice?.let {
-                                            selection.withModel(
-                                                it,
-                                                fast = id == selectedId && selection.fast,
-                                            )
-                                        } ?: selection.copy(model = null, fast = false)
-                                    composer.editDraftModel(target, next)
-                                }
-                            }
-                        },
-                        selectEffort = { effort ->
-                            if (choice != null && effort in choice.efforts) {
-                                if (conversationModel == null)
-                                    composer.editDraftModel(
-                                        target,
-                                        selection.withModel(choice, selection.fast, effort),
-                                    )
-                                else if (effort != selection.effortFor(choice)) {
-                                    val preserveServerTier =
-                                        when (picker.tier) {
-                                            ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
-                                                choice.supportsUltrafast
-                                            ChatArchiveChatThreadsItemServiceTier.PRIORITY ->
-                                                choice.fastMultiplier != null
-                                            // Another client may have selected a speed since we saw
-                                            // Standard.
-                                            null ->
-                                                choice.fastMultiplier != null ||
-                                                    choice.supportsUltrafast
-                                        }
-                                    conversationModel.chats.saveConversationModel(
-                                        conversationModel.confirmed.id,
-                                        choice.id,
-                                        effort,
-                                        fast = if (preserveServerTier) null else false,
-                                    )
-                                }
-                            }
-                        },
-                        selectFast = { enabled ->
-                            if (choice?.fastMultiplier != null) {
-                                if (conversationModel == null)
-                                    composer.editDraftModel(
-                                        target,
-                                        selection.withModel(choice, fast = enabled),
-                                    )
-                                else if (enabled != selection.fast)
-                                    conversationModel.chats.saveConversationModel(
-                                        conversationModel.confirmed.id,
-                                        choice.id,
-                                        null,
-                                        enabled,
-                                    )
-                            }
-                        },
-                        focusedModel = rememberSettingsChoiceFocus(),
-                        backFocus = modelBackFocus,
-                        catalogUnavailable = catalogUnavailable,
-                        catalogReadStartedAt = modelState?.catalogReadStartedAt,
-                    )
-                }
-            }
-            ChatOptionsSheetPage.Options -> {
-                var positioned by remember { mutableStateOf(false) }
-                LaunchedWhenInteractive(restoreEntry, positioned, modelEnabled) {
-                    if (restoreEntry != null && positioned) {
-                        if (restoreEntry == ComposerOptionsPage.Model && modelEnabled)
-                            modelFocus.requestFocus()
-                        else if (
-                            restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null
-                        )
-                            workflowFocus.requestFocus()
-                        restoreEntry = null
-                    }
-                }
-                Column(
-                    modifier = Modifier.onGloballyPositioned { positioned = true },
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (pickAttachment != null) {
-                        ChatOptionsHeading(R.string.chat_attachments)
-                        ConnectorOptionRow(
-                            stringResource(R.string.chat_attachment_photos),
-                            onClick = {
-                                pickAttachment(true)
-                                close()
-                            },
-                            modifier = Modifier.testTag("chat-options-photos"),
-                            enabled = canPickAttachments,
-                            icon = UiR.drawable.okou_ic_image,
-                            chevron = false,
-                        )
-                        if (takePhoto != null) {
-                            ConnectorOptionRow(
-                                stringResource(R.string.chat_attachment_take_photo),
-                                onClick = {
-                                    takePhoto()
-                                    close()
-                                },
-                                modifier = Modifier.testTag("chat-options-camera"),
-                                enabled = canPickAttachments,
-                                icon = R.drawable.ic_photo_camera,
-                                chevron = false,
-                            )
-                        }
-                        ConnectorOptionRow(
-                            stringResource(R.string.chat_attachment_files),
-                            onClick = {
-                                pickAttachment(false)
-                                close()
-                            },
-                            modifier = Modifier.testTag("chat-options-files"),
-                            enabled = canPickAttachments,
-                            icon = UiR.drawable.okou_ic_folder,
-                            chevron = false,
-                        )
-                        if (recordVoice != null) {
-                            ConnectorOptionRow(
-                                stringResource(R.string.voice_record),
-                                onClick = {
-                                    close()
-                                    recordVoice()
-                                },
-                                modifier = Modifier.testTag("chat-options-voice"),
-                                enabled = canPickAttachments,
-                                icon = R.drawable.ic_mic,
-                                chevron = false,
-                            )
-                        }
-                        if (showModel || selectWorkflow != null)
-                            HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    }
-                    if (selectWorkflow != null) {
-                        ChatOptionsHeading(R.string.composer_workflow_references)
-                        ConnectorOptionRow(
-                            stringResource(R.string.composer_workflow_title),
-                            onClick = {
-                                presentation =
-                                    presentation.copy(page = ComposerOptionsPage.Workflow)
-                            },
-                            modifier =
-                                Modifier.focusRequester(workflowFocus)
-                                    .testTag("chat-options-workflows"),
-                            enabled = canBrowseWorkflows,
-                            icon = UiR.drawable.okou_ic_account_tree,
-                        )
-                        if (showModel) HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                    }
-                    if (showModel) {
-                        ChatOptionsHeading(R.string.chat_options_settings)
-                        val label = modelPicker?.takeIf { it.selectionKnown }?.label()
-                        val status =
-                            if (catalogUnavailable)
-                                stringResource(UiR.string.chat_list_first_load_failed)
-                            else null
-                        ConnectorOptionRow(
-                            stringResource(R.string.chat_options_model),
-                            onClick = {
-                                presentation = presentation.copy(page = ComposerOptionsPage.Model)
-                            },
-                            modifier =
-                                Modifier.focusRequester(modelFocus)
-                                    .testTag("chat-options-model")
-                                    .semantics {
-                                        if (catalogUnavailable) liveRegion = LiveRegionMode.Polite
-                                    },
-                            enabled = modelEnabled,
-                            icon = UiR.drawable.okou_ic_memory,
-                            // An empty string reserves the supporting line while reads are pending.
-                            supportingText = listOfNotNull(label, status).joinToString(" · "),
-                        )
-                    }
-                }
-            }
+                    },
+                )
+            ChatOptionsSheetPage.Model ->
+                ChatOptionsModelPage(
+                    composer = composer,
+                    target = target,
+                    picker = modelPicker,
+                    backFocus = modelBackFocus,
+                )
+            ChatOptionsSheetPage.Options ->
+                ChatOptionsRootPage(
+                    restoreEntry = restoreEntry,
+                    onClearRestoreEntry = { restoreEntry = null },
+                    pickAttachment = pickAttachment,
+                    takePhoto = takePhoto,
+                    recordVoice = recordVoice,
+                    canPickAttachments = canPickAttachments,
+                    selectWorkflow = selectWorkflow,
+                    canBrowseWorkflows = canBrowseWorkflows,
+                    workflowFocus = workflowFocus,
+                    showModel = showModel,
+                    modelPicker = modelPicker,
+                    modelEnabled = modelEnabled,
+                    catalogUnavailable = catalogUnavailable,
+                    modelFocus = modelFocus,
+                    onOpenWorkflow = {
+                        presentation = presentation.copy(page = ComposerOptionsPage.Workflow)
+                    },
+                    onOpenModel = {
+                        presentation = presentation.copy(page = ComposerOptionsPage.Model)
+                    },
+                    onClose = { close() },
+                )
         }
     }
 
@@ -525,6 +348,226 @@ internal fun ChatConnectorOptionsButton(
         feedback = conversationSnackbar?.let { SettingsSheetFeedback(it, manageTimeout = false) },
         content = pageContent,
     )
+}
+
+@Composable
+private fun ChatOptionsWorkflowPage(
+    catalog: ComposerWorkflowCatalog?,
+    selectWorkflow: ((ComposerWorkflowsItem) -> Unit)?,
+    onDismissToEditor: () -> Unit,
+) {
+    if (catalog == null || selectWorkflow == null) return
+    ComposerWorkflowPickerContent(catalog, rememberComposerSuggestionPickerState()) { workflow ->
+        selectWorkflow(workflow)
+        onDismissToEditor()
+    }
+}
+
+@Composable
+private fun ChatOptionsModelPage(
+    composer: ChatComposerModel,
+    target: ComposerTarget,
+    picker: ChatModelPickerState?,
+    backFocus: FocusRequester,
+) {
+    if (picker == null) return
+    val modelState = picker.defaults
+    val catalogUnavailable = modelState.catalogUnavailable && modelState.options == null
+    val conversationModel = picker.conversation
+    val selectedId = picker.selectedId
+    val choice = picker.choice
+    val modelChoices = picker.choices
+    val selection = picker.selection
+    ModelPickerContent(
+        choices = modelChoices,
+        selectedId = selectedId,
+        selectionKnown = picker.selectionKnown,
+        effort = choice?.let { selection.effortFor(it) },
+        fast = selection.fast && choice?.fastMultiplier != null,
+        select = { id ->
+            val selectedChoice = modelChoices?.firstOrNull { it.id == id && it.canSelect }
+            if (id == null || selectedChoice != null) {
+                if (conversationModel != null) {
+                    if (id != selectedId)
+                        conversationModel.chats.saveConversationModel(
+                            conversationModel.confirmed.id,
+                            id,
+                            null,
+                            false,
+                            selectingModel = true,
+                        )
+                } else {
+                    val next =
+                        selectedChoice?.let {
+                            selection.withModel(it, fast = id == selectedId && selection.fast)
+                        } ?: selection.copy(model = null, fast = false)
+                    composer.editDraftModel(target, next)
+                }
+            }
+        },
+        selectEffort = { effort ->
+            if (choice != null && effort in choice.efforts) {
+                if (conversationModel == null)
+                    composer.editDraftModel(
+                        target,
+                        selection.withModel(choice, selection.fast, effort),
+                    )
+                else if (effort != selection.effortFor(choice)) {
+                    val preserveServerTier =
+                        when (picker.tier) {
+                            ChatArchiveChatThreadsItemServiceTier.ULTRAFAST ->
+                                choice.supportsUltrafast
+                            ChatArchiveChatThreadsItemServiceTier.PRIORITY ->
+                                choice.fastMultiplier != null
+                            // Another client may have selected a speed since we saw Standard.
+                            null -> choice.fastMultiplier != null || choice.supportsUltrafast
+                        }
+                    conversationModel.chats.saveConversationModel(
+                        conversationModel.confirmed.id,
+                        choice.id,
+                        effort,
+                        fast = if (preserveServerTier) null else false,
+                    )
+                }
+            }
+        },
+        selectFast = { enabled ->
+            if (choice?.fastMultiplier != null) {
+                if (conversationModel == null)
+                    composer.editDraftModel(target, selection.withModel(choice, fast = enabled))
+                else if (enabled != selection.fast)
+                    conversationModel.chats.saveConversationModel(
+                        conversationModel.confirmed.id,
+                        choice.id,
+                        null,
+                        enabled,
+                    )
+            }
+        },
+        focusedModel = rememberSettingsChoiceFocus(),
+        backFocus = backFocus,
+        catalogUnavailable = catalogUnavailable,
+        catalogReadStartedAt = modelState.catalogReadStartedAt,
+    )
+}
+
+@Composable
+private fun ChatOptionsRootPage(
+    restoreEntry: ComposerOptionsPage?,
+    onClearRestoreEntry: () -> Unit,
+    pickAttachment: ((photos: Boolean) -> Unit)?,
+    takePhoto: (() -> Unit)?,
+    recordVoice: (() -> Unit)?,
+    canPickAttachments: Boolean,
+    selectWorkflow: ((ComposerWorkflowsItem) -> Unit)?,
+    canBrowseWorkflows: Boolean,
+    workflowFocus: FocusRequester,
+    showModel: Boolean,
+    modelPicker: ChatModelPickerState?,
+    modelEnabled: Boolean,
+    catalogUnavailable: Boolean,
+    modelFocus: FocusRequester,
+    onOpenWorkflow: () -> Unit,
+    onOpenModel: () -> Unit,
+    onClose: () -> Unit,
+) {
+    var positioned by remember { mutableStateOf(false) }
+    LaunchedWhenInteractive(restoreEntry, positioned, modelEnabled) {
+        if (restoreEntry != null && positioned) {
+            if (restoreEntry == ComposerOptionsPage.Model && modelEnabled) modelFocus.requestFocus()
+            else if (restoreEntry == ComposerOptionsPage.Workflow && selectWorkflow != null)
+                workflowFocus.requestFocus()
+            onClearRestoreEntry()
+        }
+    }
+    Column(
+        modifier = Modifier.onGloballyPositioned { positioned = true },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (pickAttachment != null) {
+            ChatOptionsHeading(R.string.chat_attachments)
+            ConnectorOptionRow(
+                stringResource(R.string.chat_attachment_photos),
+                onClick = {
+                    pickAttachment(true)
+                    onClose()
+                },
+                modifier = Modifier.testTag("chat-options-photos"),
+                enabled = canPickAttachments,
+                icon = UiR.drawable.okou_ic_image,
+                chevron = false,
+            )
+            if (takePhoto != null) {
+                ConnectorOptionRow(
+                    stringResource(R.string.chat_attachment_take_photo),
+                    onClick = {
+                        takePhoto()
+                        onClose()
+                    },
+                    modifier = Modifier.testTag("chat-options-camera"),
+                    enabled = canPickAttachments,
+                    icon = R.drawable.ic_photo_camera,
+                    chevron = false,
+                )
+            }
+            ConnectorOptionRow(
+                stringResource(R.string.chat_attachment_files),
+                onClick = {
+                    pickAttachment(false)
+                    onClose()
+                },
+                modifier = Modifier.testTag("chat-options-files"),
+                enabled = canPickAttachments,
+                icon = UiR.drawable.okou_ic_folder,
+                chevron = false,
+            )
+            if (recordVoice != null) {
+                ConnectorOptionRow(
+                    stringResource(R.string.voice_record),
+                    onClick = {
+                        onClose()
+                        recordVoice()
+                    },
+                    modifier = Modifier.testTag("chat-options-voice"),
+                    enabled = canPickAttachments,
+                    icon = R.drawable.ic_mic,
+                    chevron = false,
+                )
+            }
+            if (showModel || selectWorkflow != null)
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        }
+        if (selectWorkflow != null) {
+            ChatOptionsHeading(R.string.composer_workflow_references)
+            ConnectorOptionRow(
+                stringResource(R.string.composer_workflow_title),
+                onClick = onOpenWorkflow,
+                modifier = Modifier.focusRequester(workflowFocus).testTag("chat-options-workflows"),
+                enabled = canBrowseWorkflows,
+                icon = UiR.drawable.okou_ic_account_tree,
+            )
+            if (showModel) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+        }
+        if (showModel) {
+            ChatOptionsHeading(R.string.chat_options_settings)
+            val label = modelPicker?.takeIf { it.selectionKnown }?.label()
+            val status =
+                if (catalogUnavailable) stringResource(UiR.string.chat_list_first_load_failed)
+                else null
+            ConnectorOptionRow(
+                stringResource(R.string.chat_options_model),
+                onClick = onOpenModel,
+                modifier =
+                    Modifier.focusRequester(modelFocus).testTag("chat-options-model").semantics {
+                        if (catalogUnavailable) liveRegion = LiveRegionMode.Polite
+                    },
+                enabled = modelEnabled,
+                icon = UiR.drawable.okou_ic_memory,
+                // An empty string reserves the supporting line while reads are pending.
+                supportingText = listOfNotNull(label, status).joinToString(" · "),
+            )
+        }
+    }
 }
 
 @Composable
