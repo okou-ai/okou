@@ -5,33 +5,9 @@
     "categories": [
       {
         "groupId": "ai",
-        "id": "ai-general-models",
-        "label": "General Models and Reasoning",
-        "menuLabel": "General Models"
-      },
-      {
-        "groupId": "ai",
-        "id": "ai-image-video",
-        "label": "Image / Video Generation",
-        "menuLabel": "Image and Video"
-      },
-      {
-        "groupId": "ai",
-        "id": "ai-voice-audio",
-        "label": "Voice / Audio",
-        "menuLabel": "Voice and Audio"
-      },
-      {
-        "groupId": "ai",
         "id": "ai-agent-apps",
         "label": "Agent Platforms and AI Apps",
         "menuLabel": "Agent Platforms"
-      },
-      {
-        "groupId": "ai",
-        "id": "ai-memory-tracing-eval",
-        "label": "Memory / Tracing / Evaluation",
-        "menuLabel": "Memory and Evaluation"
       },
       {
         "groupId": null,
@@ -47,27 +23,9 @@
       },
       {
         "groupId": null,
-        "id": "docs-files-knowledge",
-        "label": "Docs, Files, and Knowledge",
-        "menuLabel": "Documents"
-      },
-      {
-        "groupId": null,
         "id": "engineering-team-execution",
         "label": "Engineering and Team Execution",
         "menuLabel": "Engineering"
-      },
-      {
-        "groupId": null,
-        "id": "sales-crm-business-operations",
-        "label": "Sales, CRM, and Business Operations",
-        "menuLabel": "Sales and Business"
-      },
-      {
-        "groupId": null,
-        "id": "marketing-content-growth",
-        "label": "Marketing, Content, and Growth",
-        "menuLabel": "Marketing"
       },
       {
         "groupId": null,
@@ -190,81 +148,6 @@
         "delivery-reports",
         "019sms"
       ]
-    },
-    {
-      "authMethods": [
-        {
-          "access": {
-            "envBindings": {
-              "AHREFS_TOKEN": "$secrets.AHREFS_TOKEN"
-            },
-            "kind": "static"
-          },
-          "description": "1. Log in to [Ahrefs](https://ahrefs.com) as a workspace owner or admin\n2. Go to **Account settings > API keys**\n3. Create a new API key\n4. Copy the API key and use it in the `Authorization: Bearer <YOUR_API_KEY>` header",
-          "grant": {
-            "fields": [
-              {
-                "label": "API Token",
-                "placeholder": "your-ahrefs-api-token",
-                "privateName": "AHREFS_TOKEN",
-                "publicId": "apiToken",
-                "required": true,
-                "storage": "secret"
-              }
-            ],
-            "kind": "manual"
-          },
-          "id": "api-token",
-          "label": "API Token",
-          "revoke": {
-            "kind": "none"
-          },
-          "storage": {
-            "secrets": ["AHREFS_TOKEN"],
-            "variables": [],
-            "version": 1
-          },
-          "visible": true
-        }
-      ],
-      "category": "marketing-content-growth",
-      "description": "Connect your Ahrefs account to access SEO data, backlink analysis, and keyword research",
-      "firewall": {
-        "apis": [
-          {
-            "auth": {
-              "headers": {
-                "Authorization": "Bearer ${{ secrets.AHREFS_TOKEN }}"
-              }
-            },
-            "base": "https://api.ahrefs.com",
-            "permissions": []
-          }
-        ],
-        "billable": false,
-        "categories": null,
-        "defaultAllowed": null,
-        "defaultUnknownPolicy": "allow",
-        "description": "Ahrefs API",
-        "placeholders": {
-          "AHREFS_TOKEN": "CoffeeSafeLocalCoffeeSafeLocalCoffeeSafe00OkouConnectord18ed074921f0b53b290"
-        }
-      },
-      "generation": [],
-      "icon": {
-        "invertInDarkMode": false,
-        "key": "platform/views/zero-page/components/settings/icons/ahrefs-f0a1878981ae.svg"
-      },
-      "label": "Ahrefs",
-      "skill": {
-        "archiveSize": 1573,
-        "fileCount": 1,
-        "kind": "bundled",
-        "size": 4973,
-        "versionId": "eb130bdb49356b6f70da02e0be8a637b06704ca38bb8eb03bbfbce9234118644"
-      },
-      "slug": "ahrefs",
-      "tags": []
     },
     {
       "authMethods": [

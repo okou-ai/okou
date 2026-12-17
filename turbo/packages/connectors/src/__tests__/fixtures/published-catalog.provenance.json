@@ -6,10 +6,9 @@
   "catalogDigest": "sha256:538ca2c83ca52c3b863e1273e19c115f4de8ec4c30377fcd9d81ceb340385036",
   "catalogBytes": 32265079,
   "connectorCount": 6426,
-  "excerpt": "The catalog header, category metadata and selected connector descriptors retain their published JSON values. The digest covers the full publication.",
+  "excerpt": "The catalog header, selected category metadata and connector descriptors retain their published JSON values. The digest covers the full publication.",
   "connectorSlugs": [
     "019sms",
-    "ahrefs",
     "asana",
     "base44",
     "nintendo-store",

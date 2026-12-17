@@ -183,7 +183,7 @@ describe("Connector catalog reader", () => {
   it("rejects shared source versions between Skill owners", () => {
     const artifact = publishedCatalog();
     const first = requiredConnector(artifact, "019sms");
-    const second = requiredConnector(artifact, "ahrefs");
+    const second = requiredConnector(artifact, "asana");
     if (first.skill.kind !== "bundled" || second.skill.kind !== "bundled") {
       throw new Error("Expected bundled Skill fixtures");
     }
