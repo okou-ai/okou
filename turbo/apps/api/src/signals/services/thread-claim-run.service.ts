@@ -3229,6 +3229,12 @@ function prepareRunnerLaunch(input: {
   const { args } = input;
   const facts = {
     ...args.facts,
+    ...(isFeatureEnabled(
+      FeatureSwitchKey.GoogleOAuthRemediation,
+      args.featureSwitchContext,
+    )
+      ? { workspaceMcpOnly: true }
+      : {}),
     debugRun: isFeatureEnabled(
       FeatureSwitchKey.OkouDebug,
       args.featureSwitchContext,

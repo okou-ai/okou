@@ -148,7 +148,6 @@ assert matcher.startswith("^(") and matcher.endswith(")$")
 patterns = set(matcher[2:-2].split("|"))
 for builtin_denied in (
     "browser_.*",
-    "generate_image",
     "open_browser_url",
     "read_browser_page",
     "run_workflow",
@@ -162,7 +161,6 @@ for blocked_tool in (
     "read_browser_page",
     "execute_browser_javascript",
     "capture_browser_screenshot",
-    "generate_image",
     "run_workflow",
     "swarm",
 ):
@@ -187,6 +185,14 @@ else:
     assert "- search_web" not in custom_agent
     assert "search_web" in patterns
     assert re.fullmatch(matcher, "search_web")
+if mode == "image-generation-enabled":
+    assert "- generate_image\n" in custom_agent
+    assert "generate_image" not in patterns
+    assert not re.fullmatch(matcher, "generate_image")
+else:
+    assert "- generate_image" not in custom_agent
+    assert "generate_image" in patterns
+    assert re.fullmatch(matcher, "generate_image")
 
 skills_manifest = json.loads((rules / ".agents" / "skills.json").read_text())
 for builtin in (

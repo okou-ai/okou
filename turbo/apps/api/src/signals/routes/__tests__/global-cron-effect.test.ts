@@ -1777,7 +1777,24 @@ describe("Connector tool catalog promotion", () => {
     clearMockNow();
     await checkCredentialRenewal(await startTools(legacyOwner), setup);
     clearMockNow();
-    await checkTeamApprovals(await startTools(team));
+    await createConnectorBddApi(context).updateFeatureSwitches(team.actor, {
+      _googleOAuthRemediation: true,
+    });
+    const reviewed = await startTools(team);
+    expect(reviewed.execution.platformEnvironment.OKOU_WORKSPACE_MCP_ONLY).toBe(
+      "1",
+    );
+    await createFirewallApi(context).requestFirewallAuth(
+      { authorization: "Bearer " + reviewed.execution.firewallToken },
+      {
+        authHeaders: {
+          Authorization: "Bearer " + secretTemplate("GMAIL_TOKEN"),
+        },
+        secretConnectorMap: { GMAIL_TOKEN: "gmail" },
+      },
+      [424],
+    );
+    await checkTeamApprovals(reviewed);
     clearMockNow();
     await checkAccountIsolation(legacyAccounts);
 

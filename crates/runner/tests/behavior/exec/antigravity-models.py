@@ -505,8 +505,12 @@ async def check_tool_policy(server, endpoint):
         "send_message",
     )
 
-    def okou_md(enable_web_search):
-        tools = list(base_tools) + (["search_web"] if enable_web_search else [])
+    def okou_md(enable_web_search, enable_image_generation=False):
+        tools = list(base_tools)
+        if enable_web_search:
+            tools.append("search_web")
+        if enable_image_generation:
+            tools.append("generate_image")
         tool_lines = "\n".join(f"  - {tool}" for tool in tools)
         return (
             "---\nname: okou\ndescription: Okou policy check\nmainAgent: true\n"
@@ -514,15 +518,20 @@ async def check_tool_policy(server, endpoint):
             "# Identity\nYou are Okou.\n"
         )
 
-    for enable_web_search in (False, True):
-        with tempfile.TemporaryDirectory(prefix="agy-web-search-") as root:
+    for enable_web_search, enable_image_generation in (
+        (False, False),
+        (True, False),
+        (False, True),
+        (True, True),
+    ):
+        with tempfile.TemporaryDirectory(prefix="agy-tool-policy-") as root:
             home = Path(root, "home")
             workspace = Path(root, "workspace")
             runtime = Path(root, "runtime")
             workspace.mkdir()
             agent = runtime / ".agents/agents/okou.md"
             agent.parent.mkdir(parents=True)
-            agent.write_text(okou_md(enable_web_search))
+            agent.write_text(okou_md(enable_web_search, enable_image_generation))
             server.agent_requests.clear()
             server.reply = "Policy checked."
             _, result, updates = await run_turn(
@@ -550,6 +559,8 @@ async def check_tool_policy(server, endpoint):
             expected = set(base_tools)
             if enable_web_search:
                 expected.add("search_web")
+            if enable_image_generation:
+                expected.add("generate_image")
             for request in server.agent_requests:
                 instruction = "\n".join(
                     part.get("text", "") for part in request["systemInstruction"]["parts"]

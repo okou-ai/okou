@@ -101,6 +101,8 @@ import { builtInGenerationContract as OriginalBuiltInGenerationContract } from "
 import { builtInGenerationContract } from "./built-in-generation";
 import { builtinTemplatesContract as OriginalBuiltinTemplatesContract } from "../contracts/builtin-templates";
 import { builtinTemplatesContract } from "./builtin-templates";
+import { campaignContract as OriginalCampaignContract } from "../contracts/campaign";
+import { campaignContract } from "./campaign";
 import { chatConnectorAccessContract as OriginalChatConnectorAccessContract } from "../contracts/chat-connector-access";
 import { chatConnectorAccessContract } from "./chat-connector-access";
 import { chatEventsContract as OriginalChatEventsContract } from "../contracts/chat-event-send";
@@ -859,6 +861,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [buildInfoContract, OriginalBuildInfoContract],
   [builtInGenerationContract, OriginalBuiltInGenerationContract],
   [builtinTemplatesContract, OriginalBuiltinTemplatesContract],
+  [campaignContract, OriginalCampaignContract],
   [chatConnectorAccessContract, OriginalChatConnectorAccessContract],
   [chatEventsContract, OriginalChatEventsContract],
   [chatInputStatusContract, OriginalChatInputStatusContract],

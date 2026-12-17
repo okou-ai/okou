@@ -136,6 +136,16 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "79d389f7-f1d8-420b-815a-8fa401f5564d/ref-zest.png",
     "refs/japanese-minimalism-poster/ref-one-bowl.png":
       "726498d2-810e-44e3-973f-66f0e1d09428/ref-one-bowl.png",
+    "refs/ukiyo-e-poster/ref-red-sail.png":
+      "6b488f69-12d5-4d03-8e89-1b6ad7b8043e/ref-red-sail.png",
+    "refs/surrealism-poster/ref-elsewhere.png":
+      "404a2a12-774d-473a-b84f-f6101d44d5af/ref-elsewhere.png",
+    "refs/dark-gothic-poster/ref-nocturne.png":
+      "30ec565f-9b84-4fe6-a1a8-4d1f0a39bbb3/ref-nocturne.png",
+    "refs/kinetic-type-poster/ref-speed.png":
+      "23d08062-a827-4625-9354-18c09b7fd96d/ref-speed.png",
+    "refs/cyanotype-poster/ref-fern-studies.png":
+      "f52731e8-ce1c-45e7-9ca3-e0f94733819e/ref-fern-studies.png",
     "refs/exploded-view/ref-watch-movement.png":
       "cdc1e5e0-8a85-4fa4-bc17-ebac6c63084e/ref-watch-movement.png",
     "refs/technical-blueprint/ref-lunar-rover.png":

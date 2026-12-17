@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { ClerkRuntimeError } from "@clerk/shared/error";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { mcpConnectorsContract } from "@okouai/api-contracts/contracts/mcp-connectors";
@@ -1278,3 +1279,93 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   );
   expect(queryButton("Submit", secondCard)).toBeNull();
 });
+
+test.each([
+  ["ALLOW_ONCE", "Allow once", false, true],
+  ["DENY_ONCE", "Don't allow", false, true],
+  ["DENY_ONCE", "Don't allow", false, false],
+  ["ALLOW_RESOURCE_ALWAYS", "Always allow this file", true, true],
+] as const)(
+  "Workspace approval submits only the provider choice %s (%s, persistent %s, enabled %s)",
+  async (value, label, persistent, enabled) => {
+    const requestId = crypto.randomUUID();
+    const token = crypto.randomUUID();
+    const threadId = RUN_THREAD_ID;
+    mockAuthorizationCallbackThread(context, threadId);
+    mockElicitationReceipt(requestId);
+    const sent = context.mocks.deferred<CallbackReceipt>();
+    const received: unknown[] = [];
+    context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+      return respond(200, {
+        token,
+        source: "provider",
+        payload: {
+          v: 1,
+          source: "google-drive",
+          toolContext: "google-drive · share · drive · user@example.com",
+          message: "Share launch plan with team@example.com?",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              approval_choice: {
+                type: "string",
+                title: "Share file?",
+                enum: persistent
+                  ? ["ALLOW_RESOURCE_ALWAYS", "DENY_ONCE", "ALLOW_ONCE"]
+                  : ["DENY_ONCE", "ALLOW_ONCE"],
+                enumNames: persistent
+                  ? ["Always allow this file", "Don't allow", "Allow once"]
+                  : ["Don't allow", "Allow once"],
+              },
+            },
+            required: ["approval_choice"],
+          },
+        },
+      });
+    });
+    context.mocks.api(
+      mcpConnectorsContract.answerToolForm,
+      ({ body, respond }) => {
+        received.push(body);
+        return respond(200, {
+          message: "Resume request",
+          refused: value === "DENY_ONCE",
+        });
+      },
+    );
+    context.mocks.api(chatEventsContract.send, ({ body, respond }) => {
+      sent.resolve(body);
+      return respond(201, { threadId });
+    });
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: memberConfirmationPath(requestId, threadId),
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: enabled },
+    });
+    const card = await screen.findByTestId("elicitation-action-card");
+    await findEnabledButton(enabled ? "Allow once" : "Decline to answer", card);
+    expect(Boolean(queryButton("Submit", card))).toBe(!enabled);
+    expect(Boolean(queryButton("Select an option", card))).toBe(persistent);
+    expect(received).toHaveLength(0);
+    if (!enabled) {
+      click(within(card).getByText(label));
+      click(await findEnabledButton("Submit", card));
+    } else if (persistent) {
+      click(await findEnabledButton("Select an option", card));
+      click(await screen.findByText(label));
+    } else {
+      click(await findEnabledButton(label, card));
+    }
+    expect((await sent.promise).prompt).toBe("Resume request");
+    expect(received).toStrictEqual([
+      {
+        requestId,
+        threadId,
+        token,
+        answer: { action: "accept", content: { approval_choice: value } },
+      },
+    ]);
+    await expectSubmitted(within(card));
+  },
+);

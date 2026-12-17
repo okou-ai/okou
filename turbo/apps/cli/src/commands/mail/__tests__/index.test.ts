@@ -88,6 +88,16 @@ describe("okou mail", () => {
     },
   );
 
+  it("uses MCP draft guidance for an enabled run", () => {
+    vi.stubEnv("OKOU_WORKSPACE_MCP_ONLY", "1");
+    const link = commandHelp(mailCommand, "link");
+    expect(link).toContain("create_draft");
+    expect(link).toContain("update_draft");
+    expect(link).not.toContain("GMAIL_TOKEN");
+    expect(link).not.toContain("sendAs");
+    expect(link).toContain('IdType="ImmutableId"');
+  });
+
   it("routes web mail through review and provider verification", () => {
     const help = commandHelp(mailCommand);
     expect(help).toContain("Web email is draft-only");

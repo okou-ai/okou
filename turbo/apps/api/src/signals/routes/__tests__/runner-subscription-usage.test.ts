@@ -1257,7 +1257,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         },
       });
 
-      // Unrecognized tier is ignored and preserves verified planType; 401 is ignored (never arms cooldown).
+      // Unrecognized tier, ineligibleTiers, and un-onboarded payloads are ignored and preserve verified planType; 401 is ignored (never arms cooldown).
       t += 5000;
       mockNow(t);
       await expect(
@@ -1272,6 +1272,32 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
           }),
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "antigravity_load_code_assist",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: JSON.stringify({
+            cloudaicompanionProject: "agy-project-1",
+            currentTier: { id: "standard-tier", name: "Standard" },
+            paidTier: { id: "g1-ultra-tier", name: "Google AI Ultra" },
+            ineligibleTiers: [{ reasonCode: "INELIGIBLE_ACCOUNT" }],
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(run2.execution.firewallToken, {
+          accountId,
+          endpoint: "antigravity_load_code_assist",
+          observedAtMs: t,
+          httpStatus: 200,
+          responseBody: JSON.stringify({}),
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+        planType: "pro",
+      });
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,

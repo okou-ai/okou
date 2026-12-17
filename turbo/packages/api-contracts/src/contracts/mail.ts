@@ -1,3 +1,4 @@
+import { mcpElicitationPayloadSchema } from "../validators/mcp-elicitation";
 import {
   array,
   boolean,
@@ -34,6 +35,19 @@ export {
 } from "../validators/mail";
 
 const c = initContract();
+const gmailApprovalSchema = object({
+  requestId: uuid(),
+  payload: mcpElicitationPayloadSchema,
+});
+export type GmailApproval = zInfer<typeof gmailApprovalSchema>;
+const reviewedSendSchema = object({
+  messageId: string().min(1),
+  answer: object({
+    requestId: uuid(),
+    choice: string().min(1).max(100),
+  }).optional(),
+});
+export type ReviewedSend = zInfer<typeof reviewedSendSchema>;
 
 export const mailAttachmentSchema = object({
   filename: string(),
@@ -297,6 +311,24 @@ export const mailContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Stream verified email headers for a stored batch",
+  },
+  sendReviewedDraft: {
+    method: "POST",
+    path: "/api/mail/drafts/:mailDraftId/send-reviewed",
+    headers: authHeadersSchema,
+    pathParams: mailDraftPathParamsSchema,
+    body: reviewedSendSchema,
+    responses: {
+      200: mailDraftResponseSchema,
+      202: gmailApprovalSchema,
+      204: c.noBody(),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Request or resume a reviewed Gmail send",
   },
   sendDraft: {
     method: "POST",

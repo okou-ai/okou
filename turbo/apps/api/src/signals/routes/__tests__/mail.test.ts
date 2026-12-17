@@ -9,7 +9,7 @@ import {
 import { mailDraftChangedEvent } from "@okouai/api-contracts/contracts/realtime";
 import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
@@ -24,6 +24,7 @@ import { webhooksAgentGmailDraftUpdatedRoutes } from "../webhooks-agent-gmail-dr
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   manualHttpCustomConnectorCreateBody,
+  createConnectorBddApi,
   mockGmailConnectorOAuth,
 } from "./helpers/api-bdd-connectors";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -2568,6 +2569,62 @@ describe("Active chat Run Gmail drafts", () => {
     },
   );
 
+  it("links only an exact Gmail MCP draft revision under remediation and never falls back to REST", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: true,
+    });
+    let reads = 0;
+    const calls: string[] = [];
+    server.use(
+      http.get("https://gmail.googleapis.com/*", () => {
+        reads++;
+        return HttpResponse.error();
+      }),
+      http.post(
+        "https://gmailmcp.googleapis.com/mcp/v1",
+        async ({ request }) => {
+          const { id, params } = (await request.json()) as {
+            id: string;
+            params: {
+              name: string;
+              arguments: { draftId: string; messageFormat: string };
+            };
+          };
+          expect(request.headers.get("authorization")).toBe(
+            "Bearer " + gmail.token,
+          );
+          expect(params.name).toBe("get_draft");
+          expect(params.arguments.messageFormat).toBe("MINIMAL");
+          const draftId = params.arguments.draftId;
+          calls.push(draftId);
+          const draft = {
+            id: "r-link",
+            messageId: "m-link",
+            threadId: "t-link",
+            subject: "Review this draft",
+          };
+          const result =
+            draftId === "r-prompt"
+              ? { resultType: "input_required", inputRequests: {} }
+              : { content: [{ type: "text", text: JSON.stringify(draft) }] };
+          return new HttpResponse(
+            "data: " + JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n\n",
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        },
+      ),
+    );
+    const first = await linked(actor, thread.id, "r-link");
+    await expect(linked(actor, thread.id, "r-link")).resolves.toStrictEqual(
+      first,
+    );
+    expect((await link(actor, thread.id, "r-mismatch")).status).toBe(409);
+    expect((await link(actor, thread.id, "r-prompt")).status).toBe(409);
+    expect(calls).toStrictEqual(["r-link", "r-mismatch", "r-prompt"]);
+    expect(reads).toBe(0);
+  });
+
   it("maps Gmail send and pre-send read rate limits to MAIL_RATE_LIMITED with Retry-After while keeping scope 403 as reconnect", async () => {
     const { actor, gmail, thread } = await gmailMember();
     let getMode: "ok" | "rate_429" | "rate_403" = "ok";
@@ -3199,4 +3256,173 @@ describe("Active chat Run Gmail drafts", () => {
     );
     expect(tick.body.picked).toBe(0);
   });
+});
+
+test("binds Gmail MCP approval to the reviewed draft and consumes the Google state once", async () => {
+  const { actor, gmail, thread } = await gmailMember();
+  const recorder = mockGmail(gmail.token, {
+    "r-review": gmailJson("r-review"),
+  });
+  const { mailDraftId } = await linked(actor, thread.id, "r-review");
+  const params = { mailDraftId };
+  const headers = as(actor);
+  const messageId = "r-review-message";
+  const start = () => {
+    return mail.sendReviewedDraft({ headers, params, body: { messageId } });
+  };
+  await accept(start(), [400]);
+  await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: true,
+  });
+  await accept(mail.sendDraft({ headers, params }), [409]);
+  const batch = await accept(
+    mail.sendDrafts({ headers, body: { mailDraftIds: [mailDraftId] } }),
+    [200],
+  );
+  expect(batch.body.results[0]?.outcome).toBe("not_started");
+  const calls: unknown[] = [];
+  let currentMessage = messageId;
+  server.use(
+    http.post("https://gmailmcp.googleapis.com/mcp/v1", async ({ request }) => {
+      const { id, params: tool } = (await request.json()) as {
+        id: string;
+        params: {
+          name: string;
+          requestState?: string;
+          arguments: unknown;
+          inputResponses?: unknown;
+        };
+      };
+      expect(request.headers.get("authorization")).toBe(
+        "Bearer " + gmail.token,
+      );
+      if (tool.name === "get_draft") {
+        return HttpResponse.json({
+          id,
+          jsonrpc: "2.0",
+          result: {
+            structuredContent: { id: "r-review", messageId: currentMessage },
+          },
+        });
+      }
+      calls.push(tool);
+      if (JSON.stringify(tool.inputResponses)?.includes("DENY_ONCE")) {
+        return HttpResponse.json({
+          id,
+          jsonrpc: "2.0",
+          result: { isError: true, content: [] },
+        });
+      }
+      if (tool.requestState) {
+        return HttpResponse.json({
+          id,
+          jsonrpc: "2.0",
+          result: { structuredContent: { id: "sent", threadId: "thread" } },
+        });
+      }
+      return HttpResponse.json({
+        id,
+        jsonrpc: "2.0",
+        result: {
+          resultType: "input_required",
+          requestState: "google-private-state",
+          inputRequests: {
+            approval_choice: {
+              method: "elicitation/create",
+              params: {
+                mode: "form",
+                message: "Review this email",
+                requestedSchema: {
+                  type: "object",
+                  required: ["approval_choice"],
+                  properties: {
+                    approval_choice: {
+                      type: "string",
+                      enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                      enumNames: ["Allow once", "Deny"],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+    }),
+  );
+  const prompt = await accept(start(), [202]);
+  expect(JSON.stringify(prompt.body)).not.toContain("google-private-state");
+  const resume = (requestId: string, choice: string) => {
+    return mail.sendReviewedDraft({
+      headers,
+      params,
+      body: { messageId, answer: { requestId, choice } },
+    });
+  };
+  await accept(resume(prompt.body.requestId, "ALLOW_TOOL_ALWAYS"), [400]);
+
+  expect(calls).toHaveLength(1);
+  currentMessage = "updated";
+  await accept(resume(prompt.body.requestId, "ALLOW_ONCE"), [400]);
+  currentMessage = messageId;
+  await accept(resume(prompt.body.requestId, "ALLOW_ONCE"), [400]);
+  expect(calls).toHaveLength(1);
+  const denial = await accept(start(), [202]);
+  await accept(resume(denial.body.requestId, "DENY_ONCE"), [204]);
+  const again = await accept(start(), [202]);
+  const sent = await accept(resume(again.body.requestId, "ALLOW_ONCE"), [200]);
+  expect(sent.body.mailDraft.status).toBe("sent");
+  await accept(resume(prompt.body.requestId, "ALLOW_ONCE"), [409]);
+  expect(calls).toHaveLength(5);
+  expect(calls[4]).toMatchObject({
+    name: "send_message",
+    arguments: { draftId: "r-review" },
+    requestState: "google-private-state",
+    inputResponses: {
+      approval_choice: {
+        action: "accept",
+        content: { approval_choice: "ALLOW_ONCE" },
+      },
+    },
+  });
+  expect(recorder.sends).toHaveLength(0);
+});
+
+test("does not retry or switch to REST after an ambiguous Gmail MCP send", async () => {
+  const { actor, gmail, thread } = await gmailMember();
+  const recorder = mockGmail(gmail.token, { "r-lost": gmailJson("r-lost") });
+  const { mailDraftId } = await linked(actor, thread.id, "r-lost");
+  await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+    _googleOAuthRemediation: true,
+  });
+  let writes = 0;
+  const messageId = "r-lost-message";
+  server.use(
+    http.post("https://gmailmcp.googleapis.com/mcp/v1", async ({ request }) => {
+      const { id, params } = (await request.json()) as {
+        id: string;
+        params: { name: string };
+      };
+      if (params.name === "get_draft") {
+        return HttpResponse.json({
+          id,
+          jsonrpc: "2.0",
+          result: { structuredContent: { id: "r-lost", messageId } },
+        });
+      }
+      writes += 1;
+      return new HttpResponse(null, { status: 503 });
+    }),
+  );
+  const request = () => {
+    return rawRequest("/api/mail/drafts/" + mailDraftId + "/send-reviewed", {
+      method: "POST",
+      headers: { ...as(actor), "content-type": "application/json" },
+      body: JSON.stringify({ messageId }),
+    });
+  };
+  expect((await request()).status).toBe(500);
+  expect((await request()).status).toBe(409);
+  expect(writes).toBe(1);
+  expect(recorder.sends).toHaveLength(0);
 });

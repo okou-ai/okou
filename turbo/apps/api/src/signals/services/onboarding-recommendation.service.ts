@@ -1,3 +1,7 @@
+import {
+  workspaceMcpOnly,
+  isWorkspaceConnector,
+} from "./google-workspace-access";
 import { openRouterKey$ } from "./openrouter-key";
 import { randomUUID } from "node:crypto";
 import {
@@ -348,6 +352,13 @@ const collectOneSource$ = command(
     },
     signal: AbortSignal,
   ): Promise<OnboardingConnectorContext> => {
+    // Account connection alone does not authorize a background Workspace scan.
+    if (
+      isWorkspaceConnector(args.source.slug) &&
+      workspaceMcpOnly(args.featureSwitchContext)
+    ) {
+      return onboardingConnectorCapabilityContext(args.source.slug);
+    }
     const access = await set(loadCollectorAccess$, args, signal);
     signal.throwIfAborted();
     const collected = await ONBOARDING_CONTEXT_COLLECTORS[args.source.slug](

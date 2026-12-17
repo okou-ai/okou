@@ -406,9 +406,10 @@ reuse the local Gradle daemon and size the daemon heap to available host/cgroup 
 `-Dorg.gradle.jvmargs=...` argument to override it, and run `bash android/scripts/gradle.sh --stop`
 before switching to unrelated heavy toolchains in a small sandbox. CI passes `--no-daemon`
 explicitly with a 4 GiB workflow heap and also verifies generated palettes using the pinned
-Node and pnpm toolchain. The CI source checks job calls `check.sh` with `--app-lint-first`
-as its first argument and passes `--parallel` to Gradle. This lets Gradle schedule app lint
-dependencies alongside independent checks within the same two-worker limit.
+Node and pnpm toolchain. CI runs `check.sh --ci-build` and `check.sh --ci-lint` on
+separate runners. Both pass `--parallel` to Gradle. Each runner has its own two workers
+and heap, so Debug lint analysis can run alongside module tests. The default local
+`check.sh` still runs the full suite in one Gradle invocation.
 
 If no Android SDK is installed locally, do not install it just to run local checks: skip
 `check.sh`, Android Gradle verification tasks, and SDK-backed script tests such as
@@ -689,7 +690,11 @@ Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
 manifest and reuse the application APK that the tests already package.
 
-The `build` job runs format and policy checks, `:core:api:test`, `:core:auth:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`, `:core:push:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`, `:feature:settings:testDebugUnitTest`, and Android lint.
+The `build` job runs format, policy and palette checks, `:checks:test`, `:core:api:test`,
+`:core:auth:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:media:testDebugUnitTest`,
+`:core:push:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`
+and `:feature:settings:testDebugUnitTest`. The parallel `lint` job runs Debug lint for
+the app and all Android libraries. Both jobs must pass when Android checks are selected.
 CI also runs three `build-test` shards on separate runners with two test JVMs each.
 All three run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
@@ -890,10 +895,10 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 its own queue so unrelated pushes cannot replace a pending refresh. Two jobs
 start with empty task stores and can restore the verified dependency seed.
 
-| Snapshot  | Compiled together                        | Validation readers                                     |
-| --------- | ---------------------------------------- | ------------------------------------------------------ |
-| `debug`   | App, JVM tests and device tests          | `build`, all `build-test` and `instrumentation` shards |
-| `release` | App with the Release smoke configuration | `release-smoke`                                        |
+| Snapshot  | Compiled together                        | Validation readers                                             |
+| --------- | ---------------------------------------- | -------------------------------------------------------------- |
+| `debug`   | App, JVM tests and device tests          | `build`, `lint`, all `build-test` and `instrumentation` shards |
+| `release` | App with the Release smoke configuration | `release-smoke`                                                |
 
 Each job uploads the hash-named files from `caches/build-cache-1` to the
 development bucket under

@@ -3,6 +3,16 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
+
+module_lint=(
+  :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:media:lintDebug
+  :core:push:lintDebug :core:ui:lintDebug :feature:connectors:lintDebug :feature:settings:lintDebug
+)
+if [[ ${1:-} == --ci-lint ]]; then
+  shift
+  exec bash scripts/gradle.sh :app:lintDebug "${module_lint[@]}" "$@"
+fi
+
 python3 scripts/gradle.test.py
 python3 scripts/release-signing.test.py
 python3 scripts/release-diagnostics.test.py
@@ -24,15 +34,11 @@ checks=(
   spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest
   :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:push:testDebugUnitTest
   :core:ui:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:settings:testDebugUnitTest
-  :app:testDebugUnitTest
-  :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:media:lintDebug
-  :core:push:lintDebug :core:ui:lintDebug :feature:connectors:lintDebug :feature:settings:lintDebug
 )
-if [[ ${1:-} == --app-lint-first ]]; then
-  # Let Gradle schedule the app's dependencies alongside independent project checks.
+if [[ ${1:-} == --ci-build ]]; then
+  # Separate CI jobs own app tests, lint and APK assembly.
   shift
-  checks=(:app:lintDebug "${checks[@]}")
 else
-  checks+=(:app:lintDebug)
+  checks+=(:app:testDebugUnitTest "${module_lint[@]}" :app:lintDebug :app:assembleDebug)
 fi
-bash scripts/gradle.sh "${checks[@]}" :app:assembleDebug "$@"
+exec bash scripts/gradle.sh "${checks[@]}" "$@"
