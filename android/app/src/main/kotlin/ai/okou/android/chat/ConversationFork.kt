@@ -58,9 +58,12 @@ internal fun ConversationForkHost(
         val message = stringResource(R.string.conversation_fork_created)
         val action = stringResource(R.string.conversation_fork_open)
         LaunchedEffect(id, snackbar) {
-            if (snackbar.showFeedbackAction(message, action) == SnackbarResult.ActionPerformed)
-                openLatest(id)
-            result = null
+            try {
+                if (snackbar.showFeedbackAction(message, action) == SnackbarResult.ActionPerformed)
+                    openLatest(id)
+            } finally {
+                result = null
+            }
         }
     }
     val target = model.replyFork ?: return
