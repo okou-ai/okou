@@ -329,7 +329,8 @@ class CustomConnectorConversationCardTest {
             compose.onNodeWithText("Internal CRM").assertIsDisplayed()
             compose.onNodeWithText("Fallback CRM").assertIsDisplayed()
 
-            compose.onAllNodes(hasText("Allow for 1 hour") and hasClickAction())[0].performClick()
+            compose.onNodeWithText("Allow for 1 hour").assertDoesNotExist()
+            compose.onAllNodes(hasText("Allow") and hasClickAction())[0].performClick()
             await(hasText("Follow-up sent"))
             assertTrue(
                 sent

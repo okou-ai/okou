@@ -454,6 +454,7 @@ class MailLocalizedResourcesTest {
                 R.string.mail_review_filter_no_drafts,
                 R.string.mail_review_select_all_ready,
                 R.string.mail_review_discard,
+                R.string.mail_review_discarding,
                 R.string.mail_review_batch_send_separate,
                 R.string.mail_review_batch_discard_description,
                 R.string.mail_review_batch_switch_check_failed,

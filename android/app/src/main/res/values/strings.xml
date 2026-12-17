@@ -99,7 +99,7 @@
         <item quantity="other">%1$d attachments will be removed from this draft before sending:</item>
     </plurals>
     <string name="conversation_action_unavailable_title">Action unavailable</string>
-    <string name="conversation_action_unavailable_description">This action does not belong to this chat or is no longer valid.</string>
+    <string name="conversation_action_unavailable_description">This action doesn’t belong to this chat or is no longer valid.</string>
     <string name="chat_remote_access">Remote device access</string>
     <string name="chat_remote_service_control">Control this computer</string>
     <string name="chat_remote_service_exec">Run commands</string>
@@ -115,7 +115,6 @@
     <string name="chat_remote_approving">Allowing access…</string>
     <string name="chat_remote_approval_failed">Couldn’t allow access.</string>
     <string name="chat_remote_allowed">Access allowed</string>
-    <string name="conversation_action_access_sending_followup">Access allowed. Sending follow-up…</string>
     <string name="conversation_action_access_followup_failed">Access allowed. Couldn’t send the follow-up.</string>
     <string name="conversation_action_followup_sent">Follow-up sent</string>
     <string name="chat_followup_rejected">Follow-up rejected</string>
@@ -165,7 +164,7 @@
     <string name="browser_input_expired">This browser input request expired.</string>
     <string name="browser_input_write_failed">Couldn’t update this request. Try again.</string>
     <string name="browser_input_applying">Applying input…</string>
-    <string name="browser_input_cancelling">Cancelling request…</string>
+    <string name="browser_input_cancelling">Canceling request…</string>
     <string name="browser_input_succeeded">Input applied</string>
     <string name="browser_input_stale">The website changed. Ask for a new input request.</string>
     <string name="browser_input_uncertain">The input may have been applied. Ask Okou to check the website.</string>

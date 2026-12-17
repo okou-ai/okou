@@ -376,7 +376,10 @@ class CodexResetCardTest {
                 tap("Reset usage", fromDialog = true)
                 assertTrue(applyEntered.await(5, TimeUnit.SECONDS))
                 waitFor("Resetting Codex usage…")
-                compose.onNode(resetButton).assertIsDisplayed().assertIsNotEnabled()
+                compose
+                    .onNode(hasText("Resetting Codex usage…") and hasClickAction())
+                    .assertIsDisplayed()
+                    .assertIsNotEnabled()
             } finally {
                 releaseRefresh.countDown()
                 releaseApply.countDown()
@@ -424,7 +427,10 @@ class CodexResetCardTest {
                     compose.onNode(retryButton).assertIsFocused().performClick()
                     assertTrue(retryEntered.await(5, TimeUnit.SECONDS))
                     waitFor("Checking the original request…")
-                    compose.onNode(retryButton).assertIsNotEnabled().assertIsFocused()
+                    compose
+                        .onNode(hasText("Checking the original request…") and hasClickAction())
+                        .assertIsNotEnabled()
+                        .assertIsFocused()
                 } finally {
                     releaseRetry.countDown()
                 }

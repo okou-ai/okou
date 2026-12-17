@@ -402,8 +402,13 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 focusAndClick(sendButton)
                 dialogAction("Send 1").performClick()
 
-                waitMatcher(inPanel and hasText("Sending…"))
-                compose.onNode(sendButton).assertIsNotEnabled().assertIsFocused()
+                val sendingFooterButton =
+                    inPanel and
+                        hasText("Sending…") and
+                        hasClickAction() and
+                        !hasTestTag("mail-review-batch-row")
+                waitMatcher(sendingFooterButton)
+                compose.onNode(sendingFooterButton).assertIsNotEnabled().assertIsFocused()
                 compose.onNode(discardButton).assertIsNotEnabled().assert(isNotFocusable())
                 sendGate.complete(Unit)
                 waitText("1 sent")
@@ -414,7 +419,15 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 dialogAction("Discard").performClick()
 
                 waitMatcher(inPanel and hasText("Discarding 1 of 1…"))
-                compose.onNode(discardButton).assertIsNotEnabled().assertIsFocused()
+                compose
+                    .onNode(
+                        inPanel and
+                            hasText("Discarding…") and
+                            hasClickAction() and
+                            !hasTestTag("mail-review-batch-row"),
+                    )
+                    .assertIsNotEnabled()
+                    .assertIsFocused()
                 compose
                     .onNode(inPanel and hasText("Send") and hasClickAction())
                     .assertIsNotEnabled()

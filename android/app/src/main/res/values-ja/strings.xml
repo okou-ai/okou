@@ -114,7 +114,6 @@
     <string name="chat_remote_approving">アクセスを許可しています…</string>
     <string name="chat_remote_approval_failed">アクセスを許可できませんでした。</string>
     <string name="chat_remote_allowed">アクセスを許可しました</string>
-    <string name="conversation_action_access_sending_followup">アクセスを許可しました。フォローアップを送信中…</string>
     <string name="conversation_action_access_followup_failed">アクセスを許可しました。フォローアップを送信できませんでした。</string>
     <string name="conversation_action_followup_sent">フォローアップを送信しました</string>
     <string name="chat_followup_rejected">フォローアップが拒否されました</string>

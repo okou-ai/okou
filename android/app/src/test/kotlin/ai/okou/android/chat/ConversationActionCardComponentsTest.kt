@@ -7,27 +7,24 @@ import org.junit.Test
 
 class ConversationActionCardComponentsTest {
     @Test
-    fun followupStatusCopyReturnsNullForIdle() {
+    fun followupStatusCopyReturnsNullForIdleAndSending() {
         assertNull(
             followupStatusCopy(
                 FollowupState.Idle,
-                sendingRes = R.string.conversation_action_access_sending_followup,
+                failedRes = R.string.conversation_action_access_followup_failed,
+            ),
+        )
+        assertNull(
+            followupStatusCopy(
+                FollowupState.Sending,
                 failedRes = R.string.conversation_action_access_followup_failed,
             ),
         )
     }
 
     @Test
-    fun followupStatusCopyUsesOptionalResourcesForSendingAndFailed() {
-        assertNull(followupStatusCopy(FollowupState.Sending))
+    fun followupStatusCopyUsesOptionalResourceForFailed() {
         assertNull(followupStatusCopy(FollowupState.Failed))
-        assertEquals(
-            ActionStatusNote(R.string.conversation_action_access_sending_followup, error = false),
-            followupStatusCopy(
-                FollowupState.Sending,
-                sendingRes = R.string.conversation_action_access_sending_followup,
-            ),
-        )
         assertEquals(
             ActionStatusNote(R.string.chat_connector_followup_failed, error = true),
             followupStatusCopy(

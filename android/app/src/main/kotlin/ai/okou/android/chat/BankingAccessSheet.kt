@@ -53,7 +53,13 @@ internal fun BankingAccessSheet(
             ConversationFormFooter(
                 statusLabels = bankingFormStatusLabels,
                 status = {
-                    BankingStatusNote(state, followup, request, includeGrantSummary = false)
+                    BankingStatusNote(
+                        state,
+                        followup,
+                        request,
+                        includeGrantSummary = false,
+                        showRevokeProgress = activeGrant == null,
+                    )
                 },
             ) {
                 val confirmLabel =
@@ -179,6 +185,9 @@ internal fun BankingAccessSheet(
             }
         }
         if (activeGrant != null) {
+            val revokeLabel = stringResource(R.string.banking_revoke)
+            val revokingLabel = stringResource(R.string.banking_revoking)
+            val revoking = state.activeWrite == BankingWrite.Revoke
             ConversationActionButtons {
                 if (!showEditor)
                     TextButton(
@@ -188,11 +197,12 @@ internal fun BankingAccessSheet(
                         Text(stringResource(R.string.banking_change))
                     }
                 OkouActionButton(
-                    label = stringResource(R.string.banking_revoke),
+                    label = if (revoking) revokingLabel else revokeLabel,
                     onClick = { model.beginRevoke(key, activeGrant) },
                     enabled = enabled,
                     treatment = OkouActionTreatment.Text,
-                    retainDisabledFocus = state.activeWrite == BankingWrite.Revoke,
+                    layoutLabels = listOf(revokeLabel, revokingLabel),
+                    retainDisabledFocus = revoking,
                 )
             }
         }

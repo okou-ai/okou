@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -995,7 +996,10 @@ class BankingActionCardTest : BankingActionCardFixture() {
                 connect.performClick()
                 assertTrue(connectEntered.await(5, TimeUnit.SECONDS))
                 waitForText("Starting bank connection…")
-                connect.assertIsNotEnabled().assertIsFocused()
+                compose
+                    .onNode(hasText("Starting bank connection…") and hasClickAction())
+                    .assertIsNotEnabled()
+                    .assertIsFocused()
             } finally {
                 releaseConnect.countDown()
             }
@@ -1027,7 +1031,10 @@ class BankingActionCardTest : BankingActionCardFixture() {
                     hasText("Revoking banking access…") and inSheet,
                     5_000,
                 )
-                compose.onNode(sheetRevoke).assertIsNotEnabled().assertIsFocused()
+                compose
+                    .onNode(hasText("Revoking banking access…") and hasClickAction() and inSheet)
+                    .assertIsNotEnabled()
+                    .assertIsFocused()
             } finally {
                 releaseRevoke.countDown()
             }

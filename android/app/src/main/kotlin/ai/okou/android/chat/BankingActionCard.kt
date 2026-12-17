@@ -58,9 +58,18 @@ internal fun BankingActionCard(
         if (state.status == null && state.reading) {
             ConversationActionSkeleton(key, "banking-skeleton")
         } else {
-            BankingStatusNote(state, followup, block.request)
             val ready = !state.busy
             val settled = followup.isReceipt
+            val showsConnectButton =
+                state.status != null &&
+                    !(matchesRequest && !settled) &&
+                    !state.hasManageableAccounts
+            BankingStatusNote(
+                state,
+                followup,
+                block.request,
+                showConnectProgress = !showsConnectButton,
+            )
             if (state.status != null) {
                 ConversationActionButtons {
                     when {
@@ -77,13 +86,18 @@ internal fun BankingActionCard(
                                 retainDisabledFocus = sending,
                             )
                         }
-                        !state.hasManageableAccounts ->
+                        !state.hasManageableAccounts -> {
+                            val connectLabel = stringResource(R.string.banking_connect)
+                            val connectingLabel = stringResource(R.string.banking_connecting)
+                            val connecting = state.activeWrite == BankingWrite.Connect
                             OkouActionButton(
-                                label = stringResource(R.string.banking_connect),
+                                label = if (connecting) connectingLabel else connectLabel,
                                 onClick = { model.startConnect(key) },
                                 enabled = ready,
-                                retainDisabledFocus = state.activeWrite == BankingWrite.Connect,
+                                layoutLabels = listOf(connectLabel, connectingLabel),
+                                retainDisabledFocus = connecting,
                             )
+                        }
                         !matchesRequest ->
                             Button(
                                 onClick = review,
@@ -139,6 +153,8 @@ internal fun BankingStatusNote(
     followup: FollowupState,
     request: BankingAccessRequest,
     includeGrantSummary: Boolean = true,
+    showConnectProgress: Boolean = true,
+    showRevokeProgress: Boolean = true,
 ) {
     val writeErrorRes =
         when (state.failedWrite) {
@@ -151,8 +167,9 @@ internal fun BankingStatusNote(
     val note =
         when {
             state.activeWrite == BankingWrite.Connect ->
-                ActionStatusNote(R.string.banking_connecting)
-            state.activeWrite == BankingWrite.Revoke -> ActionStatusNote(R.string.banking_revoking)
+                if (showConnectProgress) ActionStatusNote(R.string.banking_connecting) else null
+            state.activeWrite == BankingWrite.Revoke ->
+                if (showRevokeProgress) ActionStatusNote(R.string.banking_revoking) else null
             writeErrorRes != null -> ActionStatusNote(writeErrorRes, error = true)
             followup == FollowupState.Failed && state.matches(request) ->
                 followupStatusCopy(followup, failedRes = R.string.chat_connector_followup_failed)

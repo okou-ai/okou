@@ -41,11 +41,10 @@ internal data class ActionStatusNote(@get:StringRes val labelRes: Int, val error
 
 internal fun followupStatusCopy(
     followup: FollowupState,
-    @StringRes sendingRes: Int? = null,
     @StringRes failedRes: Int? = null,
 ): ActionStatusNote? =
     when (followup) {
-        FollowupState.Sending -> sendingRes?.let(::ActionStatusNote)
+        FollowupState.Sending -> null
         FollowupState.Failed -> failedRes?.let { ActionStatusNote(it, error = true) }
         FollowupState.Sent -> ActionStatusNote(R.string.conversation_action_followup_sent)
         FollowupState.Rejected -> ActionStatusNote(R.string.chat_followup_rejected, error = true)

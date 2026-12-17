@@ -115,7 +115,6 @@
     <string name="chat_remote_approving">Zugriff wird erlaubt…</string>
     <string name="chat_remote_approval_failed">Zugriff konnte nicht erlaubt werden.</string>
     <string name="chat_remote_allowed">Zugriff erlaubt</string>
-    <string name="conversation_action_access_sending_followup">Zugriff erlaubt. Folgenachricht wird gesendet…</string>
     <string name="conversation_action_access_followup_failed">Zugriff erlaubt. Die Folgenachricht konnte nicht gesendet werden.</string>
     <string name="conversation_action_followup_sent">Folgenachricht gesendet</string>
     <string name="chat_followup_rejected">Folgenachricht abgelehnt</string>

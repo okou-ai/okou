@@ -116,7 +116,6 @@
     <string name="chat_remote_approving">Autorisation en cours…</string>
     <string name="chat_remote_approval_failed">Impossible d’autoriser l’accès.</string>
     <string name="chat_remote_allowed">Accès autorisé</string>
-    <string name="conversation_action_access_sending_followup">Accès autorisé. Envoi du message de suivi…</string>
     <string name="conversation_action_access_followup_failed">Accès autorisé. Impossible d’envoyer le message de suivi.</string>
     <string name="conversation_action_followup_sent">Message de suivi envoyé</string>
     <string name="chat_followup_rejected">Message de suivi refusé</string>

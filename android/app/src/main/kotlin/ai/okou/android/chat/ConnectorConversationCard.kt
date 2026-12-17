@@ -262,33 +262,8 @@ internal fun ConnectorCardFooter(
     focusRequester: FocusRequester? = null,
     onClick: () -> Unit,
 ) {
-    val status =
-        followupStatusCopy(
-            followup,
-            sendingRes = R.string.chat_connector_sending,
-            failedRes = R.string.chat_connector_followup_failed,
-        )
-            ?: when (phase) {
-                Phase.Reading ->
-                    if (hasDetails) ActionStatusNote(R.string.conversation_action_checking)
-                    else null
-                Phase.ReadFailed -> ActionStatusNote(R.string.conversation_action_check_failed)
-                Phase.ApplyFailed ->
-                    ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
-                Phase.Applied -> ActionStatusNote(applied)
-                Phase.Applying -> ActionStatusNote(R.string.chat_connector_saving)
-                else -> null
-            }
-    status?.let { ConversationActionNote(it) }
-    if (
-        followup == FollowupState.Idle &&
-            (phase == Phase.Initial || phase == Phase.Reading && !hasDetails)
-    ) {
-        ConversationActionSkeleton(id, "connector-conversation-skeleton")
-    }
-
     val retryFollowup = phase == Phase.Applied && followup == FollowupState.Failed
-    val sendingFollowup = phase == Phase.Applied && followup == FollowupState.Sending
+    val sendingFollowup = followup == FollowupState.Sending
     val actionLabel =
         if (retryFollowup || sendingFollowup) R.string.conversation_action_continue else button
     val showButton =
@@ -300,10 +275,53 @@ internal fun ConnectorCardFooter(
                         phase == Phase.Applying ||
                         phase == Phase.ApplyFailed ||
                         (phase == Phase.Reading || phase == Phase.ReadFailed) && hasDetails))
+    val applyingWithButton = phase == Phase.Applying && showButton
+    val status =
+        followupStatusCopy(
+            followup,
+            failedRes = R.string.chat_connector_followup_failed,
+        )
+            ?: when (phase) {
+                Phase.Reading ->
+                    if (hasDetails) ActionStatusNote(R.string.conversation_action_checking)
+                    else null
+                Phase.ReadFailed -> ActionStatusNote(R.string.conversation_action_check_failed)
+                Phase.ApplyFailed ->
+                    ActionStatusNote(R.string.chat_connector_apply_failed, error = true)
+                Phase.Applied -> ActionStatusNote(applied)
+                Phase.Applying ->
+                    if (applyingWithButton) null
+                    else ActionStatusNote(R.string.chat_connector_saving)
+                else -> null
+            }
+    status?.let { ConversationActionNote(it) }
+    if (
+        followup == FollowupState.Idle &&
+            (phase == Phase.Initial || phase == Phase.Reading && !hasDetails)
+    ) {
+        ConversationActionSkeleton(id, "connector-conversation-skeleton")
+    }
+
     if (showButton) {
+        val idleLabel = stringResource(actionLabel)
+        val savingLabel = stringResource(R.string.chat_connector_saving)
+        val continueLabel = stringResource(R.string.conversation_action_continue)
+        val sendingLabel = stringResource(R.string.composer_sending)
+        val displayedLabel =
+            when {
+                sendingFollowup -> sendingLabel
+                phase == Phase.Applying -> savingLabel
+                else -> idleLabel
+            }
+        val layoutLabels =
+            if (actionLabel == R.string.conversation_action_continue) {
+                listOf(continueLabel, sendingLabel)
+            } else {
+                listOf(idleLabel, savingLabel, continueLabel, sendingLabel)
+            }
         ConversationActionButtons {
             OkouActionButton(
-                label = stringResource(actionLabel),
+                label = displayedLabel,
                 onClick = onClick,
                 modifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
                 enabled =
@@ -313,6 +331,7 @@ internal fun ConnectorCardFooter(
                             phase != Phase.Applying &&
                             !sendingFollowup &&
                             enabled),
+                layoutLabels = layoutLabels,
                 retainDisabledFocus = phase == Phase.Applying || sendingFollowup,
             )
         }

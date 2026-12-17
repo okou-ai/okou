@@ -211,15 +211,16 @@ class RemoteDeviceActionLayoutTest {
             dark = true,
             density = Density(1f, 2f),
             width = 272.dp,
+            scrollable = true,
         )
         compose.onNodeWithText("Before.", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("After.", substring = true).assertIsDisplayed()
-        compose.onNodeWithText(deviceName).assertIsDisplayed()
-        compose.onNodeWithText("Check the desktop").assertIsDisplayed()
-        val allow = compose.onNodeWithText("Allow for 1 hour").assertIsDisplayed()
-        val cancel = compose.onNodeWithText("Cancel").assertIsDisplayed()
+        compose.onNodeWithText(deviceName).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Check the desktop").performScrollTo().assertIsDisplayed()
+        val allow = compose.onNodeWithText("Allow for 1 hour").performScrollTo().assertIsDisplayed()
+        val cancel = compose.onNodeWithText("Cancel").performScrollTo().assertIsDisplayed()
         val allowBounds = allow.getUnclippedBoundsInRoot()
         val cancelBounds = cancel.getUnclippedBoundsInRoot()
+        compose.onNodeWithText("After.", substring = true).performScrollTo().assertIsDisplayed()
         assertTrue(allowBounds.bottom - allowBounds.top >= 48.dp)
         assertTrue(cancelBounds.bottom - cancelBounds.top >= 48.dp)
         assertTrue(allowBounds.right <= 272.dp && cancelBounds.right <= 272.dp)
@@ -227,8 +228,8 @@ class RemoteDeviceActionLayoutTest {
             "Expected wrapped controls to leave an 8dp vertical gap: $allowBounds to $cancelBounds",
             cancelBounds.top - allowBounds.bottom in 7.dp..9.dp,
         )
-        allow.performClick()
-        compose.onNodeWithText("Access allowed").assertIsDisplayed()
+        allow.performScrollTo().performClick()
+        compose.onNodeWithText("Access allowed").performScrollTo().assertIsDisplayed()
         cancel.assertDoesNotExist()
         assertEquals(listOf(threadId to deviceId), granted)
     }
@@ -776,7 +777,7 @@ class RemoteDeviceActionLayoutTest {
             val allow = compose.onNodeWithText("Allow for 1 hour")
             allow.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             allow.assertIsFocused().performClick()
-            allow.assertIsNotEnabled().assertIsFocused()
+            compose.onNodeWithText("Allowing access…").assertIsNotEnabled().assertIsFocused()
 
             releaseApprove.complete(Unit)
             val continueButton = compose.onNodeWithText("Continue")
@@ -787,7 +788,8 @@ class RemoteDeviceActionLayoutTest {
                 assertTrue(it())
             }
             continueButton.assertIsFocused().performClick()
-            continueButton.assertIsNotEnabled().assertIsFocused()
+            compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
+            compose.onNodeWithText("Access allowed").assertIsDisplayed()
 
             releaseSend.complete(Unit)
             val followupSent =

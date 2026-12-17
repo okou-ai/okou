@@ -30,10 +30,12 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -50,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.*
@@ -496,6 +499,62 @@ class ElicitationActionCardTest {
             lastChoiceBottom,
             compose.onNodeWithText("Don't allow").getUnclippedBoundsInRoot().bottom,
         )
+    }
+
+    @Test
+    fun inlinePendingActionSwapsOnlyTriggeredButtonAndRetainsSingleFocus() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        val releaseSend = CompletableDeferred<Unit>()
+        try {
+            compose.activityRule.scenario.recreate()
+            val form =
+                elicitationFixtureRequest(
+                    """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}""",
+                    """"approval_choice"""",
+                )
+            api.send = { releaseSend.await() }
+            render { ElicitationActionCard(form) }
+            await("Allow once")
+            compose.onNodeWithText("Allow once").performClick()
+
+            val decline = hasText("Decline to answer") and hasClickAction()
+            compose.onNode(decline).performSemanticsAction(SemanticsActions.RequestFocus) {
+                assertTrue(it())
+            }
+            compose.onNode(decline).assertIsFocused().performClick()
+
+            val submittingButton = hasText("Submitting…") and hasClickAction()
+            compose.waitUntilAtLeastOneExists(submittingButton, 5_000)
+            compose.onAllNodesWithText("Submitting…").fetchSemanticsNodes().let { nodes ->
+                assertEquals(
+                    "Submitting… should appear once on the triggered button",
+                    1,
+                    nodes.size,
+                )
+            }
+            compose
+                .onNode(submittingButton)
+                .assertIsNotEnabled()
+                .assertIsFocused()
+                .assert(
+                    SemanticsMatcher.expectValue(
+                        SemanticsProperties.LiveRegion,
+                        LiveRegionMode.Polite,
+                    ),
+                )
+            compose
+                .onNode(hasText("Submit") and hasClickAction())
+                .assertIsNotEnabled()
+                .assert(isNotFocusable())
+            compose
+                .onNode(hasText("Cancel request") and hasClickAction())
+                .assertIsNotEnabled()
+                .assert(isNotFocusable())
+        } finally {
+            releaseSend.complete(Unit)
+            instrumentation.resetInTouchMode()
+        }
     }
 
     private fun render(

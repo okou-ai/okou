@@ -88,14 +88,14 @@ private fun BrowserActionStatus(entry: BrowserActionEntry) {
                 ActionStatusNote(R.string.browser_input_expired)
             entry.operation == BrowserActionOperation.Applying ->
                 ActionStatusNote(R.string.browser_input_applying)
-            entry.operation == BrowserActionOperation.Cancelling ->
+            entry.operation == BrowserActionOperation.Cancelling &&
+                !(entry.pending && !entry.terminalProblem && !entry.showsCheck) ->
                 ActionStatusNote(R.string.browser_input_cancelling)
             entry.problem == BrowserActionProblem.WriteFailed ->
                 ActionStatusNote(R.string.browser_input_write_failed, error = true)
             else ->
                 followupStatusCopy(
                     entry.followup,
-                    sendingRes = R.string.composer_sending,
                     failedRes = R.string.chat_connector_followup_failed,
                 )
                     ?: when (entry.action?.state) {
@@ -144,31 +144,41 @@ private fun BrowserActionButtons(
                 )
             }
         }
-        entry.pending ->
+        entry.pending -> {
+            val cancelLabel = stringResource(UiR.string.settings_cancel)
+            val cancellingLabel = stringResource(R.string.browser_input_cancelling)
+            val cancelling = entry.operation == BrowserActionOperation.Cancelling
             ConversationActionButtons {
                 Button(open, Modifier.focusRequester(focus), enabled = canStart) {
                     Text(stringResource(R.string.browser_input_enter))
                 }
                 OkouActionButton(
-                    label = stringResource(UiR.string.settings_cancel),
+                    label = if (cancelling) cancellingLabel else cancelLabel,
                     onClick = { model.cancel(request) },
                     enabled = canStart,
                     treatment = OkouActionTreatment.Outline,
-                    retainDisabledFocus = entry.operation == BrowserActionOperation.Cancelling,
+                    layoutLabels = listOf(cancelLabel, cancellingLabel),
+                    retainDisabledFocus = cancelling,
                 )
             }
+        }
         entry.canContinue ||
             (entry.followup == FollowupState.Sending &&
                 (entry.action?.state == ActionState.SUCCEEDED ||
-                    entry.action?.state == ActionState.CANCELLED)) ->
+                    entry.action?.state == ActionState.CANCELLED)) -> {
+            val continueLabel = stringResource(R.string.conversation_action_continue)
+            val sendingLabel = stringResource(R.string.composer_sending)
+            val sending = entry.followup == FollowupState.Sending
             ConversationActionButtons {
                 OkouActionButton(
-                    label = stringResource(R.string.conversation_action_continue),
+                    label = if (sending) sendingLabel else continueLabel,
                     onClick = { model.continueRequest(request) },
                     modifier = Modifier.focusRequester(focus),
                     enabled = interactive && entry.canContinue && entry.operation == null,
-                    retainDisabledFocus = entry.followup == FollowupState.Sending,
+                    layoutLabels = listOf(continueLabel, sendingLabel),
+                    retainDisabledFocus = sending,
                 )
             }
+        }
     }
 }
