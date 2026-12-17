@@ -230,7 +230,7 @@ export const campaignContacts = pgTable(
       .notNull(),
     profile: jsonb("profile")
       .$type<CampaignContactProfile>()
-      .default({})
+      .default([])
       .notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),

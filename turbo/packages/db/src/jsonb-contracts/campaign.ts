@@ -5,27 +5,39 @@
  * this module so schema changes stay explicit and type-checked.
  */
 
-export type PeopleFormFieldType = "text" | "number";
+export type PeopleFormFieldType =
+  "text" | "number" | "single_select" | "multi_select" | "tags";
+
+export type PeopleFormValue = string | number | readonly string[];
+
+export interface PeopleFormFieldOption {
+  readonly value: string;
+  readonly label: string;
+  readonly description?: string;
+}
 
 export interface PeopleFormField {
   readonly key: string;
   readonly label: string;
   readonly type: PeopleFormFieldType;
-  readonly defaultValue?: string | number;
+  readonly placeholder?: string;
+  readonly required?: boolean;
+  readonly options?: readonly PeopleFormFieldOption[];
+  readonly allowCustom?: boolean;
+  readonly defaultValue?: PeopleFormValue;
 }
 
 export type PeopleFormFields = readonly PeopleFormField[];
 
-export type PeopleFormValues = Readonly<Record<string, string | number>>;
+export type PeopleFormValues = Readonly<Record<string, PeopleFormValue>>;
 
-export interface CampaignPersona {
-  readonly who?: string;
-  readonly meta?: string;
-  readonly focus?: string;
-  readonly whyNow?: string;
-  readonly offer?: string;
-  readonly [key: string]: string | undefined;
+export interface CampaignPersonaField {
+  readonly key: string;
+  readonly label: string;
+  readonly value: string;
 }
+
+export type CampaignPersona = readonly CampaignPersonaField[];
 
 export type CampaignFollowUpDays = readonly number[];
 
@@ -40,21 +52,12 @@ export interface CampaignEmailTemplate {
 
 export type CampaignEmailTemplates = readonly CampaignEmailTemplate[];
 
-export type CampaignContactEmailStatus = "valid" | "unverified" | "none";
+export type CampaignContactProfileValue = string | number | readonly string[];
 
-export interface CampaignContactEvidence {
+export interface CampaignContactProfileField {
+  readonly key: string;
   readonly label: string;
-  readonly url: string;
+  readonly value: CampaignContactProfileValue;
 }
 
-export interface CampaignContactProfile {
-  readonly role?: string;
-  readonly organization?: string;
-  readonly location?: string;
-  readonly profileUrl?: string;
-  readonly emailStatus?: CampaignContactEmailStatus;
-  readonly whyNow?: string;
-  readonly whyMatch?: string;
-  readonly evidence?: readonly CampaignContactEvidence[];
-  readonly [key: string]: unknown;
-}
+export type CampaignContactProfile = readonly CampaignContactProfileField[];

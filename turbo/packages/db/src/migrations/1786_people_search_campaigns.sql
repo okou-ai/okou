@@ -11,7 +11,7 @@ CREATE TABLE "campaign_contacts" (
 	"name" text NOT NULL,
 	"email" text,
 	"status" text DEFAULT 'ready' NOT NULL,
-	"profile" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"profile" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
 	CONSTRAINT "chk_campaign_contacts_status" CHECK ("campaign_contacts"."status" IN ('ready', 'contacted', 'replied', 'meeting', 'on_hold', 'paused', 'closed'))

@@ -1,5 +1,5 @@
 {
-  "id": "9c54cb55-1a7a-4e5b-b36e-da22c647f022",
+  "id": "d518fd44-f748-41fd-a5a9-5d5a4ff97e9e",
   "prevId": "d18dfc39-d684-46f5-95eb-a0c3539e4514",
   "version": "7",
   "dialect": "postgresql",
@@ -5305,7 +5305,7 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "'{}'::jsonb"
+          "default": "'[]'::jsonb"
         },
         "created_at": {
           "name": "created_at",
