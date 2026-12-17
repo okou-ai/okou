@@ -1514,6 +1514,12 @@ describe("node tunnel routes", () => {
           return new HttpResponse("bad gateway", { status: 502 });
         }),
       );
+      await computerUse.heartbeatComputerUseHost(host.connection, {
+        installationId: installId,
+        hostName: "Fail-Closed V3 Mac",
+        supportedCapabilities: ["node.tunnel.v2", NODE_TUNNEL_V3_CAPABILITY],
+      });
+      createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
       const staleOk = await accept(
         nodeTunnelApi.connectV3({
           headers,
