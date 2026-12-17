@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.159.0](https://github.com/okou-ai/okou/compare/android-v0.158.0...android-v0.159.0) (2026-12-17)
+
+
+### Features
+
+* **android:** add csv/tsv table and formatted json document previews ([#57200](https://github.com/okou-ai/okou/issues/57200)) ([53d4b95](https://github.com/okou-ai/okou/commit/53d4b95dac273ef0f4629153ec07f6651d0c9143))
+
+
+### Refactoring
+
+* **android:** extract :feature:connectors module ([#57191](https://github.com/okou-ai/okou/issues/57191)) ([e880e4d](https://github.com/okou-ai/okou/commit/e880e4d67d5aff601cd41b91a22c511584b039d7))
+
 ## [0.158.0](https://github.com/okou-ai/okou/compare/android-v0.157.1...android-v0.158.0) (2026-12-17)
 
 
