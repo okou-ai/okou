@@ -961,6 +961,8 @@ position throughout.
   Hold with the keyboard open and closed. Check the mic size and center,
   the chat outside the expanding circle and coverage of every corner.
   Watch for a second mic as the keyboard retracts and during the exit fade.
+  Also release early enough for the draft to switch the button to Send
+  before the keyboard moves it. Check that no mic lingers at the old position.
   Release before the circle reaches the targets and check for a draft
   without a full-window flash.
   Reverse a slide across both targets and release during the color change.

@@ -73,6 +73,7 @@ class VoiceGestureTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     private var recording by mutableStateOf<VoiceCapture?>(null)
+    private var hasDraft by mutableStateOf(false)
     private val requests = mutableListOf<Boolean>()
 
     private var hides = 0
@@ -89,6 +90,10 @@ class VoiceGestureTest {
         }
 
     private fun mountMic(accepted: Boolean = true): SemanticsNodeInteraction {
+        val request: (Boolean) -> Unit = { hold ->
+            requests += hold
+            if (accepted) recording = VoiceCapture(hold)
+        }
         compose.setContent {
             OkouTheme(false) {
                 CompositionLocalProvider(
@@ -101,10 +106,7 @@ class VoiceGestureTest {
                     ) {
                         ComposerActionButton(
                             capture = { recording },
-                            request = { hold ->
-                                requests += hold
-                                if (accepted) recording = VoiceCapture(hold)
-                            },
+                            request = if (hasDraft) null else request,
                             enabled = true,
                             onSend = { error("Unexpected Send") },
                         )
@@ -239,17 +241,35 @@ class VoiceGestureTest {
     }
 
     @Test
-    fun popupMicStaysUnderTheFingerAndYieldsToAMovedButtonOnExit() {
-        val anchor = Offset(280f, 360f)
-        var button = anchor
-        val hold = VoiceHold(VoiceCapture(holding = true), keyboard) { button }
-        assertTrue(hold.showPopupMic(pressed = false))
+    fun popupMicYieldsWhenSendMovesAfterTheDraftArrives() {
+        inset = 132
+        val mic = holdMic()
+        val start = mic.getUnclippedBoundsInRoot()
+        val popupMic = compose.onNodeWithTag("voice_overlay_mic", useUnmergedTree = true)
+        compose.mainClock.autoAdvance = false
+        try {
+            mic.performTouchInput { up() }
+            compose.runOnIdle {
+                recording = null
+                hasDraft = true
+            }
+            compose.mainClock.advanceTimeBy(32)
+            val send =
+                compose.onNodeWithContentDescription(
+                    compose.activity.getString(R.string.composer_send),
+                )
+            assertEquals(start, send.getUnclippedBoundsInRoot())
+            popupMic.assertExists()
 
-        // The keyboard can retract either during the press or during the exit fade.
-        button += Offset(0f, 132f)
-        assertEquals(anchor, hold.micOnScreen)
-        assertTrue(hold.showPopupMic(pressed = true))
-        assertFalse(hold.showPopupMic(pressed = false))
+            // Move the new button while the old popup is still fading out.
+            compose.runOnIdle { inset = 0 }
+            compose.mainClock.advanceTimeBy(64)
+            assertEquals(start.top + 132.dp, send.getUnclippedBoundsInRoot().top)
+            compose.onNode(isPopup()).assertExists()
+            popupMic.assertDoesNotExist()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
@@ -257,9 +277,12 @@ class VoiceGestureTest {
         inset = 132
         val mic = holdMic()
         val start = mic.getUnclippedBoundsInRoot()
+        val popupMic = compose.onNodeWithTag("voice_overlay_mic")
+        val anchor = popupMic.getUnclippedBoundsInRoot()
         val targets = compose.runOnIdle { checkNotNull(recording?.targets) }
         compose.runOnIdle { inset = 0 }
         assertEquals(start.top + 132.dp, mic.getUnclippedBoundsInRoot().top)
+        assertEquals(anchor, popupMic.getUnclippedBoundsInRoot())
         compose.runOnIdle { assertEquals(targets, recording?.targets) }
         mic.performTouchInput {
             // The button dropped 132dp while the finger stayed at its original screen position.
