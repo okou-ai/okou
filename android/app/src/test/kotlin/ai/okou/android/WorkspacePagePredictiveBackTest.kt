@@ -188,33 +188,6 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun fadeKeepsPageBoundsAndFinishesFromTheReleaseOpacity() {
-        render(fadeOnly = true)
-        navigate(1)
-        val page = compose.onNodeWithTag("page-1")
-        val bounds = page.fetchSemanticsNode().boundsInRoot
-        compose.mainClock.autoAdvance = false
-        drag(progress = 0.45f)
-        val released = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
-        assertEquals(released, pixel(0.02f))
-        assertEquals(bounds, page.fetchSemanticsNode().boundsInRoot)
-        compose.runOnIdle { back.backCancelled() }
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(256)
-        awaitPixel(0.5f) { it == Color.Blue }
-
-        drag(progress = 0.45f)
-        val secondRelease = awaitPixel(0.5f) { it.red > 0.25f && it.blue > 0.5f }
-        compose.runOnIdle { back.backCompleted() }
-        awaitLivePage(0)
-        val finishing = awaitPixel(0.5f) { it.blue in 0.15f..(secondRelease.blue + 0.03f) }
-        assertEquals(finishing, pixel(0.02f))
-        compose.mainClock.advanceTimeBy(256)
-        awaitPixel(0.5f) { it == Color.Red }
-    }
-
-    @Test
     fun edgeFreeShortTapRunsStandardSlideOverPopInsteadOfPredictivePop() {
         render()
         navigate(1)
@@ -310,7 +283,6 @@ internal class WorkspacePagePredictiveBackTest {
     private fun render(
         direction: LayoutDirection = LayoutDirection.Ltr,
         allowPop: Boolean = true,
-        fadeOnly: Boolean = false,
         useThemeColor: Boolean = false,
         pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
     ) {
@@ -321,8 +293,6 @@ internal class WorkspacePagePredictiveBackTest {
                     colorScheme = lightColorScheme(background = Color.White, primary = primary),
                 ) {
                     BackHandler { rootBacks++ }
-                    val resolvedMotion =
-                        if (fadeOnly) WorkspacePageMotion.FadeThrough else pageMotion
                     val parent = if (page > 0) page - 1 else null
                     OkouNavDisplay(
                         backStack = if (parent != null) listOf(parent, page) else listOf(page),
@@ -334,7 +304,7 @@ internal class WorkspacePagePredictiveBackTest {
                             WorkspacePageTransition(
                                 if (to > from) WorkspacePageDirection.Push
                                 else WorkspacePageDirection.Pop,
-                                resolvedMotion,
+                                pageMotion,
                             )
                         },
                         onBack =

@@ -614,11 +614,8 @@ current visible offset to rest without snapping.
 Clip secondary motion to its owning pane or full-window destination.
 Keep the departing content visible through its exit and give only the
 destination input, accessibility focus and Back so exiting controls cannot be
-triggered during the transition. Conversation Find uses a 90ms
-(`WorkspacePageExitMillis`) accelerating exit fade and 160ms decelerating
-entry fade after a 90ms delay at a fixed horizontal position. Keyboard insets
-can reflow the pane during the fade. Window or pane resizing reflows directly
-in place.
+triggered during the transition. Window or pane resizing reflows directly in
+place.
 
 For [predictive Back on a page](layout-and-navigation.md#primary-page-transitions),
 only physical edge swipes (`EDGE_LEFT` / `EDGE_RIGHT`) drive `NavDisplay`'s
@@ -641,10 +638,7 @@ preview drag and complete Back directly on release. On cancel, rewind both the
 top page and the parallaxed underlay and restore the underlay scrim cleanly
 back to the original state.
 Workspace Search uses its fade-through and toolbar geometry along the gesture,
-revealing live Home content. In-conversation Find results stay at a fixed
-horizontal position at 100% scale, fading linearly as the gesture progresses,
-cancelling back to 100% opacity, and finishing from the current opacity on
-release.
+revealing live Home content.
 
 ### In-place motion
 

@@ -194,7 +194,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun findMatchReturnsToResultsAndAFadeCancellationKeepsTheQuery() {
+    fun findMatchReturnsToResultsAndSlidingBackCancellationKeepsTheQuery() {
         val input = openFindMatch()
         val find = compose.onNodeWithTag("conversation_find")
         val query = compose.onNodeWithTag("conversation_find_query")
@@ -207,10 +207,23 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
 
         val before = find.getUnclippedBoundsInRoot()
         drag(input)
-        assertEquals(before, find.getUnclippedBoundsInRoot())
+        val dragged = find.getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected Find results to slide right from $before, saw $dragged",
+            dragged.left > before.left + 5.dp,
+        )
+        assertEquals(before.width.value, dragged.width.value, 0.5f)
+        val revealedUnderlay =
+            compose.onNodeWithTag("conversation", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected conversation underlay to parallax left of $before, saw $revealedUnderlay",
+            revealedUnderlay.left < before.left,
+        )
+        conversation.assertDoesNotExist()
         compose.runOnIdle { input.backCancelled() }
         query.assertTextContains("checklist")
         assertEquals(before, find.getUnclippedBoundsInRoot())
+        compose.onNodeWithTag("conversation", useUnmergedTree = true).assertDoesNotExist()
         drag(input)
         compose.runOnIdle { input.backCompleted() }
         conversation.assertIsDisplayed()

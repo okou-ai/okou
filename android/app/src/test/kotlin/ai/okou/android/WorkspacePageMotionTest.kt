@@ -160,7 +160,6 @@ internal class WorkspacePageMotionTest {
                         markerInMotion(
                             detail = directory,
                             settledCenter = center,
-                            translates = true,
                             expectDimmed = true,
                         )
                     assertTrue(
@@ -358,61 +357,6 @@ internal class WorkspacePageMotionTest {
             navigate(toDetail = true)
             val exitingAfterResume = markerInMotion(detail = false, center)
             assertTrue(exitingAfterResume.center < center)
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun fadeThroughKeepsBothPagesAtTheSameHorizontalPosition() {
-        render(pageMotion = WorkspacePageMotion.FadeThrough)
-        val center = checkNotNull(marker(detail = false)).center
-        compose.mainClock.autoAdvance = false
-        try {
-            navigate(toDetail = true)
-            val exiting = markerInMotion(detail = false, center, translates = false)
-            assertEquals(center, exiting.center)
-            assertNull(marker(detail = true))
-            compose.onNodeWithTag("home").assertDoesNotExist()
-
-            val entering = markerInMotion(detail = true, center, translates = false)
-            assertEquals(center, entering.center)
-            assertNull(marker(detail = false))
-
-            navigate(toDetail = false)
-            compose.mainClock.advanceTimeBy(250)
-            assertEquals(Marker(center, 1f), marker(detail = false))
-            assertNull(marker(detail = true))
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    @Test
-    fun fadeThroughReversesSmoothlyMidFlightWithoutHorizontalShift() {
-        render(pageMotion = WorkspacePageMotion.FadeThrough)
-        val center = checkNotNull(marker(detail = false)).center
-        compose.mainClock.autoAdvance = false
-        try {
-            navigate(toDetail = true)
-            val exiting = markerInMotion(detail = false, center, translates = false)
-            assertEquals(center, exiting.center)
-            assertTrue(exiting.strength < 0.99f)
-
-            navigate(toDetail = false)
-            val reversing = checkNotNull(marker(detail = false))
-            assertEquals(center, reversing.center)
-            assertTrue(reversing.strength < 1f)
-            compose.mainClock.advanceTimeBy(128)
-            val returning = checkNotNull(marker(detail = false))
-            assertEquals(center, returning.center)
-            assertTrue(
-                "Expected fade-through reversal to restore strength from $reversing, saw $returning",
-                returning.strength > reversing.strength,
-            )
-            compose.mainClock.advanceTimeBy(250)
-            assertEquals(Marker(center, 1f), marker(detail = false))
-            assertNull(marker(detail = true))
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -695,10 +639,7 @@ internal class WorkspacePageMotionTest {
         }
     }
 
-    private fun render(
-        direction: LayoutDirection = LayoutDirection.Ltr,
-        pageMotion: WorkspacePageMotion = WorkspacePageMotion.Standard,
-    ) {
+    private fun render(direction: LayoutDirection = LayoutDirection.Ltr) {
         compose.setContent {
             val detail = page.value
             MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
@@ -715,7 +656,6 @@ internal class WorkspacePageMotionTest {
                                 WorkspacePageTransition(
                                     if (to) WorkspacePageDirection.Push
                                     else WorkspacePageDirection.Pop,
-                                    pageMotion,
                                 )
                             },
                         ) { entryDetail ->
@@ -763,7 +703,6 @@ internal class WorkspacePageMotionTest {
     private fun markerInMotion(
         detail: Boolean,
         settledCenter: Float,
-        translates: Boolean = true,
         expectDimmed: Boolean = true,
     ): Marker {
         var last: Marker? = null
@@ -771,9 +710,7 @@ internal class WorkspacePageMotionTest {
             val sample = marker(detail)
             val strengthMatches =
                 if (expectDimmed) sample != null && sample.strength < 0.99f else true
-            if (
-                sample != null && (sample.center != settledCenter) == translates && strengthMatches
-            ) {
+            if (sample != null && sample.center != settledCenter && strengthMatches) {
                 return sample
             }
             last = sample
