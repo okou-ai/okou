@@ -91,8 +91,10 @@ const resolveConnectorPostConnectOptions$ = command(
     connectorSlug: ConnectorSlug,
     options: PostConnectOptions,
     signal: AbortSignal,
-  ): Promise<PostConnectOptions> => {
-    await set(reverify$, signal);
+  ): Promise<PostConnectOptions | null> => {
+    if (!(await set(reverify$, signal))) {
+      return null;
+    }
     if (!options.useDefaultConnectorProjection) {
       return options;
     }
@@ -768,6 +770,9 @@ const grantConnector$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!options) {
+      return false;
+    }
     const createClient = get(apiClient$);
     const request = {
       params: { connectorSlug },
@@ -976,6 +981,9 @@ const startDeviceAuthorization$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!options) {
+      return null;
+    }
     const { body: session } = await accept(
       client.create({
         params: { connectorSlug },
@@ -1007,12 +1015,12 @@ export const connectBuiltinConnectorOAuthDeviceAuth$ = command(
       internalConnectorOAuthDeviceAuthState$,
       idleCodeFlowState(connectorSlug),
     );
-    const { client, options, session } = await set(
-      startDeviceAuthorization$,
-      args,
-      signal,
-    );
+    const started = await set(startDeviceAuthorization$, args, signal);
     signal.throwIfAborted();
+    if (!started) {
+      return false;
+    }
+    const { client, options, session } = started;
     const expiresAt = now() + secondsToMilliseconds(session.expiresIn);
     const approval = {
       userCode: session.userCode,
@@ -1201,6 +1209,9 @@ export const connectBuiltinConnectorExternalCode$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!options) {
+      return;
+    }
     const { body } = await accept(
       client.create({
         params: { connectorSlug },
@@ -1462,6 +1473,9 @@ const startConnectorBrowserAuthorization$ = command(
       signal,
     );
     signal.throwIfAborted();
+    if (!options) {
+      return null;
+    }
     const body = {
       account: options.account,
       authMethod: args.method.id,
@@ -1546,12 +1560,20 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
 
     let handedOff = false;
     const launch = async () => {
-      const { options, body } = await set(
+      const started = await set(
         startConnectorBrowserAuthorization$,
         args,
         signal,
       );
       signal.throwIfAborted();
+      if (!started) {
+        // Verification was dismissed, so the waiting window has nothing to show.
+        handedOff = true;
+        signal.removeEventListener("abort", closeWindow);
+        closeWindow();
+        return null;
+      }
+      const { options, body } = started;
       if ("result" in body && body.result === "connected") {
         handedOff = true;
         signal.removeEventListener("abort", closeWindow);
@@ -1564,7 +1586,7 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
       }
       return { options, body };
     };
-    const { options, body } = await launch().finally(() => {
+    const launched = await launch().finally(() => {
       if (authWindow && !handedOff) {
         if (signal.aborted) {
           closeWindow();
@@ -1578,6 +1600,10 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
       }
     });
     signal.throwIfAborted();
+    if (!launched) {
+      return false;
+    }
+    const { options, body } = launched;
 
     const connectionId =
       "result" in body && body.result === "connected"

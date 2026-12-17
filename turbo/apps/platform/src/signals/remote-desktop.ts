@@ -91,7 +91,7 @@ function desktopMount(
           set(reverify$, signal),
         ]);
         signal.throwIfAborted();
-        if (verification.status === "rejected") {
+        if (verification.status === "rejected" || !verification.value) {
           update("denied");
           return;
         }

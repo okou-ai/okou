@@ -1,5 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
 import cardStyles from "./remote-device-approval-fixture.css?inline";
+import { ClerkRuntimeError } from "@clerk/shared/error";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -244,6 +245,70 @@ test("cancelling one device request leaves its policy alone and a later card app
       },
     ]);
   });
+  expect(approvals).toStrictEqual([
+    { threadId: context.resourceId, body: { deviceId } },
+  ]);
+});
+
+test("dismissing identity verification keeps the device request open without an error", async () => {
+  const device = {
+    id: deviceId,
+    displayName: "Build Mac",
+    accessAllowed: false,
+    accessExpiresAt: null as string | null,
+  };
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [{ ...device, connections: [] }] });
+  });
+  const approvals: unknown[] = [];
+  context.mocks.api(
+    remoteDevicesContract.approveConnection,
+    ({ params, body, respond }) => {
+      approvals.push({ threadId: params.threadId, body });
+      device.accessAllowed = true;
+      device.accessExpiresAt = new Date(now() + 3_600_000).toISOString();
+      return respond(200, { ...device });
+    },
+  );
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "approval-message",
+        role: "assistant",
+        content: authorizationLink("a0000000-0000-4000-8000-000000000004"),
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  verifySession.mockRejectedValueOnce(
+    new ClerkRuntimeError("User cancelled attempted verification", {
+      code: "reverification_cancelled",
+    }),
+  );
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  });
+  await waitFor(() => {
+    expect(
+      queryFastControl("button", "Allow for 1 hour", card),
+    ).not.toBeDisabled();
+  });
+  expect(
+    within(card).queryByText("Could not save the device change."),
+  ).not.toBeInTheDocument();
+  expect(approvals).toStrictEqual([]);
+
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Device access granted");
   expect(approvals).toStrictEqual([
     { threadId: context.resourceId, body: { deviceId } },
   ]);

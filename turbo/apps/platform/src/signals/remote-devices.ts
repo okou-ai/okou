@@ -410,8 +410,10 @@ export const updateRemoteDeviceAccess$ = command(
         ? body.action === "allow" || body.action === "approve"
         : body.mode !== "denied"
     ) {
-      await set(reverify$, signal);
-      if (get(pendingDeviceAccess$).has(deviceId)) {
+      if (
+        !(await set(reverify$, signal)) ||
+        get(pendingDeviceAccess$).has(deviceId)
+      ) {
         return;
       }
     }

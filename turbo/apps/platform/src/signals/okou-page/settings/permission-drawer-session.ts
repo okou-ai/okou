@@ -28,8 +28,9 @@ export interface PermissionDrawerSession {
   readonly metadata$: Computed<
     Promise<PlatformConnectorPermissionMetadata | null>
   >;
+  /** `false` keeps the drawer open, as when verification is dismissed. */
   readonly save$: Command<
-    Promise<void>,
+    Promise<boolean>,
     [PermissionDrawerChanges, AbortSignal]
   >;
   readonly close$: Command<void, []>;

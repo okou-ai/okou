@@ -6,9 +6,10 @@ import { command, state } from "ccstate";
 import { clerk$, ensureClerkUiLoaded$ } from "./auth.ts";
 import { waitForToken } from "./utils.ts";
 
-type Prompt = () => Promise<void>;
+/** Resolves `false` when the user dismisses verification. */
+type Prompt = () => Promise<boolean>;
 const presenter$ = state<{ prompt: Prompt } | null>(null);
-const pending$ = state<{ sessionId: string; result: Promise<void> } | null>(
+const pending$ = state<{ sessionId: string; result: Promise<boolean> } | null>(
   null,
 );
 
@@ -20,6 +21,8 @@ export const registerReverification$ = command(
 
 // Verification is a preflight only. Never hand an application mutation to
 // Clerk's retry handler, especially when several grants share one prompt.
+// Resolves `false` when the user dismisses verification; callers then stop
+// without running the protected operation.
 export const reverify$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   const clerk = await get(clerk$);
@@ -45,7 +48,7 @@ export const reverify$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   assertActive();
   if (!policy.body.required) {
-    return;
+    return true;
   }
   await set(ensureClerkUiLoaded$, signal);
   assertActive();
@@ -63,15 +66,20 @@ export const reverify$ = command(async ({ get, set }, signal: AbortSignal) => {
       if (outcome.status === "rejected") {
         throw outcome.reason;
       }
+      return outcome.value;
     };
     const result = show();
     pending = { sessionId: session.id, result };
     set(pending$, pending);
   }
-  await waitForToken(pending.result, signal);
+  const verified = await waitForToken(pending.result, signal);
   assertActive();
+  if (!verified) {
+    return false;
+  }
   if (!(await readClerkToken(clerk, signal, { skipCache: true }))) {
     throw new Error("Session unavailable after verification");
   }
   assertActive();
+  return true;
 });

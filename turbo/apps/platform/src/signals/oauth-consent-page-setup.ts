@@ -16,7 +16,9 @@ const L = logger("OAuthConsent");
 
 // Clerk owns the final consent exchange. Audit only the identity check.
 const verifyConsent$ = command(async ({ get, set }, signal: AbortSignal) => {
-  await set(reverify$, signal);
+  if (!(await set(reverify$, signal))) {
+    return false;
+  }
   signal.throwIfAborted();
   await accept(
     get(apiClient$)(orgContract).verifyConsent({
@@ -26,6 +28,7 @@ const verifyConsent$ = command(async ({ get, set }, signal: AbortSignal) => {
     [200],
     signal,
   );
+  return true;
 });
 
 export const setupOAuthConsentPage$ = command(
@@ -70,7 +73,7 @@ export const setupOAuthConsentPage$ = command(
       set(verifyConsent$, signal),
     ]);
     signal.throwIfAborted();
-    if (verification.status === "rejected") {
+    if (verification.status === "rejected" || !verification.value) {
       set(updatePage$, createElement(AuthV1LoadError));
       return;
     }

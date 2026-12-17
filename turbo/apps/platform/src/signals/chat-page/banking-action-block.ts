@@ -160,9 +160,11 @@ function createBankingMutationSignals(
         readonly duration: BankingGrantDuration;
       },
       signal: AbortSignal,
-    ): Promise<BankingWorkspaceStatus> => {
+    ): Promise<BankingWorkspaceStatus | null> => {
       const client = get(apiClient$)(bankingWorkspaceContract);
-      await set(reverify$, signal);
+      if (!(await set(reverify$, signal))) {
+        return null;
+      }
       const result = await accept(
         client.saveGrant({
           body: {
@@ -296,9 +298,11 @@ export function createBankingSignals(
           return;
         }
         case "save": {
-          await set(mutationSignals.saveGrant$, action, signal);
+          const saved = await set(mutationSignals.saveGrant$, action, signal);
           signal.throwIfAborted();
-          set(uiSignals.updateUiState$, { editing: false });
+          if (saved) {
+            set(uiSignals.updateUiState$, { editing: false });
+          }
           return;
         }
         case "revoke": {

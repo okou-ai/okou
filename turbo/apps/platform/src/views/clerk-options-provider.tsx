@@ -1,4 +1,5 @@
 import { reverificationError } from "@clerk/shared/authorization-errors";
+import { isReverificationCancelledError } from "@clerk/shared/error";
 import { registerReverification$ } from "../signals/reverification.ts";
 import {
   ClerkProvider as BaseClerkProvider,
@@ -88,9 +89,21 @@ function ReverificationHost() {
       return;
     }
     register(async () => {
-      if ((await verify({ prompted: false })) !== true) {
+      const [outcome] = await Promise.allSettled([verify({ prompted: false })]);
+      if (outcome.status === "rejected") {
+        // Closing Clerk's dialog is the user's choice, not a failure.
+        if (
+          outcome.reason instanceof Error &&
+          isReverificationCancelledError(outcome.reason)
+        ) {
+          return false;
+        }
+        throw outcome.reason;
+      }
+      if (outcome.value !== true) {
         throw new Error("Verification did not complete");
       }
+      return true;
     });
     return () => {
       register(null);

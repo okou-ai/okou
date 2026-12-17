@@ -222,7 +222,9 @@ const setCustomConnectorValues$ = command(
     },
     signal: AbortSignal,
   ): Promise<ConfirmedConnectorConnection | false> => {
-    await set(reverify$, signal);
+    if (!(await set(reverify$, signal))) {
+      return false;
+    }
     const createClient = get(apiClient$);
     const client = createClient(customConnectorValuesContract);
     const result = await accept(
@@ -332,7 +334,9 @@ const authorizeCustomConnector$ = command(
         signal,
       );
       signal.throwIfAborted();
-      await set(reverify$, signal);
+      if (!(await set(reverify$, signal))) {
+        return null;
+      }
       const result = await accept(
         createClient(customConnectorOAuth2Contract, {
           apiBase: "api",
@@ -369,12 +373,16 @@ const authorizeCustomConnector$ = command(
       }
       return { startResult, account };
     };
-    const { startResult, account } = await launch().finally(() => {
+    const launched = await launch().finally(() => {
       if (!navigated) {
         authWindow.close();
       }
     });
     signal.throwIfAborted();
+    if (!launched) {
+      return false;
+    }
+    const { startResult, account } = launched;
     let connector: CustomConnectorResponse | undefined;
     let connectionId: string | null;
     if (startResult.result === "connected") {
