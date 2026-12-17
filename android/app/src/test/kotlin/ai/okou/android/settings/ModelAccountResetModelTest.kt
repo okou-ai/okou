@@ -27,7 +27,7 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ModelAccountResetModelTest : WorkspaceSettingsModelTestFixture() {
-    private fun WorkspaceSettingsUiState.account(id: String) =
+    private fun WorkspaceSettingsState.account(id: String) =
         accounts.value.orEmpty().single { it.id == id }
 
     private suspend fun WorkspaceSettingsModel.openAccounts() {

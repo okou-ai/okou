@@ -6,6 +6,7 @@ import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.HISTORY_LAST_EVENT
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TestChatService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.TestRealtimeService
@@ -174,8 +175,9 @@ internal abstract class ChatListModelTestFixture {
         }
     }
 
-    internal inline fun <T> ChatCacheStore.withLease(block: (ChatCacheStore.Lease) -> T): T =
-        open(identity) { true }.use(block)
+    internal suspend fun <T> ChatCacheStore.withLease(
+        block: suspend (ChatCacheStore.Lease) -> T,
+    ): T = open(identity) { true }.use { block(it) }
 
     internal fun unreadIndicators(thread: String = CHAT_PERSONAL, at: String = CHAT_DATE) =
         Indicators(mapOf(thread to IndicatorsThreadsValue.UNREAD), mapOf(thread to at))

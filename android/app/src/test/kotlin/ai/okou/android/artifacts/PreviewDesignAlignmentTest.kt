@@ -120,16 +120,19 @@ class PreviewDesignAlignmentTest {
         content: @Composable () -> Unit,
     ) {
         compose.setContent {
+            val lifecycle =
+                if (withLifecycle) remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
+                else null
+            val density =
+                if (fontScale != null) {
+                    Density(LocalDensity.current.density, fontScale = fontScale)
+                } else {
+                    null
+                }
             val providers = buildList {
                 add(LocalDestinationInteractive provides true)
-                if (withLifecycle) {
-                    val lifecycle = remember { TestLifecycleOwner(Lifecycle.State.RESUMED) }
-                    add(LocalLifecycleOwner provides lifecycle)
-                }
-                if (fontScale != null) {
-                    val baseDensity = LocalDensity.current
-                    add(LocalDensity provides Density(baseDensity.density, fontScale = fontScale))
-                }
+                if (lifecycle != null) add(LocalLifecycleOwner provides lifecycle)
+                if (density != null) add(LocalDensity provides density)
             }
             CompositionLocalProvider(*providers.toTypedArray()) {
                 OkouTheme(dark = false, content = content)
