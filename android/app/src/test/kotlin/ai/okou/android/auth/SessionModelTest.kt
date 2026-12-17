@@ -808,7 +808,7 @@ class SessionModelTest : SessionModelTestFixture() {
         refreshed: () -> MembershipAccess?,
         block: TestScope.(SessionModel, List<Resource>) -> Unit,
     ) {
-        auth.refreshedMembership = refreshed
+        auth.refreshedMembership = { refreshed() }
         val verification = gate()
         var refreshResponse = verification
         auth.refreshAction = { refreshResponse.await() }

@@ -230,6 +230,21 @@ internal abstract class WorkflowModelTestFixture {
             return catalogRead()
         }
 
+        fun holdCatalog() =
+            CompletableDeferred<List<WorkflowSummary>>().also { deferred ->
+                catalogRead = { deferred.await() }
+            }
+
+        fun holdDetail() =
+            CompletableDeferred<WorkflowDetail>().also { deferred ->
+                detailRead = { deferred.await() }
+            }
+
+        fun holdConnections() =
+            CompletableDeferred<Set<String>>().also { deferred ->
+                connectionsRead = { deferred.await() }
+            }
+
         override suspend fun workflow(id: String): WorkflowDetail {
             detailReads++
             return detailRead(id)
@@ -320,15 +335,6 @@ private fun <T> gated(gate: CompletableDeferred<Unit>, value: () -> T): suspend 
     gate.await()
     value()
 }
-
-private fun WorkflowModelTestFixture.Service.holdCatalog() =
-    CompletableDeferred<List<WorkflowSummary>>().also { catalogRead = { it.await() } }
-
-private fun WorkflowModelTestFixture.Service.holdDetail() =
-    CompletableDeferred<WorkflowDetail>().also { detailRead = { it.await() } }
-
-private fun WorkflowModelTestFixture.Service.holdConnections() =
-    CompletableDeferred<Set<String>>().also { connectionsRead = { it.await() } }
 
 private fun WorkflowEdit.Instructions.withInstruction(text: String) =
     copy(value = value.copy(instruction = text))
