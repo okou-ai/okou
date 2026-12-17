@@ -43,8 +43,6 @@ export function ComputerVersion({
   const { version, product, supportsRemoteUpdate } = software;
   const latest = releases.state === "hasData" ? releases.data[product] : null;
   const label = `v${version}`;
-  // The directory reloads when the updated computer re-registers, so a
-  // current version ends the wait before the update command does.
   if (device.sharedWithMe || !latest || !hasComputerUpdate(version, latest)) {
     return (
       <span className="max-w-full truncate text-xs text-muted-foreground">
@@ -52,7 +50,12 @@ export function ComputerVersion({
       </span>
     );
   }
-  if (request.state === "loading") {
+  // An accepted update ends when the updated computer re-registers: its
+  // Ably notification reloads the directory and this row's version.
+  if (
+    request.state === "loading" ||
+    (request.state === "hasData" && request.data)
+  ) {
     return (
       <span role="status" className="text-xs text-muted-foreground">
         {t(($) => {
@@ -128,7 +131,7 @@ export function ComputerVersion({
                 render={<Button />}
                 onClick={() => {
                   detach(
-                    update(device.id, version, latest, signal),
+                    update(device.id, version, signal),
                     Reason.DomCallback,
                   );
                 }}

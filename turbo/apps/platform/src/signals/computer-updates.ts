@@ -1,14 +1,9 @@
-import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed } from "ccstate";
-import { delay } from "signal-timers";
 import { accept } from "../lib/accept.ts";
 import { pageVersion$ } from "./page-signal.ts";
 import { apiClient$ } from "./api-client.ts";
-import {
-  invalidateRemoteDeviceDirectory$,
-  remoteDeviceDirectory$,
-} from "./remote-devices.ts";
+import { invalidateRemoteDeviceDirectory$ } from "./remote-devices.ts";
 
 export const computerReleases$ = computed(async (get) => {
   get(pageVersion$);
@@ -26,7 +21,6 @@ export const updateComputer$ = command(
     { get, set },
     deviceId: string,
     currentVersion: string,
-    latest: string,
     signal: AbortSignal,
   ) => {
     const response = await accept(
@@ -44,20 +38,6 @@ export const updateComputer$ = command(
       set(invalidateRemoteDeviceDirectory$);
       return false;
     }
-    // The updated app re-registers with its new version. That registration's
-    // Ably notification reloads the directory, so the row shows the new
-    // version as soon as the computer reconnects. Reload once at the deadline
-    // in case the notification was missed.
-    await delay(180_000, { signal });
-    set(invalidateRemoteDeviceDirectory$);
-    const devices = await get(remoteDeviceDirectory$);
-    signal.throwIfAborted();
-    const version = devices.find((item) => {
-      return item.id === deviceId;
-    })?.software?.version;
-    return (
-      version !== undefined &&
-      (version === latest || hasComputerUpdate(latest, version))
-    );
+    return true;
   },
 );
