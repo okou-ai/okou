@@ -1673,9 +1673,9 @@ describe("Connector tool catalog promotion", () => {
     ).toStrictEqual(permanent.body);
 
     clearMockNow();
-    await checkMixedConnectors(
-      await startTools(mixed, { mixedConnectors: true }),
-    );
+    const mixedRun = await startTools(mixed, { mixedConnectors: true });
+    await checkRegionalFirewall(mixedRun);
+    await checkMixedConnectors(mixedRun);
     clearMockNow();
     await checkCredentialRenewal(await startTools(legacyOwner), setup);
     clearMockNow();
@@ -1684,6 +1684,56 @@ describe("Connector tool catalog promotion", () => {
     sessions.session(actor.userId, actor.orgId, actor.orgRole);
     expect((await read()).grants).toStrictEqual(permanent.body.grants);
   });
+
+  async function checkRegionalFirewall(run: ToolRun) {
+    const host = { authorization: "Bearer " + run.execution.firewallToken };
+    const firewall = createFirewallApi(context);
+    const datadog = run.connectors.find((item) => {
+      return item.slug === "datadog";
+    });
+    const domain = run.execution.vars?.DATADOG_DOMAIN;
+    if (!datadog || !domain) {
+      throw new Error("Missing regional account");
+    }
+    const regional = {
+      authHeaders: {
+        Authorization: "Bearer " + secretTemplate("DATADOG_TOKEN"),
+      },
+      secretConnectorMap: run.execution.secretConnectorMap ?? undefined,
+      secretConnectorMetadataMap:
+        run.execution.secretConnectorMetadataMap ?? undefined,
+      matchedFirewall: {
+        name: datadog.slug,
+        connectorSlug: datadog.slug,
+        sourceId: datadog.connectionId,
+        apiId: "api-0",
+        base: "https://api.us3.datadoghq.com",
+        routingVariables: { DATADOG_DOMAIN: domain },
+      },
+    };
+    const regionalAuth = await firewall.requestFirewallAuth(
+      host,
+      regional,
+      [200],
+    );
+    expect(regionalAuth.body).toMatchObject({
+      headers: { Authorization: "Bearer bdd-datadog-access-token" },
+    });
+    for (const mismatch of [
+      { base: "https://api.us5.datadoghq.com" },
+      { routingVariables: {} },
+      { base: datadog.endpoint },
+    ]) {
+      await firewall.requestFirewallAuth(
+        host,
+        {
+          ...regional,
+          matchedFirewall: { ...regional.matchedFirewall, ...mismatch },
+        },
+        [424],
+      );
+    }
+  }
 
   // Concurrent callbacks and a lost write response must not repeat a tool call.
   async function checkMixedConnectors(run: ToolRun) {

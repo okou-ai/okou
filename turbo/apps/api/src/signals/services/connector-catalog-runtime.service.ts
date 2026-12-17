@@ -74,6 +74,7 @@ export type ConnectorRuntimeCatalogDetail = Pick<
 
 interface ConnectorRuntimeCatalogConnector {
   readonly services: CatalogMcp["servers"];
+  readonly mcpOnly: boolean;
   readonly connectorSlug: ConnectorSlug;
   readonly catalogConnector: ConnectorRuntimeCatalogDetail;
   readonly methods: ReadonlyMap<ConnectorAuthMethodId, ConnectorRuntimeMethod>;
@@ -85,7 +86,6 @@ export interface ConnectorRuntimeConnector<
 > extends ConnectorRuntimeCatalogConnector {
   readonly catalogConnector: Detail;
   readonly isMcp: boolean;
-  readonly mcpOnly: boolean;
   readonly skillSourceVersionId: string | null;
 }
 
@@ -95,6 +95,7 @@ export interface ConnectorRuntimeAuthLookup {
     ConnectorSlug,
     {
       readonly services: CatalogMcp["servers"];
+      readonly mcpOnly: boolean;
       readonly catalogConnector: Pick<
         PublicConnectorCatalogDetail,
         "authMethods" | "mcp"
@@ -624,6 +625,7 @@ function runtimeCatalogConnector(
   return {
     connectorSlug: connector.slug,
     services: connector.mcp?.servers ?? [],
+    mcpOnly: onlyServiceRoutes(connector.mcp),
     catalogConnector,
     ...runtimeConnectorMethods(
       connector,
@@ -656,6 +658,7 @@ export function materializeConnectorRuntimeAuthLookup(args: {
           connector.slug,
           {
             services: connector.mcp?.servers ?? [],
+            mcpOnly: onlyServiceRoutes(connector.mcp),
             catalogConnector: {
               authMethods,
               mcp: serviceResource(connector.mcp),

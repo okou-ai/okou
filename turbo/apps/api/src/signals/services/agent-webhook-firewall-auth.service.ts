@@ -98,10 +98,7 @@ import { variables as variablesTable } from "@okouai/db/schema/variable";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { command } from "ccstate";
-import {
-  pgBooleanDecoder,
-  pgTextDecoder,
-} from "../../lib/db-structured-result";
+import { pgTextDecoder } from "../../lib/db-structured-result";
 import { env, optionalEnv } from "../../lib/env";
 import { badRequestMessage, insufficientCredits } from "../../lib/error";
 import { logger } from "../../lib/log";
@@ -3964,6 +3961,21 @@ const prepareNonCustomFirewallAuth$ = command(
       readFirewallConnectorCatalog$,
       body,
     );
+    const sources = firewallAuthReferencedConnectorSlugs({
+      body,
+      referencedSecretKeys: args.referenced.secrets,
+    });
+    const admitted = sources.every((slug) => {
+      const match = connectorSlug === slug ? body.matchedFirewall : undefined;
+      // The MCP account and any saved answer are checked at final admission.
+      if (match && body.mcpRequest) {
+        return true;
+      }
+      return runnerCredentialsAllowed(connectorCatalogSnapshot, slug, match);
+    });
+    if (!admitted) {
+      return { ok: false, response: connectorNotConfigured() };
+    }
     const requestedAutomaticMcpAuth = requestedAutomaticMcpCatalogAuth({
       snapshot: connectorCatalogSnapshot,
       body: args.body,
@@ -4542,26 +4554,8 @@ const prepareFirewallAuthRequest$ = command(
       body.authQuery,
       body.authAwsSigv4,
     );
-    const sources = firewallAuthReferencedConnectorSlugs({
-      body,
-      referencedSecretKeys: referenced.secrets,
-    });
-    const admitted = and(
-      ...sources.map((slug) => {
-        const matched = matchedFirewall?.connectorSlug === slug;
-        // Check the MCP account and any saved answer after credential resolution.
-        if (matched && body.mcpRequest) {
-          return undefined;
-        }
-        return runnerCredentialsAllowed(
-          slug,
-          matched ? matchedFirewall.base : undefined,
-        );
-      }),
-    );
     const [run] = await db
       .select({
-        runnerCredentials: (admitted ?? sql`true`).mapWith(pgBooleanDecoder),
         orgId: activeAgentRuns.orgId,
         status: activeAgentRuns.status,
         triggerSource: activeAgentRuns.triggerSource,
@@ -4582,9 +4576,6 @@ const prepareFirewallAuthRequest$ = command(
     );
     if (rejection) {
       return { ok: false, response: rejection };
-    }
-    if (!run.runnerCredentials) {
-      return { ok: false, response: connectorNotConfigured() };
     }
     let preparation: FirewallAuthPreparation<PreparedFirewallAuth>;
     if (referenced.secrets.has(ANTIGRAVITY_FIREWALL_SECRET)) {

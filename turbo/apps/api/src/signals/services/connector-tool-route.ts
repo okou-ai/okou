@@ -1,10 +1,14 @@
-import { servingCatalogCondition } from "./catalog-generation";
+import { mcpEndpointFirewallBase } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import {
-  connectorCatalog,
-  connectorCatalogEntries as entries,
-} from "@okouai/db/runtime/connector-catalog";
+  FirewallBaseUrlResolutionError,
+  firewallAuthInjectsCredentials,
+  resolveFirewallBaseUrlTemplate,
+} from "@okouai/connectors/firewall-types";
+import type { ConnectorRuntimeAuthSelection } from "./connector-catalog-slug-source.service";
+import { safeSync } from "../utils";
+import { connectorCatalogEntries as entries } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
-import { sql, type SQL } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { pgBooleanDecoder } from "../../lib/db-structured-result";
 
 export interface ToolOwner {
@@ -34,24 +38,62 @@ export const toolPolicyCondition =
   sql`${entries.firewall}->>'kind' is not distinct from 'mcp'`.mapWith(
     pgBooleanDecoder,
   );
-/** Credentials for a protected route require an exact endpoint binding.
- * Other routes on the same account remain independent. */
+
+// Ordinary credential lookups cannot stand in for protected MCP admission.
 export function runnerCredentialsAllowed(
+  snapshot: ConnectorRuntimeAuthSelection,
   slug: string,
-  base: string | undefined,
-): SQL {
-  return sql`not exists (
-    select 1 from ${connectorCatalog}
-    join ${entries} on ${entries.hash} = ${connectorCatalog.hash}
-    where ${entries.slug} = ${slug} and ${toolPolicyCondition}
-      and ${servingCatalogCondition()}
-      and not exists (
-        select 1 from jsonb_array_elements(${entries.firewall}->'http'->'config'->'apis') as route
-        where (${base ?? null}::text is null or route->>'base' = ${base ?? null})
-          and not exists (
-            select 1 from jsonb_each(${entries.firewall}->'servers') as server
-            where split_part(server.value->>'endpoint','?',1) = route->>'base'
-          )
-      )
-  )`;
+  match?: {
+    readonly base?: string;
+    readonly routingVariables: Record<string, string>;
+  },
+): boolean {
+  const connector = snapshot.connectors.get(slug);
+  if (
+    !connector ||
+    !connector.services.some((service) => {
+      return service.toolPermissions !== undefined;
+    })
+  ) {
+    return true;
+  }
+  if (!match?.base) {
+    // Unbound requests still need an independent HTTP or unrestricted MCP route.
+    return (
+      !connector.mcpOnly ||
+      connector.services.some((service) => {
+        return service.toolPermissions === undefined;
+      })
+    );
+  }
+  const service = connector.services.find(({ endpoint }) => {
+    return mcpEndpointFirewallBase(endpoint) === match.base;
+  });
+  if (service) {
+    return !service.toolPermissions;
+  }
+
+  // Match the host's expanded base using its pinned routing values.
+  const firewall = snapshot.serverFirewalls.getRuntimeFirewall(slug);
+  if (!firewall) {
+    return false;
+  }
+  return firewall.apis.some((api) => {
+    const resolved = safeSync(() => {
+      return resolveFirewallBaseUrlTemplate({
+        serviceName: slug,
+        base: api.base,
+        vars: match.routingVariables,
+        credentialed: firewallAuthInjectsCredentials(api.auth),
+        hostPolicy: api.hostPolicy,
+      });
+    });
+    if ("error" in resolved) {
+      if (resolved.error instanceof FirewallBaseUrlResolutionError) {
+        return false;
+      }
+      throw resolved.error;
+    }
+    return resolved.ok === match.base;
+  });
 }

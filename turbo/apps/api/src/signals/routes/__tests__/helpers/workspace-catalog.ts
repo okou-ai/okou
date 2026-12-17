@@ -13,6 +13,7 @@ import { env, mockEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
 import { createDeferredPromise } from "../../../utils";
 import { cronConnectorCatalogRoutes } from "../../cron-connector-catalog";
+import { varTemplate } from "./api-bdd-firewall";
 
 const targets = Object.freeze(
   new Map([
@@ -90,8 +91,11 @@ function catalogs() {
   const notion = API_TEST_CONNECTOR_CATALOG.connectors.find((item) => {
     return item.slug === "notion";
   });
-  if (!notion) {
-    throw new Error("Missing Notion fixture");
+  const datadog = API_TEST_CONNECTOR_CATALOG.connectors.find((item) => {
+    return item.slug === "datadog";
+  });
+  if (!notion || !datadog) {
+    throw new Error("Missing mixed connector fixture");
   }
   const candidate = {
     ...baseline,
@@ -151,6 +155,35 @@ function catalogs() {
           skill: skill(entry.slug, 5),
         };
       }),
+      {
+        ...datadog,
+        firewall: {
+          billable: false,
+          categories: null,
+          defaultAllowed: null,
+          defaultUnknownPolicy: "deny",
+          apis: [
+            {
+              base: "https://api." + varTemplate("DATADOG_DOMAIN"),
+              hostPolicy: {
+                kind: "providerOwned",
+                suffixes: ["datadoghq.com"],
+              },
+              auth: tokenAuth("DATADOG_TOKEN"),
+              permissions: [{ name: "read_logs", rules: ["GET /logs"] }],
+            },
+          ],
+          servers: [
+            {
+              id: "logs",
+              transport: "streamable-http",
+              endpoint: "https://mcp.datadoghq.com/mcp",
+              auth: tokenAuth("DATADOG_TOKEN"),
+              permissions: [{ name: "read_logs", defaultPolicy: "allow" }],
+            },
+          ],
+        },
+      },
       {
         ...notion,
         firewall: {

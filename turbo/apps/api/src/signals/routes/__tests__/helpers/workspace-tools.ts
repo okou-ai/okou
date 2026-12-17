@@ -11,7 +11,11 @@ import { mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { connectorPermissionsRoutes } from "../../connector-permissions";
 import { mcpConnectorsRoutes } from "../../mcp-connectors";
 import { createBddApi } from "./api-bdd";
-import { mockGmailConnectorOAuth } from "./api-bdd-connectors";
+import {
+  createConnectorBddApi,
+  mockDatadogConnectorOAuth,
+  mockGmailConnectorOAuth,
+} from "./api-bdd-connectors";
 import {
   createWorkflowsBddApi,
   mockGoogleCalendarConnectorOAuth,
@@ -109,6 +113,18 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       );
       mockNotionConnectorOAuth();
       await createWorkflowsBddApi(context).connectConnector(actor, "notion");
+      mockDatadogConnectorOAuth();
+      const connectors = createConnectorBddApi(context);
+      const started = await connectors.startOauth(actor, "datadog", "oauth");
+      const state = new URL(started.authorizationUrl).searchParams.get("state");
+      if (!state) {
+        throw new Error("Missing Datadog OAuth state");
+      }
+      await connectors.completeOauthCallback("datadog", {
+        code: "dd-auth-code",
+        state,
+        domain: "us3.datadoghq.com",
+      });
     }
     const run = await owner.run(() => {
       return fixture.sendChatRun(actor, {
