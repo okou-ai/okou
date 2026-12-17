@@ -11,6 +11,23 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.66.0](https://github.com/okou-ai/okou/compare/api-v3.65.5...api-v3.66.0) (2026-12-17)
+
+
+### Features
+
+* version pro cloud computer limits by stripe price ([#57246](https://github.com/okou-ai/okou/issues/57246)) ([79e6e07](https://github.com/okou-ai/okou/commit/79e6e07dca566fe0741ced8cb3cf82aae319b760))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.62.0
+    * @okouai/core bumped to 8.987.1
+    * @okouai/db bumped to 3.31.5
+    * @okouai/pi-agent-runtime bumped to 1.57.24
+
 ## [3.65.5](https://github.com/okou-ai/okou/compare/api-v3.65.4...api-v3.65.5) (2026-12-17)
 
 

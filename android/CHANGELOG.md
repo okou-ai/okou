@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.161.0](https://github.com/okou-ai/okou/compare/android-v0.160.2...android-v0.161.0) (2026-12-17)
+
+
+### Features
+
+* version pro cloud computer limits by stripe price ([#57246](https://github.com/okou-ai/okou/issues/57246)) ([79e6e07](https://github.com/okou-ai/okou/commit/79e6e07dca566fe0741ced8cb3cf82aae319b760))
+
 ## [0.160.2](https://github.com/okou-ai/okou/compare/android-v0.160.1...android-v0.160.2) (2026-12-17)
 
 
