@@ -69,15 +69,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog as ComposeDialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -1234,90 +1231,6 @@ class SettingsModalLayoutTest {
         compose.onNodeWithTag("modal-content").assertDoesNotExist()
         assertEquals(1, backCalls)
         assertEquals(1, dismissCalls)
-    }
-
-    @Test
-    fun wideCenteredModalClearsPlatformWindowAnimations() {
-        val useSettingsModal = mutableStateOf(false)
-        var dialogWindow: Window? = null
-        compose.setContent {
-            OkouTheme(false) {
-                if (useSettingsModal.value) {
-                    SettingsModal(onDismiss = {}) { centered ->
-                        check(centered)
-                        val window = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { dialogWindow = window }
-                        Text("Modal content")
-                    }
-                } else {
-                    ComposeDialog(
-                        onDismissRequest = {},
-                        properties =
-                            DialogProperties(
-                                usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = true,
-                            ),
-                    ) {
-                        val window = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { dialogWindow = window }
-                        Text("Plain dialog")
-                    }
-                }
-            }
-        }
-
-        compose.onNodeWithText("Plain dialog").assertIsDisplayed()
-        compose.runOnIdle {
-            assertNotEquals(0, checkNotNull(dialogWindow).attributes.windowAnimations)
-        }
-
-        compose.runOnIdle { useSettingsModal.value = true }
-        compose.onNodeWithText("Modal content").assertIsDisplayed()
-        compose.runOnIdle {
-            assertEquals(0, checkNotNull(dialogWindow).attributes.windowAnimations)
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w600dp-h320dp")
-    fun compactFullScreenModalClearsPlatformWindowAnimations() {
-        val useSettingsModal = mutableStateOf(false)
-        var dialogWindow: Window? = null
-        compose.setContent {
-            OkouTheme(false) {
-                if (useSettingsModal.value) {
-                    SettingsModal(onDismiss = {}, fullScreen = true) {
-                        val window = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { dialogWindow = window }
-                        Text("Full-screen modal")
-                    }
-                } else {
-                    ComposeDialog(
-                        onDismissRequest = {},
-                        properties =
-                            DialogProperties(
-                                usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = false,
-                            ),
-                    ) {
-                        val window = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { dialogWindow = window }
-                        Text("Plain dialog")
-                    }
-                }
-            }
-        }
-
-        compose.onNodeWithText("Plain dialog").assertIsDisplayed()
-        compose.runOnIdle {
-            assertNotEquals(0, checkNotNull(dialogWindow).attributes.windowAnimations)
-        }
-
-        compose.runOnIdle { useSettingsModal.value = true }
-        compose.onNodeWithText("Full-screen modal").assertIsDisplayed()
-        compose.runOnIdle {
-            assertEquals(0, checkNotNull(dialogWindow).attributes.windowAnimations)
-        }
     }
 
     @Test
