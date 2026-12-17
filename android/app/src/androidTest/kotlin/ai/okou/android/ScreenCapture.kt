@@ -62,23 +62,25 @@ object ScreenCapture {
         val device = UiDevice.getInstance(instrumentation)
         val resolver = instrumentation.targetContext.contentResolver
         val key = Settings.Global.ANIMATOR_DURATION_SCALE
-        val previous = Settings.Global.getString(resolver, key)?.toFloat()
-        if (previous == scale) return record()
+        val previous = Settings.Global.getString(resolver, key)
+        if (previous?.toFloat() == scale) return record()
 
         fun runtimeScale() =
             if (Build.VERSION.SDK_INT >= 33) ValueAnimator.getDurationScale() else null
 
-        // Deleting the setting leaves WindowManager at the last applied scale, even if it isn't 1.
-        val restoreScale = previous ?: runtimeScale() ?: 1f
+        // Preserve the stored text (e.g. "0"). With no row, deleting the override alone
+        // would leave WindowManager at the last applied scale.
+        val restoreScale = previous ?: (runtimeScale() ?: 1f).toString()
 
-        fun set(value: Float) {
+        fun set(value: String) {
+            val expected = value.toFloat()
             device.executeShellCommand("settings put global $key $value")
             val applied =
                 object : Condition<UiDevice, Boolean> {
                     override fun apply(device: UiDevice): Boolean {
                         val runtime = runtimeScale()
-                        return Settings.Global.getFloat(resolver, key, -1f) == value &&
-                            (runtime == null || runtime == value)
+                        return Settings.Global.getString(resolver, key) == value &&
+                            (runtime == null || runtime == expected)
                     }
                 }
             check(device.wait(applied, 5_000) == true) {
@@ -94,7 +96,7 @@ object ScreenCapture {
         }
         val restore = Closeable { clearOverride.use { set(restoreScale) } }
         restore.use {
-            set(scale)
+            set(scale.toString())
             record()
         }
     }
