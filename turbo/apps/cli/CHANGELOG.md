@@ -1,5 +1,21 @@
 # Changelog
 
+## [11.35.2](https://github.com/okou-ai/okou/compare/cli-v11.35.1...cli-v11.35.2) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.61.2
+    * @okouai/core bumped to 8.986.2
+    * @okouai/pi-agent-runtime bumped to 1.57.20
+
 ## [11.35.1](https://github.com/okou-ai/okou/compare/cli-v11.35.0...cli-v11.35.1) (2026-12-17)
 
 

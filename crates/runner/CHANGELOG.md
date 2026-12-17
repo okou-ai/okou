@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.273.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.13...runner-rs-v0.273.0) (2026-12-17)
+
+
+### Features
+
+* **runner:** preinstall yq, sqlite3, and xmllint in sandbox rootfs ([#57198](https://github.com/okou-ai/okou/issues/57198)) ([fc78404](https://github.com/okou-ai/okou/commit/fc784043aeffdba04c4cffebdae884a0cac3a030))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.272.13](https://github.com/okou-ai/okou/compare/runner-rs-v0.272.12...runner-rs-v0.272.13) (2026-12-17)
 
 

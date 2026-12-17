@@ -14,6 +14,22 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1313.1](https://github.com/okou-ai/okou/compare/app-v0.1313.0...app-v0.1313.1) (2026-12-17)
+
+
+### Refactoring
+
+* retire legacy node ably transport ([#57204](https://github.com/okou-ai/okou/issues/57204)) ([ea9c145](https://github.com/okou-ai/okou/commit/ea9c145fc73f99d0296df5dfb62428dff8526172))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.2
+    * @okouai/core bumped to 8.986.2
+    * @okouai/ui bumped to 1.31.9
+
 ## [0.1313.0](https://github.com/okou-ai/okou/compare/app-v0.1312.0...app-v0.1313.0) (2026-12-17)
 
 
