@@ -1968,6 +1968,11 @@
       "composerPlaceholder": "新增留言",
       "title": "轉發到"
     },
+    "gmailAttachment": {
+      "hint": "選擇已儲存的檔案，在聊天框確認後傳送。",
+      "pick": "選擇檔案",
+      "title": "新增 Gmail 附件"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "已簽到",

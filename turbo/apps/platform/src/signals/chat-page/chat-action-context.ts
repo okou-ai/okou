@@ -1,8 +1,10 @@
+import type { Computed } from "ccstate";
 import { uuid } from "zod";
 
 export interface ChatActionContext {
   readonly threadId: string;
   readonly eventId?: string;
+  readonly gmailFileInput$?: Computed<HTMLInputElement | null>;
 }
 
 export type ChatActionParseResult<T> =

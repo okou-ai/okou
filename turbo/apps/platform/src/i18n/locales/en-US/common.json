@@ -1976,6 +1976,11 @@
       "composerPlaceholder": "Add a message",
       "title": "Forward to"
     },
+    "gmailAttachment": {
+      "hint": "Choose a saved file. Review it in chat before sending.",
+      "pick": "Choose file",
+      "title": "Add a Gmail attachment"
+    },
     "homePage": {
       "getStarted": {
         "checkedIn": "Checked in",
