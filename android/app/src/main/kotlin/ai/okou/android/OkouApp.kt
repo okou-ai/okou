@@ -92,7 +92,6 @@ internal fun OkouApp(
     cameraCapture: ChatCameraCapture? = null,
     onWorkspaceApplied: (() -> Unit)? = null,
 ) {
-    if (BuildConfig.DEBUG && onWorkspaceApplied != null) SideEffect(onWorkspaceApplied)
     val startupPhase = if (startupRecovery == null) ChatReadPhase.Loading else ChatReadPhase.Idle
     val listOwner = chats ?: cachedStartupChats
     val listState =
@@ -146,14 +145,12 @@ internal fun OkouApp(
             projectsState = projectsState,
             composer = composer,
             composerInput = composerInput,
-            attachmentPicker = attachmentPicker,
             controls = controls,
             projectExpansion = projectExpansion,
             recovery = recovery,
             artifacts = artifacts,
             chatArtifacts = chatArtifacts,
             workspaceSearch = workspaceSearch,
-            updateToolbarAction = updateToolbarAction,
             connectors = connectors,
             workflows = workflows,
             defaultModel = defaultModel,
@@ -175,6 +172,8 @@ internal fun OkouApp(
     val state =
         rememberWorkspaceState(
             models = models,
+            attachmentPicker = attachmentPicker,
+            updateToolbarAction = updateToolbarAction,
             initialTarget =
                 if (incomingShare != null) WorkspaceTarget.NewChat(null) else WorkspaceTarget.List,
             workspaceReady = workspaceReady,
@@ -184,6 +183,51 @@ internal fun OkouApp(
             dismissHostOverlays = dismissHostOverlays,
             cancelNotificationRouting = cancelNotificationRouting,
         )
+    WorkspaceDerivedStateHost(state) {
+        WorkspaceContentHost(
+            state = state,
+            settingsContent = settingsContent,
+            workspaceAvatar = workspaceAvatar,
+            startupRecovery = startupRecovery,
+            settingsProgress = settingsProgress,
+            settingsActions = settingsActions,
+            settingsVisibility = settingsVisibility,
+            conversationDebugVisibility = conversationDebugVisibility,
+            incomingShare = incomingShare,
+            consumeIncomingShare = consumeIncomingShare,
+            pendingNotification = pendingNotification,
+            onWorkspaceApplied = onWorkspaceApplied,
+        )
+    }
+}
+
+@Composable
+private fun WorkspaceContentHost(
+    state: WorkspaceState,
+    settingsContent:
+        @Composable
+        (
+            SettingsDestination,
+            viewportHeight: Dp,
+            open: (SettingsDestination) -> Unit,
+            close: () -> Unit,
+        ) -> Unit,
+    workspaceAvatar: @Composable (() -> Unit)?,
+    startupRecovery: @Composable (() -> Unit)?,
+    settingsProgress: @Composable (SettingsDestination) -> Unit,
+    settingsActions: @Composable (SettingsDestination) -> Unit,
+    settingsVisibility: @Composable (SettingsDestination?) -> Unit,
+    conversationDebugVisibility: @Composable (Boolean) -> Unit,
+    incomingShare: IncomingShare?,
+    consumeIncomingShare: (String) -> IncomingShare?,
+    pendingNotification: WorkspaceNotificationTap?,
+    onWorkspaceApplied: (() -> Unit)?,
+) {
+    if (BuildConfig.DEBUG && onWorkspaceApplied != null) SideEffect(onWorkspaceApplied)
+    if (!state.animateNavigation) {
+        val currentEpoch = state.deepLinkEpoch
+        SideEffect { state.renderedDeepLinkEpoch = currentEpoch }
+    }
     settingsVisibility(
         state.navigation.settings.takeUnless {
             state.showingDirectConnector || state.hub.showingDirectWorkflow

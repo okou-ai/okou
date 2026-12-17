@@ -366,7 +366,7 @@ internal fun WorkspaceOverlayHost(
             session.forkSource?.takeIf { it.id == visibleConversationId },
             models.projectsState.value,
             models.defaultModel,
-            models.attachmentPicker,
+            state.attachmentPicker,
             models.chatArtifacts?.inlineImages,
             session.conversationSnackbar,
         ) { created ->

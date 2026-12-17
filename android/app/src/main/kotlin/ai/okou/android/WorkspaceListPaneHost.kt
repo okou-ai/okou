@@ -17,7 +17,7 @@ internal fun WorkspaceToolbarActionsHost(state: WorkspaceState) {
     val models = state.models
     val chrome = state.chrome
     val namePresentation = models.namePresentation
-    val updateToolbarAction = models.updateToolbarAction
+    val updateToolbarAction = state.updateToolbarAction
     key(chrome.shareEpoch) {
         WorkspaceToolbarActions(
             showFilter = true,

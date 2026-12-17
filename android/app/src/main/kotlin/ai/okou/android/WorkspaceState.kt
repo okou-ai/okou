@@ -103,7 +103,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
@@ -149,14 +148,12 @@ internal data class WorkspaceModels(
     val projectsState: State<List<ConfirmedProject>>,
     val composer: ChatComposerModel?,
     val composerInput: State<ComposerState>?,
-    val attachmentPicker: ChatAttachmentPicker?,
     val controls: RunControlsModel?,
     val projectExpansion: ProjectExpansionModel?,
     val recovery: AssistantRecoveryModel?,
     val artifacts: ArtifactCatalogModel?,
     val chatArtifacts: ArtifactCatalogModel?,
     val workspaceSearch: WorkspaceSearchModel?,
-    val updateToolbarAction: UpdateToolbarAction?,
     val connectors: ConnectorModel?,
     val workflows: WorkflowModel?,
     val defaultModel: DefaultModelSettings?,
@@ -416,6 +413,8 @@ internal class WorkspaceState(
     var pendingHubDiscard by mutableStateOf<(() -> Unit)?>(null)
 
     var models by mutableStateOf(models)
+    var attachmentPicker by mutableStateOf<ChatAttachmentPicker?>(null)
+    var updateToolbarAction by mutableStateOf<UpdateToolbarAction?>(null)
     var codeReading by mutableStateOf(codeReading)
     var listWidth by mutableStateOf<Int?>(null)
     var windowWidthDp by mutableIntStateOf(0)
@@ -542,49 +541,54 @@ internal class WorkspaceState(
     val findVisit: ConversationFindVisit?
         get() = findHost.visit?.takeIf { models.listOwner != null && it.threadId == activeChatId }
 
+    internal fun resourcesIdFor(thread: ConfirmedChat?): String? =
+        thread?.id?.takeIf {
+            models.chatArtifacts != null &&
+                !hub.hubShowingDirectoryDetail &&
+                !managingChatConnectors &&
+                navigation.chatResourcesId == it
+        }
+
     val resourcesId: String?
-        get() =
-            thread?.id?.takeIf {
-                models.chatArtifacts != null &&
-                    !hub.hubShowingDirectoryDetail &&
-                    !managingChatConnectors &&
-                    navigation.chatResourcesId == it
-            }
+        get() = resourcesIdFor(thread)
+
+    internal fun showingFindFor(resourcesId: String?): Boolean =
+        !hub.hubShowingDirectoryDetail &&
+            !managingChatConnectors &&
+            resourcesId == null &&
+            findVisit?.let { it.target == null } == true
 
     val showingFind: Boolean
-        get() =
-            !hub.hubShowingDirectoryDetail &&
-                !managingChatConnectors &&
-                resourcesId == null &&
-                findVisit?.let { it.target == null } == true
+        get() = showingFindFor(resourcesId)
 
     val findVisible: Boolean
         get() = hub.workspaceActive && showingFind
 
-    val inlineArtifactLink: String?
-        get() {
-            val chatArtifacts = models.chatArtifacts
-            return when (val link = navigation.chatArtifactLink) {
-                RetainedExternalImagePreview ->
-                    chatArtifacts?.previewStore?.retainedExternalImageId()
-                MermaidChatImageSource ->
-                    chatArtifacts?.previewVisit?.initialLink?.takeIf { it == link }
-                else -> link
-            }.takeIf {
-                val composerPreview =
-                    it != null &&
-                        parsePreviewTarget(it) is PreviewTarget.ChatAttachment &&
-                        (target is WorkspaceTarget.NewChat ||
-                            target == WorkspaceTarget.ForYou ||
-                            listWidth != null && target == WorkspaceTarget.List)
-                (thread != null || composerPreview) &&
-                    chatArtifacts != null &&
-                    !hub.hubShowingDirectoryDetail &&
-                    !managingChatConnectors &&
-                    resourcesId == null &&
-                    (listWidth != null || !hub.workspaceSearchOpen)
-            }
+    internal fun inlineArtifactLinkFor(thread: ConfirmedChat?, resourcesId: String?): String? {
+        val chatArtifacts = models.chatArtifacts
+        return when (val link = navigation.chatArtifactLink) {
+            RetainedExternalImagePreview -> chatArtifacts?.previewStore?.retainedExternalImageId()
+            MermaidChatImageSource ->
+                chatArtifacts?.previewVisit?.initialLink?.takeIf { it == link }
+            else -> link
+        }.takeIf {
+            val composerPreview =
+                it != null &&
+                    parsePreviewTarget(it) is PreviewTarget.ChatAttachment &&
+                    (target is WorkspaceTarget.NewChat ||
+                        target == WorkspaceTarget.ForYou ||
+                        listWidth != null && target == WorkspaceTarget.List)
+            (thread != null || composerPreview) &&
+                chatArtifacts != null &&
+                !hub.hubShowingDirectoryDetail &&
+                !managingChatConnectors &&
+                resourcesId == null &&
+                (listWidth != null || !hub.workspaceSearchOpen)
         }
+    }
+
+    val inlineArtifactLink: String?
+        get() = inlineArtifactLinkFor(thread, resourcesId)
 
     val lostInMemoryArtifactPreview: Boolean
         get() {
@@ -598,18 +602,33 @@ internal class WorkspaceState(
             }
         }
 
+    internal fun codeVisitFor(
+        thread: ConfirmedChat?,
+        resourcesId: String?,
+        showingFind: Boolean,
+        inlineArtifactLink: String?,
+        draftPreviewVisit: ChatDraftPreviewVisit?,
+    ): ConversationCodeVisit? =
+        codeReading.visit?.takeIf {
+            it.threadId == activeChatId &&
+                thread != null &&
+                !hub.hubShowingDirectoryDetail &&
+                !managingChatConnectors &&
+                resourcesId == null &&
+                !showingFind &&
+                inlineArtifactLink == null &&
+                draftPreviewVisit == null
+        }
+
     val codeVisit: ConversationCodeVisit?
         get() =
-            codeReading.visit?.takeIf {
-                it.threadId == activeChatId &&
-                    thread != null &&
-                    !hub.hubShowingDirectoryDetail &&
-                    !managingChatConnectors &&
-                    resourcesId == null &&
-                    !showingFind &&
-                    inlineArtifactLink == null &&
-                    draftPreviewVisit == null
-            }
+            codeVisitFor(
+                thread = thread,
+                resourcesId = resourcesId,
+                showingFind = showingFind,
+                inlineArtifactLink = inlineArtifactLink,
+                draftPreviewVisit = draftPreviewVisit,
+            )
 
     val codeVisible: Boolean
         get() = hub.workspaceActive && codeVisit != null
@@ -717,6 +736,8 @@ internal class WorkspaceState(
 @Composable
 internal fun rememberWorkspaceState(
     models: WorkspaceModels,
+    attachmentPicker: ChatAttachmentPicker?,
+    updateToolbarAction: UpdateToolbarAction?,
     initialTarget: WorkspaceTarget,
     workspaceReady: Boolean,
     hasPendingNotification: Boolean,
@@ -848,8 +869,11 @@ internal fun rememberWorkspaceState(
         )
     }
 
-    // Update live inputs before reading derived properties so reads observe current values.
+    // Stage 1 (writer-only in OkouApp's RecomposeScope): update live inputs without reading any
+    // of these snapshot properties back here, preventing self-invalidation loops.
     state.models = models
+    state.attachmentPicker = attachmentPicker
+    state.updateToolbarAction = updateToolbarAction
     state.codeReading = codeReading
     state.listWidth = listWidth
     state.windowWidthDp = window.width
@@ -875,6 +899,19 @@ internal fun rememberWorkspaceState(
     state.chrome.workflowPositions = workflowPositions
     state.chrome.artifactSaveLauncher = artifactSaveLauncher
 
+    return state
+}
+
+@Composable
+internal fun WorkspaceDerivedStateHost(
+    state: WorkspaceState,
+    content: @Composable () -> Unit,
+) {
+    // Stage 2 (own Unit RecomposeScope): reads Stage-1 inputs and writes Stage-2 derived state
+    // strictly through local values without reading any Stage-2 snapshot property back.
+    val models = state.models
+    val listWidth = state.listWidth
+    val connectorDirectory = state.connectorDirectory
     val settings = state.navigation.settings
     state.licensesVisit =
         if (
@@ -886,7 +923,8 @@ internal fun rememberWorkspaceState(
 
     val target = state.target
     val activeChatId = state.activeChatId
-    state.selection = rememberWorkspaceChatNavigation(models.listState, activeChatId).value
+    val selection = rememberWorkspaceChatNavigation(models.listState, activeChatId).value
+    state.selection = selection
 
     val hub = state.hub
     val activeHubSearch = state.activeHubSearch
@@ -941,37 +979,55 @@ internal fun rememberWorkspaceState(
             permissionState?.let { rememberConnectorPermissionTime(it.second) }
         } else null
 
-    state.draftPreviewVisit =
+    val thread = selection.thread
+    val resourcesId = state.resourcesIdFor(thread)
+    val inlineArtifactLink = state.inlineArtifactLinkFor(thread, resourcesId)
+    val showingFind = state.showingFindFor(resourcesId)
+    val draftPreviewVisit =
         activeWorkspaceDraftPreview(
             composer = models.composer,
             target = target,
-            hasChat = state.thread != null || state.selection.awaitingCreatedChat,
+            hasChat = thread != null || selection.awaitingCreatedChat,
             wide = listWidth != null,
             forYou = models.forYou,
             blocked =
                 hub.hubShowingDirectoryDetail ||
                     state.managingChatConnectors ||
-                    state.resourcesId != null ||
-                    state.inlineArtifactLink != null ||
-                    state.showingFind ||
+                    resourcesId != null ||
+                    inlineArtifactLink != null ||
+                    showingFind ||
                     (listWidth == null && hub.workspaceSearchOpen),
         )
+    state.draftPreviewVisit = draftPreviewVisit
+
+    val codeVisit =
+        state.codeVisitFor(
+            thread = thread,
+            resourcesId = resourcesId,
+            showingFind = showingFind,
+            inlineArtifactLink = inlineArtifactLink,
+            draftPreviewVisit = draftPreviewVisit,
+        )
+    val showList =
+        resolveShowList(
+            codeVisit,
+            hub.phoneHubDetailVisible,
+            listWidth != null,
+            hub.workspaceSearchOpen,
+            target,
+        )
+    val showChatList = hub.workspaceActive && showList && !hub.workspaceSearchOpen
 
     state.chrome.conversationScoped =
         remember(models.chats, target) { WorkspaceConversationScopedState() }
-    state.chrome.listUndoFocus =
-        remember(models.listOwner, state.showChatList) { DirectoryReturnFocus() }
+    state.chrome.listUndoFocus = remember(models.listOwner, showChatList) { DirectoryReturnFocus() }
     state.chrome.restoreShareFocusState =
         rememberConversationShareFocus((target as? WorkspaceTarget.Chat)?.id)
 
-    val expandedCodeVisit = state.codeVisit?.takeIf { state.expandedCode }
+    val expandedCode = listWidth != null && codeVisit?.expanded == true
+    val expandedCodeVisit = codeVisit?.takeIf { expandedCode }
     val lastExpandedCodeVisit = retainLivePageContent(expandedCodeVisit != null, expandedCodeVisit)
     state.retainedCodeVisit = expandedCodeVisit ?: lastExpandedCodeVisit
 
-    if (!state.animateNavigation) {
-        val currentEpoch = state.deepLinkEpoch
-        SideEffect { state.renderedDeepLinkEpoch = currentEpoch }
-    }
-
-    return state
+    content()
 }
