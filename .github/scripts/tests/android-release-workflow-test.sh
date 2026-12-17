@@ -166,8 +166,8 @@ with tempfile.TemporaryDirectory() as temp:
                 else:
                     assert args[:2] == ['s3api', 'put-object']
                     assert args[args.index('--key') + 1] == key
-for consumer in (android['build-test'], android['build'], android['instrumentation'],
-                 android['release-smoke'], capture_job, job, manual_job):
+validation_jobs = ('build', 'lint', 'build-test', 'instrumentation', 'release-smoke')
+for consumer in [android[name] for name in validation_jobs] + [capture_job, job, manual_job]:
     steps = consumer['steps']
     setup, = (s for s in steps if s.get('uses', '').startswith('gradle/actions/setup-gradle@'))
     assert setup['with']['cache-provider'] == 'external'
@@ -293,7 +293,7 @@ for hit in ('true', 'false', ''):
     result = subprocess.run(['bash', '-e', '-c', require_hit['run']], env={'CACHE_HIT': hit})
     assert (result.returncode == 0) == (hit == 'true')
 
-for name in ('build', 'build-test', 'instrumentation', 'release-smoke'):
+for name in validation_jobs:
     steps = android[name]['steps']
     pointer, = (s for s in steps if s.get('id') == 'build-checksums')
     reader, = (s for s in steps if s.get('id') == 'gradle-r2')
@@ -582,7 +582,7 @@ assert 'if' not in history
 assert build_steps.index(shallow) < build_steps.index(history)
 assert 'detect' in android['ci-gate-android']['needs']
 assert android['ci-gate-android']['if'] == 'always()'
-for native in ['build', 'build-test', 'instrumentation', 'release-smoke']:
+for native in validation_jobs:
     assert android[native]['needs'] == 'detect'
 for sharded in ['build-test', 'instrumentation']:
     assert android[sharded]['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
@@ -590,9 +590,14 @@ jvm_steps = android['build-test']['steps']
 jvm_step, = (step for step in jvm_steps if step.get('name') == 'Run Debug JVM test shard')
 assert all(step.get('name') != shallow['name'] for step in jvm_steps)
 assert 'continue-on-error' not in jvm_step
-assert {'build', 'build-test'} <= set(android['ci-gate-android']['needs'])
-build_step, = (step for step in build_steps if step.get('name') == 'Run source checks and lint')
-assert 'continue-on-error' not in build_step
+assert set(validation_jobs) <= set(android['ci-gate-android']['needs'])
+build_step, = (step for step in build_steps if step.get('name') == 'Run source checks and module tests')
+lint_steps = android['lint']['steps']
+lint_step, = (step for step in lint_steps if step.get('name') == 'Run Debug lint')
+assert lint_steps.index(history) < lint_steps.index(lint_step)
+for step in (build_step, lint_step):
+    assert step['working-directory'] == 'android'
+    assert 'if' not in step and 'continue-on-error' not in step
 core_count_step, = (step for step in build_steps if step.get('name') == 'Check core and feature JVM test class size')
 assert core_count_step['run'] == (
     'python3 android/scripts/check-jvm-test-counts.py '
@@ -751,41 +756,34 @@ fi
             '--stacktrace', '--console=plain',
         ], result.stdout
     env['PATH'] = str(work) + os.pathsep + env['PATH']
-    result = subprocess.run(['bash', '-c', build_step['run']], cwd=work,
-                            env=env | android_env | {'GITHUB_EVENT_NAME': 'push', 'GITHUB_REF': 'refs/heads/main',
-                                                     'GRADLE_EXIT': '7'},
-                            text=True, capture_output=True)
-    assert result.returncode == 7, result.stderr
-    assert result.stdout.splitlines() == [
-        'scripts/gradle.test.py',
-        'scripts/generate-open-source-licenses.test.py',
-        ':app:lintDebug', 'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
+    script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
+    build_tasks = [
+        'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
         ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:push:testDebugUnitTest',
         ':core:ui:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:settings:testDebugUnitTest', ':app:testDebugUnitTest',
+        ':feature:settings:testDebugUnitTest',
+    ]
+    module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
         ':core:media:lintDebug', ':core:push:lintDebug', ':core:ui:lintDebug',
-        ':feature:connectors:lintDebug', ':feature:settings:lintDebug', ':app:assembleDebug',
-        '--no-daemon', '--parallel',
-        '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
-    ], result.stdout
+        ':feature:connectors:lintDebug', ':feature:settings:lintDebug',
+    ]
+    ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')
+    for step, expected in [
+        (build_step, [*script_checks, *build_tasks]),
+        (lint_step, [':app:lintDebug', *module_lint]),
+    ]:
+        result = subprocess.run(['bash', '-c', step['run']], cwd=work, env=ci_env, text=True, capture_output=True)
+        assert result.returncode == 7, result.stderr
+        assert result.stdout.splitlines() == [*expected, '--no-daemon', '--parallel', '--stacktrace'], result.stdout
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
-    assert local[:2] == [
-        'scripts/gradle.test.py',
-        'scripts/generate-open-source-licenses.test.py',
-    ], local
+    assert local[:2] == script_checks, local
     assert local[2] in {
         f'-Dorg.gradle.jvmargs=-Xmx{heap} -Dfile.encoding=UTF-8'
         for heap in ('2304m', '3072m', '4g')
     }, local
     assert local[3:] == [
-        'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
-        ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:push:testDebugUnitTest',
-        ':core:ui:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:settings:testDebugUnitTest', ':app:testDebugUnitTest',
-        ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:media:lintDebug', ':core:push:lintDebug', ':core:ui:lintDebug',
-        ':feature:connectors:lintDebug', ':feature:settings:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        *build_tasks, ':app:testDebugUnitTest', *module_lint, ':app:lintDebug', ':app:assembleDebug',
     ], local
     assert '--no-daemon' not in local, local
 
@@ -838,9 +836,9 @@ print(os.environ['QUEUED_BRANCH'])
     assert failed.returncode != 0, failed.stderr
 
     gate_env = dict(IS_RELEASE='false', DETECT='success',
-                    NEEDED='true', BUILD='success', JVM='success',
+                    NEEDED='true', BUILD='success', LINT='success', JVM='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success')
-    skipped = dict(BUILD='skipped', JVM='skipped', INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
+    skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
     for values, passed in [
         ({}, True),
         (skipped | {'IS_RELEASE': 'true', 'NEEDED': ''}, True),
@@ -850,6 +848,7 @@ print(os.environ['QUEUED_BRANCH'])
         ({'IS_RELEASE': 'unknown'}, False),
         ({'DETECT': 'failure'}, False),
         ({'BUILD': 'failure'}, False),
+        ({'LINT': 'failure'}, False),
         ({'JVM': 'failure'}, False),
         ({'INSTRUMENTATION': 'cancelled'}, False),
         ({'INSTRUMENTATION': 'skipped'}, False),

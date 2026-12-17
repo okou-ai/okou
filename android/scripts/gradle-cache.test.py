@@ -141,7 +141,7 @@ class CacheTest(unittest.TestCase):
         snapshots = self.build_snapshots()
         for variant, blob in snapshots.items():
             self.assertIn(f"/build-v1/{variant}/Linux-X64/", blob.as_posix())
-        for job, expected in [("build", "compiled"), ("build-test", "compiled"),
+        for job, expected in [("build", "compiled"), ("lint", "compiled"), ("build-test", "compiled"),
                               ("instrumentation", "compiled"), ("release-smoke", "optimized")]:
             target = self.root / job
             outputs, log, _ = self.restore_build(target, job, snapshots)
@@ -171,7 +171,7 @@ class CacheTest(unittest.TestCase):
         (self.home / TASK).write_text("compiled")
         for settings in (dict(GITHUB_EVENT_NAME="pull_request"), dict(GITHUB_EVENT_NAME="merge_group"),
                          dict(GITHUB_EVENT_NAME="workflow_dispatch"), dict(GITHUB_REF="refs/heads/topic"),
-                         dict(GITHUB_JOB="build"), dict(GITHUB_JOB="release-smoke"),
+                         dict(GITHUB_JOB="build"), dict(GITHUB_JOB="lint"), dict(GITHUB_JOB="release-smoke"),
                          dict(GITHUB_JOB="instrumentation"), dict(GITHUB_JOB="build-test"),
                          dict(OKOU_ANDROID_CI_BUILD_CACHE="")):
             defaults = dict(OKOU_ANDROID_CI_BUILD_CACHE="true", GITHUB_JOB="warm-debug")
@@ -190,7 +190,7 @@ class CacheTest(unittest.TestCase):
             self.restore_build(target, job, snapshots, GITHUB_EVENT_NAME="push")
             self.assertFalse((target / TASK.parent).exists())
             self.assertEqual((target / self.library).read_text(), "seed")
-        for job in ("build", "build-test", "instrumentation", "release-smoke"):
+        for job in ("build", "lint", "build-test", "instrumentation", "release-smoke"):
             target = self.root / job
             self.restore_build(target, job, snapshots, GITHUB_EVENT_NAME="push")
             expected = "optimized" if job == "release-smoke" else "compiled"
