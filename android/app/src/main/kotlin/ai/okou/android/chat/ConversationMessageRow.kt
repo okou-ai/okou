@@ -764,21 +764,22 @@ private fun MessageBody(
             }
         }
     }
-    val canQuote = onQuoteSelection != null && message.canQuoteSelection()
-    val canFork = canQuote && onForkSelection != null && message.canFork()
+    val selectableReply = message.canQuoteSelection()
+    val canQuote = onQuoteSelection != null && selectableReply
+    val canFork = onForkSelection != null && selectableReply && message.canFork()
     val selectionState = remember(message.id) { SelectionState() }
     val quoteLabel = if (canQuote) stringResource(R.string.conversation_selection_quote) else null
     val forkLabel = if (canFork) stringResource(R.string.conversation_selection_fork) else null
     SelectionContainer(
         state = selectionState,
         modifier =
-            if (canQuote && quoteLabel != null) {
+            if (canQuote || canFork) {
                 Modifier.conversationSelectionContextMenu(
                     selectionState = selectionState,
                     quoteLabel = quoteLabel,
                     forkLabel = forkLabel,
                     eventId = message.id,
-                    onQuote = onQuoteSelection,
+                    onQuote = if (canQuote) onQuoteSelection else null,
                     onFork =
                         if (canFork) {
                             { selection -> onForkSelection(message, selection) }

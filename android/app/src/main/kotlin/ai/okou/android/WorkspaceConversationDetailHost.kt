@@ -1045,6 +1045,13 @@ private fun WorkspaceConversationTranscriptHost(
                     }
                 val composer = models.composer
                 val pageChrome = pageContext.pageChrome
+                val canQuoteDraft by
+                    remember(models.composerInput, confirmedTarget) {
+                        derivedStateOf(structuralEqualityPolicy()) {
+                            confirmedTarget != null &&
+                                models.composerInput?.value?.canAddFeedback(confirmedTarget) == true
+                        }
+                    }
                 ConversationRoute(
                     activeListOwner.history,
                     threadId,
@@ -1110,7 +1117,14 @@ private fun WorkspaceConversationTranscriptHost(
                             }
                         } else null,
                     onQuoteSelection =
-                        if (hasComposer && composer != null && confirmedTarget != null) {
+                        if (
+                            hasComposer &&
+                                composer != null &&
+                                confirmedTarget != null &&
+                                pageContext.pageShareVisit == null &&
+                                pageContext.pageReplyShare == null &&
+                                canQuoteDraft
+                        ) {
                             { selection ->
                                 composer.addFeedback(confirmedTarget, selection).also {
                                     if (it) state.platform.cancelNotificationRouting()

@@ -624,9 +624,7 @@ internal class ChatComposerOwner(
                         if (
                             keepRemote &&
                                 remote.text.isNotEmpty() &&
-                                localParts.any {
-                                    it.stringField("type") == "text" || it.mentionTarget() != null
-                                }
+                                localParts.startsWithInlineBodyText()
                         )
                             add(textDraftPart("\n\n"))
                         addAll(localParts)
@@ -645,12 +643,7 @@ internal class ChatComposerOwner(
                             )
                         } else add(part)
                     }
-                    if (
-                        existingParts.any {
-                            it.stringField("type") == "text" || it.mentionTarget() != null
-                        }
-                    )
-                        add(textDraftPart("\n\n"))
+                    if (existingParts.startsWithInlineBodyText()) add(textDraftPart("\n\n"))
                     addAll(existingParts)
                 }
                     .filterNot { it.stringField("type") == "voice" }
@@ -897,9 +890,9 @@ internal class ChatComposerOwner(
     ): String? {
         if (!connection.current() || selection.quote.isBlankWebDraft()) return null
         val state = mutable.value
+        if (!state.canAddFeedback(target)) return null
         val journal = state.journal
         if (journal == null) {
-            if (target.fork != null) return null
             restoreJournal()
             val blockId = newComposerBlockId()
             queueOpening(OpeningComposerAction.AddFeedback(target, selection, blockId))
@@ -907,13 +900,6 @@ internal class ChatComposerOwner(
         }
         val key = target.draftKey(journal)
         val previous = journal.drafts[key]
-        if (target.fork != null && (previous == null || journal.entries[key]?.pending != null))
-            return null
-        if (
-            state.synchronization[key] == ComposerSync.Unsupported ||
-                previous?.structuredParts != null
-        )
-            return null
         if (key == "new:") journal.followUp?.editedFrom(target.key)
         val (updatedDraft, blockId) =
             (previous ?: EditableComposerDraft()).withAppendedFeedback(selection)

@@ -306,6 +306,7 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
                 ComposerSync.Unsupported,
                 model.uiState.value.synchronization[existing.key],
             )
+            assertFalse(model.uiState.value.canAddFeedback(existing))
             assertFalse(model.addFeedback(existing, ComposerFeedbackSelection("Another quote")))
             advanceUntilIdle()
             assertEquals(unsupportedDoc, service.drafts[remoteTarget])
@@ -444,4 +445,53 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
         model.closeFork(forkTarget)
         assertNull(model.blockFocusRequest)
     }
+
+    @Test
+    fun prependSuggestionOntoQuotedDraftWithTrailingGapDoesNotInsertLeadingBlankLines() =
+        check { _, _, create ->
+            val model = create(false, identity)
+            model.open(existing)
+            advanceUntilIdle()
+
+            assertTrue(model.addFeedback(existing, ComposerFeedbackSelection("Quoted point")))
+            val trailingGapId =
+                checkNotNull(model.uiState.value.draft(existing)?.textGaps?.last()?.id)
+            model.editBlock(existing, trailingGapId, "After quote")
+            advanceUntilIdle()
+
+            val suggestion = buildJsonObject {
+                put(
+                    "draftUserMessage",
+                    buildJsonObject {
+                        put("version", JsonPrimitive(1))
+                        put(
+                            "parts",
+                            JsonArray(
+                                listOf(
+                                    buildJsonObject {
+                                        put("type", "text")
+                                        put("text", "Suggested lead")
+                                    },
+                                ),
+                            ),
+                        )
+                    },
+                )
+                put("draftAttachments", JsonNull)
+            }
+            model.prependSuggestion(
+                cardId = "card-1",
+                option = "custom",
+                threadId = CHAT_PERSONAL,
+                draft = suggestion,
+                syncDraft = false,
+            )
+            advanceUntilIdle()
+
+            val merged = checkNotNull(model.uiState.value.draft(existing))
+            assertEquals(1, merged.feedbackBlocks.size)
+            assertEquals("Quoted point", merged.feedbackBlocks.single().quote)
+            assertEquals("Suggested lead", merged.textGaps[0].text)
+            assertEquals("After quote", merged.textGaps[1].text)
+        }
 }

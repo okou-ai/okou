@@ -432,6 +432,16 @@ internal constructor(
 
     internal fun hasFeedback(target: ComposerTarget): Boolean = draft(target)?.hasFeedback == true
 
+    internal fun canAddFeedback(target: ComposerTarget): Boolean {
+        val journal = journal ?: return target.fork == null
+        val key = target.draftKey(journal)
+        val draft = journal.drafts[key]
+        if (target.fork != null && (draft == null || journal.entries[key]?.pending != null)) {
+            return false
+        }
+        return synchronization[key] != ComposerSync.Unsupported && draft?.structuredParts == null
+    }
+
     internal fun canStartSend(
         target: ComposerTarget,
         entry: ComposerEntry,

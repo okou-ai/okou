@@ -21,11 +21,11 @@ internal fun HistoryMessage.canQuoteSelection(): Boolean =
 
 internal fun Modifier.conversationSelectionContextMenu(
     selectionState: SelectionState,
-    quoteLabel: String,
+    quoteLabel: String? = null,
     forkLabel: String? = null,
     eventId: String? = null,
     source: ComposerFeedbackSource? = null,
-    onQuote: (ComposerFeedbackSelection) -> Boolean,
+    onQuote: ((ComposerFeedbackSelection) -> Boolean)? = null,
     onFork: ((ComposerFeedbackSelection) -> Boolean)? = null,
 ): Modifier = appendTextContextMenuComponents {
     val selection =
@@ -35,11 +35,13 @@ internal fun Modifier.conversationSelectionContextMenu(
             eventId = eventId,
             source = source,
         ) ?: return@appendTextContextMenuComponents
-    item(key = ConversationTextContextMenuKeys.Quote, label = quoteLabel) {
-        if (onQuote(selection)) {
-            selectionState.clear()
+    if (quoteLabel != null && onQuote != null) {
+        item(key = ConversationTextContextMenuKeys.Quote, label = quoteLabel) {
+            if (onQuote(selection)) {
+                selectionState.clear()
+            }
+            close()
         }
-        close()
     }
     if (forkLabel != null && onFork != null) {
         item(key = ConversationTextContextMenuKeys.Fork, label = forkLabel) {

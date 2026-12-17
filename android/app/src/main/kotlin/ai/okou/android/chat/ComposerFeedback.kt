@@ -265,7 +265,7 @@ internal fun ComposerFeedbackBlock.toDraftPart(trimForSend: Boolean): JsonObject
             ),
         ),
     )
-    if (eventId != null && range != null && range.start >= 0 && range.end > range.start) {
+    if (!eventId.isNullOrEmpty() && range != null && range.start >= 0 && range.end > range.start) {
         put("eventId", eventId)
         put(
             "range",
@@ -778,4 +778,13 @@ internal fun EditableComposerDraft.mergeRejectedWith(
         feedbackBlocks = feedbackBlocks + currentDraft.feedbackBlocks,
         textGaps = leftGaps.dropLast(1) + joinedBoundary + rightGaps.drop(1),
     )
+}
+
+internal fun List<JsonObject>.startsWithInlineBodyText(): Boolean {
+    val firstBody =
+        firstOrNull {
+            val type = it.stringField("type")
+            type == "text" || type == "feedback" || it.mentionTarget() != null
+        } ?: return false
+    return firstBody.stringField("type") == "text" || firstBody.mentionTarget() != null
 }

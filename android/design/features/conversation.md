@@ -928,8 +928,9 @@ turn with a reply, and Back from the event link.
 ### Selection quote and fork
 
 On completed, non-error assistant replies when the conversation has an editable
-composer, extend Android's native system text selection menu
-(`FloatingActionMode`) with `Quote` and, when the reply is forkable, `Fork`.
+composer outside share mode, extend Android's native system text selection menu
+(`FloatingActionMode`) with `Quote` (when the conversation draft accepts
+feedback) and, when the reply is forkable, `Fork`.
 Preserve all native system selection actions (`Copy`, `Select all`, system
 share/translation, and `PROCESS_TEXT`) without overlaying a custom selection
 toolbar.

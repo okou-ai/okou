@@ -1700,18 +1700,20 @@ internal fun ConversationRoute(
                                 }
                             },
                             onQuoteSelection =
-                                onQuoteSelection?.let { quote ->
-                                    { selection ->
-                                        quote(selection).also { accepted ->
-                                            if (accepted) {
-                                                actionCards.closeMailReview(
-                                                    activeMail,
-                                                    returnFocus = false,
-                                                )
+                                onQuoteSelection
+                                    ?.takeIf { shareVisit == null }
+                                    ?.let { quote ->
+                                        { selection ->
+                                            quote(selection).also { accepted ->
+                                                if (accepted) {
+                                                    actionCards.closeMailReview(
+                                                        activeMail,
+                                                        returnFocus = false,
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
-                                },
+                                    },
                             dismiss = dismiss,
                         )
                     }

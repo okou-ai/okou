@@ -527,6 +527,49 @@ internal class ComposerFeedbackUiTest {
     }
 
     @Test
+    fun forkableAssistantReplyStillInjectsForkWhenQuoteIsUnavailable() {
+        val provider = CapturingToolbarProvider()
+        val reply =
+            HistoryMessage(
+                id = CHAT_EVENT,
+                runId = HISTORY_RUN,
+                role = HistoryRole.Assistant,
+                blocks = listOf(HistoryBlock(HistoryBlockKind.Text, "Forkable unsupported reply.")),
+                sourceSeqId = 9,
+            )
+        var forked: Pair<HistoryMessage, ComposerFeedbackSelection>? = null
+
+        compose.setContent {
+            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides provider) {
+                OkouTheme {
+                    ConversationMessageRow(
+                        entry = ConversationMessage(reply),
+                        onQuoteSelection = null,
+                        onForkSelection = { message, selection ->
+                            forked = message to selection
+                            true
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Forkable unsupported reply.", substring = true).performTouchInput {
+            longClick()
+        }
+        await { provider.dataProvider != null }
+        val items = readMenuItems(provider)
+        assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
+        assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Quote })
+        val forkItem = items.single { it.key == ConversationTextContextMenuKeys.Fork }
+        val session = FakeSession()
+        compose.runOnIdle { forkItem.onClick.invoke(session) }
+        await { provider.dataProvider == null }
+        assertTrue(session.closed)
+        assertEquals(reply.id, checkNotNull(forked).first.id)
+    }
+
+    @Test
     fun mailDraftBodyInjectsQuoteWithMailSourceAndOmitsFork() {
         val provider = CapturingToolbarProvider()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

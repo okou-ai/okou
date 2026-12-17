@@ -645,12 +645,12 @@ internal fun ChatComposerField(
                     val currentMentions = controller.committedMentions(model.uiState.value)
                     val snapped =
                         snapMentionSelection(currentSelection, currentComposition, currentMentions)
-                    if (editingEnabled && snapped != currentSelection) {
+                    if (controller.editingEnabled && snapped != currentSelection) {
                         controller.editor.select(snapped)
                     }
                     val position = controller.editor.draftPosition()
                     if (
-                        editingEnabled &&
+                        controller.editingEnabled &&
                             dismissedSuggestionInput != null &&
                             position != dismissedSuggestionInput
                     ) {
