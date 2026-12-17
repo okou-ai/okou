@@ -24,10 +24,10 @@ requests. A grouped ticket carries one service in `scope` and an explicit
 A missing capability or an older client retains the target-specific protocol
 below. Refusal of an authorization request never enables a broader fallback.
 
-| Service | Operations | Example stream header |
-| --- | --- | --- |
-| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, internal `meta` | `{"target":"svc:control","operation":"fs"}` |
-| `svc:network` | `tcp` | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+| Service       | Operations                                                        | Example stream header                                                   |
+| ------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, internal `meta` | `{"target":"svc:control","operation":"fs"}`                             |
+| `svc:network` | `tcp`                                                             | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
 
 Both sides use the existing framing and operation payloads. The Node checks
 the signed operation before dispatch. The browser and an agent have different
@@ -133,7 +133,8 @@ An interrupted stream cannot recall data or guarantee a remote process stopped.
 ### Node rendezvous
 
 Hosts register with `rendezvous: true`. The API records `node.rendezvous.v1`
-for that generation and confirms it in the response. The host includes the capability in state updates. The authenticated host exchanges its current generation at
+for that generation and confirms it in the response. The host includes the
+capability in state updates. The authenticated host exchanges its generation at
 `POST /api/computer-use/hosts/:hostId/rendezvous` for a short-lived WebSocket
 URL and a generation-specific event key. Desktop passes both on child stdin.
 The Pipe Worker routes by host ID to one `NodeRendezvous` Durable Object.
@@ -149,9 +150,14 @@ name, data and expiry with AES-256-GCM under a separate per-generation key.
 Only the API and node have this key. Never log event bodies or signed URLs.
 Wakes, access changes, revocation and workspace changes travel on this socket.
 
-For eligible direct sessions the browser requests `rtcSocket=1`. The node
-prepares one offer with its ICE candidates and holds the peer open. The DO
-retains the offer for up to 20 seconds and consumes it once on browser admission.
+A browser can request `rtcSocket=1` for hosts advertising `node.webrtc.v1`
+and `node.webrtc.trickle.v1`. Ordinary sessions on managed nodes also require
+`node.webrtc.managed.v1`. Both carriers enforce the signed member and service
+binding during session setup, reauthentication and HTTP requests.
+
+The node prepares one offer with its ICE candidates and holds the peer open.
+The DO retains the offer for up to 20 seconds and consumes it once on
+browser admission.
 The host refreshes after 17 seconds and keeps the previous sockets until
 the DO acknowledges the replacement, so an in-flight claim remains valid.
 On a cache miss the node gathers a fresh offer for that pipe. The browser
@@ -162,7 +168,8 @@ For a negotiated Control wake with `directOnly: true`, the host waits for
 the prepared connection without dialing Pipe. If direct setup fails before
 any operation, the browser requests a new relay-only grant and wake. That
 request rechecks access. Both sides dial the new pipe once per pairing attempt.
-Viewers without direct support and CLI clients use Pipe. Failure to deliver a wake fails the request.
+Viewers without direct support and CLI clients use Pipe. Failure to deliver a
+wake fails the request.
 
 Peers can learn each other's network addresses. ICE uses host candidates and
 Cloudflare STUN, with no TURN. A failed or timed-out negotiation leaves Pipe
