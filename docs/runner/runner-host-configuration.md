@@ -152,6 +152,9 @@ bytes. Changing rootfs does not invalidate a compatible Home by itself; cache
 metadata does not record rootfs identity. The fixed home scope is independent
 of cwd.
 New build/snapshot identities require a supported Guest/Runner pair.
+For metadata schema evolution and incompatible Home ext4 layout upgrades
+(`formatVersion`), follow the
+[Home cache format version upgrade SOP](home-cache-format-version-upgrade.md).
 
 Exact VM reuse remains preferred. An available compatible blank can also host a
 selected cached Home: the cache lease revokes discovery before handing over the

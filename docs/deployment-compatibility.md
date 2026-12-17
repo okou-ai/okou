@@ -174,7 +174,10 @@ cleanup; monitoring retirement never authorizes deleting cache data.
 Home-cache images, metadata, and generation-bound history evidence can outlive their producer
 and be consumed by another Runner release. Keep old formats readable or
 explicitly invalidate and purge incompatible disposable entries before the new
-reader depends on the change. Host-local status files and independently deployed
+reader depends on the change. For `storageFingerprints` evolution, metadata-only
+transitions, and incompatible Home ext4 layout bumps (`formatVersion`), follow
+the [Home cache format version upgrade SOP](runner/home-cache-format-version-upgrade.md).
+Host-local status files and independently deployed
 monitoring collectors also require old/new writer and reader analysis. A
 directory-allocation collector can remain independent of Runner releases when
 it measures physical blocks without interpreting cache metadata or claiming
