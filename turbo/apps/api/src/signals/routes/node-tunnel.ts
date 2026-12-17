@@ -18,6 +18,10 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, queryOf } from "../context/request";
+import {
+  createNodeWebRtcTokens,
+  publishComputerUsePipeWake,
+} from "../external/realtime";
 import { relayCity } from "../../lib/relay-cities";
 import { notFound } from "../../lib/error";
 import {
@@ -100,6 +104,7 @@ type NodeAccess =
       readonly managed: boolean;
       readonly services: readonly RemoteService[];
       readonly webRtc: boolean;
+      readonly rendezvous: boolean;
       readonly trickle: boolean;
       readonly maxTtlSeconds: number | undefined;
       readonly accessDeadline: number | undefined;
@@ -205,6 +210,7 @@ const resolveNodeAccess$ = command(
       managed: access.managed,
       services: effectiveServices,
       webRtc: access.webRtc,
+      rendezvous: access.rendezvous,
       trickle: access.trickle,
       maxTtlSeconds:
         "maxTtlSeconds" in access ? access.maxTtlSeconds : undefined,
@@ -361,7 +367,12 @@ const createTicketInner$ = command(
       access.browser &&
       canBundleWake(body.data.services, access.service === "control") &&
       query.wake === "resources"
-        ? await set(wakePipe$, access, { rtcSocket: query.rtcSocket }, signal)
+        ? await set(
+            wakePipe$,
+            access,
+            { rtcSession: query.rtcSession, rtcSocket: query.rtcSocket },
+            signal,
+          )
         : undefined;
     signal.throwIfAborted();
     if (pipe && pipe.status !== 200) {
@@ -402,7 +413,9 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   ) {
     return servicesNotAllowed;
   }
-  const { rtcSocket, service } = get(queryOf(nodeTunnelContract.createPipe));
+  const { rtcSession, rtcSocket, service } = get(
+    queryOf(nodeTunnelContract.createPipe),
+  );
   if (!matchesService(body.data.services, service)) {
     return deviceAccessRequired;
   }
@@ -425,7 +438,7 @@ const createPipeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (service && !access.serviceSessions) {
     return hostUnsupported;
   }
-  return set(wakePipe$, access, { rtcSocket }, signal);
+  return set(wakePipe$, access, { rtcSession, rtcSocket }, signal);
 });
 
 const desktopBody$ = bodyResultOf(nodeTunnelContract.openDesktop);
@@ -582,7 +595,7 @@ function pairedService(terminal: boolean) {
       maxTtlSeconds: access.maxTtlSeconds,
       accessDeadline: access.accessDeadline,
     });
-    const { rtcSocket } = get(
+    const { rtcSession, rtcSocket } = get(
       queryOf(
         terminal
           ? nodeTunnelContract.openTerminal
@@ -592,7 +605,7 @@ function pairedService(terminal: boolean) {
     const pipe = await set(
       wakePipe$,
       access,
-      { desktop: { ticketId, pairingKey }, rtcSocket },
+      { desktop: { ticketId, pairingKey }, rtcSession, rtcSocket },
       signal,
     );
     signal.throwIfAborted();
@@ -696,6 +709,45 @@ function supportsTrickle(
   return access.browser && access.webRtc && access.trickle && !delegated;
 }
 
+// Remove legacy Ably and old viewer negotiation once the replacement
+// clients are live, enforced floors exclude older builds and old hosts drain.
+async function signaling(
+  access: Extract<NodeAccess, { status: "allowed" }>,
+  grant: ReturnType<typeof createPipeGrant>,
+  auth: { orgId: string; userId: string },
+  {
+    enabled,
+    socket,
+    session,
+  }: { enabled: boolean; socket?: string; session?: string },
+) {
+  const host = {
+    hostId: access.hostId,
+    connectionGeneration: access.connectionGeneration,
+  };
+  if (enabled && access.rendezvous && socket) {
+    // Older viewers expect a waiting relay. A grouped browser requests
+    // a fresh relay wake only if the prepared offer fails.
+    return {
+      directSocket: nodeSignalUrl(host, grant.pipeId, grant.exp),
+      directOnly:
+        access.service === "control" ? { directOnly: true as const } : {},
+    };
+  }
+  if (enabled && !access.rendezvous && session) {
+    return {
+      rtc: await createNodeWebRtcTokens(grant.pipeId, grant.exp, {
+        hostId: access.hostId,
+        generation: access.connectionGeneration,
+        orgId: auth.orgId,
+        userId: auth.userId,
+        session,
+      }),
+    };
+  }
+  return {};
+}
+
 const wakePipe$ = command(
   async (
     { get, set },
@@ -704,10 +756,12 @@ const wakePipe$ = command(
       desktop,
       delegated,
       rtcSocket,
+      rtcSession,
     }: {
       desktop?: { ticketId: string; pairingKey: string };
       delegated?: boolean;
       rtcSocket?: "1";
+      rtcSession?: string;
     },
     signal: AbortSignal,
   ) => {
@@ -755,15 +809,17 @@ const wakePipe$ = command(
       connectionGeneration: access.connectionGeneration,
     };
     signal.throwIfAborted();
-    const directSocket =
-      rtcSocket && supportsTrickle(access, delegated)
-        ? nodeSignalUrl(target, grant.pipeId, grant.exp)
-        : undefined;
-    // Grouped viewers request a fresh relay wake if direct setup fails.
-    const directOnly =
-      directSocket && access.service === "control"
-        ? { directOnly: true as const }
-        : {};
+    const { directSocket, rtc, directOnly } = await signaling(
+      access,
+      grant,
+      auth,
+      {
+        enabled: supportsTrickle(access, delegated),
+        socket: rtcSocket,
+        session: rtcSession,
+      },
+    );
+    signal.throwIfAborted();
     const relayUrl = pipeRelayUrl();
     const wake = {
       pipeId: grant.pipeId,
@@ -771,16 +827,22 @@ const wakePipe$ = command(
       port: grant.port,
       exp: grant.exp,
       hostSig: grant.hostSig,
+      ...(rtc ? { webRtcToken: rtc.host, rtcChannels: rtc.rtcChannels } : {}),
       ...(desktop ? { desktop } : {}),
       mode: "tunnel" as const,
       relayUrl,
     };
-    const published = await nodeRequest(target, signal, {
-      name: "pipeWake",
-      data: { ...wake, ...directOnly, direct: !!directSocket },
-    });
+    const published = access.rendezvous
+      ? await nodeRequest(target, signal, {
+          name: "pipeWake",
+          data: { ...wake, ...directOnly, direct: !!directSocket },
+        })
+      : await publishComputerUsePipeWake(
+          { ...target, userId: access.ownerId, orgId: auth.orgId },
+          wake,
+        );
     signal.throwIfAborted();
-    if (!published) {
+    if ((access.rendezvous || desktop || delegated) && !published) {
       return {
         status: 503 as const,
         body: {
@@ -804,6 +866,9 @@ const wakePipe$ = command(
         clientSig: grant.clientSig,
         ...directOnly,
         ...(directSocket ? { rtcSocket: directSocket } : {}),
+        ...(rtc
+          ? { webRtcToken: rtc.client, rtcChannels: rtc.rtcChannels }
+          : {}),
         relayUrl,
       },
     };

@@ -11,6 +11,7 @@ import {
   nodeTunnelContract,
   type NodeTunnelService,
 } from "@okouai/api-contracts/contracts/node-tunnel";
+import { computerUsePipeWakeEvent } from "@okouai/api-contracts/contracts/realtime";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { describe, expect, it } from "vitest";
 import { literal, number, object, string } from "zod";
@@ -22,7 +23,7 @@ import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
-import { recordNodeEvents } from "./helpers/node-events";
+import { publishedChannelMessages } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -256,6 +257,7 @@ describe("node tunnel routes", () => {
     const owner = member();
     const hosts = createComputerUseBddApi(context);
     const { connection } = await hosts.startComputerUseHost(owner, {
+      rendezvous: true,
       supportedCapabilities: [
         "node.tunnel.v2",
         "node.resources.v1",
@@ -366,6 +368,7 @@ describe("node tunnel routes", () => {
     const owner = member();
     const hosts = createComputerUseBddApi(context);
     const { connection, rendezvous } = await hosts.startComputerUseHost(owner, {
+      rendezvous: true,
       supportedCapabilities: [
         "node.tunnel.v2",
         "node.resources.v1",
@@ -422,6 +425,62 @@ describe("node tunnel routes", () => {
     online = false;
     await accept(open(), [409]);
   });
+  it("limits trickle publication to the opposite peer of this resource wake", async () => {
+    const owner = member();
+    const { hostId: connectionId } = await createComputerUseBddApi(
+      context,
+    ).startComputerUseHost(owner, {
+      supportedCapabilities: [
+        "node.tunnel.v2",
+        "node.resources.v1",
+        "node.webrtc.v1",
+        "node.webrtc.trickle.v1",
+      ],
+    });
+    const rtcSession = randomUUID();
+    const {
+      body: { grant },
+    } = await accept(
+      nodeTunnelApi.createTicket({
+        headers,
+        query: { wake: "resources", rtcSession },
+        body: { connectionId, services: ["svc:resources"] },
+      }),
+      [200],
+    );
+    const wake = object({
+      rtcChannels: object({ offer: string(), answer: string() }),
+      webRtcToken: string(),
+    }).parse(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent).at(-1)
+        ?.payload,
+    );
+    const { offer, answer } = wake.rtcChannels;
+    expect(grant?.rtcChannels).toStrictEqual(wake.rtcChannels);
+    expect(offer.startsWith(`rtc-host:${connectionId}:`)).toBeTruthy();
+    expect(offer.endsWith(`:${grant?.pipeId}`)).toBeTruthy();
+    expect(answer).toBe(
+      `rtc-client:${owner.orgId}:${owner.userId}:${rtcSession}:${grant?.pipeId}`,
+    );
+    const capability = (token: string) => {
+      const jwt = object({
+        "x-ably-capability": string(),
+        iat: number(),
+        exp: number(),
+      }).parse(decodeSegment(token.split(".")[1]));
+      expect(jwt.exp).toBeLessThanOrEqual(
+        Math.min(number().parse(grant?.exp), jwt.iat + 30),
+      );
+      return JSON.parse(jwt["x-ably-capability"]);
+    };
+    expect(capability(string().parse(grant?.webRtcToken))).toStrictEqual({
+      [offer]: ["publish"],
+    });
+    expect(capability(wake.webRtcToken)).toStrictEqual({
+      [answer]: ["publish"],
+    });
+  });
+
   it("requires the paired video capability for desktop discovery and admission", async () => {
     const owner = member();
     const host = await createComputerUseBddApi(context).startComputerUseHost(
@@ -481,9 +540,6 @@ describe("node tunnel routes", () => {
       supportedCapabilities: [],
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const events = recordNodeEvents(
-      (await desktops.rendezvous(nodeHost.connection)).body,
-    );
     const ticketBody: {
       readonly connectionId: string;
       readonly services: NodeTunnelService[];
@@ -590,9 +646,12 @@ describe("node tunnel routes", () => {
     );
     expect(pipe.body).toMatchObject({ mode: "tunnel", port: 1 });
     expect("hostSig" in pipe.body).toBeFalsy();
-    const wakes = events.messages("pipeWake");
+    const wakes = publishedChannelMessages(
+      context.mocks,
+      computerUsePipeWakeEvent,
+    );
     expect(wakes).toHaveLength(1);
-    expect(wakes[0]).toMatchObject({
+    expect(wakes[0]?.payload).toMatchObject({
       pipeId: pipe.body.pipeId,
       sub: pipe.body.sub,
       port: 1,
@@ -618,7 +677,10 @@ describe("node tunnel routes", () => {
     expect(
       JSON.stringify({ authorization, grant, desktopClaims }),
     ).not.toContain(pairingKey);
-    expect(events.messages("pipeWake").at(-1)).toMatchObject({
+    expect(
+      publishedChannelMessages(context.mocks, computerUsePipeWakeEvent).at(-1)
+        ?.payload,
+    ).toMatchObject({
       pipeId: grant.pipeId,
       desktop: {
         ticketId: object({ jti: string() }).parse(desktopClaims).jti,
@@ -626,7 +688,7 @@ describe("node tunnel routes", () => {
       },
     });
 
-    events.disconnect();
+    context.mocks.ably.publish.mockRejectedValue(new Error("Wake failed"));
     const unavailable = await accept(
       nodeTunnelApi.openDesktop({
         query: { screen: "native" },

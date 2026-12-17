@@ -83,6 +83,11 @@ const nodeTunnelPipeGrantSchema = object({
   clientSig: pipeTokenSchema,
   rtcSocket: string().min(1).optional(),
   directOnly: literal(true).optional(),
+  webRtcToken: string().min(1).optional(),
+  rtcChannels: object({
+    offer: string().min(1),
+    answer: string().min(1),
+  }).optional(),
   relayUrl: string().min(1),
 });
 
@@ -238,6 +243,7 @@ export const nodeTunnelContract = initContract().router({
       service: zEnum(["control", "network"]).optional(),
       wake: literal("resources").optional(),
       rtcSocket: literal("1").optional(),
+      rtcSession: uuid().optional(),
     }),
     headers: authHeadersSchema,
     body: object({
@@ -279,6 +285,7 @@ export const nodeTunnelContract = initContract().router({
     path: "/api/node-tunnel/terminal",
     query: object({
       rtcSocket: literal("1").optional(),
+      rtcSession: uuid().optional(),
     }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
@@ -299,6 +306,7 @@ export const nodeTunnelContract = initContract().router({
     query: object({
       screen: literal("native"),
       rtcSocket: literal("1").optional(),
+      rtcSession: uuid().optional(),
     }),
     headers: authHeadersSchema,
     body: object({ connectionId: uuid() }).strict(),
@@ -320,6 +328,7 @@ export const nodeTunnelContract = initContract().router({
     query: object({
       service: zEnum(["control", "network"]).optional(),
       rtcSocket: literal("1").optional(),
+      rtcSession: uuid().optional(),
     }),
     headers: authHeadersSchema,
     body: object({

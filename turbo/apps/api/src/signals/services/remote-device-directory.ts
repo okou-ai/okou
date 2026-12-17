@@ -416,7 +416,7 @@ export const readRemoteDeviceDirectory$ = command(
         // Each availability check revalidates host authority through the database.
         if (requested && host) {
           const result = await settle(
-            set(computerUseHostAvailability$, host, signal),
+            set(computerUseHostAvailability$, host, nowDate(), signal),
             signal,
           );
           signal.throwIfAborted();
@@ -425,6 +425,7 @@ export const readRemoteDeviceDirectory$ = command(
             devices.push({
               ...device,
               status: result.value.online ? "online" : "offline",
+              ablyLatencyMs: result.value.ablyLatencyMs,
             });
           } else if (
             result.error instanceof HTTPException &&

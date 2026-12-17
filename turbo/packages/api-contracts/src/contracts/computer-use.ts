@@ -17,6 +17,10 @@ import {
 } from "../validators/workspaces";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import {
+  ablyTokenRequestSchema,
+  computerUseCommandNotificationsSchema,
+} from "./realtime";
 import { computerUseHostStatusSchema } from "../validators/computer-use";
 
 export { computerUseHostStatusSchema } from "../validators/computer-use";
@@ -79,6 +83,9 @@ const computerUseRuntimeBodySchema = object({
 
 const computerUseHostStartBodySchema = computerUseRuntimeBodySchema.extend({
   installationId: hostInstallationIdSchema,
+  livenessMode: literal("presence").optional(),
+  presenceOnly: boolean().optional(),
+  rendezvous: boolean().optional(),
 });
 
 export const computerUseHostSchema = object({
@@ -90,11 +97,12 @@ export const computerUseHostSchema = object({
   supportedCapabilities: array(string()),
   permissions: computerUsePermissionsSchema,
   status: computerUseHostStatusSchema,
+  ablyLatencyMs: number().int().nonnegative().optional(),
   lastSeenAt: string(),
   createdAt: string(),
 });
 
-export const computerUseStateResponseSchema = object({
+export const computerUseHeartbeatResponseSchema = object({
   ok: literal(true),
   hostId: string(),
 });
@@ -132,6 +140,14 @@ export const computerUseAuthorizationRequestApplyResponseSchema = object({
   ok: literal(true),
   source: computerUseAuthorizationSourceSchema,
   computerUseHostId: uuid(),
+});
+
+export const computerUseHostCommandNextBodySchema = object({
+  supportedCapabilities: supportedCapabilitiesSchema.default([]),
+});
+
+export const computerUseHostCommandNextResponseSchema = object({
+  status: literal("idle"),
 });
 
 export const computerUseHostsContract = c.router({
@@ -234,17 +250,35 @@ export const computerUseSessionHostsContract = c.router({
     method: "POST",
     path: "/api/computer-use/hosts/register",
     headers: authHeadersSchema,
-    body: computerUseHostStartBodySchema.extend({ rendezvous: literal(true) }),
+    body: computerUseHostStartBodySchema,
     responses: {
       200: sessionHostGenerationSchema.extend({
         hostId: uuid(),
-        rendezvous: literal(true),
+        commandNotifications: computerUseCommandNotificationsSchema,
+        rendezvous: boolean().optional(),
+        livenessMode: zEnum(["heartbeat", "presence"]).optional(),
+        presenceOnly: boolean().optional(),
       }),
-      400: apiErrorSchema,
       426: desktopUpgradeRequiredSchema,
       ...sessionHostResponses,
     },
     summary: "Register a computer-use host bound to the current Clerk session",
+  },
+  heartbeat: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/heartbeat",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: computerUseRuntimeBodySchema.extend(
+      sessionHostGenerationSchema.shape,
+    ),
+    responses: {
+      200: computerUseHeartbeatResponseSchema.extend({
+        hasPendingCommands: boolean(),
+      }),
+      ...sessionHostResponses,
+    },
+    summary: "Refresh the current session's computer-use host",
   },
   state: {
     method: "POST",
@@ -255,7 +289,9 @@ export const computerUseSessionHostsContract = c.router({
       sessionHostGenerationSchema.shape,
     ),
     responses: {
-      200: computerUseStateResponseSchema,
+      200: computerUseHeartbeatResponseSchema.extend({
+        hasPendingCommands: boolean(),
+      }),
       ...sessionHostResponses,
     },
     summary: "Synchronize changed computer-use host state",
@@ -271,6 +307,27 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Authorize a Node rendezvous socket for this host generation",
+  },
+  realtimeToken: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/realtime-token",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: sessionHostGenerationSchema,
+    responses: { 200: ablyTokenRequestSchema, ...sessionHostResponses },
+    summary: "Issue realtime credentials for this authorized host generation",
+  },
+  connectionEvent: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/connection-events",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: sessionHostGenerationSchema.extend({
+      event: zEnum(["ready", "unavailable"]),
+      reasonCode: number().int().optional(),
+    }),
+    responses: { 204: c.noBody(), ...sessionHostResponses },
+    summary: "Report a host notification transition without changing liveness",
   },
   stop: {
     method: "POST",
@@ -295,6 +352,22 @@ export const computerUseSessionHostsContract = c.router({
       ...sessionHostResponses,
     },
     summary: "Revoke a node host credential and take the host offline",
+  },
+  next: {
+    method: "POST",
+    path: "/api/computer-use/hosts/:hostId/commands/next",
+    headers: authHeadersSchema,
+    pathParams: sessionHostPathParamsSchema,
+    body: computerUseHostCommandNextBodySchema.extend(
+      sessionHostGenerationSchema.shape,
+    ),
+    responses: {
+      200: computerUseHostCommandNextResponseSchema,
+      426: desktopUpgradeRequiredSchema,
+      ...sessionHostResponses,
+    },
+    summary:
+      "Release 2 compatibility shim for Desktop 1.6.0 and Node 1.5.0: validates host authority/version floor and returns idle without reading the command queue",
   },
   workspaces: {
     method: "GET",

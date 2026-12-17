@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { createDesktopUpdatePublicApi } from "./helpers/desktop-update-public";
-import { recordNodeEvents } from "./helpers/node-events";
+import { countPublishedTo } from "./helpers/realtime-publications";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
 
@@ -119,9 +119,6 @@ describe("standalone Computer Use host directory", () => {
       appVersion: "1.27.0",
       supportedCapabilities: ["node.tunnel.v2", "node.update.v1"],
     });
-    const events = recordNodeEvents(
-      (await api.rendezvous(host.connection)).body,
-    );
     const legacy = await api.startComputerUseHost(owner, {
       appVersion: "1.27.0",
     });
@@ -152,7 +149,12 @@ describe("standalone Computer Use host directory", () => {
     await accept(request(owner, host.hostId), [202]);
     await api.stopComputerUseHost(host.connection);
     await accept(request(owner, host.hostId), [409]);
-    expect(events.messages("updateRequested")).toHaveLength(1);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel: host.commandNotifications.channelName,
+        topic: "updateRequested",
+      }),
+    ).toBe(1);
   });
 
   it("computer-use-host-directory-002 returns the complete ordered online, stale and stopped-installation directory without foreign hosts", async () => {
@@ -191,12 +193,8 @@ describe("standalone Computer Use host directory", () => {
 
     mockNow(start + 120_000);
     const currentLastSeenAt = nowDate().toISOString();
-    await api.publishComputerUseState(current.connection, currentOptions);
-    server.use(
-      http.get(`*/v1/nodes/${stale.hostId}/:generation/presence`, () => {
-        return new HttpResponse(null, { status: 409 });
-      }),
-    );
+    await api.heartbeatComputerUseHost(current.connection, currentOptions);
+
     const publishedBeforeRead = context.mocks.ably.publish.mock.calls.length;
     const batchedBeforeRead = context.mocks.ably.batchPublish.mock.calls.length;
 
@@ -217,11 +215,7 @@ describe("standalone Computer Use host directory", () => {
       displayName: "Current Desktop",
       appVersion: "1.9.1",
       osVersion: "macOS 15",
-      supportedCapabilities: [
-        "apps.list",
-        "element.click",
-        "node.rendezvous.v1",
-      ],
+      supportedCapabilities: ["apps.list", "element.click"],
       permissions: {
         accessibility: true,
         screenRecording: false,

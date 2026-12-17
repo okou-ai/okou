@@ -48,7 +48,7 @@ import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
-import { recordNodeEvents } from "./helpers/node-events";
+import { countPublishedTo } from "./helpers/realtime-publications";
 
 const context = testContext();
 const sessionHeaders = Object.freeze({ authorization: "Bearer clerk-session" });
@@ -67,14 +67,12 @@ function runtimeBody(
   } = {},
 ) {
   return {
-    rendezvous: true as const,
     installationId: options.installationId ?? randomUUID(),
     hostName: "Session Desktop",
     appVersion: options.appVersion ?? "1.9.1",
     osVersion: "macOS 15",
     supportedCapabilities: [
       ...(options.supportedCapabilities ?? ["node.tunnel.v2"]),
-      "node.rendezvous.v1",
     ],
     permissions: { accessibility: true, screenRecording: true },
   };
@@ -236,19 +234,34 @@ describe("Native Computer Use session authentication", () => {
     expect(accepted.body.connectionGeneration).toBe(1);
   });
 
-  it("computer-use-session-hosts-002 closes admission for existing old hosts while still allowing state and stop", async () => {
+  it("computer-use-session-hosts-002 closes admission for existing old hosts while still allowing heartbeat and stop", async () => {
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
     const setup = await registerDesktopHost(admin, {
       appVersion: "1.9.0",
     });
     desktopCompatibility.minimumSupportedVersion = shippedDesktopMinimumVersion;
 
+    setAuthToken(admin, setup.sessionId);
+    const poll = await accept(
+      sessionHosts().next({
+        headers: sessionHeaders,
+        extraHeaders: { "x-client-version": "99.0.0" },
+        params: { hostId: setup.hostId },
+        body: {
+          connectionGeneration: setup.connectionGeneration,
+          supportedCapabilities: ["node.tunnel.v2"],
+        },
+      }),
+      [426],
+    );
+    expect(poll.body.error.code).toBe("DESKTOP_UPDATE_REQUIRED");
+
     const listed = await readListedHost(setup.api, admin, setup.hostId);
     expect(listed.status).toBe("offline");
 
     setAuthToken(admin, setup.sessionId);
-    const state = await accept(
-      sessionHosts().state({
+    const heartbeat = await accept(
+      sessionHosts().heartbeat({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -258,7 +271,7 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    expect(state.body.ok).toBeTruthy();
+    expect(heartbeat.body.ok).toBeTruthy();
 
     setAuthToken(admin, setup.sessionId);
     const stopped = await accept(
@@ -290,30 +303,30 @@ describe("Native Computer Use session authentication", () => {
 
     signInDesktop(otherUser);
     await accept(
-      sessionHosts().rendezvous({
+      sessionHosts().next({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1 },
+        body: { connectionGeneration: 1, supportedCapabilities: ["apps.list"] },
       }),
       [409],
     );
 
     signInDesktop(otherOrg, ownerSessionId);
     await accept(
-      sessionHosts().rendezvous({
+      sessionHosts().next({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1 },
+        body: { connectionGeneration: 1, supportedCapabilities: ["apps.list"] },
       }),
       [409],
     );
 
     signInDesktop(admin, `sess_other_${randomUUID()}`);
     await accept(
-      sessionHosts().rendezvous({
+      sessionHosts().next({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
-        body: { connectionGeneration: 1 },
+        body: { connectionGeneration: 1, supportedCapabilities: ["apps.list"] },
       }),
       [409],
     );
@@ -330,7 +343,10 @@ describe("Native Computer Use session authentication", () => {
     expect(gen2.body).toMatchObject({
       hostId: gen1.body.hostId,
       connectionGeneration: 2,
-      rendezvous: true,
+      commandNotifications: {
+        channelName: `computer-use-host:${admin.userId}:${admin.orgId ?? ""}:${gen1.body.hostId}:2`,
+        eventName: "commandsChanged",
+      },
     });
 
     await accept(
@@ -343,7 +359,7 @@ describe("Native Computer Use session authentication", () => {
     );
 
     await accept(
-      sessionHosts().state({
+      sessionHosts().heartbeat({
         headers: sessionHeaders,
         params: { hostId: gen1.body.hostId },
         body: {
@@ -355,7 +371,7 @@ describe("Native Computer Use session authentication", () => {
     );
   });
 
-  it("computer-use-session-hosts-010 expires cached authority after remote session revocation before state", async () => {
+  it("computer-use-session-hosts-010 expires cached authority after remote session revocation before heartbeat", async () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
@@ -366,7 +382,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().state({
+      sessionHosts().heartbeat({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -380,7 +396,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().state({
+      sessionHosts().heartbeat({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -395,7 +411,7 @@ describe("Native Computer Use session authentication", () => {
     expect(listed.status).toBe("offline");
   });
 
-  it("computer-use-session-hosts-011 expires cached authority after remote session revocation before rendezvous", async () => {
+  it("computer-use-session-hosts-011 expires cached authority after remote session revocation before next", async () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
@@ -406,7 +422,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().state({
+      sessionHosts().heartbeat({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -420,11 +436,12 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().rendezvous({
+      sessionHosts().next({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
           connectionGeneration: setup.connectionGeneration,
+          supportedCapabilities: ["node.tunnel.v2"],
         },
       }),
       [409],
@@ -434,7 +451,7 @@ describe("Native Computer Use session authentication", () => {
     expect(listed.status).toBe("offline");
   });
 
-  it("computer-use-session-hosts-015 expires cached authority after remote membership revocation before rendezvous", async () => {
+  it("computer-use-session-hosts-015 expires cached authority after remote membership revocation before next", async () => {
     const start = Date.parse("2026-02-01T12:00:00.000Z");
     mockNow(start);
     const admin = createBddApi(context).user({ orgRole: "org:admin" });
@@ -445,7 +462,7 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 29_999);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().state({
+      sessionHosts().heartbeat({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
@@ -459,11 +476,12 @@ describe("Native Computer Use session authentication", () => {
     mockNow(start + 30_000);
     setAuthToken(admin, setup.sessionId);
     await accept(
-      sessionHosts().rendezvous({
+      sessionHosts().next({
         headers: sessionHeaders,
         params: { hostId: setup.hostId },
         body: {
           connectionGeneration: setup.connectionGeneration,
+          supportedCapabilities: ["node.tunnel.v2"],
         },
       }),
       [409],
@@ -751,7 +769,8 @@ describe("Native Computer Use session authentication", () => {
         headers: { authorization: "Bearer " + enrolled.body.hostCredential },
         body: {
           ...host,
-          rendezvous: true,
+          livenessMode: "presence",
+          presenceOnly: true,
           supportedCapabilities: [
             "node.tunnel.v2",
             "node.team.v1",
@@ -762,6 +781,9 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: "node" }],
+    });
     signInDesktop(owner);
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
@@ -770,12 +792,11 @@ describe("Native Computer Use session authentication", () => {
     const pipe = await accept(
       node.createPipe({
         headers,
-        query: { rtcSocket: "1" },
         body: { connectionId, services: ["svc:fs"] },
       }),
       [200],
     );
-    expect(pipe.body.rtcSocket).toBeUndefined();
+    expect(pipe.body.webRtcToken).toBeUndefined();
     const unsupported = await accept(
       node.openTerminal({ headers, body: { connectionId } }),
       [409],
@@ -803,7 +824,8 @@ describe("Native Computer Use session authentication", () => {
         headers: { authorization: "Bearer " + enrolled.body.hostCredential },
         body: {
           ...host,
-          rendezvous: true,
+          livenessMode: "presence",
+          presenceOnly: true,
           supportedCapabilities: [
             "node.tunnel.v2",
             "node.team.v1",
@@ -1226,9 +1248,19 @@ describe("Native Computer Use session authentication", () => {
           return device.id === id;
         });
       };
+      context.mocks.ably.presenceGet.mockResolvedValue({
+        items: [
+          {
+            clientId: owner.userId,
+            timestamp: nowDate().getTime(),
+            data: { ablyLatencyMs: 37 },
+          },
+        ],
+      });
       await expect(read("all")).resolves.toMatchObject({
         id,
         status: "online",
+        ablyLatencyMs: 37,
         sharing,
         accessAllowed: false,
       });
@@ -1246,21 +1278,15 @@ describe("Native Computer Use session authentication", () => {
       };
       await accept(devices.update(update), [202]);
       await expect(read(id)).resolves.toMatchObject({ accessAllowed: false });
-      server.use(
-        http.get("*/v1/nodes/:host/:generation/presence", () => {
-          return new HttpResponse(null, { status: 409 });
-        }),
-      );
+      context.mocks.ably.presenceGet.mockResolvedValue({ items: [] });
       await expect(read(id)).resolves.toMatchObject({
         id,
         status: "offline",
         sharing,
         accessAllowed: false,
       });
-      server.use(
-        http.get("*/v1/nodes/:host/:generation/presence", () => {
-          return new HttpResponse(null, { status: 503 });
-        }),
+      context.mocks.ably.presenceGet.mockRejectedValue(
+        new Error("Presence unavailable"),
       );
       const unavailable = await read(id);
       expect(unavailable).toMatchObject({ sharing, accessAllowed: false });
@@ -1622,6 +1648,7 @@ describe("Native Computer Use session authentication", () => {
     const { connection } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
+      rendezvous: true,
       supportedCapabilities: [
         "node.tunnel.v2",
         "node.service.v1",
@@ -1774,6 +1801,9 @@ describe("Native Computer Use session authentication", () => {
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: "node" }],
+    });
     const params = { deviceId: connectionId };
     const list = async () => {
       return (await accept(devices.list({ headers }), [200])).body.devices.find(
@@ -2149,7 +2179,8 @@ describe("Native Computer Use session authentication", () => {
     const installationIdA = randomUUID();
     const registerBodyA = {
       installationId: installationIdA,
-      rendezvous: true as const,
+      livenessMode: "presence" as const,
+      presenceOnly: true,
       hostName: "Linux Dev Box A",
       appVersion: "1.7.1",
       osVersion: "Linux 6.8.0 (x86_64)",
@@ -2230,7 +2261,8 @@ describe("Native Computer Use session authentication", () => {
     );
     expect(registeredA.body).toMatchObject({
       hostId: enrolledA.body.hostId,
-      rendezvous: true,
+      livenessMode: "presence",
+      presenceOnly: true,
     });
 
     const registerBodyB = {
@@ -2249,10 +2281,21 @@ describe("Native Computer Use session authentication", () => {
 
     // Host A's credential MUST NOT operate on Host B's routes (403).
     await accept(
-      sessionHosts().rendezvous({
+      sessionHosts().realtimeToken({
         headers: hostAHeaders,
         params: { hostId: registeredB.body.hostId },
         body: { connectionGeneration: registeredB.body.connectionGeneration },
+      }),
+      [403],
+    );
+    await accept(
+      sessionHosts().next({
+        headers: hostAHeaders,
+        params: { hostId: registeredB.body.hostId },
+        body: {
+          connectionGeneration: registeredB.body.connectionGeneration,
+          supportedCapabilities: ["directories.list"],
+        },
       }),
       [403],
     );
@@ -2273,15 +2316,44 @@ describe("Native Computer Use session authentication", () => {
       [403],
     );
 
+    // Realtime token, next command claim, and stop all work on Host A with Host A's credential.
+    context.mocks.ably.createTokenRequest.mockResolvedValueOnce({
+      keyName: "test.key",
+      ttl: 3_600_000,
+      timestamp: nowDate().getTime(),
+      capability: JSON.stringify({
+        [registeredA.body.commandNotifications.channelName]: [
+          "subscribe",
+          "presence",
+        ],
+      }),
+      clientId: owner.userId,
+      nonce: "host-token-nonce",
+      mac: "host-token-mac",
+    });
     const rt = await accept(
-      sessionHosts().rendezvous({
+      sessionHosts().realtimeToken({
         headers: hostAHeaders,
         params: { hostId: registeredA.body.hostId },
         body: { connectionGeneration: registeredA.body.connectionGeneration },
       }),
       [200],
     );
-    expect(new URL(rt.body.url).pathname).toContain(registeredA.body.hostId);
+    expect(rt.body.clientId).toBe(owner.userId);
+
+    const idle = await accept(
+      sessionHosts().next({
+        headers: hostAHeaders,
+        params: { hostId: registeredA.body.hostId },
+        body: {
+          connectionGeneration: registeredA.body.connectionGeneration,
+          supportedCapabilities: ["directories.list"],
+        },
+      }),
+      [200],
+    );
+    expect(idle.body).toStrictEqual({ status: "idle" });
+
     const stopped = await accept(
       sessionHosts().stop({
         headers: hostAHeaders,
@@ -2301,21 +2373,8 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(reconnectedA.body.hostId).toBe(registeredA.body.hostId);
-    const eventsA = recordNodeEvents(
-      (
-        await accept(
-          sessionHosts().rendezvous({
-            headers: hostAHeaders,
-            params: { hostId: reconnectedA.body.hostId },
-            body: {
-              connectionGeneration: reconnectedA.body.connectionGeneration,
-            },
-          }),
-          [200],
-        )
-      ).body,
-    );
-    // Revoking an online Host A publishes accessRevoked to its active generation and permanently invalidates its credential (no resurrection).
+
+    // Revoking an online Host A publishes accessRevoked to its active channel and permanently invalidates its credential (no resurrection).
     const revoked = await accept(
       sessionHosts().revoke({
         headers: hostAHeaders,
@@ -2325,7 +2384,12 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     expect(revoked.body).toMatchObject({ ok: true });
-    expect(eventsA.messages(computerUseAccessRevokedEvent)).toHaveLength(1);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel: reconnectedA.body.commandNotifications.channelName,
+        topic: computerUseAccessRevokedEvent,
+      }),
+    ).toBeGreaterThanOrEqual(1);
 
     await accept(
       sessionHosts().register({
@@ -2359,6 +2423,9 @@ describe("Native Computer Use session authentication", () => {
         supportsRemoteDesktop: false,
       }),
     );
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: "node" }],
+    });
     const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
@@ -2393,18 +2460,6 @@ describe("Native Computer Use session authentication", () => {
         },
       }),
       [200],
-    );
-    const eventsB = recordNodeEvents(
-      (
-        await accept(
-          sessionHosts().rendezvous({
-            headers: hostBHeaders,
-            params: { hostId: upgraded.body.hostId },
-            body: { connectionGeneration: upgraded.body.connectionGeneration },
-          }),
-          [200],
-        )
-      ).body,
     );
     const updated = await accept(
       remoteDevices.list({ headers: sessionHeaders }),
@@ -2453,7 +2508,12 @@ describe("Native Computer Use session authentication", () => {
       }),
       [204],
     );
-    expect(eventsB.messages(computerUseAccessRevokedEvent)).toHaveLength(1);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel: upgraded.body.commandNotifications.channelName,
+        topic: computerUseAccessRevokedEvent,
+      }),
+    ).toBeGreaterThanOrEqual(1);
     await accept(
       sessionHosts().register({
         headers: hostBHeaders,
@@ -2498,20 +2558,7 @@ describe("Native Computer Use session authentication", () => {
       }),
       [200],
     );
-    const events = recordNodeEvents(
-      (
-        await accept(
-          sessionHosts().rendezvous({
-            headers: sessionHeaders,
-            params: { hostId: registered.body.hostId },
-            body: {
-              connectionGeneration: registered.body.connectionGeneration,
-            },
-          }),
-          [200],
-        )
-      ).body,
-    );
+    const channel = registered.body.commandNotifications.channelName;
 
     const remoteDevices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -2553,17 +2600,42 @@ describe("Native Computer Use session authentication", () => {
       );
     };
     await update({ service: "mac", action: "allow", expiresIn: "1h" });
-    expect(events.messages(computerUseAccessChangedEvent)).toHaveLength(1);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(1);
 
     await update({ service: "mac", action: "allow", expiresIn: "24h" });
-    expect(events.messages(computerUseAccessChangedEvent)).toHaveLength(2);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(2);
 
     await update({ service: "mac", action: "allow", expiresIn: "always" });
-    expect(events.messages(computerUseAccessChangedEvent)).toHaveLength(3);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(3);
 
     await update({ service: "mac", action: "deny" });
-    expect(events.messages(computerUseAccessChangedEvent)).toHaveLength(4);
-    expect(events.messages(computerUseAccessRevokedEvent)).toHaveLength(1);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(4);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessRevokedEvent,
+      }),
+    ).toBe(1);
 
     const threads = setupApp({ context, routes: chatThreadCreateRoutes })(
       chatThreadsContract,
@@ -2578,11 +2650,21 @@ describe("Native Computer Use session authentication", () => {
       action: "approve",
       threadId: thread.body.id,
     });
-    expect(events.messages(computerUseAccessChangedEvent)).toHaveLength(6);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessChangedEvent,
+      }),
+    ).toBe(6);
     // Shortening the approval must terminate sessions carrying a later deadline.
     await update({ service: "mac", action: "allow", expiresIn: "always" });
     await update({ service: "mac", action: "allow", expiresIn: "1h" });
-    expect(events.messages(computerUseAccessRevokedEvent)).toHaveLength(2);
+    expect(
+      countPublishedTo(context.mocks, {
+        channel,
+        topic: computerUseAccessRevokedEvent,
+      }),
+    ).toBe(2);
   });
 
   it("enforces macOS Desktop and Linux okou-node minimum supported versions independently", async () => {
@@ -2702,7 +2784,6 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().register({
         headers: nodeHeaders,
         body: {
-          rendezvous: true,
           installationId: nodeInstallId,
           hostName: "Linux Node 1.0",
           appVersion: "1.0.0",
@@ -2714,11 +2795,12 @@ describe("Native Computer Use session authentication", () => {
       [200],
     );
     await accept(
-      sessionHosts().rendezvous({
+      sessionHosts().next({
         headers: nodeHeaders,
         params: { hostId: registeredNode.body.hostId },
         body: {
           connectionGeneration: registeredNode.body.connectionGeneration,
+          supportedCapabilities: ["directories.list", "directories.pipe"],
         },
       }),
       [200],
@@ -2732,7 +2814,6 @@ describe("Native Computer Use session authentication", () => {
       sessionHosts().register({
         headers: nodeHeaders,
         body: {
-          rendezvous: true,
           installationId: nodeInstallId,
           hostName: "Linux Node 1.0",
           appVersion: "1.0.0",

@@ -132,8 +132,10 @@ An interrupted stream cannot recall data or guarantee a remote process stopped.
 
 ### Node rendezvous
 
-Hosts register with `rendezvous: true`. The API records `node.rendezvous.v1`
-for that generation and confirms it in the response. The host includes the
+Current hosts register with `rendezvous: true`, `livenessMode: "presence"`
+and `presenceOnly: true`. The API records `node.rendezvous.v1` for that
+generation and confirms rendezvous in the response. Current hosts require
+that confirmation, ignore legacy notification metadata and include the
 capability in state updates. The authenticated host exchanges its generation at
 `POST /api/computer-use/hosts/:hostId/rendezvous` for a short-lived WebSocket
 URL and a generation-specific event key. Desktop passes both on child stdin.
@@ -170,6 +172,18 @@ any operation, the browser requests a new relay-only grant and wake. That
 request rechecks access. Both sides dial the new pipe once per pairing attempt.
 Viewers without direct support and CLI clients use Pipe. Failure to deliver a
 wake fails the request.
+
+### Installed legacy hosts and viewers
+
+The API still serves installed clients that require `commandNotifications`
+on registration and `hasPendingCommands` on state updates. Generations
+without `node.rendezvous.v1` keep their existing heartbeat or Ably presence,
+wake and revocation paths. The API offers Ably signaling only to an older
+viewer that supplies its `rtcSession` for a compatible legacy host. Current
+viewers use Pipe with those hosts. A rendezvous failure never dispatches
+a second wake through Ably.
+
+### Carrier selection and lifetime
 
 Peers can learn each other's network addresses. ICE uses host candidates and
 Cloudflare STUN, with no TURN. A failed or timed-out negotiation leaves Pipe

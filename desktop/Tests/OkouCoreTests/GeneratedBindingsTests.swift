@@ -41,6 +41,9 @@ final class GeneratedBindingsTests: XCTestCase {
         product: ApiConstants.desktopUpdateLineOkou, channel: "stable", platform: "darwin",
         arch: "arm64"
       ).path, "/api/desktop/updates/ai-okou-desktop/stable/darwin/arm64/dmg")
+    XCTAssertEqual(ApiRoutes.platformRealtimeToken.path, "/api/realtime/token")
+    XCTAssertEqual(ApiRoutes.platformRealtimeJwt.method, "GET")
+    XCTAssertEqual(ApiRoutes.platformRealtimeJwt.path, "/api/realtime/token")
     XCTAssertEqual(ApiRoutes.authMe.path, "/api/auth/me")
     XCTAssertEqual(ApiRoutes.org.path, "/api/org")
     XCTAssertEqual(ApiRoutes.featureSwitches.path, "/api/feature-switches")
@@ -52,6 +55,23 @@ final class GeneratedBindingsTests: XCTestCase {
     XCTAssertEqual(
       ApiRoutes.remoteDeviceSetAccess(deviceId: "dev 1").path,
       "/api/remote-devices/dev%201/access")
+  }
+
+  func testPublishedHostResponsesDecodeForRendezvous() throws {
+    let registration = try decode(
+      ComputerUseHostRegistration.self,
+      #"""
+      {
+        "hostId":"00000000-0000-0000-0000-000000000001","connectionGeneration":3,
+        "rendezvous":true,"livenessMode":"presence","presenceOnly":true,
+        "commandNotifications":{"channelName":"host-channel","eventName":"commandsChanged"}
+      }
+      """#)
+    XCTAssertTrue(registration.rendezvous)
+    XCTAssertEqual(registration.connectionGeneration, 3)
+    let state = try decode(
+      ComputerUseHostState.self, #"{"ok":true,"hostId":"host","hasPendingCommands":false}"#)
+    XCTAssertTrue(state.ok)
   }
 
   func testRegistrationDecodesRendezvous() throws {

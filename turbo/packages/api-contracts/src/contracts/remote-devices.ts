@@ -5,6 +5,7 @@ import {
   enum as zEnum,
   iso,
   literal,
+  number,
   object,
   string,
   union,
@@ -110,6 +111,7 @@ const wireDevice = directoryDevice.extend({
 });
 const inspection = object({
   status: computerUseHostStatusSchema.optional(),
+  ablyLatencyMs: number().int().nonnegative().optional(),
 });
 const runWireDevice = wireDevice.extend(inspection.shape);
 export type RemoteDeviceWireItem = Infer<typeof runWireDevice>;

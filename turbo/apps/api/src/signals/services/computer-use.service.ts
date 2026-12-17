@@ -26,6 +26,7 @@ import {
   serviceDeadline$,
 } from "./remote-service-access";
 import { randomUUID } from "node:crypto";
+import { trace } from "@opentelemetry/api";
 import { HTTPException } from "hono/http-exception";
 import { command } from "ccstate";
 import { uuid } from "zod";
@@ -41,6 +42,7 @@ import {
 } from "../../lib/desktop-compatibility";
 import { desktopVersionIsSupported } from "../../lib/desktop-version";
 import { providerUnavailable } from "../../lib/error";
+import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import {
   clerkRateLimit,
@@ -49,11 +51,12 @@ import {
 } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import {
+  computerUseHostPresence,
   type HostAvailability,
   publishComputerUseAccessRevokedSafely,
   publishUserSignal,
 } from "../external/realtime";
-import { joinAll, settle } from "../utils";
+import { joinAll, settle, settleIncludingAbort } from "../utils";
 import { remoteConnectionAuditSql } from "./audit-event-sql";
 import {
   computerUseHostAuthorityCondition,
@@ -69,9 +72,9 @@ import {
 } from "./computer-use-host-auth.service";
 import { remoteDeviceRunActive } from "./remote-device-access";
 
-// Refresh directory subscribers on a reconnect after a long idle period.
-const HOST_DIRECTORY_REFRESH_AFTER_MS = 90 * 1000;
+const COMPUTER_USE_HOST_CLOSED_AFTER_MS = 90 * 1000;
 const COMPUTER_USE_HOSTS_CHANGED_TOPIC = "computerUseHostsChanged";
+const L = logger("ComputerUse");
 
 const DEFAULT_COMPUTER_USE_AUTOMATION_PERMISSIONS = {
   chrome: {
@@ -92,12 +95,14 @@ interface StartComputerUseHostResult {
   readonly status: "started";
   readonly hostId: string;
   readonly connectionGeneration: number;
+  readonly livenessMode: "heartbeat" | "presence" | "presence-only";
 }
 
-type PublishComputerUseHostStateResult =
+type HeartbeatComputerUseHostResult =
   | {
       readonly status: "ok";
       readonly hostId: string;
+      readonly hasPendingCommands: false;
     }
   | { readonly status: "invalid_connection" };
 
@@ -109,6 +114,11 @@ type DesktopUpgradeRequired = {
   readonly status: "upgrade_required";
   readonly minimumSupportedVersion: string;
 };
+
+type ClaimNextComputerUseHostCommandResult =
+  | DesktopUpgradeRequired
+  | { readonly status: "invalid_connection" }
+  | { readonly status: "idle" };
 
 function normalizeHostName(hostName: string): string {
   return hostName.trim().slice(0, 253);
@@ -187,6 +197,27 @@ function hostMinimumSupportedVersion(sessionId: string | null): string | null {
     : desktopMinimumSupportedVersion();
 }
 
+function computerUseHostIsOnline(
+  host: {
+    readonly status: string;
+    readonly appVersion: string;
+    readonly sessionId: string | null;
+    readonly revokedAt: Date | null;
+    readonly lastSeenAt: Date;
+  },
+  now: Date,
+): boolean {
+  const minimum = hostMinimumSupportedVersion(host.sessionId);
+  return (
+    host.sessionId !== null &&
+    (minimum === null || desktopVersionIsSupported(host.appVersion, minimum)) &&
+    host.status === "online" &&
+    host.revokedAt === null &&
+    now.getTime() - host.lastSeenAt.getTime() <=
+      COMPUTER_USE_HOST_CLOSED_AFTER_MS
+  );
+}
+
 export const hostAvailabilityFields = Object.freeze({
   supportedCapabilities: computerUseHosts.supportedCapabilities,
   id: computerUseHosts.id,
@@ -195,8 +226,10 @@ export const hostAvailabilityFields = Object.freeze({
   sessionId: computerUseHosts.sessionId,
   appVersion: computerUseHosts.appVersion,
   status: computerUseHosts.status,
+  lastSeenAt: computerUseHosts.lastSeenAt,
   revokedAt: computerUseHosts.revokedAt,
   connectionGeneration: computerUseHosts.connectionGeneration,
+  livenessMode: computerUseHosts.livenessMode,
 });
 
 type AvailabilityHost = Pick<
@@ -206,14 +239,12 @@ type AvailabilityHost = Pick<
 
 function presenceAuthority(
   host: AvailabilityHost,
+  now: Date,
 ): ComputerUseHostAuthority | undefined {
-  const minimum = hostMinimumSupportedVersion(host.sessionId);
   if (
-    !host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY) ||
+    host.livenessMode === "heartbeat" ||
     !host.sessionId ||
-    host.revokedAt !== null ||
-    host.status !== "online" ||
-    (minimum !== null && !desktopVersionIsSupported(host.appVersion, minimum))
+    !computerUseHostIsOnline({ ...host, lastSeenAt: now }, now)
   ) {
     return undefined;
   }
@@ -231,10 +262,18 @@ export const computerUseHostAvailability$ = command(
   async (
     { set },
     host: AvailabilityHost,
+    now: Date,
     signal: AbortSignal,
     sessions?: ReadonlyMap<string, Date | null>,
   ): Promise<HostAvailability> => {
-    const authority = presenceAuthority(host);
+    // Old Desktop -> new API compatibility (#45809). Retire heartbeat-mode
+    // registration/selection and its endpoint after a live presence-capable
+    // Desktop release and enforced floor exclude old clients, retained hosts
+    // are reconciled, and pre-presence API rollback writers are excluded.
+    if (host.livenessMode === "heartbeat") {
+      return { online: computerUseHostIsOnline(host, now) };
+    }
+    const authority = presenceAuthority(host, now);
     if (!authority) {
       return { online: false };
     }
@@ -260,18 +299,73 @@ export const computerUseHostAvailability$ = command(
     if (!authorization.value) {
       return { online: false };
     }
-    const presence = await settle(nodeRequest(authority, signal), signal);
-    signal.throwIfAborted();
-    if (!presence.ok) {
-      const error = providerUnavailable(
-        "Node presence is temporarily unavailable",
-      );
-      throw new HTTPException(error.status, {
-        res: Response.json(error.body, { status: error.status }),
-        cause: presence.error,
-      });
+    if (host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+      return { online: await nodeRequest(authority, signal) };
     }
-    return { online: presence.value };
+    const span = trace
+      .getTracer("computer-use")
+      .startSpan("computer_use.host.availability", {
+        attributes: {
+          "computer_use.host_id": host.id,
+          "computer_use.connection_generation": host.connectionGeneration,
+          "computer_use.liveness_mode": host.livenessMode,
+        },
+      });
+    const result = await settleIncludingAbort(async () => {
+      const presence = await settle(
+        computerUseHostPresence(host, signal),
+        signal,
+      );
+      span.setAttribute(
+        "computer_use.presence.outcome",
+        presence.ok
+          ? presence.value.online
+            ? "present"
+            : "absent"
+          : "unavailable",
+      );
+      if (
+        host.livenessMode === "presence" &&
+        computerUseHostIsOnline(host, now)
+      ) {
+        span.setAttributes({
+          "computer_use.availability.source": "legacy_http",
+          "computer_use.online": true,
+        });
+        L.debug("Computer-use host availability evaluated", {
+          hostId: host.id,
+          connectionGeneration: host.connectionGeneration,
+          mode: host.livenessMode,
+          source: "legacy_http",
+          online: true,
+        });
+        return presence.ok && presence.value.online
+          ? presence.value
+          : { online: true };
+      }
+      span.setAttribute("computer_use.availability.source", "ably_presence");
+      if (!presence.ok) {
+        throw presence.error;
+      }
+      span.setAttribute("computer_use.online", presence.value.online);
+      L.debug("Computer-use host availability evaluated", {
+        hostId: host.id,
+        connectionGeneration: host.connectionGeneration,
+        mode: host.livenessMode,
+        source: "ably_presence",
+        online: presence.value.online,
+      });
+      return presence.value;
+    });
+    if (signal.aborted) {
+      span.end();
+      signal.throwIfAborted();
+    }
+    span.end();
+    if (!result.ok) {
+      throw result.error;
+    }
+    return result.value;
   },
 );
 
@@ -279,7 +373,10 @@ async function publishComputerUseHostsChanged(userId: string): Promise<void> {
   await publishUserSignal([userId], COMPUTER_USE_HOSTS_CHANGED_TOPIC);
 }
 
-function serializeHost(row: ComputerUseHostRow, { online }: HostAvailability) {
+function serializeHost(
+  row: ComputerUseHostRow,
+  { online, ablyLatencyMs }: HostAvailability,
+) {
   return {
     id: row.id,
     hostName: row.displayName,
@@ -288,6 +385,7 @@ function serializeHost(row: ComputerUseHostRow, { online }: HostAvailability) {
     osVersion: row.osVersion,
     supportedCapabilities: row.supportedCapabilities,
     permissions: normalizeHostPermissions(row.permissions),
+    ...(ablyLatencyMs === undefined ? {} : { ablyLatencyMs }),
     status: online ? ("online" as const) : ("offline" as const),
     lastSeenAt: row.lastSeenAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
@@ -341,6 +439,8 @@ export const resolveRunThreadContext$ = command(
 
 interface StartComputerUseHostParams extends ComputerUseSessionIdentity {
   readonly installationId: string;
+  readonly livenessMode?: "presence";
+  readonly presenceOnly?: boolean;
   readonly hostName: string;
   readonly appVersion: string;
   readonly osVersion: string;
@@ -369,6 +469,20 @@ function normalizeHostRegistration(params: {
     osVersion: normalizeOsVersion(params.osVersion),
     supportedCapabilities: normalizeCapabilities(params.supportedCapabilities),
   };
+}
+
+function resolveHostLivenessMode(
+  params: {
+    readonly livenessMode?: "presence";
+    readonly presenceOnly?: boolean;
+  },
+  fallback: "heartbeat" | "presence-only",
+): "heartbeat" | "presence" | "presence-only" {
+  return params.livenessMode
+    ? params.presenceOnly
+      ? "presence-only"
+      : "presence"
+    : fallback;
 }
 
 const clearHostSharesAndRevokePipes$ = command(
@@ -415,7 +529,10 @@ const registerInstallation$ = command(
     const { displayName, appVersion, osVersion, supportedCapabilities } =
       normalizeHostRegistration(params);
     const now = nowDate();
-    const livenessMode = "presence-only" as const;
+    const livenessMode = resolveHostLivenessMode(
+      params,
+      node ? "presence-only" : "heartbeat",
+    );
     const status = node ? "offline" : "online";
     const candidateId = randomUUID();
     const owned = and(
@@ -492,7 +609,7 @@ const registerInstallation$ = command(
       throw new Error("Missing computer plan");
     }
     if (row.inserted) {
-      return { status: "registered" as const, ...row.inserted };
+      return { status: "registered" as const, ...row.inserted, livenessMode };
     }
     // A concurrent first start of the same installation can win the insert.
     // A fresh statement sees that winner and advances its generation as usual.
@@ -526,7 +643,7 @@ const registerInstallation$ = command(
       });
     signal.throwIfAborted();
     return host
-      ? { status: "registered" as const, ...host }
+      ? { status: "registered" as const, ...host, livenessMode }
       : { status: "computer_limit_reached" as const, limit: row.limit };
   },
 );
@@ -563,6 +680,7 @@ export const startComputerUseHost$ = command(
       status: "started",
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
+      livenessMode: host.livenessMode,
     };
   },
 );
@@ -575,6 +693,8 @@ interface EnrollNodeHostParams {
   readonly userId: string;
   readonly orgId: string;
   readonly installationId: string;
+  readonly livenessMode?: "presence";
+  readonly presenceOnly?: boolean;
   readonly hostName: string;
   readonly appVersion: string;
   readonly osVersion: string;
@@ -647,6 +767,8 @@ export const startNodeComputerUseHost$ = command(
       readonly userId: string;
       readonly orgId: string;
       readonly credentialHash: string;
+      readonly livenessMode?: "presence";
+      readonly presenceOnly?: boolean;
       readonly hostName: string;
       readonly appVersion: string;
       readonly osVersion: string;
@@ -675,7 +797,7 @@ export const startNodeComputerUseHost$ = command(
     const { displayName, appVersion, osVersion, supportedCapabilities } =
       normalizeHostRegistration(params);
     const now = nowDate();
-    const livenessMode = "presence-only" as const;
+    const livenessMode = resolveHostLivenessMode(params, "heartbeat");
 
     const [host] = await db
       .update(computerUseHosts)
@@ -724,6 +846,7 @@ export const startNodeComputerUseHost$ = command(
       status: "started",
       hostId: host.id,
       connectionGeneration: host.connectionGeneration,
+      livenessMode,
     };
   },
 );
@@ -814,6 +937,7 @@ function hostTransport(host: ComputerUseHostRow, delegatedOwner = false) {
     ownerId: host.userId,
     serviceSessions: supportsServiceSessions(host.supportedCapabilities),
     managed,
+    rendezvous: host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY),
     trickle: host.supportedCapabilities.includes(NODE_TRICKLE_CAPABILITY),
     webRtc:
       (!managed ||
@@ -833,6 +957,7 @@ const availableCommandHosts$ = command(
       readonly ownerSession?: boolean;
       readonly targetHostId: string;
     },
+    now: Date,
     signal: AbortSignal,
   ) => {
     const hosts = await get(db$)
@@ -859,7 +984,7 @@ const availableCommandHosts$ = command(
     signal.throwIfAborted();
     const availability = await joinAll(
       hosts.map((host) => {
-        return set(computerUseHostAvailability$, host, signal);
+        return set(computerUseHostAvailability$, host, now, signal);
       }),
     );
     signal.throwIfAborted();
@@ -905,6 +1030,7 @@ const resolveOnlineTargetHost$ = command(
           ? { ownerSession: params.ownerSession }
           : {}),
       },
+      nowDate(),
       signal,
     );
     signal.throwIfAborted();
@@ -951,6 +1077,7 @@ export const resolveGrantedNodeAccess$ = command(
         readonly ownerId: string;
         readonly managed: boolean;
         readonly webRtc: boolean;
+        readonly rendezvous: boolean;
         readonly serviceSessions: boolean;
         readonly trickle: boolean;
         readonly maxTtlSeconds?: number;
@@ -1021,6 +1148,7 @@ export const resolveBrowserNodeAccess$ = command(
         readonly managed: boolean;
         readonly ownerSession: boolean;
         readonly webRtc: boolean;
+        readonly rendezvous: boolean;
         readonly serviceSessions: boolean;
         readonly trickle: boolean;
       }
@@ -1062,7 +1190,36 @@ export const resolveBrowserNodeAccess$ = command(
   },
 );
 
-export const publishComputerUseHostState$ = command(
+/**
+ * How stale `last_seen_at` may get before a heartbeat rewrites an otherwise
+ * unchanged host row. Well inside the online window, so a host that keeps
+ * sending heartbeats stays online even when a refresh or two is lost.
+ */
+const COMPUTER_USE_HOST_LIVENESS_REFRESH_MS = 30 * 1000;
+
+function computerUseHostLivenessIsFresh(
+  host: {
+    readonly appVersion: string;
+    readonly sessionId: string | null;
+    readonly status: string;
+    readonly revokedAt: Date | null;
+    readonly lastSeenAt: Date;
+  },
+  now: Date,
+): boolean {
+  return (
+    computerUseHostIsOnline(host, now) &&
+    now.getTime() - host.lastSeenAt.getTime() <
+      COMPUTER_USE_HOST_LIVENESS_REFRESH_MS
+  );
+}
+
+/**
+ * The heartbeat refreshes a host row that already exists without a transaction:
+ * one plain read, and a write only when the host went offline, its reported
+ * state changed, or its liveness stamp is getting stale.
+ */
+export const heartbeatComputerUseHost$ = command(
   async (
     { set },
     params: ComputerUseHostAuthority & {
@@ -1073,18 +1230,14 @@ export const publishComputerUseHostState$ = command(
       readonly permissions: ComputerUseHostRow["permissions"];
     },
     signal: AbortSignal,
-  ): Promise<PublishComputerUseHostStateResult> => {
+  ): Promise<HeartbeatComputerUseHostResult> => {
     const db = set(writeDb$);
     const { displayName, appVersion, osVersion, supportedCapabilities } =
       normalizeHostRegistration(params);
 
     const host = await set(resolveComputerUseHost$, params, signal);
     signal.throwIfAborted();
-    if (
-      !host ||
-      !host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY) ||
-      !supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)
-    ) {
+    if (!host) {
       return { status: "invalid_connection" };
     }
 
@@ -1095,6 +1248,9 @@ export const publishComputerUseHostState$ = command(
       host.osVersion !== osVersion ||
       !sameStringArray(host.supportedCapabilities, supportedCapabilities) ||
       !samePermissions(host.permissions, params.permissions);
+    if (!stateChanged && computerUseHostLivenessIsFresh(host, now)) {
+      return { status: "ok", hostId: host.id, hasPendingCommands: false };
+    }
 
     const updated = await db
       .update(computerUseHosts)
@@ -1117,15 +1273,12 @@ export const publishComputerUseHostState$ = command(
     signal.throwIfAborted();
     if (
       (updated.rowCount ?? 0) > 0 &&
-      (stateChanged ||
-        host.status !== "online" ||
-        now.getTime() - host.lastSeenAt.getTime() >
-          HOST_DIRECTORY_REFRESH_AFTER_MS)
+      (stateChanged || !computerUseHostIsOnline(host, now))
     ) {
       await publishComputerUseHostsChanged(host.userId);
       signal.throwIfAborted();
     }
-    return { status: "ok", hostId: host.id };
+    return { status: "ok", hostId: host.id, hasPendingCommands: false };
   },
 );
 
@@ -1180,6 +1333,7 @@ export const listComputerUseHosts$ = command(
     signal: AbortSignal,
   ): Promise<{ readonly hosts: readonly ComputerUseHost[] }> => {
     const db = get(db$);
+    const now = nowDate();
     const hosts = await db
       .select()
       .from(computerUseHosts)
@@ -1201,7 +1355,7 @@ export const listComputerUseHosts$ = command(
     // Reuse the single snapshot's validated session timestamps for online hosts.
     const sessions = new Map<string, Date | null>();
     for (const host of hosts) {
-      if (presenceAuthority(host)) {
+      if (presenceAuthority(host, now)) {
         sessions.set(host.id, host.sessionValidatedAt);
       }
     }
@@ -1210,10 +1364,45 @@ export const listComputerUseHosts$ = command(
         hosts.map(async (host) => {
           return serializeHost(
             host,
-            await set(computerUseHostAvailability$, host, signal, sessions),
+            await set(
+              computerUseHostAvailability$,
+              host,
+              now,
+              signal,
+              sessions,
+            ),
           );
         }),
       ),
     };
+  },
+);
+
+/**
+ * Release 2 compatibility shim for Desktop 1.6.0 and okou-node 1.5.0, which
+ * still call `POST /commands/next` once on Ably connect. Validates host
+ * authority and minimum version floor without reading `computer_use_commands`,
+ * then returns `{ status: "idle" }`. Remove in Release 3 once floors rise past
+ * Desktop 1.6.0 and okou-node 1.5.0.
+ */
+export const claimNextComputerUseHostCommand$ = command(
+  async (
+    { set },
+    params: ComputerUseHostAuthority,
+    signal: AbortSignal,
+  ): Promise<ClaimNextComputerUseHostCommandResult> => {
+    const host = await set(resolveComputerUseHost$, params, signal);
+    signal.throwIfAborted();
+    if (!host) {
+      return { status: "invalid_connection" };
+    }
+    const minimum = hostMinimumSupportedVersion(host.sessionId);
+    if (
+      minimum !== null &&
+      !desktopVersionIsSupported(host.appVersion, minimum)
+    ) {
+      return { status: "upgrade_required", minimumSupportedVersion: minimum };
+    }
+    return { status: "idle" };
   },
 );

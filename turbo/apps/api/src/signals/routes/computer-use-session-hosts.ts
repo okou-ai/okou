@@ -1,6 +1,8 @@
 import { nodeCredentials } from "../services/pipe-grant";
 import { NODE_RENDEZVOUS_CAPABILITY } from "@okouai/api-contracts/contracts/node-tunnel";
+import { trace } from "@opentelemetry/api";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
+import { logger } from "../../lib/log";
 import {
   command,
   type Command,
@@ -10,6 +12,10 @@ import {
 } from "ccstate";
 import { computerUseSessionHostsContract as contract } from "@okouai/api-contracts/contracts/computer-use";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
+import {
+  computerUseHostChannelName,
+  computerUseCommandsChangedEvent,
+} from "@okouai/api-contracts/contracts/realtime";
 
 import { httpError, notFound, providerUnavailable } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
@@ -21,7 +27,10 @@ import {
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
-import { publishUserSignal } from "../external/realtime";
+import {
+  createComputerUseHostRealtimeToken,
+  publishUserSignal,
+} from "../external/realtime";
 import {
   isNodeHostCredential,
   resolveComputerUseHost$,
@@ -36,8 +45,9 @@ import {
   startComputerUseHost$,
   startNodeComputerUseHost$,
   revokeNodeComputerUseHost$,
-  publishComputerUseHostState$,
+  heartbeatComputerUseHost$,
   stopComputerUseHost$,
+  claimNextComputerUseHostCommand$,
 } from "../services/computer-use.service";
 import {
   listHostWorkspaceTargets$,
@@ -73,6 +83,7 @@ const forbiddenHost = Object.freeze({
     },
   },
 });
+const L = logger("ComputerUseConnection");
 const invalidConnection = Object.freeze(
   createErrorResponse(
     "HOST_CONNECTION_INVALID",
@@ -329,21 +340,22 @@ const register$ = command(
     if (!body.ok) {
       return body.response;
     }
+    // Old APIs store capabilities verbatim but ignore the separate opt-in.
+    // Retire negotiation after old hosts drain, floors exclude them and
+    // pre-rendezvous APIs are no longer serving or retained for rollback.
     const supportedCapabilities = body.data.supportedCapabilities.filter(
       (name) => {
         return name !== NODE_RENDEZVOUS_CAPABILITY;
       },
     );
-    if (supportedCapabilities.length >= 50) {
-      return {
-        status: 400 as const,
-        body: {
-          error: { code: "BAD_REQUEST", message: "Too many host capabilities" },
-        },
-      };
+    const rendezvous =
+      body.data.rendezvous &&
+      body.data.livenessMode === "presence" &&
+      body.data.presenceOnly &&
+      supportedCapabilities.length < 50;
+    if (rendezvous) {
+      supportedCapabilities.push(NODE_RENDEZVOUS_CAPABILITY);
     }
-    supportedCapabilities.push(NODE_RENDEZVOUS_CAPABILITY);
-
     const registration = { ...body.data, supportedCapabilities };
     const result =
       auth.kind === "node"
@@ -376,37 +388,66 @@ const register$ = command(
       status: 200 as const,
       body: {
         hostId: result.hostId,
+        ...(result.livenessMode !== "heartbeat"
+          ? { livenessMode: "presence" as const }
+          : {}),
+        ...(result.livenessMode === "presence-only"
+          ? { presenceOnly: true }
+          : {}),
         connectionGeneration: result.connectionGeneration,
-        rendezvous: true as const,
+        ...(rendezvous ? { rendezvous: true } : {}),
+        commandNotifications: {
+          channelName: computerUseHostChannelName(
+            auth.identity.userId,
+            auth.identity.orgId,
+            result.hostId,
+            result.connectionGeneration,
+          ),
+          eventName: computerUseCommandsChangedEvent,
+        },
       },
     };
   },
 );
 
-const state$ = hostBodyHandler(
-  pathParamsOf(contract.state),
-  bodyResultOf(contract.state),
-  async ({ set }, { auth, params, body }, signal) => {
-    const result = await set(
-      publishComputerUseHostState$,
-      { ...params, ...body, ...auth.identity },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.status === "invalid_connection") {
-      return invalidConnection;
-    }
-    await publishUserSignal([auth.identity.userId], "computerUseHostsChanged");
-    signal.throwIfAborted();
-    return {
-      status: 200 as const,
-      body: {
-        ok: true as const,
-        hostId: result.hostId,
-      },
-    };
-  },
-);
+function createHeartbeatHandler(
+  route: typeof contract.heartbeat | typeof contract.state,
+  publishHostsChanged: boolean,
+) {
+  return hostBodyHandler(
+    pathParamsOf(route),
+    bodyResultOf(route),
+    async ({ set }, { auth, params, body }, signal) => {
+      const result = await set(
+        heartbeatComputerUseHost$,
+        { ...params, ...body, ...auth.identity },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (result.status === "invalid_connection") {
+        return invalidConnection;
+      }
+      if (publishHostsChanged) {
+        await publishUserSignal(
+          [auth.identity.userId],
+          "computerUseHostsChanged",
+        );
+        signal.throwIfAborted();
+      }
+      return {
+        status: 200 as const,
+        body: {
+          ok: true as const,
+          hostId: result.hostId,
+          hasPendingCommands: result.hasPendingCommands,
+        },
+      };
+    },
+  );
+}
+
+const heartbeat$ = createHeartbeatHandler(contract.heartbeat, false);
+const state$ = createHeartbeatHandler(contract.state, true);
 
 const rendezvous$ = hostBodyHandler(
   pathParamsOf(contract.rendezvous),
@@ -421,6 +462,69 @@ const rendezvous$ = hostBodyHandler(
     return { status: 200 as const, body: nodeCredentials(authority) };
   },
 );
+const realtimeToken$ = hostBodyHandler(
+  pathParamsOf(contract.realtimeToken),
+  bodyResultOf(contract.realtimeToken),
+  async ({ set }, { auth, params, body }, signal) => {
+    const authority = { ...params, ...body, ...auth.identity };
+    const host = await set(resolveComputerUseHost$, authority, signal);
+    if (
+      !host ||
+      host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)
+    ) {
+      return invalidConnection;
+    }
+    const token = await createComputerUseHostRealtimeToken(authority, signal);
+    return { status: 200 as const, body: token };
+  },
+);
+
+const connectionEvent$ = hostBodyHandler(
+  pathParamsOf(contract.connectionEvent),
+  bodyResultOf(contract.connectionEvent),
+  async ({ set }, { auth, params, body }, signal) => {
+    const host = await set(
+      resolveComputerUseHost$,
+      {
+        ...params,
+        ...auth.identity,
+        connectionGeneration: body.connectionGeneration,
+      },
+      signal,
+    );
+    if (!host) {
+      return invalidConnection;
+    }
+    const span = trace
+      .getTracer("computer-use")
+      .startSpan("computer_use.notification.transition", {
+        attributes: {
+          "computer_use.host_id": host.id,
+          "computer_use.connection_generation": host.connectionGeneration,
+          "computer_use.app_version": host.appVersion,
+          "computer_use.liveness_mode": host.livenessMode,
+          "computer_use.notification.event": body.event,
+          ...(body.reasonCode === undefined
+            ? {}
+            : {
+                "computer_use.notification.reason_code": body.reasonCode,
+              }),
+        },
+      });
+    span.end();
+    L.debug("Desktop notification connection transition", {
+      hostId: host.id,
+      connectionGeneration: host.connectionGeneration,
+      appVersion: host.appVersion,
+      mode: host.livenessMode,
+      source: "desktop_sdk",
+      event: body.event,
+      reasonCode: body.reasonCode,
+    });
+    return { status: 204 as const, body: undefined };
+  },
+);
+
 const stop$ = hostBodyHandler(
   pathParamsOf(contract.stop),
   bodyResultOf(contract.stop),
@@ -465,6 +569,26 @@ const revoke$ = hostBodyHandler(
       status: 200 as const,
       body: { ok: true as const, hostId: result.hostId },
     };
+  },
+);
+
+const next$ = hostBodyHandler(
+  pathParamsOf(contract.next),
+  bodyResultOf(contract.next),
+  async ({ set }, { auth, params, body }, signal) => {
+    const result = await set(
+      claimNextComputerUseHostCommand$,
+      { ...params, ...body, ...auth.identity },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.status === "upgrade_required") {
+      return desktopUpgradeRequired(result.minimumSupportedVersion);
+    }
+    if (result.status === "invalid_connection") {
+      return invalidConnection;
+    }
+    return { status: 200 as const, body: { status: "idle" as const } };
   },
 );
 
@@ -557,10 +681,17 @@ const syncWorkspaceSkillsRoute$ = createSyncSkillsHandler("workspace");
 export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
   { route: contract.register, handler: hostRoute(register$) },
+  { route: contract.heartbeat, handler: hostRoute(heartbeat$) },
   { route: contract.state, handler: hostRoute(state$) },
   { route: contract.rendezvous, handler: hostRoute(rendezvous$) },
+  { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },
+  { route: contract.connectionEvent, handler: hostRoute(connectionEvent$) },
   { route: contract.stop, handler: hostRoute(stop$) },
   { route: contract.revoke, handler: hostRoute(revoke$) },
+  {
+    route: contract.next,
+    handler: hostRoute(next$),
+  },
   { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
   {
     route: contract.syncPersonalSkills,

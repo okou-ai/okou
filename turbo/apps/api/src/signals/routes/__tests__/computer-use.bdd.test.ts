@@ -179,7 +179,7 @@ describe("desktop computer-use runtime", () => {
     });
 
     await api.stopComputerUseHost(host.connection);
-    const stateResult = await api.requestComputerUseState(
+    const heartbeat = await api.requestComputerUseHeartbeat(
       host.connection,
       [409],
     );
@@ -190,7 +190,7 @@ describe("desktop computer-use runtime", () => {
     });
     const relisted = await api.listComputerUseHosts(member);
 
-    expect(stateResult.body).toMatchObject({
+    expect(heartbeat.body).toMatchObject({
       error: {
         message: "Computer-use host connection is no longer authorized",
       },
@@ -211,7 +211,7 @@ describe("desktop computer-use runtime", () => {
     ]);
   });
 
-  it("computer-use.bdd-016 keeps multiple active hosts and syncs state after an idle period", async () => {
+  it("computer-use.bdd-016 keeps multiple active hosts and lets a stale heartbeat recover", async () => {
     const api = createComputerUseBddApi(context);
     const member = createBddApi(context).user({ orgRole: "org:member" });
     const startedAt = now();
@@ -220,15 +220,16 @@ describe("desktop computer-use runtime", () => {
     const office = await api.startComputerUseHost(member, {
       hostName: "Office Mac",
     });
-    const firstState = await api.publishComputerUseState(office.connection, {
-      hostName: "Office Mac",
-    });
+    const firstHeartbeat = await api.heartbeatComputerUseHost(
+      office.connection,
+      { hostName: "Office Mac" },
+    );
     mockNow(startedAt + 120_000);
     const studio = await api.startComputerUseHost(member, {
       hostName: "Studio Mac",
     });
 
-    const recoveredState = await api.publishComputerUseState(
+    const recoveredHeartbeat = await api.heartbeatComputerUseHost(
       office.connection,
       { hostName: "Office Mac" },
     );
@@ -238,13 +239,15 @@ describe("desktop computer-use runtime", () => {
       hostName: "Recovered Desktop",
     });
 
-    expect(firstState).toStrictEqual({
+    expect(firstHeartbeat).toStrictEqual({
       ok: true,
       hostId: office.hostId,
+      hasPendingCommands: false,
     });
-    expect(recoveredState).toStrictEqual({
+    expect(recoveredHeartbeat).toStrictEqual({
       ok: true,
       hostId: office.hostId,
+      hasPendingCommands: false,
     });
     expect(studio.hostId).not.toBe(office.hostId);
     expect(listing.hosts).toHaveLength(2);
@@ -304,11 +307,7 @@ describe("desktop computer-use runtime", () => {
         expect.objectContaining({
           id: notesHost.hostId,
           displayName: "Apple Notes Desktop",
-          supportedCapabilities: [
-            "app.state",
-            "node.tunnel.v2",
-            "node.rendezvous.v1",
-          ],
+          supportedCapabilities: ["app.state", "node.tunnel.v2"],
         }),
       ]);
     },

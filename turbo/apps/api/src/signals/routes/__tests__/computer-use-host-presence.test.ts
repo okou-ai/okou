@@ -1,7 +1,6 @@
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { randomUUID } from "node:crypto";
-import { server } from "../../../mocks/server";
-import { http, HttpResponse } from "msw";
+
 import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
 import { expect, test } from "vitest";
 
@@ -69,20 +68,59 @@ function runtimeBody(
   };
 }
 
-function setPresence(present: boolean | ((path: string) => boolean)) {
-  server.use(
-    http.get("*/v1/nodes/:host/:generation/presence", ({ request }) => {
-      const online =
-        typeof present === "function"
-          ? present(new URL(request.url).pathname)
-          : present;
-      return new HttpResponse(null, { status: online ? 204 : 409 });
-    }),
+function setPresence(present: boolean | ((channelName: string) => boolean)) {
+  context.mocks.ably.presenceGet.mockImplementation((channelName: unknown) => {
+    const isPresent =
+      typeof present === "function"
+        ? typeof channelName === "string" && present(channelName)
+        : present;
+    return Promise.resolve({
+      items: isPresent ? [{ clientId: "desktop" }] : [],
+    });
+  });
+}
+
+interface TokenRequestParams {
+  readonly capability: Record<string, readonly string[]>;
+  readonly ttl: number;
+  readonly clientId: string;
+}
+
+function isTokenRequestParams(value: unknown): value is TokenRequestParams {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "capability" in value &&
+    "ttl" in value &&
+    "clientId" in value
   );
 }
+
+function issueAblyTokenRequests(): TokenRequestParams[] {
+  const requested: TokenRequestParams[] = [];
+  context.mocks.ably.createTokenRequest.mockImplementation(
+    (params: unknown) => {
+      if (!isTokenRequestParams(params)) {
+        throw new Error("Unexpected Ably token request parameters");
+      }
+      requested.push(params);
+      return Promise.resolve({
+        keyName: "app.key",
+        ttl: params.ttl,
+        timestamp: now(),
+        capability: JSON.stringify(params.capability),
+        clientId: params.clientId,
+        nonce: randomUUID(),
+        mac: randomUUID(),
+      });
+    },
+  );
+  return requested;
+}
+
 async function registerPresenceHost(
   actor: ApiTestUser,
-  options: { installationId?: string } = {},
+  options: { installationId?: string; presenceOnly?: true } = {},
 ): Promise<PresenceHost> {
   desktopSession(actor);
   const installationId = options.installationId ?? randomUUID();
@@ -92,7 +130,8 @@ async function registerPresenceHost(
       body: {
         ...runtimeBody(),
         installationId,
-        rendezvous: true,
+        livenessMode: "presence",
+        ...(options.presenceOnly ? { presenceOnly: true } : {}),
       },
     }),
     [200],
@@ -105,12 +144,14 @@ async function registerPresenceHost(
   };
 }
 
-async function presentAdminHost(): Promise<PresenceHost> {
+async function presentAdminHost(
+  options: { presenceOnly?: true } = {},
+): Promise<PresenceHost> {
   const bdd = createBddApi(context);
   const admin = bdd.user();
   await bdd.provisionWorkspace(admin);
   setPresence(true);
-  return await registerPresenceHost(admin);
+  return await registerPresenceHost(admin, options);
 }
 
 async function listedHost(host: PresenceHost) {
@@ -146,17 +187,18 @@ test("computer-use-host-presence-001 keeps an idle present host online and follo
 });
 
 test("a replaced connection cannot borrow another listed host's presence", async () => {
-  const first = await presentAdminHost();
+  const first = await presentAdminHost({ presenceOnly: true });
   await publicPlanLifecycle(context, first.actor).update("active");
-  const second = await registerPresenceHost(first.actor, {});
+  const second = await registerPresenceHost(first.actor, {
+    presenceOnly: true,
+  });
   await registerPresenceHost(first.actor, {
     installationId: first.installationId,
+    presenceOnly: true,
   });
   setPresence((channel) => {
     return [first, second].some((host) => {
-      return channel.endsWith(
-        `/${host.hostId}/${host.connectionGeneration}/presence`,
-      );
+      return channel.endsWith(`:${host.hostId}:${host.connectionGeneration}`);
     });
   });
   mockNow(now() + 31_000);
@@ -170,6 +212,38 @@ test("a replaced connection cannot borrow another listed host's presence", async
   );
 });
 
+test("host listing reports only fresh Ably latency without changing availability", async () => {
+  const host = await presentAdminHost({ presenceOnly: true });
+  const timestamp = now();
+  const data = { ablyLatencyMs: 37 };
+  context.mocks.ably.presenceGet.mockResolvedValue({
+    items: [{ clientId: "desktop", timestamp, data }],
+  });
+  await expect(listedHost(host)).resolves.toMatchObject({
+    status: "online",
+    ablyLatencyMs: 37,
+  });
+
+  mockNow(timestamp + 60_000);
+  const stale = await listedHost(host);
+  expect(stale.status).toBe("online");
+  expect(stale.ablyLatencyMs).toBeUndefined();
+
+  context.mocks.ably.presenceGet.mockResolvedValue({
+    items: [
+      { clientId: "desktop", timestamp: now(), data: { ablyLatencyMs: -1 } },
+    ],
+  });
+  const invalid = await listedHost(host);
+  expect(invalid.status).toBe("online");
+  expect(invalid.ablyLatencyMs).toBeUndefined();
+
+  setPresence(false);
+  const offline = await listedHost(host);
+  expect(offline.status).toBe("offline");
+  expect(offline.ablyLatencyMs).toBeUndefined();
+});
+
 test("computer-use-host-presence-008 syncs changed capabilities and keeps stop authoritative over presence", async () => {
   const host = await presentAdminHost();
 
@@ -177,7 +251,7 @@ test("computer-use-host-presence-008 syncs changed capabilities and keeps stop a
     sessionHosts().state({
       ...hostPath(host),
       body: {
-        ...runtimeBody("Updated Mac", ["app.state", "node.rendezvous.v1"]),
+        ...runtimeBody("Updated Mac", ["app.state"]),
         connectionGeneration: host.connectionGeneration,
       },
     }),
@@ -185,14 +259,14 @@ test("computer-use-host-presence-008 syncs changed capabilities and keeps stop a
   );
   await expect(listedHost(host)).resolves.toMatchObject({
     displayName: "Updated Mac",
-    supportedCapabilities: ["app.state", "node.rendezvous.v1"],
+    supportedCapabilities: ["app.state"],
   });
 
   await accept(sessionHosts().stop(hostPath(host)), [200]);
   await expect(listedHost(host)).resolves.toMatchObject({
     status: "offline",
   });
-  await accept(sessionHosts().rendezvous(hostPath(host)), [409]);
+  await accept(sessionHosts().realtimeToken(hostPath(host)), [409]);
 });
 
 test("computer-use-host-presence-006 removes a revoked host session despite retained presence", async () => {
@@ -214,13 +288,58 @@ test("computer-use-host-presence-006 removes a revoked host session despite reta
     },
   });
   await accept(
-    sessionHosts().rendezvous({
+    sessionHosts().next({
       headers: sessionHeaders,
       params: { hostId: host.hostId },
       body: {
         connectionGeneration: host.connectionGeneration,
+        supportedCapabilities: ["apps.list", "app.state"],
       },
     }),
     [409],
   );
+});
+
+test("computer-use-host-presence-002 issues current-generation realtime capabilities and rejects a replaced connection", async () => {
+  const host = await presentAdminHost();
+  const requested = issueAblyTokenRequests();
+
+  const token = await accept(
+    sessionHosts().realtimeToken(hostPath(host)),
+    [200],
+  );
+  expect(requested).toHaveLength(1);
+  const params = requested[0];
+  if (!params) {
+    throw new Error("Expected one Ably token request");
+  }
+  const hostChannel = `computer-use-host:${host.actor.userId}:${host.actor.orgId}:${host.hostId}:${host.connectionGeneration}`;
+  expect(params).toStrictEqual({
+    capability: {
+      [hostChannel]: ["subscribe", "presence"],
+      [`rtc-host:${host.hostId}:${host.connectionGeneration}:*`]: [
+        "subscribe",
+        "history",
+      ],
+    },
+    ttl: 60 * 60 * 1000,
+    clientId: host.actor.userId,
+  });
+  expect(token.body).toMatchObject({
+    capability: JSON.stringify(params.capability),
+    clientId: host.actor.userId,
+  });
+  setPresence((channelName) => {
+    return channelName === hostChannel;
+  });
+
+  await registerPresenceHost(host.actor, {
+    installationId: host.installationId,
+  });
+  await accept(sessionHosts().realtimeToken(hostPath(host)), [409]);
+
+  mockNow(now() + 120_000);
+  await expect(listedHost(host)).resolves.toMatchObject({
+    status: "offline",
+  });
 });
