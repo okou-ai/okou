@@ -1801,6 +1801,7 @@ abstract class MailReviewPanelFixture {
         val sends = mutableListOf<String>()
         val batchSends = mutableListOf<List<String>>()
         var deleteFailure: (String) -> ApiFailure? = { null }
+        var deleteGate: CompletableDeferred<Unit>? = null
         var onSendBatch: suspend (List<String>) -> SendMailDraftsResponse = { ids ->
             SendMailDraftsResponse(
                 ids.map { id ->
@@ -1920,6 +1921,7 @@ abstract class MailReviewPanelFixture {
         override suspend fun delete(id: String) {
             deletes++
             deletedIds += id
+            deleteGate?.await()
             deleteFailure(id)?.let { throw it }
             val current = checkNotNull(drafts[id])
             drafts[id] = current.copy(status = MailDraftStatus.DELETED, detailAvailable = false)

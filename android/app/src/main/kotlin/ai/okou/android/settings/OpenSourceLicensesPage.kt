@@ -6,6 +6,7 @@ import ai.okou.android.ContentReadFailure
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.ObserveCommittedSearchInput
+import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
@@ -21,9 +22,6 @@ import ai.okou.android.searchClearAction
 import ai.okou.android.state.rememberDirectoryReturnFocus
 import ai.okou.android.state.rememberLicenseDetailId
 import ai.okou.android.state.rememberLicenseSearchInput
-import ai.okou.android.workspaceSearchFocusOutline
-import ai.okou.android.workspaceSegmentedListItemColors
-import ai.okou.android.workspaceSegmentedRowPadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,12 +39,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -63,9 +58,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 
@@ -213,7 +205,6 @@ internal fun OpenSourceLicensesList(visit: OpenSourceLicensesVisit, open: () -> 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OpenSourceLicenseRow(
     entry: OpenSourceLicenseEntry,
@@ -225,18 +216,10 @@ private fun OpenSourceLicenseRow(
     val supporting =
         entry.version?.let { stringResource(R.string.settings_license_version, it, licenses) }
             ?: licenses
-    val shapes = ListItemDefaults.segmentedShapes(position.index, position.count)
-    SegmentedListItem(
+    OkouSegmentedItem(
+        position = position,
         onClick = onClick,
-        shapes = shapes,
-        colors = workspaceSegmentedListItemColors(),
-        modifier =
-            Modifier.fillMaxWidth()
-                .workspaceSegmentedRowPadding(position)
-                .then(modifier)
-                .heightIn(min = 72.dp)
-                .workspaceSearchFocusOutline(shapes.focusedShape)
-                .semantics { role = Role.Button },
+        modifier = modifier.heightIn(min = 72.dp),
         supportingContent = {
             Text(supporting, color = MaterialTheme.colorScheme.onSurfaceVariant)
         },

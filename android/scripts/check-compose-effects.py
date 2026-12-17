@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Guard Composable side-effect, back-handler, STARTED-lifecycle, and Coil boundaries."""
+"""Guard Composable side-effect, back-handler, STARTED-lifecycle, Coil, motion, and dialog boundaries."""
 
 import os
 import re
@@ -34,8 +34,7 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
         Path("core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
-        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt"),
-        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt"),
     }
 )
 
@@ -50,6 +49,12 @@ COIL_COMPOSABLE_ALLOWED = frozenset(
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatDraftAttachments.kt"),
         Path("app/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt"),
         Path("app/src/main/kotlin/ai/okou/android/artifacts/ArtifactVideoViewer.kt"),
+    }
+)
+
+ANIMATE_CONTENT_SIZE_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouMotion.kt"),
     }
 )
 
@@ -92,6 +97,16 @@ RULES = (
         ),
         COIL_COMPOSABLE_ALLOWED,
         "audit new Coil Compose image loaders and gate remote fetches on rememberDestinationActivated() or rememberDestinationResumed()",
+    ),
+    (
+        re.compile(r"\banimateContentSize\b"),
+        ANIMATE_CONTENT_SIZE_ALLOWED,
+        "use Modifier.okouAnimateContentSize() instead of raw animateContentSize so reduced motion is respected",
+    ),
+    (
+        re.compile(r"\b(?:AlertDialog|BasicAlertDialog)\b"),
+        frozenset(),
+        "use OkouConfirmationDialog instead of raw AlertDialog/BasicAlertDialog",
     ),
 )
 

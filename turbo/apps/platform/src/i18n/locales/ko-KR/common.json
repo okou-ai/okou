@@ -1147,7 +1147,8 @@
         "credits": "크레딧",
         "date": "날짜",
         "expires": "만료일",
-        "left": "남음"
+        "left": "남음",
+        "overdraft": "{{amount}} 크레딧이 이전 초과 사용분에 적용되었습니다."
       },
       "member": "멤버",
       "neverExpires": "만료되지 않음",
@@ -2972,6 +2973,12 @@
       "savingEllipsis": "저장 중…",
       "uninstall": "제거",
       "uninstalling": "제거 중..."
+    },
+    "authorizationWindow": {
+      "description": "본인 확인이 완료되었습니다. {{connector}}이(가) 새 창에서 열립니다. 로그인하고 액세스를 승인하면 완료됩니다.",
+      "open": "{{connector}} 열기",
+      "titleConnect": "{{connector}} 연결 계속하기",
+      "titleReconnect": "{{connector}} 다시 연결 계속하기"
     },
     "callback": {
       "connected": "{{connector}} 연결됨",
@@ -5212,7 +5219,7 @@
     "sharingHelp": "멤버는 데스크톱을 보고 제어할 수 있습니다. 멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 컴퓨터에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다. 멤버는 로컬 셸을 열고 기존 터미널을 보거나 제어하거나 종료할 수 있습니다. 취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
     "specificMembers": "특정 멤버",
     "stopAndAsk": "중지하고 다음에 묻기",
-    "stopForwarding": "포트 포워딩 권한 취소",
+    "stopNetworkAccess": "네트워크 접근 중지",
     "taskHint": "이 컴퓨터에서 무엇을 할까요?",
     "title": "원격 기기",
     "unavailable": "이 기기를 사용할 수 없습니다.",

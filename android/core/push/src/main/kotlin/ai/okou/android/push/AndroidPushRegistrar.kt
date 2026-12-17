@@ -4,6 +4,7 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.RegisterAndroidPushRequest
 import ai.okou.android.api.generated.RegisterAndroidPushRequestApplicationId
 import ai.okou.android.api.generated.UnregisterAndroidPushRequest
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
@@ -386,8 +387,7 @@ class AndroidPushRegistrar(
                 400 -> latestToken.compareAndSet(token, null)
                 409 -> Log.w(TAG, "Push registration revision conflict")
             }
-            val authorizationFailure =
-                error is ApiFailure.Unauthenticated || status == 401 || status == 403
+            val authorizationFailure = error.isAccessDeniedFailure()
             mutableState.value =
                 if (
                     authorizationFailure &&

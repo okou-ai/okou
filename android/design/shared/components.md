@@ -575,7 +575,9 @@ components with `MotionScheme.standard()`. Update background results,
 progress values and same-size states in place. For a custom transition use
 the documented behavior at 1×. The design uses 150ms (Short3), 200ms
 (Short4) and 250ms (Medium1) from Material motion, as referenced by each
-custom case. Standard easing is `(0.2, 0, 0, 1)`, decelerating entry is
+custom case. The [voice hold reveal](../features/composer.md#voice-transitions)
+uses 400ms (Medium4) with fast-out-slow-in easing `(0.4, 0, 0.2, 1)`.
+Standard easing is `(0.2, 0, 0, 1)`, decelerating entry is
 `(0, 0, 0, 1)`, and accelerating exit is `(0.3, 0, 1, 1)`.
 
 Reverse from the current visible value. App-window resizing reflows directly.
@@ -593,35 +595,45 @@ and loop wrap, at 1× and zero. See [gesture continuity](layout-and-navigation.m
 
 Primary page push and pop and secondary destinations that drill down or
 return use official Jetpack Navigation 3 `NavDisplay` `ContentTransform`
-transitions with a 250ms (`Medium1`) horizontal shared-axis motion.
-On push, slide the departing source 30dp toward start over 250ms with standard
-translation easing while fading it out over 90ms (`WorkspacePageExitMillis`)
-with accelerating easing, and bring the destination in from 30dp toward end
-over 250ms with standard translation easing and 160ms decelerating fade-in
-after a 90ms delay. Pop reverses those directions. Mirror start and end in RTL.
-An interrupted return follows the same visual path from the current progress.
+transitions with a symmetric 250ms (`Medium1`) full-width opaque horizontal
+slide-over and underlay parallax (`OkouMotion.Standard`). On push, slide the
+opaque entering destination across 100% of the viewport width from end to
+start with a subtle 16dp leading-edge shadow (peaking at 14% black and
+clearing cleanly at rest), while parallaxing the departing underlay 25%
+toward start under a subtle darkening scrim (0% to 12% black). Standard pop
+(including toolbar Back, programmatic pop, and edge-free 3-button Back) is
+the exact symmetric inverse: slide the opaque departing page across 100% of
+the viewport width toward end while its leading-edge shadow fades out, and
+return the underlay from 25% toward start to rest as the 12% scrim lifts.
+Mirror start and end in RTL. An interrupted return reverses smoothly from
+the current visible progress along the same slide-over path.
 
 Clip secondary motion to its owning pane or full-window destination.
 Keep the departing content visible through its exit and give only the
 destination input, accessibility focus and Back so exiting controls cannot be
-triggered during the transition. Conversation Find uses the same 90ms exit and
-160ms entry fades at a fixed horizontal position. Keyboard insets can reflow
-the pane during the fade. Window or pane resizing reflows directly in place.
+triggered during the transition. Conversation Find uses a 90ms
+(`WorkspacePageExitMillis`) accelerating exit fade and 160ms decelerating
+entry fade after a 90ms delay at a fixed horizontal position. Keyboard insets
+can reflow the pane during the fade. Window or pane resizing reflows directly
+in place.
 
 For [predictive Back on a page](layout-and-navigation.md#primary-page-transitions),
 only physical edge swipes (`EDGE_LEFT` / `EDGE_RIGHT`) drive `NavDisplay`'s
-`SeekableTransitionState` predictive-back transition over the stationary live
-`STARTED` source: slide the current page horizontally at 100% scale by 30dp away
-from the physical swipe edge with standard easing while fading it out
-continuously with accelerating easing across the gesture progress. Finish the
-predictive exit transform from the current progress on completion. Clip the
-page and source inside the owning viewport, and skip drawing the underlay at
-zero gesture progress until dragged. Edge-free Back (`EDGE_NONE`, such as
-3-button Back presses with or without gesture progress) never enters predictive
-seek or mounts the underlay and always runs the standard 250ms 30dp horizontal
-shared-axis pop on release. When a Back gesture starts while a previous page
-transition is still settling, skip the preview drag and complete Back directly
-on release. On cancel, reverse position and opacity to the original state.
+`SeekableTransitionState` predictive-back transition over the live `STARTED`
+source: track the opaque current page linearly 1:1 with the gesture progress
+across 100% of the viewport width away from the physical swipe edge (`EDGE_LEFT`
+slides right, `EDGE_RIGHT` slides left) with its 16dp leading-edge shadow
+fading cleanly as it exits, while parallaxing the live underlay from 25%
+behind the swipe direction back to rest as its 12% darkening scrim lifts.
+Finish the predictive slide-over from the current progress on completion.
+Clip the page and underlay inside the owning viewport, and skip drawing the
+underlay and scrim at zero gesture progress until dragged. Edge-free Back
+(`EDGE_NONE`, such as 3-button Back presses with or without gesture progress)
+never enters predictive seek or mounts the underlay and always runs the
+standard 250ms full-width opaque slide-over pop on release. When a Back
+gesture starts while a previous page transition is still settling, skip the
+preview drag and complete Back directly on release. On cancel, rewind both
+the top page and the parallaxed underlay cleanly back to the original state.
 Workspace Search uses its fade-through and toolbar geometry along the gesture,
 revealing live Home content. In-conversation Find results stay at a fixed
 horizontal position at 100% scale, fading linearly as the gesture progresses,

@@ -1151,7 +1151,8 @@
         "credits": "Credits",
         "date": "Datum",
         "expires": "Gültig bis",
-        "left": "Übrig"
+        "left": "Übrig",
+        "overdraft": "{{amount}} Credits haben einen früheren Negativsaldo ausgeglichen."
       },
       "member": "Mitglied",
       "neverExpires": "Läuft nie ab",
@@ -2998,6 +2999,12 @@
       "savingEllipsis": "Speichern…",
       "uninstall": "Deinstallieren",
       "uninstalling": "Deinstallation..."
+    },
+    "authorizationWindow": {
+      "description": "Deine Identität ist bestätigt. {{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
+      "open": "{{connector}} öffnen",
+      "titleConnect": "Verbindung mit {{connector}} fortsetzen",
+      "titleReconnect": "Neuverbindung mit {{connector}} fortsetzen"
     },
     "callback": {
       "connected": "{{connector}} verbunden",
@@ -5243,7 +5250,7 @@
     "sharingHelp": "Mitglieder können den Desktop sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "specificMembers": "Bestimmte Mitglieder",
     "stopAndAsk": "Beenden und nächstes Mal fragen",
-    "stopForwarding": "Portweiterleitung widerrufen",
+    "stopNetworkAccess": "Netzwerkzugriff beenden",
     "taskHint": "Was soll ich auf diesem Computer tun?",
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar.",

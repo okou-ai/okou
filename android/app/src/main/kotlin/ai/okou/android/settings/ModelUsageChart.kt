@@ -1,14 +1,12 @@
 package ai.okou.android.settings
 
-import ai.okou.android.OkouMotion
 import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.rememberReducedMotion
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.updateFocusOutline
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
@@ -163,7 +161,6 @@ internal fun ModelUsageChart(
             )
         }
 
-    val reducedMotion = rememberReducedMotion()
     Column(
         modifier =
             modifier
@@ -179,10 +176,7 @@ internal fun ModelUsageChart(
                         true
                     } else false
                 }
-                .then(
-                    if (reducedMotion) Modifier
-                    else Modifier.animateContentSize(OkouMotion.ContentSize),
-                ),
+                .okouAnimateContentSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val chartShape = RoundedCornerShape(12.dp)

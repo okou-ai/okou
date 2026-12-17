@@ -30,7 +30,6 @@ type ModelUsageWindow = NonNullable<
 const PLAN_TYPE_MAX_LENGTH = 32;
 const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
 const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
-const USAGE_AUTH_RETRY_AFTER_MS = 60 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
@@ -162,10 +161,6 @@ function freshQuota(
       return windowExpired(window, nowMs);
     })
   );
-}
-
-export function usageAuthRetryAfterMs(nowMs: number): number {
-  return nowMs + USAGE_AUTH_RETRY_AFTER_MS;
 }
 
 export function subscriptionUsageDue(
@@ -492,6 +487,7 @@ interface CacheUpdateContext {
   readonly obsModelWindows: readonly ModelUsageWindow[];
   readonly planType: string | undefined;
   readonly nowMs: number;
+  readonly usageRetryAfterMs: number | undefined;
 }
 
 function measuredQuotaUpdate(ctx: CacheUpdateContext) {
@@ -573,10 +569,11 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
     ...reset,
     ...metadataOnlyCredits(ctx),
     // A 200 response clears any prior usage retry-after cooldown unless this
-    // partial metadata observation did not verify quota availability.
-    usageRetryAfterMs: observed.preserveUsageRetryAfter
-      ? prior?.usageRetryAfterMs
-      : undefined,
+    // partial metadata observation recorded a new backoff or did not verify
+    // quota availability.
+    usageRetryAfterMs:
+      ctx.usageRetryAfterMs ??
+      (observed.preserveUsageRetryAfter ? prior?.usageRetryAfterMs : undefined),
     lastAttemptId: ctx.readId,
   };
   return {
@@ -636,6 +633,7 @@ export function subscriptionCacheUpdate(args: {
     obsModelWindows,
     planType,
     nowMs,
+    usageRetryAfterMs: args.usageRetryAfterMs,
   };
   if (
     hasPercentage(obsFiveHour) ||

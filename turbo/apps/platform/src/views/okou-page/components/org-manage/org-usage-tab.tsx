@@ -75,6 +75,7 @@ export interface CreditAddition {
   readonly label: string;
   readonly amount: number;
   readonly remaining: number;
+  readonly overdraftApplied?: number | undefined;
   readonly createdAt: string;
   readonly expiresAt: string;
   readonly neverExpires?: boolean;
@@ -150,6 +151,84 @@ function neverExpires(grant: CreditAddition): boolean {
   return !Number.isNaN(expiresAt) && expiresAt - now() > NEVER_EXPIRES_AFTER_MS;
 }
 
+function CreditAdditionRow({
+  grant,
+  testIdPrefix,
+}: {
+  grant: CreditAddition;
+  testIdPrefix: string;
+}) {
+  const { t } = useTranslation();
+  const dateFormat = useGet(monthDayYearFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const expiryDate = neverExpires(grant)
+    ? null
+    : dateFormat.format(new Date(grant.expiresAt));
+  const expiryText =
+    expiryDate ??
+    t(($) => {
+      return $.billing.usage.neverExpires;
+    });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <tr
+            tabIndex={0}
+            data-testid={`${testIdPrefix}-${grant.id}`}
+            className="cursor-default border-t border-border/50 outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <td className="text-foreground">
+              {dateFormat.format(new Date(grant.createdAt))}
+            </td>
+            <td className="text-muted-foreground">{expiryText}</td>
+            <td className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">
+              {`+${numberFormat.format(grant.amount)}`}
+            </td>
+            <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
+              {grant.overdraftApplied ? (
+                <span className="cursor-help underline decoration-dashed underline-offset-4">
+                  {numberFormat.format(grant.remaining)}
+                </span>
+              ) : (
+                numberFormat.format(grant.remaining)
+              )}
+            </td>
+          </tr>
+        }
+      />
+      <TooltipContent
+        side="top"
+        align={grant.overdraftApplied ? "end" : "center"}
+        sideOffset={8}
+        className="border shadow-md bg-popover! text-popover-foreground!"
+      >
+        <div className="font-medium text-foreground">{grant.label}</div>
+        <div className="mt-0.5 text-muted-foreground">
+          {expiryDate
+            ? t(
+                ($) => {
+                  return $.billing.usage.expires;
+                },
+                { date: expiryDate },
+              )
+            : expiryText}
+        </div>
+        {grant.overdraftApplied ? (
+          <div className="mt-1">
+            {t(
+              ($) => {
+                return $.billing.usage.grantsTable.overdraft;
+              },
+              { amount: numberFormat.format(grant.overdraftApplied) },
+            )}
+          </div>
+        ) : null}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function CreditAdditionTable({
   grants,
   showHeading = true,
@@ -160,8 +239,6 @@ export function CreditAdditionTable({
   testIdPrefix?: string;
 }) {
   const { t } = useTranslation();
-  const dateFormat = useGet(monthDayYearFormat$);
-  const numberFormat = useGet(numberFormat$);
   if (grants.length === 0) {
     return null;
   }
@@ -210,58 +287,12 @@ export function CreditAdditionTable({
           <TooltipProvider delay={100}>
             <tbody className="[&_td]:py-2.5">
               {grants.map((grant) => {
-                const expiryDate = neverExpires(grant)
-                  ? null
-                  : dateFormat.format(new Date(grant.expiresAt));
-                const expiryText =
-                  expiryDate ??
-                  t(($) => {
-                    return $.billing.usage.neverExpires;
-                  });
                 return (
-                  <Tooltip key={grant.id}>
-                    <TooltipTrigger
-                      render={
-                        <tr
-                          tabIndex={0}
-                          data-testid={`${testIdPrefix}-${grant.id}`}
-                          className="cursor-default border-t border-border/50 outline-none transition-colors hover:bg-state-hover focus-visible:bg-state-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                        >
-                          <td className="text-foreground">
-                            {dateFormat.format(new Date(grant.createdAt))}
-                          </td>
-                          <td className="text-muted-foreground">
-                            {expiryText}
-                          </td>
-                          <td className="whitespace-nowrap text-right font-semibold tabular-nums text-foreground">
-                            {`+${numberFormat.format(grant.amount)}`}
-                          </td>
-                          <td className="whitespace-nowrap text-right tabular-nums text-muted-foreground">
-                            {numberFormat.format(grant.remaining)}
-                          </td>
-                        </tr>
-                      }
-                    />
-                    <TooltipContent
-                      side="top"
-                      sideOffset={8}
-                      className="border shadow-md bg-popover! text-popover-foreground!"
-                    >
-                      <div className="font-medium text-foreground">
-                        {grant.label}
-                      </div>
-                      <div className="mt-0.5 text-muted-foreground">
-                        {expiryDate
-                          ? t(
-                              ($) => {
-                                return $.billing.usage.expires;
-                              },
-                              { date: expiryDate },
-                            )
-                          : expiryText}
-                      </div>
-                    </TooltipContent>
-                  </Tooltip>
+                  <CreditAdditionRow
+                    key={grant.id}
+                    grant={grant}
+                    testIdPrefix={testIdPrefix}
+                  />
                 );
               })}
             </tbody>

@@ -50,6 +50,7 @@ interface ActiveCreditRecord {
   source: string;
   amount: number;
   remaining: number;
+  overdraftApplied: number | null;
   expiresAt: Date;
   createdAt: Date;
 }
@@ -108,6 +109,7 @@ interface BillingStatusResponse {
     label: string;
     amount: number;
     remaining: number;
+    overdraftApplied?: number;
     createdAt: string;
     expiresAt: string;
   }[];
@@ -272,6 +274,9 @@ function creditGrants(records: readonly ActiveCreditRecord[]) {
       label: labelForCreditRecord(record),
       amount: record.amount,
       remaining: record.remaining,
+      ...(record.overdraftApplied
+        ? { overdraftApplied: record.overdraftApplied }
+        : {}),
       createdAt: record.createdAt.toISOString(),
       expiresAt: record.expiresAt.toISOString(),
     };
@@ -544,6 +549,7 @@ export function orgBillingStatus(
           source: creditExpiresRecord.source,
           amount: creditExpiresRecord.amount,
           remaining: creditExpiresRecord.remaining,
+          overdraftApplied: creditExpiresRecord.overdraftApplied,
           expiresAt: creditExpiresRecord.expiresAt,
           createdAt: creditExpiresRecord.createdAt,
         })

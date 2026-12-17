@@ -91,14 +91,12 @@ internal class WorkspacePagePredictiveBackTest {
             )
 
             compose.mainClock.advanceTimeBy(160)
-            val finishing = pixel(0.5f)
-            assertTrue(
-                "Expected the release transition to still be visible, saw $finishing",
-                finishing.blue > 0.15f && finishing.blue < releaseCenter.blue,
-            )
+            assertRed(pixel(0.5f))
+            assertEquals(Color.Blue, pixel(0.85f))
 
             compose.mainClock.advanceTimeBy(96)
             assertEquals(Color.Red, pixel(0.5f))
+            assertEquals(Color.Red, pixel(0.85f))
         } finally {
             compose.mainClock.autoAdvance = true
         }
@@ -116,11 +114,8 @@ internal class WorkspacePagePredictiveBackTest {
         assertRed(pixel(0.02f))
         drag(edge = NavigationEvent.EDGE_RIGHT, progress = 0.55f)
         assertRed(pixel(0.94f))
-        val oppositeEdgeCenter = pixel(0.5f)
-        assertTrue(
-            "Expected opposite-edge takeover to keep fade synchronized, saw $oppositeEdgeCenter",
-            oppositeEdgeCenter.blue > 0.35f && oppositeEdgeCenter.red > 0.25f,
-        )
+        assertRed(pixel(0.5f))
+        assertEquals(Color.Blue, pixel(0.06f))
         compose.runOnIdle { back.backCancelled() }
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
@@ -183,20 +178,12 @@ internal class WorkspacePagePredictiveBackTest {
 
         drag(edge = NavigationEvent.EDGE_RIGHT, progress = 0.55f)
         assertRed(pixel(0.94f))
-        val rightSwipeCenter = pixel(0.06f)
-        assertTrue(
-            "Expected EDGE_RIGHT drag to blend blue over red on left side, saw $rightSwipeCenter",
-            rightSwipeCenter.blue > 0.35f && rightSwipeCenter.red > 0.25f,
-        )
+        assertEquals(Color.Blue, pixel(0.06f))
         compose.runOnIdle { back.backCancelled() }
 
         drag(edge = NavigationEvent.EDGE_LEFT, progress = 0.55f)
         assertRed(pixel(0.06f))
-        val leftSwipeCenter = pixel(0.94f)
-        assertTrue(
-            "Expected EDGE_LEFT drag to blend blue over red on right side, saw $leftSwipeCenter",
-            leftSwipeCenter.blue > 0.35f && leftSwipeCenter.red > 0.25f,
-        )
+        assertEquals(Color.Blue, pixel(0.94f))
         compose.runOnIdle { back.backCancelled() }
     }
 
@@ -228,7 +215,7 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun edgeFreeShortTapRunsStandardSharedAxisPopInsteadOfPredictivePop() {
+    fun edgeFreeShortTapRunsStandardSlideOverPopInsteadOfPredictivePop() {
         render()
         navigate(1)
         compose.mainClock.autoAdvance = false
@@ -252,11 +239,8 @@ internal class WorkspacePagePredictiveBackTest {
             }
             awaitLivePage(0)
             compose.mainClock.advanceTimeBy(32)
-            val zeroProgressEdge = pixel(0.02f)
-            assertTrue(
-                "Expected standard pop delayed enter over white background, saw $zeroProgressEdge",
-                zeroProgressEdge.green > 0.5f || zeroProgressEdge.blue > 0.5f,
-            )
+            assertRed(pixel(0.02f))
+            assertEquals(Color.Blue, pixel(0.85f))
             compose.mainClock.advanceTimeBy(300)
             assertEquals(Color.Red, pixel(0.5f))
             compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
@@ -275,11 +259,8 @@ internal class WorkspacePagePredictiveBackTest {
             }
             awaitLivePage(0)
             compose.mainClock.advanceTimeBy(32)
-            val unrenderedEdge = pixel(0.02f)
-            assertTrue(
-                "Expected unrendered EDGE_NONE release to use standard pop, saw $unrenderedEdge",
-                unrenderedEdge.green > 0.5f || unrenderedEdge.blue > 0.5f,
-            )
+            assertRed(pixel(0.02f))
+            assertEquals(Color.Blue, pixel(0.85f))
             compose.mainClock.advanceTimeBy(300)
             assertEquals(Color.Red, pixel(0.5f))
             compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
@@ -289,7 +270,7 @@ internal class WorkspacePagePredictiveBackTest {
     }
 
     @Test
-    fun zeroProgressEdgeStartCommitStillFadesSmoothlyBeforeRemoval() {
+    fun zeroProgressEdgeStartCommitStillSlidesSmoothlyBeforeRemoval() {
         render()
         navigate(1)
         compose.mainClock.autoAdvance = false
@@ -308,16 +289,15 @@ internal class WorkspacePagePredictiveBackTest {
                 back.backCompleted()
                 Snapshot.sendApplyNotifications()
             }
-            var sawBlend = false
+            var sawSlideMidFlight = false
             repeat(25) {
                 compose.mainClock.advanceTimeByFrame()
                 compose.waitForIdle()
-                val center = pixel(0.5f)
-                if (center.blue in 0.05f..0.95f && center.red in 0.05f..0.95f) {
-                    sawBlend = true
+                if (isRed(pixel(0.02f)) && pixel(0.85f) == Color.Blue) {
+                    sawSlideMidFlight = true
                 }
             }
-            assertTrue("Expected zero-progress edge commit to fade smoothly", sawBlend)
+            assertTrue("Expected zero-progress edge commit to slide smoothly", sawSlideMidFlight)
             compose.mainClock.advanceTimeBy(200)
             compose.waitForIdle()
             assertEquals(Color.Red, pixel(0.5f))

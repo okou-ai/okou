@@ -15,6 +15,7 @@ import ai.okou.android.OkouOutlinedSelectionField
 import ai.okou.android.R
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
+import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceFilterRow
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
@@ -28,19 +29,20 @@ import ai.okou.android.chat.chatTime
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.okouFormLabelHeight
 import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.updateFocusOutline
-import ai.okou.android.workspaceSearchFocusOutline
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
 import android.text.format.DateFormat as AndroidDateFormat
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -784,7 +786,7 @@ private fun WorkflowScheduleFields(
         ) { chosen ->
             edit { it.copy(frequency = frequencies[chosen]) }
         }
-        Box(Modifier.animateContentSize(OkouMotion.ContentSize)) {
+        Box(Modifier.okouAnimateContentSize()) {
             when (fields.frequency) {
                 RuleFrequency.Weekly ->
                     WorkflowWeekdayField(
@@ -868,24 +870,30 @@ private fun WorkflowWeekdayField(
                 val index = day % 7 + 1
                 val selected = day in days
                 val control = WorkflowRuleControl.Weekday(day)
-                FilterChip(
-                    selected = selected,
-                    onClick = {
-                        fieldFocus.rememberControl(control)
-                        onToggle(day)
-                    },
-                    label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
-                    modifier =
-                        Modifier.workflowRuleControlFocus(control, fieldFocus)
-                            .workspaceSearchFocusOutline(FilterChipDefaults.shape)
-                            .semantics { contentDescription = full[index] },
-                    enabled = enabled,
-                    leadingIcon = {
-                        Box(Modifier.size(FilterChipDefaults.IconSize)) {
-                            if (selected) Icon(painterResource(UiR.drawable.okou_ic_check), null)
-                        }
-                    },
-                )
+                WithButtonFocusOutline(
+                    if (selected) colors.onSecondaryContainer else colors.onSurface,
+                ) {
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            fieldFocus.rememberControl(control)
+                            onToggle(day)
+                        },
+                        label = { Text(short[index], Modifier.clearAndSetSemantics {}) },
+                        modifier =
+                            Modifier.workflowRuleControlFocus(control, fieldFocus).semantics {
+                                contentDescription = full[index]
+                            },
+                        enabled = enabled,
+                        leadingIcon = {
+                            Box(Modifier.size(FilterChipDefaults.IconSize)) {
+                                if (selected) {
+                                    Icon(painterResource(UiR.drawable.okou_ic_check), null)
+                                }
+                            }
+                        },
+                    )
+                }
             }
         }
     }
@@ -915,7 +923,7 @@ private val EditableTrigger.eventLabel: Int
             EditableTrigger.CalendarCancelled -> R.string.workflow_event_cancelled
         }
 
-private data class WorkflowValidation(
+internal data class WorkflowValidation(
     val limit: Int?,
     val lengthMessage: String?,
     val requiredMessage: String?,
@@ -1082,7 +1090,7 @@ private fun WorkflowField(
 }
 
 @Composable
-private fun workflowSupportingHeight(
+internal fun workflowSupportingHeight(
     validation: WorkflowValidation,
     errorMessage: String?,
     style: TextStyle,
@@ -1117,8 +1125,15 @@ private fun workflowSupportingHeight(
                     .height
             } ?: 0
         }
+    val target = with(density) { maxOf(reservedPixels, errorPixels).toDp() }
     // The native outline's minimum includes its supporting slot. Keep both in sync while animating.
-    return animateDpAsState(with(density) { maxOf(reservedPixels, errorPixels).toDp() }).value
+    if (rememberReducedMotion()) return target
+    val animated =
+        animateDpAsState(
+            targetValue = target,
+            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+        )
+    return animated.value
 }
 
 @Composable

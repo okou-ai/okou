@@ -9,6 +9,7 @@ import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
 import ai.okou.android.ScopedEntryLifecycleOwner
 import ai.okou.android.WorkspaceFeedbackHost
@@ -2099,7 +2100,7 @@ private fun ConversationSkeleton() {
     ) {
         repeat(2) { turn ->
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                ChatSkeletonBlock(
+                OkouSkeletonBlock(
                     Modifier.align(Alignment.End)
                         .fillMaxWidth(if (turn == 0) .44f else .35f)
                         .height(if (turn == 0) 52.dp else 40.dp),
@@ -2111,16 +2112,16 @@ private fun ConversationSkeleton() {
                         horizontalArrangement = Arrangement.spacedBy(ReplyHeaderItemSpacing),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ChatSkeletonBlock(
+                        OkouSkeletonBlock(
                             Modifier.size(ReplyAvatarSize),
                             cornerRadius = ReplyAvatarCornerRadius,
                         )
-                        ChatSkeletonBlock(Modifier.width(48.dp).height(12.dp))
+                        OkouSkeletonBlock(Modifier.width(48.dp).height(12.dp))
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ChatSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
-                        ChatSkeletonBlock(Modifier.fillMaxWidth(.88f).height(14.dp))
-                        if (turn == 0) ChatSkeletonBlock(Modifier.fillMaxWidth(.54f).height(14.dp))
+                        OkouSkeletonBlock(Modifier.fillMaxWidth(.72f).height(14.dp))
+                        OkouSkeletonBlock(Modifier.fillMaxWidth(.88f).height(14.dp))
+                        if (turn == 0) OkouSkeletonBlock(Modifier.fillMaxWidth(.54f).height(14.dp))
                     }
                 }
             }

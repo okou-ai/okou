@@ -27,6 +27,7 @@ export const creditExpiresRecord = pgTable(
     stripeInvoiceId: text("stripe_invoice_id"),
     amount: bigint("amount", { mode: "number" }).notNull(),
     remaining: bigint("remaining", { mode: "number" }).notNull(),
+    overdraftApplied: bigint("overdraft_applied", { mode: "number" }),
     expiresAt: timestamp("expires_at").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },

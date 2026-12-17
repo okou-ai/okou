@@ -1147,7 +1147,8 @@
         "credits": "Kredit",
         "date": "Tanggal",
         "expires": "Kedaluwarsa",
-        "left": "Sisa"
+        "left": "Sisa",
+        "overdraft": "{{amount}} kredit digunakan untuk menutup saldo negatif sebelumnya."
       },
       "member": "Anggota",
       "neverExpires": "Tidak pernah kedaluwarsa",
@@ -2972,6 +2973,12 @@
       "savingEllipsis": "Menyimpan…",
       "uninstall": "Copot pemasangan",
       "uninstalling": "Mencopot pemasangan..."
+    },
+    "authorizationWindow": {
+      "description": "Identitas Anda sudah diverifikasi. {{connector}} akan terbuka di jendela baru. Masuk dan setujui akses untuk menyelesaikan.",
+      "open": "Buka {{connector}}",
+      "titleConnect": "Lanjutkan menghubungkan {{connector}}",
+      "titleReconnect": "Lanjutkan menghubungkan ulang {{connector}}"
     },
     "callback": {
       "connected": "{{connector}} terhubung",
@@ -5212,7 +5219,7 @@
     "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau komputer ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
     "specificMembers": "Anggota tertentu",
     "stopAndAsk": "Hentikan dan tanyakan lain kali",
-    "stopForwarding": "Cabut izin penerusan port",
+    "stopNetworkAccess": "Hentikan akses jaringan",
     "taskHint": "Apa yang perlu saya lakukan di komputer ini?",
     "title": "Perangkat jarak jauh",
     "unavailable": "Perangkat ini tidak tersedia.",

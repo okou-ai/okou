@@ -1,14 +1,11 @@
 package ai.okou.android
 
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.core.ui.R
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -25,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -71,6 +67,93 @@ fun workspaceToolListItemShapes(): androidx.compose.material3.ListItemShapes {
 }
 
 @Composable
+fun OkouSegmentedItem(
+    position: SegmentedRowPosition,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean? = null,
+    enabled: Boolean = true,
+    topOffset: Dp = 0.dp,
+    applyRowPadding: Boolean = true,
+    leadingContent: (@Composable () -> Unit)? = null,
+    overlineContent: (@Composable () -> Unit)? = null,
+    supportingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val shapes = ListItemDefaults.segmentedShapes(position.index, position.count)
+    val colors = workspaceSegmentedListItemColors()
+    val foreground = if (selected == true) colors.selectedContentColor else colors.contentColor
+    val rowModifier =
+        Modifier.fillMaxWidth()
+            .let {
+                if (applyRowPadding) it.workspaceSegmentedRowPadding(position, topOffset) else it
+            }
+            .then(modifier)
+            .focusProperties { canFocus = enabled }
+            .semantics { role = Role.Button }
+            .updateFocusOutline(shapes.focusedShape, foreground, keyboardOnly = true)
+    if (selected != null) {
+        SegmentedListItem(
+            selected = selected,
+            onClick = onClick,
+            shapes = shapes,
+            modifier = rowModifier,
+            enabled = enabled,
+            leadingContent = leadingContent,
+            overlineContent = overlineContent,
+            supportingContent = supportingContent,
+            trailingContent = trailingContent,
+            colors = colors,
+            content = content,
+        )
+    } else {
+        SegmentedListItem(
+            onClick = onClick,
+            shapes = shapes,
+            modifier = rowModifier,
+            enabled = enabled,
+            leadingContent = leadingContent,
+            overlineContent = overlineContent,
+            supportingContent = supportingContent,
+            trailingContent = trailingContent,
+            colors = colors,
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun OkouSegmentedItem(
+    position: SegmentedRowPosition,
+    modifier: Modifier = Modifier,
+    topOffset: Dp = 0.dp,
+    applyRowPadding: Boolean = true,
+    leadingContent: (@Composable () -> Unit)? = null,
+    overlineContent: (@Composable () -> Unit)? = null,
+    supportingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val rowModifier =
+        Modifier.fillMaxWidth()
+            .let {
+                if (applyRowPadding) it.workspaceSegmentedRowPadding(position, topOffset) else it
+            }
+            .then(modifier)
+    SegmentedListItem(
+        shapes = ListItemDefaults.segmentedShapes(position.index, position.count),
+        modifier = rowModifier,
+        leadingContent = leadingContent,
+        overlineContent = overlineContent,
+        supportingContent = supportingContent,
+        trailingContent = trailingContent,
+        colors = workspaceSegmentedListItemColors(),
+        content = content,
+    )
+}
+
+@Composable
 fun WorkspaceToolDirectoryRow(
     title: String,
     selected: Boolean,
@@ -92,16 +175,11 @@ fun WorkspaceToolDirectoryRow(
         )
     }
     if (segmented != null) {
-        val shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count)
-        val colors = workspaceSegmentedListItemColors()
         if (onClick == null) {
-            SegmentedListItem(
-                shapes = shapes,
-                colors = colors,
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .workspaceSegmentedRowPadding(segmented, topOffset)
-                        .then(modifier),
+            OkouSegmentedItem(
+                position = segmented,
+                modifier = modifier,
+                topOffset = topOffset,
                 leadingContent = { WorkspaceToolDirectoryMedia(leading) },
                 supportingContent = supportingContent,
             ) {
@@ -109,23 +187,16 @@ fun WorkspaceToolDirectoryRow(
             }
             return
         }
-        val foreground = if (selected) colors.selectedContentColor else colors.contentColor
-        SegmentedListItem(
-            selected = selected,
+        OkouSegmentedItem(
+            position = segmented,
             onClick = onClick,
-            shapes = shapes,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .workspaceSegmentedRowPadding(segmented, topOffset)
-                    .then(modifier)
-                    .focusProperties { canFocus = enabled }
-                    .semantics { role = Role.Button }
-                    .updateFocusOutline(shapes.focusedShape, foreground, keyboardOnly = true),
+            modifier = modifier,
+            selected = selected,
             enabled = enabled,
+            topOffset = topOffset,
             leadingContent = { WorkspaceToolDirectoryMedia(leading) },
-            trailingContent = trailing,
             supportingContent = supportingContent,
-            colors = colors,
+            trailingContent = trailing,
         ) {
             Text(title)
         }
@@ -176,19 +247,16 @@ fun WorkspaceToolDirectoryRowSkeleton(
     content: @Composable () -> Unit,
 ) {
     val leadingPlaceholder: @Composable () -> Unit = {
-        ChatSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
+        OkouSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
     }
     if (segmented != null) {
-        SegmentedListItem(
-            shapes = ListItemDefaults.segmentedShapes(segmented.index, segmented.count),
-            modifier =
-                Modifier.fillMaxWidth()
-                    .workspaceSegmentedRowPadding(segmented, topOffset)
-                    .then(modifier),
-            colors = workspaceSegmentedListItemColors(),
+        OkouSegmentedItem(
+            position = segmented,
+            modifier = modifier,
+            topOffset = topOffset,
             leadingContent = leadingPlaceholder,
-            trailingContent = trailingContent,
             supportingContent = supportingContent,
+            trailingContent = trailingContent,
             content = content,
         )
         return
@@ -208,15 +276,11 @@ fun WorkspaceToolDirectorySkeletonLine(
     lineHeight: TextUnit,
     modifier: Modifier = Modifier,
 ) {
-    val slotHeight = with(LocalDensity.current) { maxOf(14.dp, lineHeight.toDp()) }
-    Box(
-        modifier.heightIn(min = slotHeight),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        ChatSkeletonBlock(
-            Modifier.fillMaxWidth().height(14.dp).testTag("workspace_tool_skeleton_text"),
-        )
-    }
+    OkouSkeletonLine(
+        lineHeight = lineHeight,
+        modifier = modifier,
+        barModifier = Modifier.fillMaxWidth().testTag("workspace_tool_skeleton_text"),
+    )
 }
 
 @Composable

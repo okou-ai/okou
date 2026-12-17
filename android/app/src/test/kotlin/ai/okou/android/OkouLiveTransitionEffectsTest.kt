@@ -275,13 +275,13 @@ internal class OkouLiveTransitionEffectsTest {
             }
         }
         compose.onNodeWithTag("detail").performTouchInput { click() }
-        drag()
+        drag(progress = 0.05f)
         compose.mainClock.autoAdvance = false
         try {
             compose.runOnIdle { input.backCompleted() }
             compose.mainClock.advanceTimeByFrame()
             compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(48)
+            compose.mainClock.advanceTimeBy(32)
             compose.waitForIdle()
             compose.onNodeWithTag("detail").assertDoesNotExist()
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertExists()
@@ -1095,11 +1095,11 @@ internal class OkouLiveTransitionEffectsTest {
         }
     }
 
-    private fun drag() {
+    private fun drag(progress: Float = 0.72f) {
         compose.runOnIdle {
             input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             input.backProgressed(
-                NavigationEvent(progress = 0.72f, swipeEdge = NavigationEvent.EDGE_LEFT),
+                NavigationEvent(progress = progress, swipeEdge = NavigationEvent.EDGE_LEFT),
             )
         }
         compose.waitForIdle()

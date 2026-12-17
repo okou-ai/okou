@@ -149,13 +149,15 @@ private fun BrowserSessionScreenshot(
             .onSizeChanged { size -> onWidthChanged(size.width) },
     ) {
         val reducedMotion = rememberReducedMotion()
-        val opacity by
+        val targetOpacity = if (screenshot != null) 1f else 0f
+        val shouldAnimate = !reducedMotion && screenshot?.newlyLoaded == true
+        val animatedOpacity by
             animateFloatAsState(
-                if (screenshot != null) 1f else 0f,
-                if (reducedMotion || screenshot?.newlyLoaded != true) snap()
-                else tween(OkouMotion.Short3, easing = OkouMotion.Enter),
+                targetOpacity,
+                if (shouldAnimate) tween(OkouMotion.Short3, easing = OkouMotion.Enter) else snap(),
                 label = "browser-session-screenshot",
             )
+        val opacity = if (shouldAnimate) animatedOpacity else targetOpacity
         screenshot?.bitmap?.let {
             Image(
                 remember(it) { it.asImageBitmap() },

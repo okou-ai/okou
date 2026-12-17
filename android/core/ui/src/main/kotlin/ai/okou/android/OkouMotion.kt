@@ -4,9 +4,11 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -17,6 +19,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,6 +31,7 @@ object OkouMotion {
     const val Short3 = 150
     const val Short4 = 200
     const val Medium1 = 250
+    const val Medium4 = 400
 
     val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val Enter = CubicBezierEasing(0f, 0f, 0f, 1f)
@@ -68,6 +72,17 @@ fun rememberSystemAnimationScale(): Float =
 fun rememberReducedMotion(): Boolean =
     rememberSystemAnimationScale() == 0f ||
         rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+
+/** Animate layout size changes with Okou's standard spec while honoring reduced motion. */
+@Composable
+fun Modifier.okouAnimateContentSize(
+    alignment: Alignment = Alignment.TopStart,
+    enabled: Boolean = true,
+    animationSpec: FiniteAnimationSpec<IntSize> = OkouMotion.ContentSize,
+): Modifier =
+    if (enabled && !rememberReducedMotion()) {
+        animateContentSize(animationSpec = animationSpec, alignment = alignment)
+    } else this
 
 private class ContentFade(var target: Any) {
     var opacity: Animatable<Float, AnimationVector1D>? = null

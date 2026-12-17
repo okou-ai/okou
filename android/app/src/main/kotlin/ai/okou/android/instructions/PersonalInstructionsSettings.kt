@@ -8,7 +8,6 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouFormFieldSupport
 import ai.okou.android.OkouFormLayout
-import ai.okou.android.OkouMotion
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
@@ -16,6 +15,7 @@ import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.canAdoptConfirmedForm
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.okouFormInputStyle
 import ai.okou.android.okouFormSupportingLineHeight
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -25,7 +25,6 @@ import ai.okou.android.replaceTextPreservingSelection
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.state.rememberJournalTextField
 import ai.okou.android.state.rememberSettingsFlag
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -350,8 +349,7 @@ internal fun PersonalInstructionsSettings(
                         OkouFormFieldSupport(
                             message,
                             if (hasError) colors.error else colors.onSurfaceVariant,
-                            Modifier.animateContentSize(OkouMotion.ContentSize)
-                                .heightIn(min = supportLineHeight),
+                            Modifier.okouAnimateContentSize().heightIn(min = supportLineHeight),
                         )
                     },
                     isError = hasError,

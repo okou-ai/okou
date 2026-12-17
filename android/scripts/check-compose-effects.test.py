@@ -126,11 +126,16 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
                 "fun LegacyPolicy() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
             )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt",
+                "suspend fun LegacyPerms(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(7, len(findings))
+            self.assertEqual(8, len(findings))
             self.assertTrue(all("Lifecycle.State.RESUMED" in item for item in findings))
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
@@ -153,13 +158,8 @@ class CheckComposeEffectsTest(unittest.TestCase):
             )
             self.write_source(
                 root,
-                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAccountPolicyRow.kt",
-                "suspend fun Policy(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
-            )
-            self.write_source(
-                root,
-                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt",
-                "suspend fun Perms(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt",
+                "suspend fun Clock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             )
             self.assertEqual([], MODULE.violations(root))
 
@@ -230,6 +230,62 @@ class CheckComposeEffectsTest(unittest.TestCase):
             findings = MODULE.violations(root)
             self.assertEqual(1, len(findings))
             self.assertIn("Backtick.kt:2", findings[0])
+
+    def test_rejects_raw_animate_content_size_outside_okou_motion(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadMotion.kt",
+                "import androidx.compose.animation.animateContentSize as rawSize\n"
+                "fun BoxA() { Modifier.animateContentSize() }\n"
+                "fun BoxB() { Modifier.`animateContentSize`() }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/Other.kt",
+                "fun BoxC() { Modifier.animateContentSize() }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(4, len(findings))
+            self.assertTrue(all("okouAnimateContentSize" in item for item in findings))
+
+    def test_allows_animate_content_size_in_okou_motion_and_wrapper_callers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OkouMotion.kt",
+                "import androidx.compose.animation.animateContentSize\n"
+                "fun Modifier.okouAnimateContentSize() = animateContentSize()\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/Feature.kt",
+                "fun Feature() { Modifier.okouAnimateContentSize() }\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+
+    def test_rejects_raw_alert_dialog_and_allows_okou_confirmation_dialog(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadDialog.kt",
+                "import androidx.compose.material3.AlertDialog as RawDialog\n"
+                "fun A() { AlertDialog(onDismissRequest = {}, confirmButton = {}) }\n"
+                "fun B() { BasicAlertDialog(onDismissRequest = {}) {} }\n"
+                "fun C() { `AlertDialog`(onDismissRequest = {}, confirmButton = {}) }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodDialog.kt",
+                "fun D() { OkouConfirmationDialog(\"Title\", \"OK\", {}, {}) {} }\n"
+                "fun E() { DatePickerDialog(onDismissRequest = {}, confirmButton = {}) {} }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(4, len(findings))
+            self.assertTrue(all("OkouConfirmationDialog" in item for item in findings))
 
 
 if __name__ == "__main__":

@@ -1162,7 +1162,8 @@
         "credits": "Créditos",
         "date": "Fecha",
         "expires": "Vencimiento",
-        "left": "Restante"
+        "left": "Restante",
+        "overdraft": "Se usaron {{amount}} créditos para cubrir un saldo negativo anterior."
       },
       "member": "Miembro",
       "neverExpires": "Nunca caduca",
@@ -3045,6 +3046,12 @@
       "savingEllipsis": "Guardando…",
       "uninstall": "Desinstalar",
       "uninstalling": "Desinstalando..."
+    },
+    "authorizationWindow": {
+      "description": "Tu identidad está verificada. {{connector}} se abrirá en una ventana nueva. Inicia sesión y autoriza el acceso para terminar.",
+      "open": "Abrir {{connector}}",
+      "titleConnect": "Continuar conectando {{connector}}",
+      "titleReconnect": "Continuar reconectando {{connector}}"
     },
     "callback": {
       "connected": "{{connector}} conectado",
@@ -5303,7 +5310,7 @@
     "sharingHelp": "Los miembros pueden ver y controlar el escritorio. Los miembros pueden autorizar a sus agentes a ejecutar comandos, acceder a archivos y reenviar cualquier puerto TCP accesible desde este equipo. Solo tú gestionas el uso compartido. Los miembros pueden abrir una shell local y ver, controlar o cerrar terminales existentes. La revocación bloquea nuevos accesos en todos los chats. Las conexiones WebRTC activas pueden permanecer abiertas.",
     "specificMembers": "Miembros específicos",
     "stopAndAsk": "Detener y preguntar la próxima vez",
-    "stopForwarding": "Revocar permiso de reenvío",
+    "stopNetworkAccess": "Detener el acceso a la red",
     "taskHint": "¿Qué quieres que haga en este ordenador?",
     "title": "Dispositivos remotos",
     "unavailable": "Este dispositivo no está disponible.",
