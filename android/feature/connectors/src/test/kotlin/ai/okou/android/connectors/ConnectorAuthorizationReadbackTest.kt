@@ -70,30 +70,27 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
         }
 
     @Test
-    fun olderReceiptKeepsThePolicyJustSaved() =
-        withHeldAccountList { fixture, model, release ->
-            val id = CONNECTOR_CALENDAR_PRIMARY
-            model.memberPolicies.savePolicy(
-                CONNECTOR_CALENDAR,
-                id,
-                ConnectorAccountPolicyRequestPolicy.DENY,
-            )
-            model.await {
-                it.selectedAccountContent
-                    ?.single { account -> account.id == id }
-                    ?.policy
-                    ?.enabled == false
-            }
-            release()
-
-            val settled = model.await { it.action?.busy == false }
-            assertEquals(ConnectorResult.Authorized, settled.action?.result)
-            assertEquals(
-                false,
-                settled.selectedAccountContent?.single { it.id == id }?.policy?.enabled,
-            )
-            assertEquals(listOf(id to "deny"), fixture.policyWriteChoices)
+    fun olderReceiptKeepsThePolicyJustSaved() = withHeldAccountList { fixture, model, release ->
+        val id = CONNECTOR_CALENDAR_PRIMARY
+        model.memberPolicies.savePolicy(
+            CONNECTOR_CALENDAR,
+            id,
+            ConnectorAccountPolicyRequestPolicy.DENY,
+        )
+        model.await {
+            it.selectedAccountContent?.single { account -> account.id == id }?.policy?.enabled ==
+                false
         }
+        release()
+
+        val settled = model.await { it.action?.busy == false }
+        assertEquals(ConnectorResult.Authorized, settled.action?.result)
+        assertEquals(
+            false,
+            settled.selectedAccountContent?.single { it.id == id }?.policy?.enabled,
+        )
+        assertEquals(listOf(id to "deny"), fixture.policyWriteChoices)
+    }
 
     @Test
     fun uncertainPolicyWriteDuringVerificationRechecksCommittedPolicyAgainstOriginalReceipt() =

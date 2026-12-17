@@ -94,6 +94,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** External responses are controllable, with the real Activity and disk cache. */
 open class PendingWorkspaceApplication : TestOkouApplication() {
@@ -737,6 +738,7 @@ class PendingWorkspaceRootTest {
 
     @Test
     @Config(application = CachedConversationStartupApplication::class)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun cachedConversationKeepsItsDraftAcrossStagedReadiness() {
         awaitCachedRow()
         compose.onNodeWithTag("chat_$CHAT_PERSONAL").assertIsEnabled().performClick()

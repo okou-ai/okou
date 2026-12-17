@@ -642,8 +642,7 @@ internal class WorkspaceState(
                 navigation.settings == null &&
                 inlineArtifactLink == null &&
                 draftPreviewVisit == null &&
-                (!hub.searchActive ||
-                    (listWidth != null && !hub.hubShowingDirectoryDetail)) &&
+                (!hub.searchActive || (listWidth != null && !hub.hubShowingDirectoryDetail)) &&
                 !hub.showingDirectWorkflow &&
                 !showingDirectConnector &&
                 hub.artifactSource == null

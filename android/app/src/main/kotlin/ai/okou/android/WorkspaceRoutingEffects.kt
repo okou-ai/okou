@@ -1147,9 +1147,7 @@ internal fun rememberWorkspaceBackNavigation(
             mainRoute = mainRoute,
             baseDetailAncestors = baseDetailAncestors,
         )
-    val detailBackSuppressed =
-        settings != null ||
-            directTool || activeShare != null || expandedCode
+    val detailBackSuppressed = settings != null || directTool || activeShare != null || expandedCode
     val backStep =
         resolveWorkspaceBackStep(
             settings = settings,
