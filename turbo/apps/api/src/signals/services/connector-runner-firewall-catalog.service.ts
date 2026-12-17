@@ -1,4 +1,3 @@
-import { readCatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../lib/model-provider-firewalls";
 import {
   createRunnerRuntimeFirewallCatalog,
@@ -8,10 +7,7 @@ import {
 } from "@okouai/connectors/firewall-metadata/runner-runtime-catalog";
 import type { RunnerBuiltinFirewall } from "@okouai/connectors/firewall-contracts";
 
-import {
-  connectorCatalog,
-  connectorCatalogEntries,
-} from "@okouai/db/runtime/connector-catalog";
+import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { asc, eq } from "drizzle-orm";
 import { computed } from "ccstate";
 import { createHash } from "node:crypto";
@@ -20,9 +16,9 @@ import { normalizeBuildCommitSha } from "../../lib/build-info";
 import { env } from "../../lib/env";
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
+import { acceptedConnectorCatalogRelease$ } from "./connector-catalog-release.service";
 import { ExternalConnectorCatalogUnavailableError } from "./connector-catalog-external-reader.service";
 import { connectorCatalogRuntimeColumns } from "./connector-catalog-columns";
-import { connectorCatalogCurrentWhere } from "./connector-catalog-slug-source.service";
 
 const MODEL_PROVIDER_FIREWALL_PREFIX = "model-provider:";
 
@@ -60,9 +56,7 @@ function createCatalog(
   >[],
 ): RunnerRuntimeFirewallCatalog {
   const connectorFirewalls = connectors.flatMap((connector) => {
-    const firewall = projectRunnerConnectorFirewall(
-      readCatalogEntry(connector),
-    );
+    const firewall = projectRunnerConnectorFirewall(connector);
     return firewall === null ? [] : [firewall];
   });
   return createRunnerRuntimeFirewallCatalog([
@@ -76,14 +70,7 @@ const catalogCache = singleton((): CatalogCache => {
 });
 
 const connectorRunnerFirewallCatalogPointer$ = computed(async (get) => {
-  const [captured] = await get(db$)
-    .select({
-      schemaVersion: connectorCatalog.schemaVersion,
-      hash: connectorCatalog.hash,
-    })
-    .from(connectorCatalog)
-    .where(connectorCatalogCurrentWhere())
-    .limit(1);
+  const captured = await get(acceptedConnectorCatalogRelease$);
   if (!captured) {
     throw new ExternalConnectorCatalogUnavailableError(
       "missing_current_identity",

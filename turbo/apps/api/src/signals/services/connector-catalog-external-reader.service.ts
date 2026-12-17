@@ -20,27 +20,22 @@ import {
   type PublicConnectorCatalogStatusResponse,
 } from "@okouai/api-contracts/contracts/connector-catalog";
 import type { BuiltinConnectorBrief } from "@okouai/api-contracts/contracts/connected-connectors";
-import {
-  connectorCatalog,
-  connectorCatalogEntries,
-} from "@okouai/db/runtime/connector-catalog";
-import { command } from "ccstate";
+import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
+import { command, computed } from "ccstate";
 
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
+import { acceptedConnectorCatalogRelease$ } from "./connector-catalog-release.service";
 import type { ConnectorCatalogAuthMethod } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   compactConnectorCatalogDefaultPolicy,
-  readCatalogEntry,
   connectorCatalogPermissionSummary,
   type CatalogEntry,
   type CatalogFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import { withToolPermissions } from "./connector-tool-policy";
 import {
-  acceptedCatalogIdentityReadPlan,
   acceptedCatalogEntriesReadPlan,
-  readCatalogMetadata,
   type ConnectorCatalogDisplayConnector,
   type ConnectorCatalogResolutionConnector,
   type ConnectorCatalogSearchConnector,
@@ -64,12 +59,10 @@ import {
 } from "./connector-popularity";
 import {
   catalogIdentityFromCapture,
-  type ConnectorCatalogRuntimeView,
+  type ConnectorCatalogView,
   type ExternalCatalogIdentity,
 } from "./connector-catalog-view";
 const CONNECTOR_CATALOG_ICON_BASE_URL = "https://static.vm0.io/";
-
-export type AcceptedConnectorCatalogSnapshot = ConnectorCatalogRuntimeView;
 
 /**
  * A subset of accepted connectors, together with the compatibility filter that
@@ -176,7 +169,7 @@ export class ExternalConnectorCatalogUnavailableError extends Error {
 }
 
 const preparedCatalogCache = singleton(
-  (): PreparedExternalCatalogCache<AcceptedConnectorCatalogSnapshot> => {
+  (): PreparedExternalCatalogCache<ConnectorCatalogView> => {
     return {
       completed: undefined,
     };
@@ -255,30 +248,24 @@ function readCachedConnectorCatalogSnapshot<
   return { key: currentKey, catalog: undefined };
 }
 
-const readAcceptedConnectorCatalogIdentity$ = command(async ({ get }) => {
-  const capability = connectorCatalogExecutableCapabilityState();
-  const capabilityDigest = capability.digest;
-  const plan = acceptedCatalogIdentityReadPlan();
-  const [row] = await get(db$)
-    .select(plan.columns)
-    .from(connectorCatalog)
-    .where(plan.condition)
-    .limit(1);
-  const identity = row
-    ? catalogIdentityFromCapture(row, capabilityDigest)
-    : undefined;
-  if (!identity) {
+const acceptedConnectorCatalogIdentity$ = computed(async (get) => {
+  const release = await get(acceptedConnectorCatalogRelease$);
+  if (!release) {
     throw new ExternalConnectorCatalogUnavailableError(
       "missing_current_identity",
     );
   }
-  return { identity, capability };
+  const capability = connectorCatalogExecutableCapabilityState();
+  return {
+    identity: catalogIdentityFromCapture(release, capability.digest),
+    capability,
+  };
 });
 
 export const loadAcceptedDisplayConnectorCatalogSnapshot$ = command(
-  async ({ get, set }): Promise<AcceptedDisplayCatalogSnapshot> => {
-    const { identity, capability } = await set(
-      readAcceptedConnectorCatalogIdentity$,
+  async ({ get }): Promise<AcceptedDisplayCatalogSnapshot> => {
+    const { identity, capability } = await get(
+      acceptedConnectorCatalogIdentity$,
     );
     const cache = preparedDisplayCatalogCache();
     const { key, catalog: cached } = readCachedConnectorCatalogSnapshot({
@@ -302,7 +289,7 @@ export const loadAcceptedDisplayConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(readCatalogMetadata),
+      connectors: rows,
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -310,9 +297,9 @@ export const loadAcceptedDisplayConnectorCatalogSnapshot$ = command(
 );
 
 export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
-  async ({ get, set }): Promise<AcceptedSearchCatalogSnapshot> => {
-    const { identity, capability } = await set(
-      readAcceptedConnectorCatalogIdentity$,
+  async ({ get }): Promise<AcceptedSearchCatalogSnapshot> => {
+    const { identity, capability } = await get(
+      acceptedConnectorCatalogIdentity$,
     );
     // Display entries already contain every search field. Reuse that generation
     // when loaded, while keeping search-only reads on their narrow projection.
@@ -343,7 +330,7 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(readCatalogMetadata),
+      connectors: rows,
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -351,9 +338,9 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
 );
 
 export const loadAcceptedConnectorCatalogSnapshot$ = command(
-  async ({ get, set }): Promise<AcceptedConnectorCatalogSnapshot> => {
-    const { identity, capability } = await set(
-      readAcceptedConnectorCatalogIdentity$,
+  async ({ get }): Promise<ConnectorCatalogView> => {
+    const { identity, capability } = await get(
+      acceptedConnectorCatalogIdentity$,
     );
     const cache = preparedCatalogCache();
     const { key, catalog: cached } = readCachedConnectorCatalogSnapshot({
@@ -377,9 +364,7 @@ export const loadAcceptedConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map((row) => {
-        return readCatalogEntry(row);
-      }),
+      connectors: rows,
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -558,7 +543,7 @@ export function getConnectorCatalogResolutionDetail(
 }
 
 export function listAcceptedConnectorCatalogAvailableSlugs(args: {
-  readonly snapshot: AcceptedConnectorCatalogSnapshot;
+  readonly snapshot: ConnectorCatalogView;
   readonly featureStates: ConnectorFeatureStates;
 }): readonly ConnectorSlug[] {
   return effectiveConnectors({
@@ -931,10 +916,9 @@ export function publicConnectorCatalogPermissionDetailFromSource(
   if (firewall.kind === "mcp") {
     return withToolPermissions(
       identity,
-      onlyServiceRoutes(entry.connector.mcp)
-        ? { ...firewall, http: undefined }
-        : firewall,
+      firewall,
       args.grantsByName,
+      !onlyServiceRoutes(entry.connector.mcp),
     );
   }
   const permissions = deriveConnectorCatalogFirewallPermissions(

@@ -46,13 +46,13 @@ import {
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  connectorCatalogCurrentWhere,
   connectorCatalogSlugJoin,
   connectorCatalogSlugRuntimeFromRows,
 } from "./connector-catalog-slug-source.service";
 import {
+  currentCatalogSchema,
+  catalogIdentityColumns,
   connectorCatalogRuntimeColumns,
-  materializeConnectorCatalogRuntimeRow,
 } from "./connector-catalog-columns";
 import {
   buildCustomConnectorRuntimeContext,
@@ -305,15 +305,7 @@ const loadCustomSnapshot$ = command(
       ),
     ].sort();
     const connectorCatalogSelection = connectorCatalogSlugRuntimeFromRows(
-      sections.catalogRows.map(({ current, entry }) => {
-        return {
-          current,
-          entry:
-            entry === null
-              ? null
-              : materializeConnectorCatalogRuntimeRow(entry),
-        };
-      }),
+      sections.catalogRows,
       { runtimeConnectorSlugs: [], metadataConnectorSlugs },
     );
     const accountResolutions = connectorAccountResolutionsFromRows({
@@ -619,30 +611,17 @@ const loadBuiltinRuntimeCatalog$ = command(
     const builtinCatalogSelection =
       builtinConnectorSlugs.length > 0
         ? connectorCatalogSlugRuntimeFromRows(
-            (
-              await db
-                .select({
-                  current: {
-                    schemaVersion: connectorCatalog.schemaVersion,
-                    hash: connectorCatalog.hash,
-                  },
-                  entry: connectorCatalogRuntimeColumns,
-                })
-                .from(connectorCatalog)
-                .leftJoin(
-                  connectorCatalogEntries,
-                  connectorCatalogSlugJoin(builtinConnectorSlugs),
-                )
-                .where(connectorCatalogCurrentWhere())
-            ).map((row) => {
-              return {
-                ...row,
-                entry:
-                  row.entry === null
-                    ? null
-                    : materializeConnectorCatalogRuntimeRow(row.entry),
-              };
-            }),
+            await db
+              .select({
+                current: catalogIdentityColumns,
+                entry: connectorCatalogRuntimeColumns,
+              })
+              .from(connectorCatalog)
+              .leftJoin(
+                connectorCatalogEntries,
+                connectorCatalogSlugJoin(builtinConnectorSlugs),
+              )
+              .where(currentCatalogSchema),
             // A registered target without an entry becomes `absent` below.
             {
               runtimeConnectorSlugs: builtinConnectorSlugs,

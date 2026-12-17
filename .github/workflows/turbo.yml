@@ -1432,7 +1432,7 @@ jobs:
 
           cd turbo
           DATABASE_URL="$DATABASE_URL" pnpm -F @okouai/db db:migrate
-          ENV=preview DATABASE_URL="$DATABASE_URL" pnpm -F api db:dev-seed --preview-onboarding-catalog
+          ENV=preview DATABASE_URL="$DATABASE_URL" pnpm -F api db:dev-seed
 
           echo "database-url=$DATABASE_URL" >> "$GITHUB_OUTPUT"
 

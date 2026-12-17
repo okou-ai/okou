@@ -5,7 +5,6 @@ import {
   record,
   enum as zEnum,
   string,
-  union,
   type infer as Infer,
 } from "zod";
 import { connectorMcpSchema } from "./source";
@@ -20,7 +19,7 @@ export const namedServerSchema = connectorMcpSchema.extend({
   id: serverIdSchema,
 });
 
-const servicesSchema = object({
+export const catalogMcpSchema = object({
   servers: array(
     namedServerSchema.extend({
       toolPermissions: record(string(), zEnum(["allow", "deny"])).optional(),
@@ -29,25 +28,15 @@ const servicesSchema = object({
   hasHttp: boolean(),
   oauthServer: serverIdSchema.optional(),
 }).strict();
-export type CatalogMcp = Infer<typeof servicesSchema>;
+export type CatalogMcp = Infer<typeof catalogMcpSchema>;
 
-// #56599 retires the single-endpoint encoding after v4 rows and snapshots drain.
-export const storedMcpSchema = union([servicesSchema, connectorMcpSchema]);
-export type StoredMcp = Infer<typeof storedMcpSchema>;
-
-export function readCatalogMcp(mcp: StoredMcp): CatalogMcp {
-  if ("servers" in mcp) return mcp;
-  // Match the single-server conversion used when publishing the same resource.
-  return { servers: [{ ...mcp, id: "primary" }], hasHttp: false };
-}
-
-export function onlyServiceRoutes(mcp: CatalogMcp | undefined) {
-  return mcp !== undefined && !mcp.hasHttp;
+export function onlyServiceRoutes(mcp: CatalogMcp | null) {
+  return mcp !== null && !mcp.hasHttp;
 }
 
 // Automatic OAuth is bound to an exact resource. Never infer its audience
 // from catalog order when there are additional public services.
-export function serviceResource(mcp: CatalogMcp | undefined) {
+export function serviceResource(mcp: CatalogMcp | null) {
   if (!mcp) return undefined;
   const service =
     mcp.servers.length === 1

@@ -24,10 +24,6 @@
       "import": "./src/connector-catalog/artifacts/*.ts",
       "types": "./src/connector-catalog/artifacts/*.ts"
     },
-    "./connector-catalog/authority": {
-      "import": "./src/connector-catalog/authority.ts",
-      "types": "./src/connector-catalog/authority.ts"
-    },
     "./connector-catalog/compatibility": {
       "import": "./src/connector-catalog/compatibility.ts",
       "types": "./src/connector-catalog/compatibility.ts"
@@ -39,14 +35,6 @@
     "./connector-catalog/entry-columns": {
       "import": "./src/connector-catalog/entry-columns.ts",
       "types": "./src/connector-catalog/entry-columns.ts"
-    },
-    "./connector-catalog/entry-payload": {
-      "import": "./src/connector-catalog/entry-payload.ts",
-      "types": "./src/connector-catalog/entry-payload.ts"
-    },
-    "./connector-catalog/version": {
-      "import": "./src/connector-catalog/version.ts",
-      "types": "./src/connector-catalog/version.ts"
     },
     "./app-oauth-callback": {
       "import": "./src/app-oauth-callback.ts",

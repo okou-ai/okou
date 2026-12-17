@@ -546,7 +546,10 @@ test("Worker reuses API setup, environment and sole shared database owner", () =
   );
   const databaseStep = stepNamed("Create Neon Branch");
   assert.match(databaseStep, /db:migrate/);
-  assert.match(databaseStep, /db:dev-seed/);
+  assert.match(
+    databaseStep,
+    /ENV=preview DATABASE_URL="\$DATABASE_URL" pnpm -F api db:dev-seed/,
+  );
   assert.match(
     resolvers[1],
     /database-url: \$\{\{ steps.neon.outputs.database-url \}\}/,

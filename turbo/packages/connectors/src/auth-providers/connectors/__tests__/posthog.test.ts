@@ -379,7 +379,7 @@ function decodeCatalog(client: ConnectorCatalogAuthMethod["client"]) {
         ],
         icon: { key: "connectors/posthog.svg", invertInDarkMode: false },
         skill: { kind: "none" },
-        firewall: { kind: "none" },
+        firewall: {},
       },
     ],
   };

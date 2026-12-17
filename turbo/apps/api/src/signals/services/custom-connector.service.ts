@@ -73,8 +73,8 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
 import { safeSync, settle } from "../utils";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "./connector-catalog-slug-source.service";
@@ -1729,7 +1729,7 @@ async function readCustomConnectorPermissionBundle(
       .select(catalogPlan.columns)
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, catalogPlan.join)
-      .where(connectorCatalogCurrentWhere()),
+      .where(currentCatalogSchema),
   );
   return await loadCustomConnectorPermissionBundle({
     catalog: snapshot.serverFirewallMetadata,

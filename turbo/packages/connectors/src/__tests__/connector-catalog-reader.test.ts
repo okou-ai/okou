@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readCatalogEntry } from "../connector-catalog/entry-columns";
+import { prepareConnectorCatalog } from "../connector-catalog/artifacts/prepare";
 import { readFileSync } from "node:fs";
 
 import {
@@ -9,7 +9,6 @@ import {
 } from "../connector-catalog/artifacts/artifacts";
 import { AUTOMATIC_MCP_RUNTIME_BEARER_TEMPLATE } from "../connector-catalog/artifacts/mcp-auth";
 import {
-  loadConnectorCatalogCandidate,
   parseConnectorCatalogActivePointer,
   validateConnectorCatalogCandidateBytes,
 } from "../connector-catalog/artifacts/loader";
@@ -17,7 +16,6 @@ import {
   connectorCatalogExecutableCapabilityState,
   evaluateConnectorCatalogCompatibility,
 } from "../connector-catalog/compatibility";
-import { connectorCatalogEntryPayload } from "../connector-catalog/entry-payload";
 import {
   connectorCatalogFirewallConfig,
   deriveConnectorCatalogFirewallBaseUrls,
@@ -29,43 +27,32 @@ import {
 
 function configuredMcpArtifact(headers: Record<string, string>) {
   const artifact = publishedCatalog();
-  const connector = requiredConnector(artifact, "plaud-mcp");
-  if (connector.firewall.kind !== "generated") {
-    throw new Error("Expected generated MCP firewall fixture");
-  }
-  const api = connector.firewall.config.apis[0];
-  if (!api) {
-    throw new Error("Expected MCP endpoint API fixture");
-  }
-  api.auth = { headers };
+  plaudServer(artifact).auth = { headers };
   return artifact;
 }
 
 function publishedCatalog() {
   const value: unknown = JSON.parse(
     readFileSync(
-      new URL("./fixtures/published-v4-catalog.json", import.meta.url),
+      new URL("./fixtures/published-catalog.json", import.meta.url),
       "utf8",
     ),
   );
   return connectorCatalogArtifactSchema.parse(value);
 }
 
-function contractedSkillCatalog() {
-  const artifact = publishedCatalog();
-  for (const connector of artifact.connectors) {
-    if (connector.skill.kind === "bundled") {
-      const skill = connector.skill;
-      connector.skill = {
-        kind: skill.kind,
-        versionId: skill.versionId,
-        size: skill.size,
-        archiveSize: skill.archiveSize,
-        fileCount: skill.fileCount,
-      };
-    }
-  }
-  return artifact;
+function plaudServer(artifact: ConnectorCatalogArtifact) {
+  const server = requiredConnector(artifact, "plaud-mcp").firewall.servers?.[0];
+  if (!server) throw new Error("Missing Plaud server");
+  return server;
+}
+
+function plaudEntry(artifact: ConnectorCatalogArtifact) {
+  const entry = prepareConnectorCatalog(artifact).entries.find(({ slug }) => {
+    return slug === "plaud-mcp";
+  });
+  if (!entry) throw new Error("Missing Plaud entry");
+  return entry;
 }
 
 function requiredConnector(
@@ -84,7 +71,7 @@ function requiredConnector(
 function catalogPointer(catalogVersion: string, rawBytes: Uint8Array) {
   return {
     catalogVersion,
-    catalogKey: `connectors/v4/releases/${catalogVersion}/catalog.json`,
+    catalogKey: `connectors/v5/releases/${catalogVersion}/catalog.json`,
     catalogDigest: `sha256:${createHash("sha256").update(rawBytes).digest("hex")}`,
   };
 }
@@ -116,7 +103,7 @@ function filteredMethods(artifact: ConnectorCatalogArtifact) {
   });
 }
 
-describe("v4 connector catalog reader", () => {
+describe("Connector catalog reader", () => {
   it("projects the variables and host policies needed to resolve execution base URLs", () => {
     const tenantBase = "https://${{ vars.TENANT }}.example.com";
     const regionalBase =
@@ -144,19 +131,16 @@ describe("v4 connector catalog reader", () => {
     });
   });
 
-  it("reads published v4 HTTP contracts and preserves Plaud metadata without a skill", () => {
+  it("reads published HTTP contracts and preserves Plaud metadata without a skill", () => {
     const artifact = publishedCatalog();
     const decoded = decode(artifact);
     expect(decoded).toEqual(artifact);
     const plaud = requiredConnector(decoded, "plaud-mcp");
-    expect(plaud.mcp).toEqual({
+    expect(plaudServer(decoded)).toMatchObject({
       transport: "streamable-http",
       endpoint: "https://mcp.plaud.ai/mcp",
     });
     expect(plaud.skill).toEqual({ kind: "none" });
-    expect(
-      JSON.parse(connectorCatalogEntryPayload(plaud).toString("utf8")),
-    ).toEqual(plaud);
     expect(
       filteredMethods(decoded).find((method) => {
         return method.connectorSlug === "plaud-mcp";
@@ -164,8 +148,8 @@ describe("v4 connector catalog reader", () => {
     ).toBeUndefined();
   });
 
-  it("reads contracted Skill descriptors without changing source identity or entry bytes", () => {
-    const artifact = contractedSkillCatalog();
+  it("preserves the bundled Skill version and archive metadata", () => {
+    const artifact = publishedCatalog();
 
     const decoded = decode(artifact);
     expect(decoded).toEqual(artifact);
@@ -178,44 +162,26 @@ describe("v4 connector catalog reader", () => {
       archiveSize: 4528,
       fileCount: 1,
     });
-    expect(
-      JSON.parse(connectorCatalogEntryPayload(skillConnector).toString("utf8")),
-    ).toEqual(skillConnector);
   });
 
   it.each([
-    { storageName: "connector-skill@019sms" },
-    {
-      storageVersionPrefix:
-        "__system__/volume/connector-skill@019sms/8a4b16358576e79605485937b68623bf85e12ff932ef36a983a032d7ebb2245c",
-    },
-  ])(
-    "rejects an incomplete Storage descriptor during contraction: %j",
-    (storage) => {
-      const artifact = contractedSkillCatalog();
-      const rawBytes = Buffer.from(
-        JSON.stringify({
-          ...artifact,
-          connectors: artifact.connectors.map((connector) => {
-            return connector.slug === "019sms"
-              ? { ...connector, skill: { ...connector.skill, ...storage } }
-              : connector;
-          }),
-        }),
-      );
-      expect(() => {
-        validateConnectorCatalogCandidateBytes({
-          rawBytes,
-          pointer: catalogPointer(artifact.catalogVersion, rawBytes),
-        });
-      }).toThrow("invalid-artifact");
-    },
-  );
+    { size: -1 },
+    { archiveSize: 0 },
+    { fileCount: 65 },
+    { versionId: "malformed" },
+  ])("rejects invalid bundle metadata %j", (change) => {
+    const artifact = publishedCatalog();
+    const entry = requiredConnector(artifact, "019sms");
+    Object.assign(entry.skill, change);
+    expect(() => {
+      decode(artifact);
+    }).toThrow("invalid-artifact");
+  });
 
-  it("rejects shared source versions between contracted Skill owners", () => {
-    const artifact = contractedSkillCatalog();
+  it("rejects shared source versions between Skill owners", () => {
+    const artifact = publishedCatalog();
     const first = requiredConnector(artifact, "019sms");
-    const second = requiredConnector(artifact, "ahrefs");
+    const second = requiredConnector(artifact, "asana");
     if (first.skill.kind !== "bundled" || second.skill.kind !== "bundled") {
       throw new Error("Expected bundled Skill fixtures");
     }
@@ -236,7 +202,7 @@ describe("v4 connector catalog reader", () => {
     expect(validateConnectorCatalogCandidateBytes(args).artifact).toEqual(
       artifact,
     );
-    for (const artifactSchemaVersion of [3, 5]) {
+    for (const artifactSchemaVersion of [0, 999]) {
       expect(() => {
         validateConnectorCatalogCandidateBytes(
           candidate({ ...artifact, artifactSchemaVersion }),
@@ -263,10 +229,10 @@ describe("v4 connector catalog reader", () => {
   it("validates AWS firewall rules through the shared semantic parser", () => {
     const artifact = publishedCatalog();
     const connector = requiredConnector(artifact, "019sms");
-    if (connector.firewall.kind !== "generated") {
-      throw new Error("Expected generated firewall fixture");
+    if (!("apis" in connector.firewall)) {
+      throw new Error("Expected HTTP firewall fixture");
     }
-    const api = connector.firewall.config.apis[0];
+    const api = connector.firewall.apis[0];
     const permission = api?.permissions?.[0];
     if (api === undefined || permission === undefined) {
       throw new Error("Expected firewall permission fixture");
@@ -305,27 +271,22 @@ describe("v4 connector catalog reader", () => {
     );
   });
 
-  it("loads candidates only from the canonical v4 release path", async () => {
+  it("loads candidates only from the canonical release path", () => {
     const artifact = publishedCatalog();
     const { pointer, rawBytes } = candidate(artifact);
     const pointerBytes = Buffer.from(JSON.stringify(pointer));
     expect(parseConnectorCatalogActivePointer(pointerBytes)).toEqual(pointer);
-    const reader = {
-      readArtifact: async () => {
-        return rawBytes;
-      },
-    };
-    const loaded = await loadConnectorCatalogCandidate({
+    const loaded = validateConnectorCatalogCandidateBytes({
       pointer,
-      reader,
+      rawBytes,
     });
-    expect(loaded.identity).toEqual({ ...pointer, schemaVersion: 4 });
-    expect(loaded.rawBytes).toEqual(rawBytes);
+    expect(loaded.pointer).toEqual(pointer);
+    expect(loaded.byteLength).toBe(rawBytes.byteLength);
     expect(loaded.artifact).toEqual(artifact);
     for (const catalogKey of [
-      "connectors/v4/active.json",
-      "connectors/v4/releases/other/catalog.json",
-      `connectors/v5/releases/${artifact.catalogVersion}/catalog.json`,
+      "connectors/v5/active.json",
+      "connectors/v5/releases/other/catalog.json",
+      `connectors/v999/releases/${artifact.catalogVersion}/catalog.json`,
     ]) {
       const invalidPointer = { ...pointer, catalogKey };
       expect(() => {
@@ -333,9 +294,12 @@ describe("v4 connector catalog reader", () => {
           Buffer.from(JSON.stringify(invalidPointer)),
         );
       }).toThrow("invalid-pointer");
-      await expect(
-        loadConnectorCatalogCandidate({ pointer: invalidPointer, reader }),
-      ).rejects.toThrow("invalid-pointer");
+      expect(() => {
+        validateConnectorCatalogCandidateBytes({
+          pointer: invalidPointer,
+          rawBytes,
+        });
+      }).toThrow("invalid-pointer");
     }
   });
 
@@ -346,10 +310,12 @@ describe("v4 connector catalog reader", () => {
     plaud.slug = "recording-tools";
     http.slug = "messages-mcp";
     const decoded = decode(artifact);
-    expect(requiredConnector(decoded, "recording-tools").mcp).toEqual(
-      plaud.mcp,
-    );
-    expect(requiredConnector(decoded, "messages-mcp").mcp).toBeUndefined();
+    expect(
+      requiredConnector(decoded, "recording-tools").firewall.servers,
+    ).toEqual(plaud.firewall.servers);
+    expect(
+      requiredConnector(decoded, "messages-mcp").firewall.servers,
+    ).toBeUndefined();
     const filtered = filteredMethods(decoded);
     expect(
       filtered.find((method) => {
@@ -369,21 +335,13 @@ describe("v4 connector catalog reader", () => {
     "?token=public-mode",
   ])("retains the complete MCP endpoint query %s", (query) => {
     const artifact = publishedCatalog();
-    const connector = requiredConnector(artifact, "plaud-mcp");
-    connector.mcp = {
-      transport: "streamable-http",
-      endpoint: `https://mcp.plaud.ai/mcp${query}`,
-    };
-
-    const accepted = requiredConnector(decode(artifact), "plaud-mcp");
-    expect(accepted.mcp).toStrictEqual(connector.mcp);
-    expect(
-      connectorCatalogFirewallConfig(readCatalogEntry(accepted))?.apis[0]?.base,
-    ).toBe("https://mcp.plaud.ai/mcp");
-    const payload: unknown = JSON.parse(
-      connectorCatalogEntryPayload(accepted).toString("utf8"),
+    const endpoint = `https://mcp.plaud.ai/mcp${query}`;
+    plaudServer(artifact).endpoint = endpoint;
+    const accepted = plaudEntry(decode(artifact));
+    expect(accepted.mcp?.servers[0]?.endpoint).toBe(endpoint);
+    expect(connectorCatalogFirewallConfig(accepted)?.apis[0]?.base).toBe(
+      "https://mcp.plaud.ai/mcp",
     );
-    expect(payload).toMatchObject({ mcp: connector.mcp });
   });
 
   it.each([
@@ -396,26 +354,7 @@ describe("v4 connector catalog reader", () => {
     "https://mcp.example.com/mcp?tenant={tenant}",
   ])("rejects unsafe MCP endpoints: %s", (endpoint) => {
     const artifact = publishedCatalog();
-    requiredConnector(artifact, "plaud-mcp").mcp = {
-      transport: "streamable-http",
-      endpoint,
-    };
-    expect(() => {
-      decode(artifact);
-    }).toThrow("invalid-artifact");
-  });
-
-  it("rejects a bundled skill on every explicit MCP connector", () => {
-    const artifact = publishedCatalog();
-    requiredConnector(artifact, "plaud-mcp").skill = {
-      kind: "bundled",
-      storageName: "connector-skill@plaud-mcp",
-      versionId: "a".repeat(64),
-      storageVersionPrefix: `__system__/volume/connector-skill@plaud-mcp/${"a".repeat(64)}`,
-      size: 128,
-      archiveSize: 256,
-      fileCount: 1,
-    };
+    plaudServer(artifact).endpoint = endpoint;
     expect(() => {
       decode(artifact);
     }).toThrow("invalid-artifact");
@@ -424,6 +363,7 @@ describe("v4 connector catalog reader", () => {
   it("executes no-auth MCP without a provider registration", () => {
     const artifact = publishedCatalog();
     const plaud = requiredConnector(artifact, "plaud-mcp");
+    plaudServer(artifact).auth = {};
     plaud.authMethods = [
       {
         id: "public",
@@ -441,7 +381,7 @@ describe("v4 connector catalog reader", () => {
         return method.connectorSlug === "plaud-mcp";
       }),
     ).toBeUndefined();
-    plaud.mcp = undefined;
+    plaud.firewall = {};
     expect(() => {
       decode(artifact);
     }).toThrow("invalid-artifact");
@@ -452,6 +392,9 @@ describe("v4 connector catalog reader", () => {
     const plaud = requiredConnector(artifact, "plaud-mcp");
     const http = requiredConnector(artifact, "019sms");
     plaud.authMethods = http.authMethods;
+    plaudServer(artifact).auth = {
+      headers: { Authorization: "Bearer ${{ secrets.SMS019_API_TOKEN }}" },
+    };
     artifact.connectors = [plaud];
     const filtered = filteredMethods(decode(artifact));
     expect(filtered).toEqual([]);
@@ -470,26 +413,10 @@ describe("v4 connector catalog reader", () => {
     }).toThrow("invalid-artifact");
   });
 
-  it("rejects removed replacement metadata", () => {
+  it("rejects private names in public endpoints", () => {
     const artifact = publishedCatalog();
-    const plaud = requiredConnector(artifact, "plaud-mcp");
-    Object.assign(plaud, { replaces: { connectorSlug: "plaud" } });
-    expect(() => {
-      decode(artifact);
-    }).toThrow("invalid-artifact");
-  });
-
-  it("rejects protocol firewall mismatch and public endpoint leakage", () => {
-    const artifact = publishedCatalog();
-    const plaud = requiredConnector(artifact, "plaud-mcp");
-    plaud.mcp = {
-      transport: "streamable-http",
-      endpoint: "https://other.example.com/mcp",
-    };
-    expect(() => {
-      decode(artifact);
-    }).toThrow("relationship-mismatch");
-    plaud.mcp.endpoint = "https://mcp.plaud.ai/PLAUD_MCP_ACCESS_TOKEN";
+    plaudServer(artifact).endpoint =
+      "https://mcp.plaud.ai/PLAUD_MCP_ACCESS_TOKEN";
     expect(() => {
       decode(artifact);
     }).toThrow("public-leakage");
@@ -500,36 +427,22 @@ describe("v4 connector catalog reader", () => {
     const plaud = requiredConnector(artifact, "plaud-mcp");
     const http = requiredConnector(artifact, "019sms");
     plaud.authMethods = http.authMethods;
-    plaud.firewall = http.firewall;
     artifact.connectors = [plaud];
-    if (plaud.firewall.kind !== "generated" || !plaud.mcp) {
-      throw new Error("Expected generated MCP firewall fixture");
-    }
-    const api = plaud.firewall.config.apis[0];
-    if (!api) {
-      throw new Error("Expected MCP endpoint API fixture");
-    }
-    api.base = plaud.mcp.endpoint;
-    delete api.hostPolicy;
+    const server = plaudServer(artifact);
+    server.auth = {
+      headers: { Authorization: "Bearer ${{ secrets.SMS019_API_TOKEN }}" },
+    };
     expect(decode(artifact).connectors).toHaveLength(1);
-
-    api.auth.base = "https://other.example.com/mcp";
+    server.auth.base = "https://other.example.com/mcp";
     expect(() => {
       decode(artifact);
-    }).toThrow("relationship-mismatch");
+    }).toThrow("invalid-artifact");
   });
 
   it("accepts catalog-owned OAuth bearer auth for Automatic MCP", () => {
     const artifact = publishedCatalog();
     const plaud = requiredConnector(artifact, "plaud-mcp");
-    if (plaud.firewall.kind !== "generated") {
-      throw new Error("Expected generated MCP firewall fixture");
-    }
-    const api = plaud.firewall.config.apis[0];
-    if (!api) {
-      throw new Error("Expected MCP endpoint API fixture");
-    }
-    api.auth = {
+    plaudServer(artifact).auth = {
       headers: { Authorization: AUTOMATIC_MCP_RUNTIME_BEARER_TEMPLATE },
     };
 
@@ -554,14 +467,7 @@ describe("v4 connector catalog reader", () => {
     ];
     for (const auth of invalidAuth) {
       const artifact = publishedCatalog();
-      const plaud = requiredConnector(artifact, "plaud-mcp");
-      if (plaud.firewall.kind !== "generated") {
-        throw new Error("Expected generated MCP firewall fixture");
-      }
-      const api = plaud.firewall.config.apis[0];
-      if (!api) {
-        throw new Error("Expected MCP endpoint API fixture");
-      }
+      const api = plaudServer(artifact);
       api.auth = auth;
       expect(() => {
         decode(artifact);
@@ -583,30 +489,20 @@ describe("v4 connector catalog reader", () => {
     };
     const artifact = configuredMcpArtifact(headers);
     const connector = requiredConnector(decode(artifact), "plaud-mcp");
-    const firewall = connectorCatalogFirewallConfig(
-      readCatalogEntry(connector),
-    );
+    const firewall = connectorCatalogFirewallConfig(plaudEntry(artifact));
     if (firewall === null) {
       throw new Error("Expected the accepted MCP firewall");
     }
-    expect(
-      JSON.parse(connectorCatalogEntryPayload(connector).toString("utf8")),
-    ).toEqual(connector);
     const runtime = createRunnerRuntimeFirewallCatalog([
       projectRunnerRuntimeFirewall(firewall),
     ]);
     expect(runtime.firewalls[connector.slug]?.apis[0]?.auth.headers).toEqual(
       headers,
     );
-    const changed = requiredConnector(
-      decode(
-        configuredMcpArtifact({ ...headers, "X-Mcp-Options": "Mode=Basic" }),
-      ),
-      "plaud-mcp",
+    const changed = decode(
+      configuredMcpArtifact({ ...headers, "X-Mcp-Options": "Mode=Basic" }),
     );
-    const changedFirewall = connectorCatalogFirewallConfig(
-      readCatalogEntry(changed),
-    );
+    const changedFirewall = connectorCatalogFirewallConfig(plaudEntry(changed));
     if (changedFirewall === null) {
       throw new Error("Expected the changed MCP firewall");
     }
@@ -652,14 +548,7 @@ describe("v4 connector catalog reader", () => {
         Authorization: AUTOMATIC_MCP_RUNTIME_BEARER_TEMPLATE,
         "X-Mcp-Options": "Mode=FULL",
       });
-      const connector = requiredConnector(artifact, "plaud-mcp");
-      if (connector.firewall.kind !== "generated") {
-        throw new Error("Expected generated MCP firewall fixture");
-      }
-      const api = connector.firewall.config.apis[0];
-      if (!api) {
-        throw new Error("Expected MCP endpoint API fixture");
-      }
+      const api = plaudServer(artifact);
       Object.assign(api.auth, extra);
       expect(() => {
         return decode(artifact);

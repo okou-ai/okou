@@ -1,9 +1,6 @@
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import { array, string } from "zod";
-import {
-  readCatalogMcp,
-  type CatalogMcp,
-} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
-import { servingCatalogCondition } from "./catalog-generation";
+import type { CatalogMcp } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
@@ -132,7 +129,7 @@ export const runningToolAccount$ = command(
           ? sql`false`
           : and(toolRulesWhere(owner), eq(grants.permission, name)),
       )
-      .where(and(servingCatalogCondition(), selectedAccount(owner)));
+      .where(and(currentCatalogSchema, selectedAccount(owner)));
     if (!row?.mcp || !row.binding || !row.externalId) {
       return null;
     }
@@ -159,7 +156,7 @@ export const runningToolAccount$ = command(
     }
     return {
       view: {
-        servers: protectedServers(readCatalogMcp(row.mcp)),
+        servers: protectedServers(row.mcp),
         binding: row.binding,
         catalogHash: row.catalogHash,
       },

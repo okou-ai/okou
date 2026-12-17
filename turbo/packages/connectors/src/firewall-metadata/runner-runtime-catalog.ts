@@ -2,7 +2,6 @@ import { mcpEndpointFirewallBase } from "../connector-catalog/artifacts/mcp-endp
 import { createHash } from "node:crypto";
 import type { CatalogEntry } from "../connector-catalog/entry-columns";
 import { connectorCatalogFirewallConfig } from "../connector-catalog/artifacts/relationships";
-import { canonicalJsonValue } from "../connector-catalog/entry-payload";
 import { extractSecretNamesFromApis } from "../firewall-types";
 import { connectorCredentialPlaceholder } from "./credential-placeholder";
 
@@ -107,6 +106,29 @@ export function projectRunnerConnectorFirewall(
   return Object.keys(placeholders).length === 0
     ? projected
     : { ...projected, placeholders };
+}
+
+function isUnknownRecord(
+  value: unknown,
+): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Hash the same network rules identically regardless of JSONB key order. */
+function canonicalJsonValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalJsonValue);
+  }
+  if (!isUnknownRecord(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => {
+        return [key, canonicalJsonValue(value[key])];
+      }),
+  );
 }
 
 export function createRunnerRuntimeFirewallCatalog(

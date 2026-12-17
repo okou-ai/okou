@@ -3,57 +3,26 @@ import { matchFirewallRequestDecision } from "../firewall-rule-matcher";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import { connectorCatalogArtifactSchema } from "../connector-catalog/artifacts/artifacts";
 import {
-  connectorArtifactV5Schema,
-  connectorSourceV5Schema,
-} from "../connector-catalog/artifacts/v5";
+  connectorCatalogArtifactSchema,
+  connectorCatalogArtifactConnectorSchema,
+} from "../connector-catalog/artifacts/artifacts";
 import {
   parseConnectorCatalogActivePointer,
-  validateCatalogV5Candidate,
   validateConnectorCatalogCandidateBytes,
 } from "../connector-catalog/artifacts/loader";
 import { projectRunnerConnectorFirewall } from "../firewall-metadata/runner-runtime-catalog";
-import {
-  connectorCatalogEntryColumns,
-  readCatalogEntry,
-} from "../connector-catalog/entry-columns";
+import { connectorCatalogEntryColumns } from "../connector-catalog/entry-columns";
 import { eligiblePresets } from "../connector-catalog/artifacts/tool-policy";
 
-function publishedCatalog() {
+function catalog() {
   const value: unknown = JSON.parse(
     readFileSync(
-      new URL("./fixtures/published-v4-catalog.json", import.meta.url),
+      new URL("./fixtures/published-catalog.json", import.meta.url),
       "utf8",
     ),
   );
   return connectorCatalogArtifactSchema.parse(value);
-}
-
-function catalog() {
-  const current = publishedCatalog();
-  return {
-    ...current,
-    artifactSchemaVersion: 5,
-    connectors: current.connectors.map(({ mcp, firewall, ...entry }) => {
-      if (firewall.kind === "none") return { ...entry, firewall: {} };
-      const { config, kind: _kind, ...policy } = firewall;
-      if (!mcp) return { ...entry, firewall: { ...policy, ...config } };
-      return {
-        ...entry,
-        firewall: {
-          servers: [
-            {
-              id: "primary",
-              ...mcp,
-              description: config.description,
-              auth: config.apis[0]?.auth,
-            },
-          ],
-        },
-      };
-    }),
-  };
 }
 
 function server(id: string) {
@@ -61,7 +30,7 @@ function server(id: string) {
     id,
     transport: "streamable-http",
     endpoint: "https://" + id + "mcp.googleapis.com/mcp/v1",
-    auth: { headers: { Authorization: "Bearer ${{ secrets.AHREFS_TOKEN }}" } },
+    auth: { headers: { Authorization: "Bearer ${{ secrets.ASANA_TOKEN }}" } },
   };
 }
 
@@ -74,14 +43,11 @@ function toolServer(id: string, name: string, defaultPolicy: "allow" | "deny") {
 
 function toolEntry() {
   const entry = catalog().connectors.find((c) => {
-    return c.slug === "ahrefs";
+    return c.slug === "asana";
   });
   if (!entry) throw new Error("Missing refreshable fixture");
   return {
     ...entry,
-    authMethods: entry.authMethods.filter((m) => {
-      return m.grant.kind === "auth-code";
-    }),
     firewall: {
       servers: [
         toolServer("docs", "read_doc", "allow"),
@@ -110,60 +76,24 @@ function release(artifact: {
 }
 function prepare(entry: unknown) {
   const { rawBytes, bytes } = release({ ...catalog(), connectors: [entry] });
-  const pointer = parseConnectorCatalogActivePointer(bytes, 5);
-  const [prepared] = validateCatalogV5Candidate({ pointer, rawBytes }).entries;
+  const pointer = parseConnectorCatalogActivePointer(bytes);
+  const [prepared] = validateConnectorCatalogCandidateBytes({
+    pointer,
+    rawBytes,
+  }).entries;
   if (!prepared) throw new Error("Missing prepared connector");
-  return readCatalogEntry(connectorCatalogEntryColumns(prepared));
+  return connectorCatalogEntryColumns(prepared);
 }
 
-describe("Catalog v5", () => {
-  it("projects equivalent published catalogs and immutable rows to identical execution entries", () => {
-    const previous = release(publishedCatalog());
-    const current = release(catalog());
-    const v4 = validateConnectorCatalogCandidateBytes({
-      pointer: parseConnectorCatalogActivePointer(previous.bytes, 4),
-      rawBytes: previous.rawBytes,
-    });
-    const v5 = validateCatalogV5Candidate({
-      pointer: parseConnectorCatalogActivePointer(current.bytes, 5),
-      rawBytes: current.rawBytes,
-    });
-    expect(v4.entries).toStrictEqual(v5.entries);
-    const stored = v4.artifact.connectors.map(connectorCatalogEntryColumns);
-    expect(
-      stored.map((row) => {
-        return readCatalogEntry(row);
-      }),
-    ).toStrictEqual(
-      v5.entries.map((entry) => {
-        return readCatalogEntry(connectorCatalogEntryColumns(entry));
-      }),
-    );
-    // Reconstruct the old wire format from the exact columns used on rollback.
-    const connectors = v4.artifact.connectors.map((connector) => {
-      const {
-        mcp,
-        permissionSummary: _summary,
-        ...columns
-      } = connectorCatalogEntryColumns(connector);
-      return { slug: connector.slug, ...columns, ...(mcp ? { mcp } : {}) };
-    });
-    expect(
-      connectorCatalogArtifactSchema.parse({ ...v4.artifact, connectors }),
-    ).toStrictEqual(v4.artifact);
-    expect(v4.entries.map(projectRunnerConnectorFirewall)).toStrictEqual(
-      v5.entries.map(projectRunnerConnectorFirewall),
-    );
-  });
-
-  it("verifies the release digest without interpreting a v5 pointer as a v4 upgrade", () => {
+describe("Connector catalog firewalls", () => {
+  it("preserves published connector order and checks the digest before projecting routes", () => {
     const artifact = catalog();
     const { rawBytes, bytes } = release(artifact);
-    expect(() => {
-      return parseConnectorCatalogActivePointer(bytes);
-    }).toThrow();
-    const pointer = parseConnectorCatalogActivePointer(bytes, 5);
-    const { entries } = validateCatalogV5Candidate({ pointer, rawBytes });
+    const pointer = parseConnectorCatalogActivePointer(bytes);
+    const { entries } = validateConnectorCatalogCandidateBytes({
+      pointer,
+      rawBytes,
+    });
     expect(
       entries.map((e) => {
         return e.slug;
@@ -174,12 +104,12 @@ describe("Catalog v5", () => {
       }),
     );
     const direct = entries.find((e) => {
-      return e.firewall.kind === "http" && e.mcp !== undefined;
+      return e.firewall.kind === "http" && e.mcp !== null;
     });
     if (!direct) throw new Error("Missing service connector");
     expect(direct.mcp?.servers[0]?.endpoint).toBe("https://mcp.plaud.ai/mcp");
     expect(() => {
-      return validateCatalogV5Candidate({
+      return validateConnectorCatalogCandidateBytes({
         pointer,
         rawBytes: Buffer.concat([rawBytes, Buffer.from(" ")]),
       });
@@ -259,9 +189,7 @@ describe("Catalog v5", () => {
       billable: false,
     };
     const stored = prepare({ ...entry, firewall });
-    expect(serviceResource(stored.mcp ?? undefined)?.endpoint).toBe(
-      authenticated.endpoint,
-    );
+    expect(serviceResource(stored.mcp)?.endpoint).toBe(authenticated.endpoint);
     expect(stored.mcp?.servers).toHaveLength(2);
     expect(() => {
       return prepare({
@@ -272,6 +200,47 @@ describe("Catalog v5", () => {
         },
       });
     }).toThrow("relationship-mismatch");
+    expect(() => {
+      return prepare({
+        ...entry,
+        firewall: {
+          ...firewall,
+          apis: [
+            {
+              base: "https://docs.plaud.ai",
+              auth: authenticated.auth,
+              permissions: [],
+            },
+          ],
+        },
+      });
+    }).toThrow(
+      expect.objectContaining({ relationshipRule: "mcp-firewall-contract" }),
+    );
+  });
+
+  it("rejects MCP routes sharing a query-free base with another service or HTTP API", () => {
+    const entry = toolEntry();
+    const docs = server("docs");
+    const first = { ...docs, endpoint: docs.endpoint + "?team=a" };
+    const second = { ...server("slides"), endpoint: docs.endpoint + "?team=b" };
+    for (const firewall of [
+      { servers: [first, second] },
+      {
+        servers: [first],
+        apis: [{ base: docs.endpoint, auth: docs.auth, permissions: [] }],
+        categories: null,
+        defaultAllowed: null,
+        defaultUnknownPolicy: "deny",
+        billable: false,
+      },
+    ]) {
+      expect(() => {
+        return prepare({ ...entry, firewall });
+      }).toThrow(
+        expect.objectContaining({ relationshipRule: "mcp-firewall-contract" }),
+      );
+    }
   });
 
   it("treats omitted and empty permission lists as unrestricted for public servers", () => {
@@ -293,9 +262,6 @@ describe("Catalog v5", () => {
         },
       ],
     };
-    expect(prepare(publicService).mcp?.servers[0]?.endpoint).toBe(
-      "https://mcp.plaud.ai/mcp",
-    );
     const server = {
       id: "primary",
       transport: "streamable-http",
@@ -306,6 +272,7 @@ describe("Catalog v5", () => {
       ...publicService,
       firewall: { servers: [server] },
     });
+    expect(unrestricted.mcp?.servers[0]?.endpoint).toBe(server.endpoint);
     expect(unrestricted.permissionSummary.hasPermissions).toBe(false);
     expect(
       prepare({
@@ -352,9 +319,9 @@ describe("Catalog v5", () => {
   it("shares a permission across HTTP and MCP and projects protected endpoints to Runner", () => {
     const entry = toolEntry();
     const api = {
-      base: "https://api.ahrefs.com",
+      base: "https://api.asana.com",
       auth: {
-        headers: { Authorization: "Bearer ${{ secrets.AHREFS_TOKEN }}" },
+        headers: { Authorization: "Bearer ${{ secrets.ASANA_TOKEN }}" },
       },
       permissions: [
         { name: "read_doc", rules: ["GET /docs"] },
@@ -389,7 +356,7 @@ describe("Catalog v5", () => {
       }),
     ]);
     expect(
-      connectorArtifactV5Schema.safeParse({
+      connectorCatalogArtifactConnectorSchema.safeParse({
         ...entry,
         firewall: { ...firewall, defaultAllowed: [] },
       }).success,
@@ -399,7 +366,7 @@ describe("Catalog v5", () => {
         ...entry,
         firewall: {
           ...firewall,
-          apis: [{ ...api, base: "http://api.ahrefs.com" }],
+          apis: [{ ...api, base: "http://api.asana.com" }],
         },
       });
     }).toThrow();
@@ -440,41 +407,19 @@ describe("Catalog v5", () => {
     });
   });
 
-  it("uses the same inline MCP firewall for source and artifact, with no legacy split declarations", () => {
+  it("rejects invalid server, tool and API declarations", () => {
     const entry = toolEntry();
-    const {
-      label,
-      description,
-      category,
-      generation,
-      tags,
-      authMethods,
-      firewall,
-    } = entry;
-    const source = {
-      label,
-      description,
-      category,
-      generation,
-      tags,
-      authMethods,
-      firewall,
-    };
-    expect(connectorSourceV5Schema.parse(source)).toStrictEqual(source);
-    const mcp = { servers: { docs: firewall.servers[0] } };
-    expect(connectorSourceV5Schema.safeParse({ ...source, mcp }).success).toBe(
-      false,
-    );
+    const { firewall } = entry;
     for (const change of [
-      { mcp },
-      { permissions: { kind: "mcp" } },
-      { firewall: { kind: "mcp", servers: firewall.servers } },
-      { firewall: { servers: mcp.servers } },
+      { firewall: { servers: { docs: firewall.servers[0] } } },
       { firewall: { ...firewall, tools: {} } },
       { firewall: { ...firewall, apis: [] } },
     ]) {
       expect(
-        connectorArtifactV5Schema.safeParse({ ...entry, ...change }).success,
+        connectorCatalogArtifactConnectorSchema.safeParse({
+          ...entry,
+          ...change,
+        }).success,
       ).toBe(false);
     }
   });
@@ -513,15 +458,13 @@ describe("Catalog v5", () => {
     const tasks = { ...server("tasks"), permissions: [] };
     const firewall = {
       servers: [files, slides, tasks, docs],
-      apis: ["https://api.ahrefs.com", "https://api2.ahrefs.com"].map(
-        (base) => {
-          return {
-            base,
-            auth: docs.auth,
-            permissions: [{ name: "read_doc", rules: ["GET /docs"] }],
-          };
-        },
-      ),
+      apis: ["https://api.asana.com", "https://api2.asana.com"].map((base) => {
+        return {
+          base,
+          auth: docs.auth,
+          permissions: [{ name: "read_doc", rules: ["GET /docs"] }],
+        };
+      }),
       billable: false,
       categories: null,
       defaultAllowed: ["read_doc"],
@@ -586,7 +529,7 @@ describe("Catalog v5", () => {
       matchFirewallRequestDecision(
         [projected],
         "POST",
-        "https://api.ahrefs.com/unknown",
+        "https://api.asana.com/unknown",
         policies,
       ).kind,
     ).toBe("block");
@@ -657,7 +600,7 @@ describe("Catalog v5", () => {
       }),
     ]) {
       expect(
-        connectorArtifactV5Schema.safeParse({
+        connectorCatalogArtifactConnectorSchema.safeParse({
           ...entry,
           firewall: { servers },
         }).success,
@@ -669,20 +612,23 @@ describe("Catalog v5", () => {
     const entry = toolEntry();
     for (const envBindings of [
       {},
-      { AHREFS_TOKEN: "$secrets.AHREFS_REFRESH_TOKEN" },
+      { ASANA_TOKEN: "$secrets.ASANA_REFRESH_TOKEN" },
     ]) {
       const authMethods = entry.authMethods.map((method) => {
         return { ...method, access: { ...method.access, envBindings } };
       });
       expect(
-        connectorArtifactV5Schema.safeParse({ ...entry, authMethods }).success,
+        connectorCatalogArtifactConnectorSchema.safeParse({
+          ...entry,
+          authMethods,
+        }).success,
       ).toBe(false);
     }
     const automatic = catalog().connectors.find((c) => {
       return c.slug === "plaud-mcp";
     });
     expect(
-      connectorArtifactV5Schema.safeParse({
+      connectorCatalogArtifactConnectorSchema.safeParse({
         ...entry,
         authMethods: automatic?.authMethods,
       }).success,
@@ -695,14 +641,14 @@ describe("Catalog v5", () => {
       { headers: { Authorization: "Bearer ${{ secrets.OTHER_TOKEN }}" } },
       {
         headers: {
-          Authorization: "Bearer ${{ secrets.AHREFS_REFRESH_TOKEN }}",
+          Authorization: "Bearer ${{ secrets.ASANA_REFRESH_TOKEN }}",
         },
       },
-      { headers: { Authorization: "Bearer ${{ vars.AHREFS_TOKEN }}" } },
+      { headers: { Authorization: "Bearer ${{ vars.ASANA_TOKEN }}" } },
       { ...slides.auth, query: { key: "value" } },
     ]) {
       expect(
-        connectorArtifactV5Schema.safeParse({
+        connectorCatalogArtifactConnectorSchema.safeParse({
           ...entry,
           firewall: {
             servers: [entry.firewall.servers[0], { ...slides, auth }],

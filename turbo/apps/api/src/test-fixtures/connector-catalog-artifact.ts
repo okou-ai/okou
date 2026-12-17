@@ -10,7 +10,6 @@ import type {
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 
 import { AUTOMATIC_MCP_RUNTIME_BEARER_TEMPLATE } from "@okouai/connectors/connector-catalog/artifacts/mcp-auth";
-import { mcpEndpointFirewallBase } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 
 type ManualField = Extract<
   ConnectorCatalogAuthMethod["grant"],
@@ -24,11 +23,11 @@ type EnvironmentBindings = Extract<
   ConnectorCatalogAuthMethod["access"],
   { readonly kind: "static" }
 >["envBindings"];
-type GeneratedFirewall = Extract<
+type HttpFirewall = Extract<
   ConnectorCatalogArtifactConnector["firewall"],
-  { readonly kind: "generated" }
+  { readonly apis: unknown }
 >;
-type FirewallApi = GeneratedFirewall["config"]["apis"][number];
+type FirewallApi = HttpFirewall["apis"][number];
 
 const SECRET_PREFIX = "$secrets.";
 const VARIABLE_PREFIX = "$vars.";
@@ -455,7 +454,7 @@ function selectStartOption(publicId = "mode"): DeviceStartOption {
   };
 }
 
-function generatedFirewall(
+function httpFirewall(
   apis: readonly FirewallApi[],
   options: {
     readonly billable?: boolean;
@@ -463,17 +462,14 @@ function generatedFirewall(
     readonly defaultUnknownPolicy?: "allow" | "deny" | "ask";
     readonly placeholders?: Readonly<Record<string, string>>;
   } = {},
-): GeneratedFirewall {
+): HttpFirewall {
   return {
-    kind: "generated",
     billable: options.billable ?? false,
-    config: {
-      description: "API test connector firewall.",
-      ...(options.placeholders === undefined
-        ? {}
-        : { placeholders: options.placeholders }),
-      apis: [...apis],
-    },
+    description: "API test connector firewall.",
+    ...(options.placeholders === undefined
+      ? {}
+      : { placeholders: options.placeholders }),
+    apis: [...apis],
     categories: null,
     defaultAllowed:
       options.defaultAllowed === undefined
@@ -530,7 +526,7 @@ function connector(args: ConnectorArgs): ConnectorCatalogArtifactConnector {
         invertInDarkMode: false,
       } satisfies ConnectorCatalogArtifactConnector["icon"]),
     skill: args.skill ?? { kind: "none" },
-    firewall: args.firewall ?? { kind: "none" },
+    firewall: args.firewall ?? {},
   };
 }
 
@@ -581,61 +577,65 @@ const slackPermissions = [
 ] satisfies NonNullable<FirewallApi["permissions"]>;
 
 const connectors = [
-  {
-    ...connector({
-      connectorSlug: "public-mcp",
-      label: "Public Tools",
-      authMethods: [
+  connector({
+    connectorSlug: "public-mcp",
+    label: "Public Tools",
+    authMethods: [
+      {
+        id: "none",
+        label: "Connect",
+        description: null,
+        visible: true,
+        storage: { version: 1, secrets: [], variables: [] },
+        grant: { kind: "none" },
+        access: { kind: "none" },
+        revoke: { kind: "none" },
+      },
+    ],
+    firewall: {
+      servers: [
         {
-          id: "none",
-          label: "Connect",
-          description: null,
-          visible: true,
-          storage: { version: 1, secrets: [], variables: [] },
-          grant: { kind: "none" },
-          access: { kind: "none" },
-          revoke: { kind: "none" },
-        },
-      ],
-      firewall: generatedFirewall([
-        {
-          base: "https://public-mcp.example.test/server",
+          id: "primary",
+          transport: "streamable-http",
+          endpoint: "https://public-mcp.example.test/server",
           auth: {},
-          permissions: [],
+          description: "API test connector firewall.",
         },
-      ]),
-    }),
-    mcp: {
-      transport: "streamable-http",
-      endpoint: "https://public-mcp.example.test/server",
-    },
-  },
-  {
-    ...connector({
-      connectorSlug: "manual-mcp",
-      label: "Manual Tools",
-      authMethods: [
-        manualMethod({
-          fields: [
-            manualField({
-              privateName: "MCP_API_KEY",
-              publicId: "apiKey",
-              label: "API Key",
-              storage: "secret",
-            }),
-          ],
-          envBindings: { MCP_API_KEY: secret("MCP_API_KEY") },
-        }),
       ],
-      firewall: generatedFirewall([
-        bearerApi("https://manual-mcp.example.test/server", "MCP_API_KEY"),
-      ]),
-    }),
-    mcp: {
-      transport: "streamable-http",
-      endpoint: "https://manual-mcp.example.test/server",
     },
-  },
+  }),
+  connector({
+    connectorSlug: "manual-mcp",
+    label: "Manual Tools",
+    authMethods: [
+      manualMethod({
+        fields: [
+          manualField({
+            privateName: "MCP_API_KEY",
+            publicId: "apiKey",
+            label: "API Key",
+            storage: "secret",
+          }),
+        ],
+        envBindings: { MCP_API_KEY: secret("MCP_API_KEY") },
+      }),
+    ],
+    firewall: {
+      servers: [
+        {
+          id: "primary",
+          transport: "streamable-http",
+          endpoint: "https://manual-mcp.example.test/server",
+          auth: {
+            headers: {
+              Authorization: `Bearer ${secretTemplate("MCP_API_KEY")}`,
+            },
+          },
+          description: "API test connector firewall.",
+        },
+      ],
+    },
+  }),
   connector({
     connectorSlug: "ahrefs",
     label: "Ahrefs",
@@ -726,7 +726,7 @@ const connectors = [
         ],
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       {
         base: "https://{awsHost+}.amazonaws.com",
         auth: {
@@ -899,7 +899,7 @@ const connectors = [
         envBindings: { CLOUDFLARE_TOKEN: secret("CLOUDFLARE_TOKEN") },
       }),
     ],
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [
         bearerApi("https://api.cloudflare.com", "CLOUDFLARE_TOKEN", [
           {
@@ -1061,7 +1061,7 @@ const connectors = [
         envBindings: { FIGMA_TOKEN: secret("FIGMA_TOKEN") },
       }),
     ],
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [
         {
           base: "https://api.figma.com",
@@ -1094,7 +1094,7 @@ const connectors = [
         scopes: ["repo", "project", "workflow"],
       }),
     ],
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [
         // The read routes Morning Brief's GitHub priorities collector needs,
         // each behind its own permission so a test can allow one branch and
@@ -1158,7 +1158,7 @@ const connectors = [
         },
       }),
     ],
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [
         {
           base: "https://gitlab.com/api",
@@ -1182,7 +1182,7 @@ const connectors = [
         scopes: ["Mail.ReadWrite", "Mail.Send", "User.Read", "offline_access"],
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       bearerApi("https://graph.microsoft.com", "OUTLOOK_MAIL_TOKEN", []),
     ]),
   }),
@@ -1197,7 +1197,7 @@ const connectors = [
         scopes: ["https://www.googleapis.com/auth/gmail.modify"],
       }),
     ],
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [
         bearerApi("https://gmail.googleapis.com/gmail", "GMAIL_TOKEN", [
           { name: "messages.read", rules: ["GET /v1/users/{userId}/messages"] },
@@ -1235,7 +1235,7 @@ const connectors = [
         scopes: ["https://www.googleapis.com/auth/adwords"],
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       {
         base: "https://googleads.googleapis.com",
         auth: {
@@ -1270,7 +1270,7 @@ const connectors = [
         tokenEnvironmentNames: ["GOOGLE_CALENDAR_TOKEN"],
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       bearerApi(
         "https://www.googleapis.com/calendar",
         "GOOGLE_CALENDAR_TOKEN",
@@ -1296,7 +1296,7 @@ const connectors = [
         tokenEnvironmentNames: ["GOOGLE_DOCS_TOKEN"],
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       bearerApi("https://docs.googleapis.com", "GOOGLE_DOCS_TOKEN"),
     ]),
   }),
@@ -1310,7 +1310,7 @@ const connectors = [
         tokenEnvironmentNames: ["GOOGLE_DRIVE_TOKEN"],
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       bearerApi("https://www.googleapis.com/drive", "GOOGLE_DRIVE_TOKEN"),
     ]),
   }),
@@ -1328,7 +1328,7 @@ const connectors = [
         ],
       }),
     ],
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [
         bearerApi("https://forms.googleapis.com", "GOOGLE_FORMS_TOKEN", [
           { name: "forms.read", rules: ["GET /v1/forms/{formId}"] },
@@ -1354,7 +1354,7 @@ const connectors = [
         tokenEnvironmentNames: ["GOOGLE_MEET_TOKEN"],
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       bearerApi("https://meet.googleapis.com", "GOOGLE_MEET_TOKEN"),
     ]),
   }),
@@ -1380,7 +1380,7 @@ const connectors = [
         scopes: ["https://www.googleapis.com/auth/spreadsheets"],
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       bearerApi("https://sheets.googleapis.com", "GOOGLE_SHEETS_TOKEN"),
     ]),
   }),
@@ -1485,7 +1485,7 @@ const connectors = [
         },
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       {
         base: `https://${variableTemplate("JIRA_DOMAIN")}`,
         hostPolicy: {
@@ -1532,7 +1532,7 @@ const connectors = [
         refreshableSecrets: ["LARK_ACCESS_TOKEN"],
       }),
     ],
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [bearerApi("https://open.larksuite.com", "LARK_TOKEN")],
       { placeholders: { LARK_TOKEN: "fixture-lark-token" } },
     ),
@@ -1680,16 +1680,13 @@ const connectors = [
     ],
     skill: {
       kind: "bundled",
-      storageName: "connector-skill@nintendo-store",
       versionId:
         "bd7281358f92548984805062735454a06a0a08dfe8718efb5ab99ff9944ea4bb",
-      storageVersionPrefix:
-        "__system__/volume/connector-skill@nintendo-store/bd7281358f92548984805062735454a06a0a08dfe8718efb5ab99ff9944ea4bb",
       size: 117,
       archiveSize: 172,
       fileCount: 1,
     },
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [
         bearerApi("https://api.accounts.nintendo.com", "NINTENDO_STORE_TOKEN"),
         {
@@ -1771,7 +1768,7 @@ const connectors = [
         revokePreviousOnReplace: true,
       }),
     ],
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [
         bearerApi(
           "https://api.accounts.nintendo.com",
@@ -1795,7 +1792,7 @@ const connectors = [
         tokenEnvironmentNames: ["NOTION_TOKEN"],
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       bearerApi("https://api.notion.com", "NOTION_TOKEN", [
         {
           name: "read_content",
@@ -1934,7 +1931,7 @@ const connectors = [
         },
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       {
         base: variableTemplate("REAP_API_BASE_URL"),
         hostPolicy: { kind: "publicDestination" },
@@ -2020,7 +2017,7 @@ const connectors = [
       invertInDarkMode: false,
       scale: 2,
     },
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [bearerApi("https://slack.com/api", "SLACK_TOKEN", slackPermissions)],
       {
         defaultAllowed: ["conversations:read", "users:read", "search:read"],
@@ -2239,7 +2236,7 @@ const connectors = [
         refreshableSecrets: ["TEST_OAUTH_API_TOKEN_ACCESS_TOKEN"],
       }),
     ],
-    firewall: generatedFirewall(
+    firewall: httpFirewall(
       [
         bearerApi(
           `https://${variableTemplate("TEST_OAUTH_TENANT_ID")}.{pr}.vm6.ai/api/test/oauth-provider`,
@@ -2400,7 +2397,7 @@ const connectors = [
         scopes: ["tweet.read", "tweet.write", "users.read", "offline.access"],
       }),
     ],
-    firewall: generatedFirewall([bearerApi("https://api.x.com", "X_TOKEN")], {
+    firewall: httpFirewall([bearerApi("https://api.x.com", "X_TOKEN")], {
       billable: true,
       placeholders: { X_TOKEN: "fixture-x-token" },
     }),
@@ -2475,7 +2472,7 @@ const connectors = [
         },
       }),
     ],
-    firewall: generatedFirewall([
+    firewall: httpFirewall([
       {
         base: `https://${variableTemplate("SUBDOMAIN_TEST_SUBDOMAIN")}.example.com`,
         auth: {
@@ -2530,7 +2527,6 @@ function automaticMcpConnector(
     ...template,
     slug: `automatic-mcp-${variant}`,
     label: "Automatic Tools",
-    mcp: { transport: "streamable-http", endpoint },
     authMethods: [
       {
         id: "smart-connect",
@@ -2554,29 +2550,23 @@ function automaticMcpConnector(
       },
     ],
     firewall: {
-      kind: "generated",
-      billable: false,
-      config: {
-        description: "Automatic Tools",
-        apis: [
-          {
-            base: mcpEndpointFirewallBase(endpoint),
-            auth:
-              variant === "none"
-                ? {}
-                : {
-                    headers: {
-                      Authorization: AUTOMATIC_MCP_RUNTIME_BEARER_TEMPLATE,
-                      ...staticHeaders,
-                    },
+      servers: [
+        {
+          id: "primary",
+          transport: "streamable-http",
+          endpoint,
+          description: "Automatic Tools",
+          auth:
+            variant === "none"
+              ? {}
+              : {
+                  headers: {
+                    Authorization: AUTOMATIC_MCP_RUNTIME_BEARER_TEMPLATE,
+                    ...staticHeaders,
                   },
-            permissions: [],
-          },
-        ],
-      },
-      categories: null,
-      defaultAllowed: null,
-      defaultUnknownPolicy: "allow",
+                },
+        },
+      ],
     },
   };
 }
@@ -2598,8 +2588,8 @@ function builtinAutomaticMcpConnector(
 }
 
 export const API_TEST_CONNECTOR_CATALOG_ARTIFACT = {
-  artifactSchemaVersion: 4,
-  catalogVersion: "api-test-v4",
+  artifactSchemaVersion: 5,
+  catalogVersion: "api-test",
   categoryMetadata: {
     categories: [
       {

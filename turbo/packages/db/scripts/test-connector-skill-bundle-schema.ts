@@ -57,8 +57,6 @@ export async function validateConnectorSkillBundleSchema(
           kind: "bundled",
           versionId: source,
           archiveSize: 100,
-          storageName: "connector-skill@schema",
-          storageVersionPrefix: `__system__/volume/connector-skill@schema/${source}`,
           size: 10,
           fileCount: 1,
         },

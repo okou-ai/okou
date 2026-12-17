@@ -48,8 +48,8 @@ import {
   getConnectorRuntimeConnector,
   type ConnectorRuntimeSelection,
 } from "../services/connector-catalog-runtime.service";
+import { currentCatalogSchema } from "../services/connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeSlugSelectionReadPlan,
   connectorRuntimeSlugSelectionFromRows,
 } from "../services/connector-catalog-slug-source.service";
@@ -826,7 +826,7 @@ const callbackBuiltinConnectorInner$ = command(
         .select(catalogPlan.columns)
         .from(connectorCatalog)
         .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
+        .where(currentCatalogSchema),
     );
     signal.throwIfAborted();
 

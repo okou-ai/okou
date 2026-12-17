@@ -1,10 +1,6 @@
 import { contentBundleSchema } from "@okouai/api-contracts/contracts/content-bundle";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import { CATALOG_V5 } from "@okouai/connectors/connector-catalog/artifacts/v5";
-import {
-  connectorCatalog,
-  connectorCatalogEntries,
-} from "@okouai/db/runtime/connector-catalog";
+import { connectorCatalogEntries } from "@okouai/db/runtime/connector-catalog";
 import { connectors } from "@okouai/db/runtime/connector";
 import { command } from "ccstate";
 import { and, asc, count, desc, eq, isNotNull } from "drizzle-orm";
@@ -19,11 +15,11 @@ import {
   string,
   unknown as zUnknown,
   type infer as Infer,
-  type input as Input,
 } from "zod";
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
+import { readPublishedCatalogIdentity$ } from "./connector-catalog-release.service";
 import {
   checkS3ObjectExists$,
   downloadS3BufferWithMaxBytes$,
@@ -33,10 +29,8 @@ import {
 } from "../external/s3";
 import { settle, settleIncludingAbort } from "../utils";
 import {
-  acceptedCatalogIdentityReadPlan,
   connectorCatalogExecutionColumns,
   runCatalogEntrySchema,
-  storedRunCatalogEntrySchema,
   connectorCatalogSkillPublicationColumns,
   hasPreparedConnectorCatalogSkill,
 } from "./connector-catalog-columns";
@@ -52,7 +46,7 @@ const log = logger("connector-catalog:run-snapshot");
 const compress = promisify(gzip);
 const decompress = promisify(gunzip);
 
-const { slug } = storedRunCatalogEntrySchema.shape;
+const { slug } = runCatalogEntrySchema.shape;
 const runCatalogRowSchema = object({
   entry: runCatalogEntrySchema,
   skillPublication: object({
@@ -61,16 +55,12 @@ const runCatalogRowSchema = object({
   }),
 });
 const envelopeSchema = object({
-  schemaVersion: literal([
-    SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-    CATALOG_V5,
-  ]),
+  schemaVersion: literal(SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION),
   hash: string().regex(/^sha256:[a-f0-9]{64}$/u),
   entries: array(zUnknown()).max(MAX_ENTRIES),
   absentSlugs: array(slug).max(MAX_ENTRIES).optional(),
 });
 
-type StoredRunCatalogRow = Input<typeof runCatalogRowSchema>;
 type RunCatalogRow = Infer<typeof runCatalogRowSchema>;
 
 interface CatalogCapture {
@@ -100,10 +90,7 @@ function snapshotKey({ schemaVersion, hash }: CatalogCapture): string {
   return `connectors/v${schemaVersion}/run-snapshots/v1/${hash}.json.gz`;
 }
 
-function hasPreparedSkill({
-  entry,
-  skillPublication,
-}: StoredRunCatalogRow | RunCatalogRow): boolean {
+function hasPreparedSkill({ entry, skillPublication }: RunCatalogRow): boolean {
   return hasPreparedConnectorCatalogSkill(
     entry.skillSourceVersionId,
     skillPublication,
@@ -149,7 +136,7 @@ export const publishRunCatalogSnapshot$ = command(
         ),
       );
     signal.throwIfAborted();
-    const entries: StoredRunCatalogRow[] = [];
+    const entries: RunCatalogRow[] = [];
     const absentSlugs: string[] = [];
     for (const { hotSlug, entry, bundle, sourceVersionId } of rows) {
       if (entry === null) {
@@ -242,7 +229,6 @@ async function decodeSnapshot(
   ) {
     throw new Error("Run catalog snapshot identity mismatch");
   }
-  // Older immutable v1 objects only establish coverage for positive entries.
   const absentSlugs = new Set(decoded.absentSlugs);
   if (
     absentSlugs.size !== (decoded.absentSlugs?.length ?? 0) ||
@@ -276,7 +262,7 @@ async function decodeSnapshot(
 
 /** Return only newly started work. The caller owns its detached lifetime. */
 export const warmRunCatalogSnapshot$ = command(
-  ({ get, set }, capture?: CatalogCapture): Promise<void> | undefined => {
+  ({ set }, capture?: CatalogCapture): Promise<void> | undefined => {
     const cache = state();
     if (cache.pending) {
       return undefined;
@@ -306,12 +292,7 @@ export const warmRunCatalogSnapshot$ = command(
         if (identity === undefined) {
           // Only the once-per-instance post-response warmup lacks a Run capture.
           // Published objects may be staged or rolled back independently.
-          const plan = acceptedCatalogIdentityReadPlan();
-          const [active] = await get(db$)
-            .select(plan.columns)
-            .from(connectorCatalog)
-            .where(plan.condition);
-          signal.throwIfAborted();
+          const active = await set(readPublishedCatalogIdentity$, signal);
           if (!active) {
             return;
           }

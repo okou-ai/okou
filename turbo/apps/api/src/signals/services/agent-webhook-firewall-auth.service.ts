@@ -129,8 +129,8 @@ import {
   type ConnectorAccountResolutionRequest,
 } from "./connector-account-resolution.service";
 import type { ConnectorRuntimeMethod } from "./connector-catalog-runtime.service";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
-  connectorCatalogCurrentWhere,
   connectorRuntimeAuthSelectionReadPlan,
   connectorRuntimeAuthSelectionFromRows,
   type ConnectorRuntimeAuthSelection,
@@ -3933,7 +3933,7 @@ const readFirewallConnectorCatalog$ = command(
         .select(catalogPlan.columns)
         .from(connectorCatalog)
         .leftJoin(connectorCatalogEntries, catalogPlan.join)
-        .where(connectorCatalogCurrentWhere()),
+        .where(currentCatalogSchema),
       catalogPlan.requestedConnectorSlugs,
       catalogPlan.firewallConnectorSlugs,
     );

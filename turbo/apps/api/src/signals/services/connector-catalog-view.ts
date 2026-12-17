@@ -4,7 +4,6 @@ import type { ConnectorCatalogRuntimeConnector } from "./connector-catalog-colum
 export interface ExternalCatalogIdentity {
   readonly sourceId: string;
   readonly schemaVersion: number;
-  readonly catalogVersion: string;
   readonly catalogDigest: string;
   readonly capabilityDigest: string;
 }
@@ -26,9 +25,6 @@ export interface ConnectorCatalogView extends ConnectorCatalogLookup {
   };
 }
 
-export type ConnectorCatalogRuntimeView = ConnectorCatalogView;
-
-/** Keep the persisted/Runner v1 shape readable without retaining version identity. */
 export function catalogIdentityFromCapture(
   capture: { readonly schemaVersion: number; readonly hash: string },
   capabilityDigest: string,
@@ -36,8 +32,6 @@ export function catalogIdentityFromCapture(
   return {
     sourceId: connectorCatalogSource().sourceId,
     schemaVersion: capture.schemaVersion,
-    // Legacy wire field, no longer used for identity comparisons.
-    catalogVersion: capture.hash,
     catalogDigest: capture.hash,
     capabilityDigest,
   };
