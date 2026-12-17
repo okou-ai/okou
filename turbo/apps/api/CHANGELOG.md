@@ -11,6 +11,22 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.66.1](https://github.com/okou-ai/okou/compare/api-v3.66.0...api-v3.66.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** allow codex native image generation through chatgpt firewall ([#57293](https://github.com/okou-ai/okou/issues/57293)) ([5fe4bce](https://github.com/okou-ai/okou/commit/5fe4bce3bf8f1675e150603ad6c15975975b2c42))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.988.0
+    * @okouai/db bumped to 3.31.6
+    * @okouai/pi-agent-runtime bumped to 1.57.25
+
 ## [3.66.0](https://github.com/okou-ai/okou/compare/api-v3.65.5...api-v3.66.0) (2026-12-17)
 
 
