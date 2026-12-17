@@ -182,9 +182,9 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             val finishingBounds = list.getUnclippedBoundsInRoot()
             assertTrue(
                 "Expected returning list underlay to parallax from left of $listBounds within " +
-                    "10%, saw $finishingBounds",
+                    "25%, saw $finishingBounds",
                 (listBounds.left - finishingBounds.left).value in
-                    1f..(expanded.width.value * 0.105f),
+                    1f..(expanded.width.value * 0.255f),
             )
             assertEquals(listBounds.width.value, finishingBounds.width.value, 0.5f)
             assertEquals(listBounds.top, finishingBounds.top)

@@ -2327,8 +2327,8 @@ internal class WorkspaceSearchTransitionRootTest : ChatListRootTestFixture() {
             val returning = field.getUnclippedBoundsInRoot()
             assertTrue(
                 "Expected expanded toolbar underlay to parallax from left of $expanded within " +
-                    "10%, saw $returning",
-                (expanded.left - returning.left).value in 1f..40.5f,
+                    "25%, saw $returning",
+                (expanded.left - returning.left).value in 1f..100.5f,
             )
             assertEquals(expanded.top, returning.top)
             assertTrue(

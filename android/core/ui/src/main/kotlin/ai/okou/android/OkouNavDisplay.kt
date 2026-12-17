@@ -80,8 +80,7 @@ import kotlin.math.roundToInt
 import kotlin.reflect.KClass
 
 const val WorkspacePageExitMillis = 90
-private const val SlideOverPushUnderlayParallaxFraction = 0.25f
-private const val SlideOverPopUnderlayParallaxFraction = 0.10f
+private const val SlideOverUnderlayParallaxFraction = 0.25f
 private const val SlideOverScrimMaxAlpha = 0.12f
 private val SlideOverEdgeShadowWidth = 16.dp
 private const val SlideOverEdgeShadowMaxAlpha = 0.14f
@@ -446,7 +445,7 @@ private class OkouDecoratedScene<T : Any>(
                         val sign = layerState.predictiveSlideSign()
                         translationX =
                             -(size.width *
-                                    SlideOverPopUnderlayParallaxFraction *
+                                    SlideOverUnderlayParallaxFraction *
                                     sign *
                                     predictiveUnderlayAway.value)
                                 .roundToInt()
@@ -589,11 +588,7 @@ private fun resolveStandardContentTransform(
     val enterDuration = OkouMotion.Medium1 - WorkspacePageExitMillis
     return when (spec.motion) {
         WorkspacePageMotion.Standard -> {
-            val push = spec.direction == WorkspacePageDirection.Push
-            val dirSign = if (push) rtlSign else -rtlSign
-            val underlayParallax =
-                if (push) SlideOverPushUnderlayParallaxFraction
-                else SlideOverPopUnderlayParallaxFraction
+            val dirSign = if (spec.direction == WorkspacePageDirection.Push) rtlSign else -rtlSign
             if (targetAboveInitial) {
                 slideInHorizontally(
                     animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
@@ -603,13 +598,13 @@ private fun resolveStandardContentTransform(
                     slideOutHorizontally(
                         animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
                     ) { fullWidth ->
-                        -(fullWidth * underlayParallax).roundToInt() * dirSign
+                        -(fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * dirSign
                     }
             } else {
                 slideInHorizontally(
                     animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
                 ) { fullWidth ->
-                    (fullWidth * underlayParallax).roundToInt() * dirSign
+                    (fullWidth * SlideOverUnderlayParallaxFraction).roundToInt() * dirSign
                 } togetherWith
                     slideOutHorizontally(
                         animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
