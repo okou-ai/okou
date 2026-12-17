@@ -2,9 +2,10 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mailContract,
   type MailDraft,
+  type GmailApproval,
 } from "@okouai/api-contracts/contracts/mail";
 import { sessionOutputChannelName } from "@okouai/api-contracts/validators/realtime";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 
 import {
@@ -13,7 +14,11 @@ import {
   setupPage,
 } from "../../../__tests__/page-helper.ts";
 import { createChatEvent } from "../../../mocks/mock-helpers.ts";
-import { testContext } from "../../../signals/__tests__/test-helpers.ts";
+import { installPlatformLifecycle } from "../../../test/platform-lifecycle.ts";
+import {
+  createTestRuntime,
+  testContext,
+} from "../../../signals/__tests__/test-helpers.ts";
 import {
   completedConversation,
   createChatCapabilityHelpers,
@@ -1821,6 +1826,29 @@ test("an inline bare mail batch URL followed by CJK punctuation stays clickable 
   await within(panel).findByRole("checkbox", { name: "Select Proposal 2" });
 });
 
+function gmailApproval(id: string, message: string): GmailApproval {
+  return {
+    requestId: id,
+    payload: {
+      v: 1,
+      source: "gmail",
+      message,
+      requestedSchema: {
+        type: "object",
+        properties: {
+          approval_choice: {
+            type: "string",
+            title: "Send this email?",
+            enum: ["ALLOW_ONCE", "DENY_ONCE"],
+            enumNames: ["Allow once", "Deny"],
+          },
+        },
+        required: ["approval_choice"],
+      },
+    },
+  };
+}
+
 test("Gmail pauses the batch on each Google approval and resumes only that draft", async () => {
   const first = batchMailId(1);
   const second = batchMailId(2);
@@ -1839,26 +1867,7 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
         throw new Error("Missing draft");
       }
       if (!body.answer) {
-        return respond(202, {
-          requestId: id,
-          payload: {
-            v: 1,
-            source: "gmail",
-            message: "Review " + draft.subject,
-            requestedSchema: {
-              type: "object",
-              properties: {
-                approval_choice: {
-                  type: "string",
-                  title: "Send this email?",
-                  enum: ["ALLOW_ONCE", "DENY_ONCE"],
-                  enumNames: ["Allow once", "Deny"],
-                },
-              },
-              required: ["approval_choice"],
-            },
-          },
-        });
+        return respond(202, gmailApproval(id, "Review " + draft.subject));
       }
       if (body.answer.choice === "DENY_ONCE") {
         return respond(204);
@@ -1906,4 +1915,65 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
     expect(calls).toStrictEqual([first, first, second, second]);
   });
   expect(mailbox.sends).toHaveLength(0);
+});
+
+test("Gmail batch recovery narrows the selection to ready drafts and never sends on open", async () => {
+  const first = batchMailId(1);
+  const second = batchMailId(2);
+  const third = batchMailId(3);
+  const url = batchMailUrl(context, [first, second, third], "Resume review");
+  const mailbox = installBatchMailApi(context, [
+    [first, batchGmailDraft(1)],
+    [second, batchGmailDraft(2)],
+    [third, batchGmailDraft(3)],
+  ]);
+  const requests: string[] = [];
+  context.mocks.api(mailContract.sendReviewedDraft, ({ params, respond }) => {
+    requests.push(params.mailDraftId);
+    return respond(
+      202,
+      gmailApproval(params.mailDraftId, "Review selected proposal"),
+    );
+  });
+  installCapabilityChat({ events: completedConversation(url) });
+  const fixture = batchMailPageFixture();
+  const page = {
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    ...fixture,
+    featureSwitches: {
+      ...fixture.featureSwitches,
+      [FeatureSwitchKey.GoogleOAuthRemediation]: true,
+    },
+  };
+  // Keep the tab and mock server alive across two document lifetimes.
+  const documentOwner = createTestRuntime(context);
+  installPlatformLifecycle(documentOwner.signal);
+  await setupPage({ ...page, context });
+  await readyChat();
+  const original = await openBatch();
+  await findBatchSendButton(original, "Send 3 emails");
+  selectMail(original, 2);
+  click(await findBatchSendButton(original, "Send 2 emails"));
+  click(await findMailButton("Send", await sendConfirmation(2)));
+  await within(original).findByText("Review selected proposal");
+  cleanup();
+  documentOwner.dispose();
+  mailbox.drafts.set(
+    first,
+    batchGmailDraft(1, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
+  );
+  const reloaded = createTestRuntime(context);
+  installPlatformLifecycle(reloaded.signal);
+  await setupPage({ ...page, context: reloaded });
+  await readyChat();
+  const panel = await openBatch();
+  await findBatchSendButton(panel, "Send 1 email");
+  expectSelectionBlocked(batchRow(panel, first), "Proposal 1");
+  expect(
+    within(batchRow(panel, second)).getByRole("checkbox"),
+  ).not.toBeChecked();
+  expect(within(batchRow(panel, third)).getByRole("checkbox")).toBeChecked();
+  expect(requests).toStrictEqual([first]);
+  expect(mailbox.sends).toStrictEqual([]);
 });
