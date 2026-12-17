@@ -1,7 +1,7 @@
 use super::*;
 use guest_contracts::reuse_preparation::FilesystemCapacity;
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
 async fn home_recovery_only_delegates_completion_on_pressure_and_positive_acknowledgement() {
     use runner_rpc_proto::{Response, ResponseWriter, read_request};
     use serde_json::json;
@@ -38,19 +38,22 @@ async fn home_recovery_only_delegates_completion_on_pressure_and_positive_acknow
         available_inodes: 0,
         ..healthy
     };
-    for (capacity, accepted, exit_code, reason) in [
-        (full, true, 0, None),
+    for (capacity, accepted, exit_code, reason, completion) in [
+        (full, true, 0, None, Some(&outputs)),
         (
             no_inodes,
             true,
             1,
             Some(FailureReason::ProviderRateLimited.into()),
+            Some(&outputs),
         ),
-        (full, true, 1, None),
-        (full, false, 0, None),
+        (full, true, 1, None, Some(&outputs)),
+        (no_inodes, true, 1, None, None),
+        (full, false, 0, None, Some(&outputs)),
     ] {
         payload.exit_code = exit_code;
         payload.failure_reason = reason;
+        payload.completion = completion;
         let (guest, mut host) = tokio::net::UnixStream::pair().unwrap();
         let runner = async {
             let request = read_request(&mut host).await.unwrap();
@@ -61,7 +64,7 @@ async fn home_recovery_only_delegates_completion_on_pressure_and_positive_acknow
                     "token":"token",
                     "result": {
                         "exitCode":exit_code, "failureReason":reason,
-                        "outputs":{"completion":{}, "lastEventSequence":11, "diagnostics":payload.diagnostics}
+                        "outputs":{"completion":completion, "lastEventSequence":11, "diagnostics":payload.diagnostics}
                     }
                 })
             );
@@ -78,7 +81,26 @@ async fn home_recovery_only_delegates_completion_on_pressure_and_positive_acknow
         );
         assert_eq!(deferred, accepted);
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn unanswered_cancellation_handoff_falls_back_after_half_a_second() {
+    let full = FilesystemCapacity {
+        available_bytes: 0,
+        available_inodes: 0,
+    };
+    let payload = CompletePayload {
+        run_id: "current",
+        exit_code: 1,
+        failure_reason: None,
+        last_event_sequence: None,
+        sandbox_id: None,
+        diagnostics: None,
+        completion: None,
+    };
+    let started = tokio::time::Instant::now();
     assert!(!defer_for_home_recovery(Ok(full), "token", &payload, std::future::pending).await);
+    assert_eq!(started.elapsed(), std::time::Duration::from_millis(500));
 }
 
 #[test]

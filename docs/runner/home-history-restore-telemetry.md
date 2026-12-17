@@ -127,6 +127,9 @@ finishes Home finalization before posting the outputs and terminal state
 together. A continuation dispatched by that API transition can immediately
 select the published Home. The same ordering applies when Home exhaustion
 prevented the Guest from preparing outputs and the Runner reports that failure.
+For a cooperative cancellation, the API can already show the Run as cancelled
+while it retains the thread slot. The Guest can still delegate the report
+that releases that slot, even if it could not prepare writeback.
 Normal Runs keep their existing completion order.
 
 After private cleanup, Home needs at least 64 MiB and 128 available inodes.

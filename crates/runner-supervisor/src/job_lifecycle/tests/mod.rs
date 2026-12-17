@@ -811,10 +811,14 @@ async fn deferred_completion_preserves_the_guest_result_when_host_diagnostics_di
     let run_id = RunId::new_v4();
     let sandbox_id = SandboxId::new_v4();
     // The diagnostic file could not be written, or post-job cleanup failed.
-    for terminal in [
-        json!({"exitCode": 42, "failureReason": "provider_rate_limited"}),
-        json!({"exitCode": 1}),
-        json!({"exitCode": 0}),
+    for (terminal, writeback) in [
+        (
+            json!({"exitCode": 42, "failureReason": "provider_rate_limited"}),
+            true,
+        ),
+        (json!({"exitCode": 1}), true),
+        (json!({"exitCode": 1}), false),
+        (json!({"exitCode": 0}), true),
     ] {
         let provider = CompletionAuthProvider::default();
         let mut payload = CompletionPayload::new(
@@ -826,14 +830,17 @@ async fn deferred_completion_preserves_the_guest_result_when_host_diagnostics_di
             CompletionAuth::sandbox_token(run_id, "completion-token".to_string()),
         );
         let mut result = terminal.clone();
-        result["outputs"] = json!({"completion":{}, "lastEventSequence":9});
+        result["outputs"] =
+            json!({"completion":writeback.then(|| json!({})), "lastEventSequence":9});
         payload.guest = Some(serde_json::from_value(result).unwrap());
         let _ = payload.report(&provider).await;
         let request = provider.request.into_inner().unwrap().unwrap();
         let mut expected = terminal;
         expected["runId"] = json!(run_id);
         expected["sandboxId"] = json!(sandbox_id);
-        expected["completion"] = json!({});
+        if writeback {
+            expected["completion"] = json!({});
+        }
         expected["lastEventSequence"] = json!(9);
         assert_eq!(serde_json::to_value(request).unwrap(), expected);
     }

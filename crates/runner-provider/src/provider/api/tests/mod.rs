@@ -1272,7 +1272,7 @@ async fn deferred_completion_reports_guest_outputs_and_falls_back_only_on_failur
         let mut request = complete_request(run_id);
         request.sandbox_id = Some(sandbox_id);
         request.guest = Some(Box::new(runner_types::types::GuestOutputs {
-            completion: serde_json::from_value(outputs.clone()).unwrap(),
+            completion: Some(serde_json::from_value(outputs.clone()).unwrap()),
             last_event_sequence: Some(42),
             diagnostics: Some(json!({"usage":{"input":7}})),
         }));

@@ -76,6 +76,14 @@ the Guest from writing diagnostics to disk, so the Runner preserves this
 result through cleanup and supplies only the Run and sandbox IDs. The Session
 files stay in the Guest.
 
+Cooperative user cancellation stops ordinary RPCs and closes the browser
+endpoint. The Guest is still finishing recovery writeback. Only the authenticated
+`run.deferCompletion` handoff remains available for that assignment until hard
+stop or executor teardown. The API keeps a started Run's slot until completion,
+so this ordering also applies when cancellation has no prepared outputs.
+In that case omit `completion` from the webhook. An empty object means that
+writeback actually completed with no changes.
+
 Only a `true` result and clean EOF within 500 ms transfer responsibility for
 the completion webhook. The Runner then reports after
 [Home finalization](home-history-restore-telemetry.md#terminal-publication).

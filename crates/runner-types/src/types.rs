@@ -1823,7 +1823,10 @@ pub struct GuestCompletion {
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GuestOutputs {
-    pub completion: api_contracts::generated::types::webhooks::agent::complete::RequestCompletion,
+    /// Cancellation can release the slot without a prepared writeback.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub completion:
+        Option<api_contracts::generated::types::webhooks::agent::complete::RequestCompletion>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_event_sequence: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]

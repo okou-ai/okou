@@ -35,7 +35,6 @@
 use crate::constants;
 use crate::error::AgentError;
 use crate::finalization::PreparedFinalization;
-use crate::http::HttpClient;
 use crate::run_context::GuestRuntime;
 use api_contracts::generated::types::webhooks::agent::complete;
 use guest_contracts::diagnostics::FailureReason;
@@ -145,7 +144,7 @@ pub async fn report_finalization_for_run(
     finalization: PreparedFinalization,
 ) -> Result<(), AgentError> {
     let api_started_at = Instant::now();
-    let mut payload = payload_for_runtime(
+    let payload = payload_for_runtime(
         runtime,
         exit_code,
         failure_reason,
@@ -153,34 +152,12 @@ pub async fn report_finalization_for_run(
         last_event_sequence,
         Some(finalization.request()),
     );
-    payload.diagnostics = final_diagnostics(
-        runtime
-            .config
-            .user_env
-            .get("OKOU_LIVE_AGENT_CONTEXT")
-            .is_some_and(|v| v == "1"),
-    )
-    .await;
-    if defer_for_home_recovery(
-        crate::reuse_preparation::home_capacity(),
-        &runtime.config.api_token,
-        &payload,
-        runner_rpc_client::connect_vsock,
-    )
-    .await
-    {
-        log_info!(
-            LOG_TAG,
-            "Runner accepted completion pending Home finalization"
-        );
-        return Ok(());
-    }
-    let result = report_payload(&runtime.http, payload, constants::HTTP_MAX_ATTEMPTS).await;
+    let result = report_payload(runtime, payload, constants::HTTP_MAX_ATTEMPTS).await;
     let api_elapsed = api_started_at.elapsed();
     match result {
-        Ok(()) => {
+        Ok(Delivery::Delegated) => Ok(()),
+        Ok(Delivery::Acknowledged) => {
             finalization.acknowledge(api_elapsed);
-            log_info!(LOG_TAG, "Complete webhook acknowledged");
             Ok(())
         }
         Err(error) => {
@@ -195,26 +172,20 @@ pub async fn report_finalization_for_run(
 /// Fire-and-forget. A failed request is logged and swallowed so runner
 /// completion remains the fallback.
 pub async fn report_user_cancellation_for_run(
-    http: &HttpClient,
-    run_id: &str,
-    sandbox_id: &str,
+    runtime: &GuestRuntime,
     last_event_sequence: Option<u32>,
-    diagnostics_enabled: bool,
 ) {
-    if !http.has_api() {
+    if !runtime.http.has_api() {
         return;
     }
 
-    let mut payload = metadata_free_payload_for_run(run_id, 1, sandbox_id, last_event_sequence);
-    payload.diagnostics = final_diagnostics(diagnostics_enabled).await;
-    if let Err(error) = report_payload(http, payload, 1).await {
+    let payload = payload_for_runtime(runtime, 1, None, true, last_event_sequence, None);
+    if let Err(error) = report_payload(runtime, payload, 1).await {
         log_warn!(
             LOG_TAG,
             "Complete webhook failed (runner will retry): {error}"
         );
-        return;
     }
-    log_info!(LOG_TAG, "Complete webhook acknowledged");
 }
 
 fn payload_for_runtime<'a>(
@@ -245,31 +216,44 @@ fn payload_for_runtime<'a>(
     }
 }
 
-fn metadata_free_payload_for_run<'a>(
-    run_id: &'a str,
-    exit_code: i32,
-    sandbox_id: &'a str,
-    last_event_sequence: Option<u32>,
-) -> CompletePayload<'a> {
-    CompletePayload {
-        run_id,
-        exit_code,
-        failure_reason: None,
-        last_event_sequence,
-        sandbox_id: as_optional(sandbox_id),
-        diagnostics: None,
-        completion: None,
-    }
+enum Delivery {
+    Delegated,
+    Acknowledged,
 }
 
+// Even a cancellation without prepared outputs releases the active thread
+// slot. Give it the same Home publication ordering as a normal writeback.
 async fn report_payload(
-    http: &HttpClient,
-    payload: CompletePayload<'_>,
+    runtime: &GuestRuntime,
+    mut payload: CompletePayload<'_>,
     max_attempts: u32,
-) -> Result<(), AgentError> {
-    let url = http.complete_url()?;
-    http.post_json(url, &payload, max_attempts).await?;
-    Ok(())
+) -> Result<Delivery, AgentError> {
+    payload.diagnostics = final_diagnostics(
+        runtime
+            .config
+            .user_env
+            .get("OKOU_LIVE_AGENT_CONTEXT")
+            .is_some_and(|v| v == "1"),
+    )
+    .await;
+    if defer_for_home_recovery(
+        crate::reuse_preparation::home_capacity(),
+        &runtime.config.api_token,
+        &payload,
+        runner_rpc_client::connect_vsock,
+    )
+    .await
+    {
+        log_info!(
+            LOG_TAG,
+            "Runner accepted completion pending Home finalization"
+        );
+        return Ok(Delivery::Delegated);
+    }
+    let url = runtime.http.complete_url()?;
+    runtime.http.post_json(url, &payload, max_attempts).await?;
+    log_info!(LOG_TAG, "Complete webhook acknowledged");
+    Ok(Delivery::Acknowledged)
 }
 
 #[cfg(test)]

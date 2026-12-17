@@ -199,28 +199,84 @@ async fn dispatch_without_consumers_rejects_known_unavailable_and_unknown_method
     h.shutdown().await;
 }
 
-#[tokio::test]
-async fn deferred_completion_accepts_only_the_current_assignment_once() {
+fn completion_harness(cancellation: &runner_provider::RunCancellationHandle) -> Harness {
+    use runner_network::proxy::{MitmProxy, MitmUsageHandle};
     use sandbox::Sandbox;
-    let (incoming, receiver) = mpsc::channel(1);
+    let (incoming, receiver) = mpsc::channel(16);
     let run_id = runner_types::ids::RunId::new_v4();
-    let cancelled = CancellationToken::new();
+    let cancelled = cancellation.token();
     let mut sandbox = sandbox_mock::MockSandbox::new("assigned-sandbox")
         .with_guest_rpc(Arc::new(Acceptor(Mutex::new(receiver))));
     sandbox.bind_run_control(&run_id.to_string()).unwrap();
     let mut context = crate::test_fixtures::execution_context::execution_context_for_test(run_id);
     context.sandbox_token = "current-token".into();
     context.reuse_key = Some("thread:assigned".into());
-    let run = Runtime::new(None)
-        .install(&sandbox, &context, &cancelled)
+    let (proxy, _crash_rx) = MitmProxy::noop();
+    let usage = crate::run_usage::Runtime::new(MitmUsageHandle::from(&proxy));
+    let run = Runtime::new(Some(usage))
+        .install(
+            &sandbox,
+            &context,
+            &cancelled,
+            &cancellation.signals().hard(),
+        )
         .unwrap();
-    let h = Harness {
+    Harness {
         run_id,
         run: Some(run),
         incoming,
         cancelled,
         lifecycle: CancellationToken::new(),
-    };
+    }
+}
+
+#[tokio::test]
+async fn cooperative_stop_keeps_only_the_assigned_completion_until_teardown() {
+    for writeback in [Some(json!({})), None] {
+        let cancellation = runner_provider::RunCancellationHandle::new();
+        let h = completion_harness(&cancellation);
+        let mut pending = h.open("assigned-sandbox").await;
+        pending.write_all(&[0, 0]).await.unwrap();
+        let usage = br#"{"version":1,"method":"run.usage","remaining_ms":60000,"params":{}}"#;
+        let mut guest = h.open("assigned-sandbox").await;
+        send(&mut guest, usage).await;
+        assert_eq!(frames(guest).await[0]["type"], "result");
+        assert!(cancellation.request_cooperative_user_cancellation().await);
+        closed(pending).await;
+
+        let mut guest = h.open("assigned-sandbox").await;
+        send(&mut guest, usage).await;
+        assert_eq!(frames(guest).await, error("unavailable"));
+        let result =
+            json!({"exitCode":1, "outputs":{"completion":writeback, "lastEventSequence":12}});
+        let mut guest = h.open("assigned-sandbox").await;
+        let request = json!({"version":1,"method":"run.deferCompletion","remaining_ms":60000,
+        "params":{"token":"current-token","result":result}});
+        send(&mut guest, request.to_string().as_bytes()).await;
+        assert_eq!(
+            frames(guest).await,
+            vec![json!({"type":"result","data":true})]
+        );
+        let captured = h.run.as_ref().unwrap().deferred_completion().unwrap();
+        assert_eq!(captured.exit_code, 1);
+        assert_eq!(captured.failure_reason, None);
+        assert_eq!(captured.outputs.completion.is_some(), writeback.is_some());
+        assert_eq!(captured.outputs.last_event_sequence, Some(12));
+        if writeback.is_none() {
+            assert!(cancellation.request_hard_cancellation().await);
+            tokio::time::timeout(Duration::from_secs(5), h.incoming.closed())
+                .await
+                .expect("hard stop must close the assignment before shutdown");
+        }
+        tokio::time::timeout(Duration::from_secs(5), h.shutdown())
+            .await
+            .expect("executor teardown must not wait for hard cancellation");
+    }
+}
+
+#[tokio::test]
+async fn deferred_completion_accepts_only_the_current_assignment_once() {
+    let h = completion_harness(&runner_provider::RunCancellationHandle::new());
     let result = json!({
         "exitCode":1, "failureReason":"provider_rate_limited",
         "outputs":{"completion":{"storageOutputs":[{"name":"data","version":"v1"}]}, "lastEventSequence":7}
@@ -230,6 +286,7 @@ async fn deferred_completion_accepts_only_the_current_assignment_once() {
     for (token, body, accepted) in [
         ("expired-token", result.clone(), false),
         ("current-token", forged, false),
+        ("current-token", json!({"exitCode":0, "outputs":{}}), false),
         ("current-token", result.clone(), true),
         (
             "current-token",

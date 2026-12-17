@@ -94,7 +94,7 @@ pub(crate) struct Request {
     pub(crate) request: runner_rpc_proto::Request,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct Consumers {
     completion: Option<Arc<CompletionSlot>>,
     browser: Option<Arc<browser::Run>>,
@@ -116,10 +116,14 @@ struct RunServices {
 struct CompletionSlot {
     token: zeroize::Zeroizing<String>,
     result: OnceLock<GuestCompletion>,
+    shutdown: CancellationToken,
 }
 
 impl CompletionSlot {
-    fn for_context(context: &ExecutionContext) -> Option<Arc<Self>> {
+    fn for_context(
+        context: &ExecutionContext,
+        hard_cancel: &CancellationToken,
+    ) -> Option<Arc<Self>> {
         context.reuse_key()?;
         if context.sandbox_token.is_empty() {
             return None;
@@ -127,6 +131,7 @@ impl CompletionSlot {
         Some(Arc::new(Self {
             token: zeroize::Zeroizing::new(context.sandbox_token.clone()),
             result: OnceLock::new(),
+            shutdown: hard_cancel.child_token(),
         }))
     }
 
@@ -140,6 +145,12 @@ impl CompletionSlot {
         let Ok(params) = serde_json::from_str::<Params>(params) else {
             return false;
         };
+        // Only the Guest's explicit cancellation report can omit writeback.
+        if params.result.outputs.completion.is_none()
+            && (params.result.exit_code != 1 || params.result.failure_reason.is_some())
+        {
+            return false;
+        }
         bool::from(self.token.as_bytes().ct_eq(params.token.as_bytes()))
             && self.result.set(params.result).is_ok()
     }
@@ -173,6 +184,7 @@ impl Runtime {
         sandbox: &dyn Sandbox,
         context: &ExecutionContext,
         cancel: &CancellationToken,
+        hard_cancel: &CancellationToken,
     ) -> Option<Run> {
         let run_id = context.run_id.to_string();
         let acceptor = sandbox.guest_rpc(&run_id)?;
@@ -197,7 +209,7 @@ impl Runtime {
             context.run_id,
             cancel,
             RunServices {
-                completion: CompletionSlot::for_context(context),
+                completion: CompletionSlot::for_context(context, hard_cancel),
                 usage,
                 debug_events,
                 browser_endpoint,
@@ -283,8 +295,8 @@ async fn serve(
     acceptor: Arc<dyn GuestRpcAcceptor>,
     sandbox: String,
     run: RunId,
-    cancel: CancellationToken,
-    consumers: Consumers,
+    mut cancel: CancellationToken,
+    mut consumers: Consumers,
 ) {
     let browser = consumers.browser.clone();
     let permits = Arc::new(Semaphore::new(RUN_REQUEST_CAPACITY));
@@ -292,7 +304,24 @@ async fn serve(
     loop {
         let accepted = tokio::select! {
             biased;
-            () = cancel.cancelled() => break,
+            () = cancel.cancelled() => {
+                // A cooperative stop asks the Guest to finish writeback. All
+                // ordinary requests are cancelled, but the assigned agent can
+                // still hand off its result until hard stop or Run teardown.
+                let Some(slot) = &consumers.completion else { break };
+                if slot.shutdown.is_cancelled() {
+                    break;
+                }
+                if let Some(browser) = &browser {
+                    browser.close();
+                }
+                cancel = slot.shutdown.clone();
+                consumers = Consumers {
+                    completion: consumers.completion,
+                    ..Consumers::default()
+                };
+                continue;
+            }
             result = tasks.join_next(), if !tasks.is_empty() => {
                 if result.is_some_and(|result| result.is_err()) {
                     tracing::warn!(run_id = %run, "Guest RPC request task failed");
@@ -485,6 +514,9 @@ impl Run {
     }
 
     fn close(&self) {
+        if let Some(slot) = &self.completion {
+            slot.shutdown.cancel();
+        }
         self.cancel.cancel();
         if let Some(browser) = &self.browser {
             browser.close();

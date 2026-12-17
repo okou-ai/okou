@@ -841,17 +841,7 @@ async fn complete_execution(
     }
 
     if user_cancelled && !guest_completion_reported {
-        complete::report_user_cancellation_for_run(
-            http,
-            &config.run_id,
-            &config.sandbox_id,
-            state.last_event_sequence,
-            config
-                .user_env
-                .get("OKOU_LIVE_AGENT_CONTEXT")
-                .is_some_and(|v| v == "1"),
-        )
-        .await;
+        complete::report_user_cancellation_for_run(runtime, state.last_event_sequence).await;
     }
 
     (exit_code, memory_published)
