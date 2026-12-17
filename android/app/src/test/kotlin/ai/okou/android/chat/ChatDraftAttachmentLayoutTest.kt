@@ -575,12 +575,12 @@ internal class ChatDraftAttachmentLayoutTest {
     @OptIn(ExperimentalTestApi::class)
     @Test
     fun restoringAnOpenFileAfterEvictionDoesNotNavigateToTheUpload() {
-        val reference = ChatAttachmentReference("file-1", "archive.zip", "application/zip")
+        val reference = ChatAttachmentReference("file-1", "archive.bin", "application/octet-stream")
         val attachment = reference.restoredAttachment().copy(staged = true)
         withAttachment(attachment) { model ->
             val local = model.attachmentFile(attachment.key)
             local.parentFile!!.mkdirs()
-            local.writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+            local.writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
             try {
                 val file = compose.onNodeWithContentDescription(reference.filename)
                 file.performClick()

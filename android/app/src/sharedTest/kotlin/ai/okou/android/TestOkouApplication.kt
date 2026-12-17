@@ -83,11 +83,14 @@ open class TestOkouApplication : OkouApplication() {
     private var testPushScope: kotlinx.coroutines.CoroutineScope? = null
     private val testMediaDirectory by lazy { cacheDir.resolve("test-media-${UUID.randomUUID()}") }
     private val testPdfDirectory by lazy { cacheDir.resolve("test-pdfs-${UUID.randomUUID()}") }
+    private val testZipDirectory by lazy { cacheDir.resolve("test-zips-${UUID.randomUUID()}") }
     var mediaPlayerFactory: ((android.content.Context, Boolean) -> Player)? = null
 
     override fun mediaCacheDirectory(): File = testMediaDirectory
 
     override fun pdfCacheDirectory(): File = testPdfDirectory
+
+    override fun zipCacheDirectory(): File = testZipDirectory
 
     override fun createMediaPlayer(context: android.content.Context, video: Boolean): Player =
         mediaPlayerFactory?.invoke(context, video) ?: super.createMediaPlayer(context, video)
@@ -120,6 +123,7 @@ open class TestOkouApplication : OkouApplication() {
         testPushScope = null
         releaseMediaCacheIfInitialized()
         shutdownPdfDiskCacheIfInitialized()
+        shutdownZipDiskCacheIfInitialized()
         ownedImageLoader?.shutdown()
         ownedImageLoader?.diskCache?.shutdown()
         SingletonImageLoader.reset()

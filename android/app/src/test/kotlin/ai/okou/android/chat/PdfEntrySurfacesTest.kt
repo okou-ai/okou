@@ -171,22 +171,23 @@ internal class PdfEntrySurfacesTest {
                 size = 16L,
                 staged = true,
             )
-        val zipAttachment =
+        val binaryAttachment =
             DraftChatAttachment(
                 key = "10000000-1000-4000-8000-000000000103",
-                filename = "archive.zip",
-                contentType = "application/zip",
+                filename = "archive.bin",
+                contentType = "application/octet-stream",
                 size = 128L,
                 staged = true,
             )
-        val attachmentsState = mutableStateOf(listOf(pdfAttachment, textAttachment, zipAttachment))
+        val attachmentsState =
+            mutableStateOf(listOf(pdfAttachment, textAttachment, binaryAttachment))
         withDraftComposer(attachmentsState.value) { model ->
             val pdfFile = model.stageTextFile(pdfAttachment.key, "%PDF-draft")
             val txtFile = model.stageTextFile(textAttachment.key, "Plain note body")
-            val zipFile =
-                model.attachmentFile(zipAttachment.key).apply {
+            val binaryFile =
+                model.attachmentFile(binaryAttachment.key).apply {
                     parentFile!!.mkdirs()
-                    writeBytes(byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+                    writeBytes(byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
                 }
             attachRobolectricDisplay(compose.activity)
             val target = ComposerTarget()
@@ -227,7 +228,7 @@ internal class PdfEntrySurfacesTest {
 
             // 2. Removing the staged PDF while viewer is open closes PdfDocument and shows
             // unavailable.
-            compose.runOnIdle { attachmentsState.value = listOf(textAttachment, zipAttachment) }
+            compose.runOnIdle { attachmentsState.value = listOf(textAttachment, binaryAttachment) }
             compose.waitUntilExactlyOneExists(hasText("PDF unavailable"), 5_000)
             assertTrue("Expected draft PdfDocument closed when removed", openedHandle.closed.get())
 
@@ -244,10 +245,10 @@ internal class PdfEntrySurfacesTest {
             // SettingsSheet.
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitForIdle()
-            compose.onNodeWithContentDescription("archive.zip").performClick()
+            compose.onNodeWithContentDescription("archive.bin").performClick()
             compose.waitUntilExactlyOneExists(hasText("Open with"), 5_000)
             compose.onNodeWithText("Save").assertIsDisplayed()
-            assertNotNull(zipFile)
+            assertNotNull(binaryFile)
         }
     }
 

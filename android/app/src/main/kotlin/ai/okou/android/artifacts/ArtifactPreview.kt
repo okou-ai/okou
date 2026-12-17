@@ -197,6 +197,10 @@ internal fun ArtifactPreview(
     paging: Boolean = false,
     documentActions: ArtifactDocumentActions? = null,
     mediaState: ArtifactPreviewMediaState? = null,
+    onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)? =
+        null,
+    zipReturnFocusKey: String? = null,
+    onConsumeZipReturnFocus: () -> Unit = {},
 ) {
     val preview = source.preview
     val dates = rememberLocalActivityDates()
@@ -344,6 +348,9 @@ internal fun ArtifactPreview(
             startupLoading = chrome.startupLoading,
             mediaState = mediaState,
             onCopyFeedback = chrome.onFeedback,
+            onOpenZipEntry = onOpenZipEntry,
+            zipReturnFocusKey = zipReturnFocusKey,
+            onConsumeZipReturnFocus = onConsumeZipReturnFocus,
         )
         if (preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -412,6 +419,9 @@ private fun PreviewContent(
     startupLoading: Boolean?,
     mediaState: ArtifactPreviewMediaState?,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
+    onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)?,
+    zipReturnFocusKey: String?,
+    onConsumeZipReturnFocus: () -> Unit,
 ) {
     val preview = source.preview
     val content = preview?.content
@@ -426,7 +436,10 @@ private fun PreviewContent(
     val readableLocalAudio = localAudioState is LocalFileState.Ready && !problem.isImageUnavailable
     val checkingLocalAudio =
         localAudioState is LocalFileState.Loading && !problem.isImageUnavailable
-    val waiting = (problem == null && content == null && !readableLocalAudio) || checkingLocalAudio
+    val waiting =
+        (problem == null &&
+            (content == null || content is ArtifactContent.PreparedZip) &&
+            !readableLocalAudio) || checkingLocalAudio
     val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
     val localAudioLoading = rememberPreparationSkeleton(preparing = checkingLocalAudio)
     val waited = (startupLoading ?: rememberContentReadSkeleton(readStartedAt)) || localAudioLoading
@@ -469,6 +482,46 @@ private fun PreviewContent(
                 surface.aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height),
                 contentScale = ContentScale.Fit,
             )
+        content is ArtifactContent.Zip -> {
+            val archiveName =
+                preview.item?.title?.takeIf { it.isNotBlank() }
+                    ?: preview.access?.name?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.artifact_zip)
+            ArtifactZipArchiveBody(
+                index = content.index,
+                active = active,
+                onOpenEntry = { entryIndex ->
+                    onOpenZipEntry?.invoke(archiveName, content.index, entryIndex)
+                },
+                modifier = surface,
+                returnFocusKey = zipReturnFocusKey,
+                onReturnFocusConsumed = onConsumeZipReturnFocus,
+            )
+        }
+        content is ArtifactContent.LocalZip -> {
+            val archiveName =
+                preview.item?.title?.takeIf { it.isNotBlank() }
+                    ?: preview.access?.name?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.artifact_zip)
+            ArtifactZipArchiveBody(
+                index = content.index,
+                active = active,
+                onOpenEntry = { entryIndex ->
+                    onOpenZipEntry?.invoke(archiveName, content.index, entryIndex)
+                },
+                modifier = surface,
+                returnFocusKey = zipReturnFocusKey,
+                onReturnFocusConsumed = onConsumeZipReturnFocus,
+            )
+        }
+        content is ArtifactContent.ZipEmpty ->
+            Box(surface) { PreviewStatus(R.string.artifact_zip_empty) }
+        content is ArtifactContent.ZipOversized ->
+            Box(surface) { PreviewStatus(R.string.artifact_zip_too_large) }
+        content is ArtifactContent.ZipTooManyEntries ->
+            Box(surface) { PreviewStatus(R.string.artifact_zip_too_many_entries) }
+        content is ArtifactContent.ZipInvalid ->
+            Box(surface) { PreviewStatus(R.string.artifact_zip_invalid) }
         !checkingLocalAudio &&
             ((content is ArtifactContent.Media && !content.video) || readableLocalAudio) ->
             key(preview?.id) {

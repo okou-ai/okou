@@ -25,6 +25,9 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
     private val pdfReadDirectory by lazy {
         cacheDir.resolve("pdf_reads").apply { deleteRecursively() }
     }
+    private val zipReadDirectory by lazy {
+        cacheDir.resolve("zip_reads").apply { deleteRecursively() }
+    }
     private val pdfDiskCacheLazy = lazy {
         DiskCache.Builder()
             .directory(cacheDir.resolve("test-pdfs-${UUID.randomUUID()}").toOkioPath())
@@ -33,6 +36,15 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
     }
     override val pdfDiskCache: DiskCache
         get() = pdfDiskCacheLazy.value
+
+    private val zipDiskCacheLazy = lazy {
+        DiskCache.Builder()
+            .directory(cacheDir.resolve("test-zips-${UUID.randomUUID()}").toOkioPath())
+            .maxSizeBytes(128L * 1024 * 1024)
+            .build()
+    }
+    override val zipDiskCache: DiskCache
+        get() = zipDiskCacheLazy.value
 
     private val mediaCacheLazy = lazy {
         ArtifactMediaCache(
@@ -71,6 +83,19 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
         return File.createTempFile("read-", ".pdf", pdfReadDirectory)
     }
 
+    override fun createZipReadFile(): File {
+        zipReadDirectory.mkdirs()
+        return File.createTempFile("read-", ".zip", zipReadDirectory)
+    }
+
+    override fun createZipExtractDir(layerId: Long): File {
+        zipReadDirectory.mkdirs()
+        return File(zipReadDirectory, "layer-$layerId").apply {
+            deleteRecursively()
+            mkdirs()
+        }
+    }
+
     @OptIn(DelicateCoilApi::class)
     override fun onCreate() {
         // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
@@ -84,6 +109,7 @@ open class MediaTestApplication : Application(), ArtifactMediaHost, SingletonIma
     override fun onTerminate() {
         if (mediaCacheLazy.isInitialized()) mediaCacheLazy.value.release()
         if (pdfDiskCacheLazy.isInitialized()) pdfDiskCacheLazy.value.shutdown()
+        if (zipDiskCacheLazy.isInitialized()) zipDiskCacheLazy.value.shutdown()
         if (imageLoaderLazy.isInitialized()) {
             imageLoaderLazy.value.shutdown()
             imageLoaderLazy.value.diskCache?.shutdown()

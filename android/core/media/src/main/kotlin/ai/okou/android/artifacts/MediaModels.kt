@@ -51,6 +51,7 @@ const val PdfSkeletonAspectRatio = 3f / 4f
 enum class ArtifactKind {
     File,
     Pdf,
+    Zip,
     Website,
     Image,
     Presentation,
@@ -83,6 +84,7 @@ fun ArtifactKind.previewMode(): ArtifactPreviewMode =
         ArtifactKind.Pdf -> ArtifactPreviewMode.Pdf
         ArtifactKind.Presentation -> ArtifactPreviewMode.Presentation
         ArtifactKind.File,
+        ArtifactKind.Zip,
         ArtifactKind.Website,
         ArtifactKind.PresentationFile,
         ArtifactKind.Audio,

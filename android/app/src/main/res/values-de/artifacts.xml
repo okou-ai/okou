@@ -94,4 +94,24 @@
     <string name="artifact_pdf_link_title">Link öffnen?</string>
     <string name="artifact_pdf_link_open">Öffnen</string>
     <string name="artifact_pdf_link_unsupported">Dieser Link konnte nicht geöffnet werden.</string>
+    <string name="artifact_zip">ZIP-Archiv</string>
+    <plurals name="artifact_zip_file_count">
+        <item quantity="one">%d Datei</item>
+        <item quantity="other">%d Dateien</item>
+    </plurals>
+    <plurals name="artifact_zip_encrypted_count">
+        <item quantity="one">%d verschlüsselt</item>
+        <item quantity="other">%d verschlüsselt</item>
+    </plurals>
+    <string name="artifact_zip_encrypted_label">Verschlüsselt</string>
+    <string name="artifact_zip_all_encrypted_notice">Alle Dateien in diesem Archiv sind verschlüsselt und können nicht in der Vorschau angezeigt werden.</string>
+    <string name="artifact_zip_entry_encrypted">Diese Datei ist verschlüsselt und kann nicht in der Vorschau angezeigt werden</string>
+    <string name="artifact_zip_empty">Dieses Archiv ist leer</string>
+    <string name="artifact_zip_too_large">Archive über 32 MB können nicht in der Vorschau angezeigt werden</string>
+    <string name="artifact_zip_invalid">Dieses ZIP-Archiv konnte nicht geöffnet werden</string>
+    <string name="artifact_zip_too_many_entries">Dieses Archiv enthält zu viele Dateien für die Vorschau</string>
+    <string name="artifact_zip_entry_too_large">Diese Datei ist für die Vorschau zu groß</string>
+    <string name="artifact_zip_entry_unsafe">Diese Datei kann nicht sicher in der Vorschau angezeigt werden</string>
+    <string name="artifact_zip_entry_load_failed">Diese Datei konnte nicht geöffnet werden</string>
+    <string name="artifact_zip_back">Zurück zum Archiv</string>
 </resources>

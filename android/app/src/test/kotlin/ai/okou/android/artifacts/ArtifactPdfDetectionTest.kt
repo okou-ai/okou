@@ -112,7 +112,9 @@ class ArtifactPdfDetectionTest {
         assertEquals(ArtifactKind.Pdf, fileArtifactKind("application/octet-stream", "Report.PDF"))
         assertEquals(ArtifactKind.Pdf, fileArtifactKind("", "quarterly.pdf"))
         assertEquals(ArtifactKind.File, fileArtifactKind("text/plain", "notes.pdf"))
-        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", "archive.zip"))
+        assertEquals(ArtifactKind.File, fileArtifactKind("application/octet-stream", "archive.bin"))
+        assertEquals(ArtifactKind.Zip, fileArtifactKind("application/octet-stream", "archive.zip"))
+        assertEquals(ArtifactKind.Zip, fileArtifactKind("application/zip", "bundle"))
 
         for (url in
             listOf(

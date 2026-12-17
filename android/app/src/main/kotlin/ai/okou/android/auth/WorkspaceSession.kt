@@ -688,6 +688,7 @@ class CanonicalWorkspaceSession(
         artifacts.clearUploadedVisuals()
         artifacts.images.close()
         artifacts.pdfs.close()
+        artifacts.zips.close()
         try {
             api.close()
         } finally {
