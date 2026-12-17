@@ -291,20 +291,32 @@ export const mountRemoteHostStatus$ = onRef(
 );
 /**
  * One host's live presence, read separately so an unreachable host only
- * affects its own row. `null` while no reader is visible, or when the host is
- * gone or its presence is temporarily unknown.
+ * affects its own row. `null` while no reader is visible, while `readable$`
+ * is false, or after the host is removed. Unavailable presence rejects;
+ * readers derive it from their loadable.
  */
 export function createRemoteHostDetail(
   hostId: string,
+  readable$: Computed<Promise<boolean>>,
 ): Computed<Promise<ComputerUseHost | null>> {
   return computed(async (get) => {
     if (!get(authenticatedSessionKey$) || !get(hostVisible$)) {
       return null;
     }
     get(revision$);
+    // Gate inside the request so a removed connection never starts one.
+    if (!(await get(readable$))) {
+      return null;
+    }
     const response = await accept(
       get(apiClient$)(computerUseHostsContract).get({ params: { hostId } }),
-      [200, 404, 503],
+      [200, 404],
+      undefined,
+      // Each visible row refreshes in the background; its badge shows the gap.
+      {
+        expectedErrors: { 503: ["PROVIDER_UNAVAILABLE"] },
+        showExpectedErrorToast: false,
+      },
     );
     return response.status === 200 ? response.body : null;
   });

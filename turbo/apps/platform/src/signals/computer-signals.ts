@@ -19,7 +19,10 @@ export interface ComputerSignals {
   readonly name$: Computed<Promise<string | null>>;
   readonly kind$: Computed<Promise<RemoteDeviceConnectionKind | null>>;
   readonly sharing$: Computed<Promise<ComputerSharing | null>>;
-  /** Live host detail; `null` until a mounted reader loads it. */
+  /**
+   * Live host detail; `null` until a mounted reader loads it. Rejects while
+   * presence is unavailable, so readers use the loadable's error state.
+   */
   readonly host$: Computed<Promise<ComputerUseHost | null>>;
   /** `null` while no mounted reader has loaded presence for this host. */
   readonly online$: Computed<Promise<boolean | null>>;
@@ -54,14 +57,12 @@ function createComputerSignals(connectionId: string): ComputerSignals {
   const entry$ = computed(async (get) => {
     return (await get(connections$)).get(connectionId);
   });
-  const detail$ = createRemoteHostDetail(connectionId);
   // Only the owner's desktop connections have a host to read.
-  const host$ = computed(async (get) => {
+  const owned$ = computed(async (get) => {
     const entry = await get(entry$);
-    return entry?.kind === "desktop" && !entry.device.sharedWithMe
-      ? await get(detail$)
-      : null;
+    return entry?.kind === "desktop" && !entry.device.sharedWithMe;
   });
+  const host$ = createRemoteHostDetail(connectionId, owned$);
   return {
     connectionId,
     host$,

@@ -596,6 +596,9 @@ test("one computer's unavailable presence leaves other computers' presence visib
   await screen.findByText("Online");
   expect(screen.getByText("Studio Mac")).toBeInTheDocument();
   expect(screen.queryByText("Offline")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Computer presence is temporarily unavailable"),
+  ).not.toBeInTheDocument();
 });
 
 test("the visible directory refreshes when a Desktop installation pairs", async () => {
