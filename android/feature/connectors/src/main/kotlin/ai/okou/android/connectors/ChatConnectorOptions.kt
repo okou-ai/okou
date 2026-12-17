@@ -414,7 +414,12 @@ class ChatConnectorOptions(
             // A newly observed account may be absent from the older policy response.
             cancelPolicyRead(slug)
         }
-        if (accounts.isEmpty() || details.policies.confirmedAt.isFreshMemorySnapshot()) return
+        if (
+            accounts.isEmpty() ||
+                details.policies.confirmedAt.isFreshMemorySnapshot() ||
+                details.policies.failure == ConnectorReadFailure.Unavailable
+        )
+            return
         val ids = accounts.mapTo(HashSet()) { it.id }
         val request =
             scope.launch(start = CoroutineStart.LAZY) {

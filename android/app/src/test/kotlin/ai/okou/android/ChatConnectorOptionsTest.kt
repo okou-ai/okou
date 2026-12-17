@@ -23,6 +23,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.connectors.ConnectorReadFailure
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.workflows.WorkflowService
 import android.os.Looper
@@ -661,8 +662,12 @@ class ChatConnectorOptionsTest : ChatConnectorOptionsTestFixture() {
         openNewChat()
         openOverview()
         assertEquals(listOf(overviewRead), app.connectors.chatConnectorReads.toList())
-        compose.onNodeWithTag(calendarTag).performClick()
-        waitTag(repairTag)
+        withGate({ app.connectors.policyReadReplyGate = it }) {
+            compose.onNodeWithTag(calendarTag).performClick()
+            compose.waitUntil(10_000) { app.connectors.policyReadReplyStarted.count == 0L }
+            waitTag(repairTag)
+            compose.waitForIdle()
+        }
         waitText("Couldn’t load access policies.")
         compose.onNodeWithText("calendar@example.com").assertIsDisplayed()
         compose.onNodeWithTag(repairTag).assertIsDisplayed()
@@ -1252,5 +1257,53 @@ class DirectConnectorMotionTest : ChatConnectorOptionsTestFixture() {
         }
         compose.onNodeWithTag("connector-detail").assertDoesNotExist()
         waitTag("connector-$CONNECTOR_CALENDAR")
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w412dp-h892dp",
+    application = ChatConnectorRootApplication::class,
+)
+class ChatConnectorPolicyDenialTest : ChatConnectorOptionsTestFixture() {
+    @Test
+    fun aPolicyDenialSettlingBeforeAccountEffectMakesOneRequestAndRecoversOnRevisit() {
+        app.connectors.denyPolicyReads = true
+        openNewChat()
+        openOverview()
+        assertEquals(listOf(overviewRead), app.connectors.chatConnectorReads.toList())
+        val options = compose.runOnIdle { connectorOptions() }
+        val policyRead = "/api/connector-account-access/policies" to CONNECTOR_CALENDAR
+
+        manualClock {
+            compose.onNodeWithTag(calendarTag).performClick()
+            compose.waitUntil(10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                val policies = options.state.value.details[CONNECTOR_CALENDAR]?.policies
+                policies?.failure == ConnectorReadFailure.Unavailable && policies.startedAt == null
+            }
+            compose.onNodeWithTag(repairTag).assertDoesNotExist()
+        }
+
+        waitTag(repairTag)
+        waitText("Couldn’t load access policies.")
+        compose.onNodeWithText("calendar@example.com").assertIsDisplayed()
+        compose.onNodeWithTag(repairTag).assertIsDisplayed()
+        compose.waitForIdle()
+        assertEquals(
+            listOf(policyRead),
+            app.connectors.chatConnectorReads.filter { it.first.endsWith("/policies") },
+        )
+
+        clickSheetBack()
+        waitTag(calendarTag)
+        app.connectors.denyPolicyReads = false
+        compose.onNodeWithTag(calendarTag).performClick()
+        waitPolicy(primaryPolicy)
+        assertEquals(
+            listOf(policyRead, policyRead),
+            app.connectors.chatConnectorReads.filter { it.first.endsWith("/policies") },
+        )
     }
 }
