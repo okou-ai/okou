@@ -249,6 +249,82 @@ class ConversationTurnFeedbackTest {
         }
     }
 
+    private fun setThemedContent(content: @Composable () -> Unit) {
+        compose.setContent { OkouTheme { content() } }
+    }
+
+    @Composable
+    private fun ScaledTheme(fontScale: Float, content: @Composable () -> Unit) {
+        val density = Density(LocalDensity.current.density, fontScale)
+        CompositionLocalProvider(LocalDensity provides density) { OkouTheme { content() } }
+    }
+
+    @Composable
+    private fun MessageRows(messages: List<HistoryMessage>) {
+        Column {
+            for (entry in conversationTurns(messages, emptySet()).messages) {
+                key(entry.key) { ConversationMessageRow(entry) }
+            }
+        }
+    }
+
+    private fun outputErrorWire(
+        id: String,
+        seq: Long,
+        error: String,
+        run: String? = null,
+    ) =
+        if (run == null) {
+            historyEventWire(id, seq, type = "output.error", payload = """{"error":"$error"}""")
+        } else {
+            historyEventWire(
+                id,
+                seq,
+                type = "output.error",
+                payload = """{"error":"$error"}""",
+                run = run,
+            )
+        }
+
+    private fun assertTextsAbsent(vararg texts: String) {
+        for (text in texts) compose.onNodeWithText(text).assertDoesNotExist()
+    }
+
+    private fun assertScrolledTextDisplayed(text: String) =
+        compose.onNodeWithText(text).performScrollTo().assertIsDisplayed()
+
+    private fun assertUsesOnlyOnSurfaceVariant(
+        node: SemanticsNodeInteraction,
+        dark: Boolean,
+        label: String,
+    ) {
+        val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = dark)
+        val pixels = node.captureToImage().toPixelMap()
+        assertTrue(
+            "dark=$dark $label uses OnSurfaceVariant",
+            pixels.containsColor(colors.onSurfaceVariant),
+        )
+        assertFalse(
+            "dark=$dark $label does not use full OnSurface",
+            pixels.containsColor(colors.onSurface),
+        )
+    }
+
+    private fun RecoveryHarness.awaitReady(
+        description: String,
+        failureId: String,
+        requireComposerLoaded: Boolean = false,
+    ) {
+        compose.waitUntil(description, 10_000) {
+            compose.runOnIdle {
+                recovery.uiState.value.phase == ChatReadPhase.Ready &&
+                    recovery.uiState.value.data?.selection?.failureId == failureId &&
+                    (!requireComposerLoaded ||
+                        composer.uiState.value.persistence != ComposerPersistence.Loading)
+            }
+        }
+    }
+
     @Composable
     private fun RecoveryTranscript(
         harness: RecoveryHarness,
@@ -287,28 +363,16 @@ class ConversationTurnFeedbackTest {
                 .single()
         }
         fun failure(reason: String) = history(RecoveryApiFixture.failure(reason))
-        val legacy =
-            history(
-                historyEventWire(
-                    "legacy",
-                    1,
-                    type = "output.error",
-                    payload = """{"error":"Legacy error"}""",
-                ),
-            )
+        val legacy = history(outputErrorWire("legacy", 1, "Legacy error"))
         val displayed = mutableStateOf(listOf(legacy))
         fun show(vararg messages: HistoryMessage) {
             compose.runOnIdle { displayed.value = messages.toList() }
         }
-        compose.setContent {
-            OkouTheme {
-                Column {
-                    for (entry in conversationTurns(displayed.value, emptySet()).messages) {
-                        key(entry.key) { ConversationMessageRow(entry) }
-                    }
-                }
-            }
+        fun assertFailureCopy(reason: String, vararg expected: String) {
+            show(failure(reason))
+            for (text in expected) compose.onNodeWithText(text).assertExists()
         }
+        setThemedContent { MessageRows(displayed.value) }
         val header = compose.onNodeWithTag("conversation_reply_header")
         val avatar = compose.onNodeWithTag("conversation_reply_avatar")
         val card = compose.onNodeWithTag("conversation_failure_card")
@@ -324,29 +388,28 @@ class ConversationTurnFeedbackTest {
         val avatarBounds = avatar.getUnclippedBoundsInRoot()
         assertEquals(48.dp, headerBounds.bottom - headerBounds.top)
         assertEquals(32.dp, avatarBounds.right - avatarBounds.left)
-        assertEquals(
-            8.dp,
-            card.getUnclippedBoundsInRoot().top - header.getUnclippedBoundsInRoot().bottom,
-        )
+        assertEquals(8.dp, card.getUnclippedBoundsInRoot().top - headerBounds.bottom)
         compose.onNodeWithText("The model response timed out").assertExists()
         compose
             .onNodeWithText("Try again in a moment, or choose another model to keep working.")
             .assertExists()
 
-        show(failure("future_reason"))
-        compose.onNodeWithText("This run couldn’t finish").assertExists()
-        compose.onNodeWithText("Open the chat on the Okou website for details.").assertExists()
-
-        show(failure("provider_image_too_large"))
-        compose.onNodeWithText("Image is too large").assertExists()
-        compose.onNodeWithText("Remove the image or replace it with a smaller one.").assertExists()
-
-        show(failure("guest_memory_oom_killed"))
-        compose.onNodeWithText("This run ran out of memory").assertExists()
-        compose.onNodeWithText("The content generated so far is still available.").assertExists()
-
-        show(failure("safety_policy_refusal"))
-        compose.onNodeWithText("Revise your request before sending it again.").assertExists()
+        assertFailureCopy(
+            "future_reason",
+            "This run couldn’t finish",
+            "Open the chat on the Okou website for details.",
+        )
+        assertFailureCopy(
+            "provider_image_too_large",
+            "Image is too large",
+            "Remove the image or replace it with a smaller one.",
+        )
+        assertFailureCopy(
+            "guest_memory_oom_killed",
+            "This run ran out of memory",
+            "The content generated so far is still available.",
+        )
+        assertFailureCopy("safety_policy_refusal", "Revise your request before sending it again.")
 
         val legacySafety =
             history(
@@ -360,12 +423,10 @@ class ConversationTurnFeedbackTest {
             )
         show(legacySafety)
         compose.onNodeWithText("Revise your request before sending it again.").assertExists()
-        compose.onNodeWithText("Legacy diagnostic").assertDoesNotExist()
+        assertTextsAbsent("Legacy diagnostic", "Continue")
         compose.onNodeWithText("Bad request", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Continue").assertDoesNotExist()
 
-        show(failure("firewall_auth_failed"))
-        compose.onNodeWithText("This run couldn’t finish").assertExists()
+        assertFailureCopy("firewall_auth_failed", "This run couldn’t finish")
 
         show(history(historyEventWire(type = "run.cancelled", payload = "null")))
         header.assertExists()
@@ -397,15 +458,7 @@ class ConversationTurnFeedbackTest {
         val failed = completed.copy(id = "failed", role = HistoryRole.System, status = "run.failed")
         val stopped = completed.copy(id = "stopped", status = "run.cancelled")
         val messages = mutableStateOf(listOf(reply, completed))
-        compose.setContent {
-            OkouTheme {
-                Column {
-                    for (entry in conversationTurns(messages.value, emptySet()).messages) {
-                        key(entry.key) { ConversationMessageRow(entry) }
-                    }
-                }
-            }
-        }
+        setThemedContent { MessageRows(messages.value) }
         val avatar = compose.onNodeWithTag("conversation_reply_avatar")
         val header = compose.onNodeWithTag("conversation_reply_header")
         val bounds = avatar.getUnclippedBoundsInRoot()
@@ -460,12 +513,9 @@ class ConversationTurnFeedbackTest {
         val width = mutableStateOf(312.dp)
         val fontScale = mutableStateOf(1.3f)
         compose.setContent {
-            val density = Density(LocalDensity.current.density, fontScale.value)
-            CompositionLocalProvider(LocalDensity provides density) {
-                OkouTheme {
-                    Box(Modifier.width(width.value)) {
-                        AssistantFailureCard("usage_limit") { RecoveryInformation(data) }
-                    }
+            ScaledTheme(fontScale.value) {
+                Box(Modifier.width(width.value)) {
+                    AssistantFailureCard("usage_limit") { RecoveryInformation(data) }
                 }
             }
         }
@@ -476,8 +526,11 @@ class ConversationTurnFeedbackTest {
         val regularValue = value.getUnclippedBoundsInRoot()
         assertEquals(8.dp, regularValue.left - regularLabel.right)
         assertEquals(regularLabel.top, regularValue.top)
-        val regularBottom = maxOf(regularLabel.bottom, regularValue.bottom)
-        assertEquals(4.dp, nextLabel.getUnclippedBoundsInRoot().top - regularBottom)
+        assertEquals(
+            4.dp,
+            nextLabel.getUnclippedBoundsInRoot().top -
+                maxOf(regularLabel.bottom, regularValue.bottom),
+        )
 
         fun assertStacked() {
             val stackedLabel = label.getUnclippedBoundsInRoot()
@@ -487,17 +540,13 @@ class ConversationTurnFeedbackTest {
             assertEquals(8.dp, nextLabel.getUnclippedBoundsInRoot().top - stackedValue.bottom)
         }
 
-        compose.runOnIdle {
-            width.value = 311.dp
-            fontScale.value = 1f
+        for ((nextWidth, nextScale) in listOf(311.dp to 1f, 312.dp to 1.31f)) {
+            compose.runOnIdle {
+                width.value = nextWidth
+                fontScale.value = nextScale
+            }
+            assertStacked()
         }
-        assertStacked()
-
-        compose.runOnIdle {
-            width.value = 312.dp
-            fontScale.value = 1.31f
-        }
-        assertStacked()
     }
 
     @Test
@@ -527,12 +576,12 @@ class ConversationTurnFeedbackTest {
                     )
             }
         }
-        compose.setContent {
+        setThemedContent {
             CompositionLocalProvider(
                 LocalConfiguration provides configuration,
                 LocalResources provides resources,
             ) {
-                OkouTheme { ConversationMessageRow(entry.value) }
+                ConversationMessageRow(entry.value)
             }
         }
 
@@ -574,17 +623,15 @@ class ConversationTurnFeedbackTest {
     @Test
     fun summaryExtendsIntoTheGutterAndActivatesOnRelease() {
         var toggles = 0
-        compose.setContent {
-            OkouTheme {
-                LazyColumn(Modifier.width(240.dp).padding(horizontal = 24.dp)) {
-                    item {
-                        ConversationReplySummary(
-                            ReplySummary(ReplyPhase.Completed, null, null),
-                            2,
-                            false,
-                        ) {
-                            toggles++
-                        }
+        setThemedContent {
+            LazyColumn(Modifier.width(240.dp).padding(horizontal = 24.dp)) {
+                item {
+                    ConversationReplySummary(
+                        ReplySummary(ReplyPhase.Completed, null, null),
+                        2,
+                        false,
+                    ) {
+                        toggles++
                     }
                 }
             }
@@ -608,9 +655,7 @@ class ConversationTurnFeedbackTest {
 
     @Test
     fun completionWithoutASuggestionShowsOnlyTheFinishMark() {
-        compose.setContent {
-            OkouTheme { ConversationCompletionRow(null, onFollowup = {}) }
-        }
+        setThemedContent { ConversationCompletionRow(null, onFollowup = {}) }
         val mark = compose.onNodeWithTag("conversation_finish_mark").getUnclippedBoundsInRoot()
         val footer = compose.onNodeWithTag(ConversationCompletionKey).getUnclippedBoundsInRoot()
         assertEquals(8.dp, footer.bottom - mark.bottom)
@@ -622,16 +667,13 @@ class ConversationTurnFeedbackTest {
     fun finishRowCentersTheMarkAndCompletionTimeTogetherAtBothWidths() {
         val compact = mutableStateOf(false)
         compose.setContent {
-            OkouTheme {
-                val density = Density(LocalDensity.current.density, if (compact.value) 2f else 1f)
-                CompositionLocalProvider(LocalDensity provides density) {
-                    ConversationCompletionRow(
-                        followup = null,
-                        modifier = Modifier.width(if (compact.value) 160.dp else 350.dp),
-                        completedAtMillis = 1_796_144_100_000L,
-                        onFollowup = null,
-                    )
-                }
+            ScaledTheme(if (compact.value) 2f else 1f) {
+                ConversationCompletionRow(
+                    followup = null,
+                    modifier = Modifier.width(if (compact.value) 160.dp else 350.dp),
+                    completedAtMillis = 1_796_144_100_000L,
+                    onFollowup = null,
+                )
             }
         }
         val row = compose.onNodeWithTag("conversation_finish_row")
@@ -644,18 +686,18 @@ class ConversationTurnFeedbackTest {
             val markBounds = mark.getUnclippedBoundsInRoot()
             val timeBounds = timestamp.getUnclippedBoundsInRoot()
             val footerBottom = footer.getUnclippedBoundsInRoot().bottom
+            assertEquals(8f, (footerBottom - maxOf(markBounds.bottom, timeBounds.bottom)).value, 1f)
+            assertTrue(timeBounds.left > markBounds.right)
             assertEquals(
-                8f,
-                (footerBottom - maxOf(markBounds.bottom, timeBounds.bottom)).value,
+                ((rowBounds.left + rowBounds.right) / 2).value,
+                ((markBounds.left + timeBounds.right) / 2).value,
                 1f,
             )
-            assertTrue(timeBounds.left > markBounds.right)
-            val rowCenter = (rowBounds.left + rowBounds.right) / 2
-            val groupCenter = (markBounds.left + timeBounds.right) / 2
-            assertEquals(rowCenter.value, groupCenter.value, 1f)
-            val markCenterY = (markBounds.top + markBounds.bottom) / 2
-            val timeCenterY = (timeBounds.top + timeBounds.bottom) / 2
-            assertEquals(markCenterY.value, timeCenterY.value, 1f)
+            assertEquals(
+                ((markBounds.top + markBounds.bottom) / 2).value,
+                ((timeBounds.top + timeBounds.bottom) / 2).value,
+                1f,
+            )
         }
     }
 
@@ -664,15 +706,12 @@ class ConversationTurnFeedbackTest {
         val prompt = mutableStateOf("Review release")
         val fontScale = mutableStateOf(1f)
         compose.setContent {
-            val density = Density(LocalDensity.current.density, fontScale.value)
-            CompositionLocalProvider(LocalDensity provides density) {
-                OkouTheme {
-                    ConversationCompletionRow(
-                        ConversationFollowup(prompt.value, ConversationFollowupKind.Talk),
-                        Modifier.width(350.dp),
-                        onFollowup = {},
-                    )
-                }
+            ScaledTheme(fontScale.value) {
+                ConversationCompletionRow(
+                    ConversationFollowup(prompt.value, ConversationFollowupKind.Talk),
+                    Modifier.width(350.dp),
+                    onFollowup = {},
+                )
             }
         }
 
@@ -690,16 +729,25 @@ class ConversationTurnFeedbackTest {
                     fontScale.value = scale
                 }
                 val visibleChip = chip.getBoundsInRoot()
-                val finishBottom = finish.getUnclippedBoundsInRoot().bottom
-                val footerBottom = footer.getUnclippedBoundsInRoot().bottom
-                assertEquals(24f, (visibleChip.top - finishBottom).value, 1f)
-                assertEquals(8f, (footerBottom - visibleChip.bottom).value, 1f)
+                assertEquals(
+                    24f,
+                    (visibleChip.top - finish.getUnclippedBoundsInRoot().bottom).value,
+                    1f,
+                )
+                assertEquals(
+                    8f,
+                    (footer.getUnclippedBoundsInRoot().bottom - visibleChip.bottom).value,
+                    1f,
+                )
                 val layout = textLayout(compose.onNodeWithText(label, useUnmergedTree = true))
                 assertEquals(lines, layout.lineCount)
                 assertFalse(layout.didOverflowHeight)
                 val textHeight = with(layout.layoutInput.density) { layout.size.height.toDp() }
-                val visibleHeight = visibleChip.bottom - visibleChip.top
-                assertEquals(maxOf(32.dp, textHeight + 8.dp).value, visibleHeight.value, 1f)
+                assertEquals(
+                    maxOf(32.dp, textHeight + 8.dp).value,
+                    (visibleChip.bottom - visibleChip.top).value,
+                    1f,
+                )
             }
         }
     }
@@ -708,13 +756,13 @@ class ConversationTurnFeedbackTest {
     fun anEllipsizedSuggestionStillProvidesItsFullTextAndAction() {
         val prompt =
             "Summarize the release notes, include the deployment dates and flag follow-up tasks."
-        val followup = ConversationFollowup(prompt, ConversationFollowupKind.Talk)
         var selected: String? = null
-        compose.setContent {
-            OkouTheme {
-                ConversationCompletionRow(followup, Modifier.width(160.dp)) {
-                    selected = it
-                }
+        setThemedContent {
+            ConversationCompletionRow(
+                ConversationFollowup(prompt, ConversationFollowupKind.Talk),
+                Modifier.width(160.dp),
+            ) {
+                selected = it
             }
         }
 
@@ -729,10 +777,7 @@ class ConversationTurnFeedbackTest {
     fun activeSummaryUsesOneLineAndExposesItsFullLabelAtLargeFontScale() {
         val summary = "Checking the release schedule, checklist, dependencies, and rollout notes"
         compose.setContent {
-            val density = Density(LocalDensity.current.density, fontScale = 2f)
-            CompositionLocalProvider(LocalDensity provides density) {
-                OkouTheme { ConversationActivity(summary, Modifier.width(240.dp)) }
-            }
+            ScaledTheme(2f) { ConversationActivity(summary, Modifier.width(240.dp)) }
         }
 
         val layout = textLayout(compose.onNodeWithText(summary))
@@ -747,19 +792,17 @@ class ConversationTurnFeedbackTest {
         val message = "Could not stop the task"
         var outerBounds: Rect? = null
         var surfaceBounds: Rect? = null
-        compose.setContent {
+        setThemedContent {
             val host = remember { SnackbarHostState() }
             LaunchedEffect(host) { host.showFeedbackFailure(message) }
-            OkouTheme {
-                WorkspaceFeedbackHost(
-                    host,
-                    Modifier.width(240.dp)
-                        .onGloballyPositioned { outerBounds = it.boundsInRoot() }
-                        .padding(bottom = 4.dp),
-                    surfaceModifier =
-                        Modifier.onGloballyPositioned { surfaceBounds = it.boundsInRoot() },
-                )
-            }
+            WorkspaceFeedbackHost(
+                host,
+                Modifier.width(240.dp)
+                    .onGloballyPositioned { outerBounds = it.boundsInRoot() }
+                    .padding(bottom = 4.dp),
+                surfaceModifier =
+                    Modifier.onGloballyPositioned { surfaceBounds = it.boundsInRoot() },
+            )
         }
 
         compose.onNodeWithText(message).assertExists()
@@ -796,17 +839,8 @@ class ConversationTurnFeedbackTest {
         }
         val mark = compose.onNodeWithTag("conversation_finish_mark")
         for (isDark in listOf(false, true)) {
-            val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = isDark)
             compose.runOnIdle { dark.value = isDark }
-            val pixels = mark.captureToImage().toPixelMap()
-            assertTrue(
-                "dark=$isDark completion mark uses OnSurfaceVariant",
-                pixels.containsColor(colors.onSurfaceVariant),
-            )
-            assertFalse(
-                "dark=$isDark completion mark does not use full OnSurface",
-                pixels.containsColor(colors.onSurface),
-            )
+            assertUsesOnlyOnSurfaceVariant(mark, isDark, "completion mark")
         }
     }
 
@@ -901,15 +935,7 @@ class ConversationTurnFeedbackTest {
                     .assertHasClickAction()
                     .assertWidthIsEqualTo(48.dp)
                     .assertHeightIsEqualTo(48.dp)
-                val enabledPixels = slot.captureToImage().toPixelMap()
-                assertTrue(
-                    "dark=$isDark enabled inline Stop uses OnSurfaceVariant",
-                    enabledPixels.containsColor(colors.onSurfaceVariant),
-                )
-                assertFalse(
-                    "dark=$isDark enabled inline Stop does not use full OnSurface",
-                    enabledPixels.containsColor(colors.onSurface),
-                )
+                assertUsesOnlyOnSurfaceVariant(slot, isDark, "enabled inline Stop")
 
                 compose.runOnIdle { stopPending.value = true }
                 compose.onNodeWithContentDescription(stopLabel).assertDoesNotExist()
@@ -941,24 +967,22 @@ class ConversationTurnFeedbackTest {
             val renderedReason = mutableStateOf("reconnect_required")
             val opens = mutableListOf<Boolean>()
             compose.runOnUiThread { harness.open() }
-            compose.setContent {
-                OkouTheme {
-                    AssistantRecoveryPanel(
-                        harness.recovery,
-                        harness.composer,
-                        harness.target,
-                        failure =
-                            HistoryMessage(
-                                id = renderedFailureId.value,
-                                runId = HISTORY_RUN,
-                                role = HistoryRole.System,
-                                blocks = emptyList(),
-                                status = "run.failed",
-                                failureReason = renderedReason.value,
-                            ),
-                        onOpenModelAccounts = { restore -> opens += restore },
-                    )
-                }
+            setThemedContent {
+                AssistantRecoveryPanel(
+                    harness.recovery,
+                    harness.composer,
+                    harness.target,
+                    failure =
+                        HistoryMessage(
+                            id = renderedFailureId.value,
+                            runId = HISTORY_RUN,
+                            role = HistoryRole.System,
+                            blocks = emptyList(),
+                            status = "run.failed",
+                            failureReason = renderedReason.value,
+                        ),
+                    onOpenModelAccounts = { restore -> opens += restore },
+                )
             }
             compose.waitUntil("Recovery selection settled", 10_000) {
                 compose.runOnIdle {
@@ -981,10 +1005,12 @@ class ConversationTurnFeedbackTest {
                             "Reconnect or update your account in Model accounts, then try again.",
                         )
                         .assertIsDisplayed()
-                compose.onNodeWithText("Loading recovery options…").assertDoesNotExist()
-                compose.onNodeWithText("Continue").assertDoesNotExist()
-                compose.onNodeWithText("Retry").assertDoesNotExist()
-                compose.onNodeWithText("Reset usage and continue").assertDoesNotExist()
+                assertTextsAbsent(
+                    "Loading recovery options…",
+                    "Continue",
+                    "Retry",
+                    "Reset usage and continue",
+                )
                 cta.performClick()
             }
             compose.runOnIdle { assertEquals(listOf(false, false, false, false), opens) }
@@ -1001,9 +1027,7 @@ class ConversationTurnFeedbackTest {
     @Test
     fun standaloneOutputErrorShowsSubscriptionContinueIdenticallyAcrossProviders() {
         val activeHarness = mutableStateOf<RecoveryHarness?>(null)
-        compose.setContent {
-            OkouTheme { activeHarness.value?.let { RecoveryTranscript(it) } }
-        }
+        setThemedContent { activeHarness.value?.let { RecoveryTranscript(it) } }
         for (providerName in
             listOf("antigravity", "codex-oauth-token", "claude-code-oauth-token")) {
             val outputFailureId = UUID.randomUUID().toString()
@@ -1015,12 +1039,7 @@ class ConversationTurnFeedbackTest {
                     remote.provider = providerName
                     remote.set(
                         RecoveryApiFixture.input(1),
-                        historyEventWire(
-                            outputFailureId,
-                            2,
-                            type = "output.error",
-                            payload = """{"error":"$errorText"}""",
-                        ),
+                        outputErrorWire(outputFailureId, 2, errorText),
                     )
                 },
             ) { harness ->
@@ -1028,26 +1047,15 @@ class ConversationTurnFeedbackTest {
                     harness.open()
                     activeHarness.value = harness
                 }
-                compose.waitUntil("Subscription recovery ready for $providerName", 10_000) {
-                    compose.runOnIdle {
-                        harness.recovery.uiState.value.phase == ChatReadPhase.Ready &&
-                            harness.recovery.uiState.value.data?.selection?.failureId ==
-                                outputFailureId &&
-                            harness.composer.uiState.value.persistence !=
-                                ComposerPersistence.Loading
-                    }
-                }
+                harness.awaitReady(
+                    "Subscription recovery ready for $providerName",
+                    outputFailureId,
+                    requireComposerLoaded = true,
+                )
                 compose.runOnIdle { harness.composer.edit(harness.target, "Preserve draft") }
-                compose.onNodeWithText(errorText).performScrollTo().assertIsDisplayed()
-                val continueButton =
-                    compose
-                        .onNodeWithText("Continue")
-                        .performScrollTo()
-                        .assertIsDisplayed()
-                        .assertIsEnabled()
-                compose.onNodeWithText("Reset usage and continue").assertDoesNotExist()
-                compose.onNodeWithText("Open Model accounts").assertDoesNotExist()
-                compose.onNodeWithText("Retry").assertDoesNotExist()
+                assertScrolledTextDisplayed(errorText)
+                val continueButton = assertScrolledTextDisplayed("Continue").assertIsEnabled()
+                assertTextsAbsent("Reset usage and continue", "Open Model accounts", "Retry")
 
                 continueButton.performClick()
                 compose.waitUntil("Continuation sent for $providerName", 10_000) {
@@ -1070,74 +1078,53 @@ class ConversationTurnFeedbackTest {
     @Test
     fun standaloneOutputErrorPreservesNonRecoverableCardsAndSupportsSettingsRecovery() {
         val builtInFailureId = UUID.randomUUID().toString()
+        val builtInEvents =
+            arrayOf(
+                RecoveryApiFixture.input(1),
+                outputErrorWire(builtInFailureId, 2, "Built-in legacy error"),
+            )
         withRecoveryHarness(
             prefix = "output-error-nonrec",
             setup = { remote ->
                 remote.provider = "built-in"
-                remote.set(
-                    RecoveryApiFixture.input(1),
-                    historyEventWire(
-                        builtInFailureId,
-                        2,
-                        type = "output.error",
-                        payload = """{"error":"Built-in legacy error"}""",
-                    ),
-                )
+                remote.set(*builtInEvents)
             },
         ) { harness ->
             val modelAccountsOpens = mutableListOf<Boolean>()
             compose.runOnUiThread { harness.open() }
-            compose.setContent {
-                OkouTheme {
-                    RecoveryTranscript(harness) { restore -> modelAccountsOpens += restore }
-                }
+            setThemedContent {
+                RecoveryTranscript(harness) { restore -> modelAccountsOpens += restore }
             }
-            compose.waitUntil("Built-in output.error settled", 10_000) {
-                compose.runOnIdle {
-                    harness.recovery.uiState.value.phase == ChatReadPhase.Ready &&
-                        harness.recovery.uiState.value.data?.selection?.failureId ==
-                            builtInFailureId
-                }
-            }
+            harness.awaitReady("Built-in output.error settled", builtInFailureId)
             compose.onNodeWithText("Built-in legacy error").assertIsDisplayed()
-            compose.onNodeWithText("Continue").assertDoesNotExist()
-            compose.onNodeWithText("Retry").assertDoesNotExist()
-            compose.onNodeWithText("Open Model accounts").assertDoesNotExist()
-            compose.onNodeWithText("Loading recovery options…").assertDoesNotExist()
+            assertTextsAbsent(
+                "Continue",
+                "Retry",
+                "Open Model accounts",
+                "Loading recovery options…",
+            )
 
             // Historical standalone output.error remains plain LegacyFailureCard while a
             // newer run.failed turn keeps its Retry recovery action unchanged.
             val secondRunId = UUID.randomUUID().toString()
             val runFailedId = UUID.randomUUID().toString()
-            harness.remote.set(
-                RecoveryApiFixture.input(1),
-                historyEventWire(
-                    builtInFailureId,
-                    2,
-                    type = "output.error",
-                    payload = """{"error":"Built-in legacy error"}""",
-                ),
-                RecoveryApiFixture.input(3, run = secondRunId),
-                RecoveryApiFixture.failure(
-                    "provider_request_timeout",
-                    seq = 4,
-                    id = runFailedId,
-                    run = secondRunId,
-                ),
-            )
+            val secondRunEvents =
+                arrayOf(
+                    *builtInEvents,
+                    RecoveryApiFixture.input(3, run = secondRunId),
+                    RecoveryApiFixture.failure(
+                        "provider_request_timeout",
+                        seq = 4,
+                        id = runFailedId,
+                        run = secondRunId,
+                    ),
+                )
+            harness.remote.set(*secondRunEvents)
             compose.runOnIdle { harness.history.invalidate(CHAT_PERSONAL) }
-            compose.waitUntil("Newer run.failed settled", 10_000) {
-                compose.runOnIdle {
-                    harness.recovery.uiState.value.phase == ChatReadPhase.Ready &&
-                        harness.recovery.uiState.value.data?.selection?.failureId == runFailedId
-                }
-            }
-            compose.onNodeWithText("Built-in legacy error").performScrollTo().assertIsDisplayed()
-            compose
-                .onNodeWithText("The model response timed out")
-                .performScrollTo()
-                .assertIsDisplayed()
-            compose.onNodeWithText("Retry").performScrollTo().assertIsDisplayed().assertIsEnabled()
+            harness.awaitReady("Newer run.failed settled", runFailedId)
+            assertScrolledTextDisplayed("Built-in legacy error")
+            assertScrolledTextDisplayed("The model response timed out")
+            assertScrolledTextDisplayed("Retry").assertIsEnabled()
             compose.onNodeWithText("Continue").assertDoesNotExist()
 
             // Latest standalone output.error classified as FailureKind.Settings surfaces
@@ -1145,47 +1132,20 @@ class ConversationTurnFeedbackTest {
             val thirdRunId = UUID.randomUUID().toString()
             val settingsErrorId = UUID.randomUUID().toString()
             harness.remote.set(
-                RecoveryApiFixture.input(1),
-                historyEventWire(
-                    builtInFailureId,
-                    2,
-                    type = "output.error",
-                    payload = """{"error":"Built-in legacy error"}""",
-                ),
-                RecoveryApiFixture.input(3, run = secondRunId),
-                RecoveryApiFixture.failure(
-                    "provider_request_timeout",
-                    seq = 4,
-                    id = runFailedId,
-                    run = secondRunId,
-                ),
+                *secondRunEvents,
                 RecoveryApiFixture.input(5, run = thirdRunId),
-                historyEventWire(
+                outputErrorWire(
                     settingsErrorId,
                     6,
-                    type = "output.error",
-                    payload = """{"error":"No model provider is available for this run"}""",
+                    "No model provider is available for this run",
                     run = thirdRunId,
                 ),
             )
             compose.runOnIdle { harness.history.invalidate(CHAT_PERSONAL) }
-            compose.waitUntil("Settings output.error settled", 10_000) {
-                compose.runOnIdle {
-                    harness.recovery.uiState.value.phase == ChatReadPhase.Ready &&
-                        harness.recovery.uiState.value.data?.selection?.failureId == settingsErrorId
-                }
-            }
-            compose
-                .onNodeWithText("No model provider is available for this run")
-                .performScrollTo()
-                .assertIsDisplayed()
-            compose.onNodeWithText("Loading recovery options…").assertDoesNotExist()
-            compose.onNodeWithText("Retry").assertDoesNotExist()
-            compose
-                .onNodeWithText("Open Model accounts")
-                .performScrollTo()
-                .assertIsDisplayed()
-                .performClick()
+            harness.awaitReady("Settings output.error settled", settingsErrorId)
+            assertScrolledTextDisplayed("No model provider is available for this run")
+            assertTextsAbsent("Loading recovery options…", "Retry")
+            assertScrolledTextDisplayed("Open Model accounts").performClick()
             compose.runOnIdle { assertEquals(listOf(false), modelAccountsOpens) }
         }
     }

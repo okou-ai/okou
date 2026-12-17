@@ -14,6 +14,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -58,87 +59,48 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     fun statusFiltersShowFullBatchCountsPreserveBouncesAndRenderEmptyStates() {
         val bouncedSent =
             mailDraft("Already sent")
-                .copy(
-                    status = MailDraftStatus.SENT,
-                    bounces = listOf(mailBounce),
-                )
-        val fixture = Fixture(batchEnabled = true, draft = bouncedSent)
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
-
-            compose
-                .onNodeWithTag("mail-review-filter-all")
-                .assert(hasText("All 3"))
-                .assertIsSelected()
-            compose.onNodeWithTag("mail-review-filter-drafts").assert(hasText("Drafts 1"))
-            compose.onNodeWithTag("mail-review-filter-sent").assert(hasText("Sent 1"))
+                .copy(status = MailDraftStatus.SENT, bounces = listOf(mailBounce))
+        withBatch(
+            Fixture(batchEnabled = true, draft = bouncedSent),
+            hasText("Quarterly follow-up"),
+        ) {
+            filterChip("all").assert(hasText("All 3")).assertIsSelected()
+            filterChip("drafts").assert(hasText("Drafts 1"))
+            filterChip("sent").assert(hasText("Sent 1"))
 
             // Sent/bounced and unavailable rows omit selection checkboxes.
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").assertDoesNotExist()
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$unavailableMailId")
-                .assertDoesNotExist()
-            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").assertIsEnabled()
+            checkbox(firstMailId).assertDoesNotExist()
+            checkbox(unavailableMailId).assertDoesNotExist()
+            checkbox(secondMailId).assertIsEnabled()
 
             // Bounced email remains visible in All and Sent.
-            compose
-                .onNode(
-                    hasTestTag("mail-review-batch-row") and
-                        hasText("Already sent") and
-                        hasText("Bounced"),
-                )
-                .assertIsDisplayed()
-            compose.onNodeWithTag("mail-review-filter-sent").performClick()
-            compose.onNodeWithTag("mail-review-select-all").assertDoesNotExist()
-            compose
-                .onNode(
-                    hasTestTag("mail-review-batch-row") and
-                        hasText("Already sent") and
-                        hasText("Bounced"),
-                )
-                .assertIsDisplayed()
-            compose
-                .onNode(hasTestTag("mail-review-batch-row") and hasText("Quarterly follow-up"))
-                .assertDoesNotExist()
+            compose.onNode(batchRow("Already sent", "Bounced")).assertIsDisplayed()
+            filterChip("sent").performClick()
+            selectAll().assertDoesNotExist()
+            compose.onNode(batchRow("Already sent", "Bounced")).assertIsDisplayed()
+            compose.onNode(batchRow("Quarterly follow-up")).assertDoesNotExist()
 
             // Drafts filter shows only drafts, then No drafts left when all remaining become
             // Sent/Deleted.
-            compose.onNodeWithTag("mail-review-filter-drafts").performClick()
-            compose
-                .onNode(hasTestTag("mail-review-batch-row") and hasText("Quarterly follow-up"))
-                .assertIsDisplayed()
-            compose
-                .onNode(hasTestTag("mail-review-batch-row") and hasText("Already sent"))
-                .assertDoesNotExist()
-            compose
-                .onNode(hasTestTag("mail-review-batch-row") and hasText("Email draft unavailable"))
-                .assertDoesNotExist()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+            filterChip("drafts").performClick()
+            compose.onNode(batchRow("Quarterly follow-up")).assertIsDisplayed()
+            compose.onNode(batchRow("Already sent")).assertDoesNotExist()
+            compose.onNode(batchRow("Email draft unavailable")).assertDoesNotExist()
         }
     }
 
     @Test
     fun draftsFilterShowsNoDraftsLeftWhenAllMembersAreSent() {
-        val allSent =
+        withBatch(
             Fixture(
                 batchEnabled = true,
                 draft = mailDraft("Sent only").copy(status = MailDraftStatus.SENT),
                 singleMemberBatch = true,
-            )
-        try {
-            content(allSent)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(hasTestTag("mail-review-filter-drafts"), 10_000)
-            compose
-                .onNodeWithTag("mail-review-filter-drafts")
-                .assert(hasText("Drafts 0"))
-                .performClick()
-            compose.onNode(inPanel and hasText("No drafts left")).assertIsDisplayed()
-        } finally {
-            compose.runOnIdle { allSent.close() }
+            ),
+            hasTestTag("mail-review-filter-drafts"),
+        ) {
+            filterChip("drafts").assert(hasText("Drafts 0")).performClick()
+            inPanelText("No drafts left").assertIsDisplayed()
         }
     }
 
@@ -147,72 +109,38 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         val extraIds = (1..20).map { i -> "00000000-0000-4000-8000-%012d".format(i) }
         val extraDrafts =
             extraIds.mapIndexed { index, id -> id to mailDraft("Extra draft ${index + 1}") }.toMap()
-        val fixture = Fixture(batchEnabled = true, moreDrafts = extraDrafts)
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(hasText("Page 1 of 2"), 10_000)
-            compose.waitUntilAtLeastOneExists(
-                hasTestTag("mail-review-batch-checkbox-$firstMailId"),
-                10_000,
-            )
+        withBatch(Fixture(batchEnabled = true, moreDrafts = extraDrafts), hasText("Page 1 of 2")) {
+            fixture ->
+            waitMatcher(checkboxTag(firstMailId))
             // Initial page read loads only page 1 (20 drafts), not page 2.
             val page2DraftId = extraIds[18]
             compose.runOnIdle { assertTrue(page2DraftId !in fixture.reads) }
 
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").performClick()
-            compose
-                .onNodeWithTag("mail-review-select-all")
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.ToggleableState,
-                        ToggleableState.Indeterminate,
-                    ),
-                )
-            compose.onNode(inPanel and hasText("1 selected")).assertIsDisplayed()
-            compose.onNode(inPanel and hasText("Send 1")).assertIsEnabled()
+            checkbox(firstMailId).performClick()
+            selectAll().assertToggle(ToggleableState.Indeterminate)
+            inPanelText("1 selected").assertIsDisplayed()
+            inPanelText("Send 1").assertIsEnabled()
 
             // Navigate to page 2: page 1 selection stays verified and selected.
-            compose.onNode(inPanel and hasText("Next")).performClick()
-            compose.waitUntilAtLeastOneExists(hasText("Page 2 of 2"), 10_000)
-            compose.waitUntilAtLeastOneExists(
-                hasTestTag("mail-review-batch-checkbox-$page2DraftId"),
-                10_000,
-            )
-            compose.onNode(inPanel and hasText("Send 1")).assertIsEnabled()
-            compose.onNodeWithTag("mail-review-batch-checkbox-$page2DraftId").performClick()
-            compose.onNode(inPanel and hasText("2 selected")).assertIsDisplayed()
-            compose.onNode(inPanel and hasText("Send 2")).assertIsEnabled()
+            inPanelText("Next").performClick()
+            waitText("Page 2 of 2")
+            waitMatcher(checkboxTag(page2DraftId))
+            inPanelText("Send 1").assertIsEnabled()
+            checkbox(page2DraftId).performClick()
+            inPanelText("2 selected").assertIsDisplayed()
+            inPanelText("Send 2").assertIsEnabled()
 
             // Switching to empty Sent filter and back preserves cross-page selection.
-            compose.onNodeWithTag("mail-review-filter-sent").performClick()
-            compose.onNode(inPanel and hasText("No matching emails")).assertIsDisplayed()
-            compose.onNode(inPanel and hasText("Send 2")).assertIsEnabled()
-            compose.onNodeWithTag("mail-review-filter-drafts").performClick()
-            compose.onNode(inPanel and hasText("2 selected")).assertIsDisplayed()
+            filterChip("sent").performClick()
+            inPanelText("No matching emails").assertIsDisplayed()
+            inPanelText("Send 2").assertIsEnabled()
+            filterChip("drafts").performClick()
+            inPanelText("2 selected").assertIsDisplayed()
 
             // Select all ready toggles all loaded ready drafts on then off.
-            compose.onNodeWithTag("mail-review-select-all").performClick()
-            compose
-                .onNodeWithTag("mail-review-select-all")
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.ToggleableState,
-                        ToggleableState.On,
-                    ),
-                )
-            compose.onNodeWithTag("mail-review-select-all").performClick()
-            compose
-                .onNodeWithTag("mail-review-select-all")
-                .assert(
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.ToggleableState,
-                        ToggleableState.Off,
-                    ),
-                )
-            compose.onNode(inPanel and hasText("Send")).assertIsNotEnabled()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+            selectAll().performClick().assertToggle(ToggleableState.On)
+            selectAll().performClick().assertToggle(ToggleableState.Off)
+            inPanelText("Send").assertIsNotEnabled()
         }
     }
 
@@ -235,106 +163,76 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                         queuedId to mailDraft("Queued draft").copy(status = MailDraftStatus.QUEUED),
                     ),
             )
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(hasText("Queued draft"), 10_000)
-
-            compose
-                .onNode(
-                    hasTestTag("mail-review-batch-row") and
-                        hasText("Empty recipients") and
-                        hasText("No recipients"),
-                )
-                .assertIsDisplayed()
-            compose.onNodeWithTag("mail-review-batch-checkbox-$noRecipientsId").assertIsNotEnabled()
-            compose.onNodeWithTag("mail-review-batch-checkbox-$reconnectId").assertIsNotEnabled()
-            compose.onNodeWithTag("mail-review-batch-checkbox-$queuedId").assertIsNotEnabled()
+        withBatch(fixture, hasText("Queued draft")) {
+            compose.onNode(batchRow("Empty recipients", "No recipients")).assertIsDisplayed()
+            checkbox(noRecipientsId).assertIsNotEnabled()
+            checkbox(reconnectId).assertIsNotEnabled()
+            checkbox(queuedId).assertIsNotEnabled()
 
             // Selecting draft 1 still allows clicking its row to inspect detail.
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$firstMailId")
-                .performClick()
-                .assertIsOn()
-            compose
-                .onNode(hasTestTag("mail-review-batch-row") and hasText("Release review"))
-                .assertHasClickAction()
-                .performClick()
+            checkbox(firstMailId).performClick().assertIsOn()
+            compose.onNode(batchRow("Release review")).assertHasClickAction().performClick()
             compose.onNodeWithText("Review this email before sending.").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").performClick()
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").assertIsOn()
+            checkbox(firstMailId).assertIsOn()
 
             // When draft 1 transitions to QUEUED, selection excludes it automatically.
             compose.runOnIdle {
                 fixture.replaceFirstDraft(mailDraft().copy(status = MailDraftStatus.QUEUED))
             }
-            compose.waitUntilAtLeastOneExists(
-                hasTestTag("mail-review-batch-row") and
-                    hasText("Release review") and
-                    hasText("Queued"),
-                10_000,
-            )
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$firstMailId")
-                .assertIsOff()
-                .assertIsNotEnabled()
-            compose.onNode(inPanel and hasText("Send")).assertIsNotEnabled()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+            waitMatcher(batchRow("Release review", "Queued"))
+            checkbox(firstMailId).assertIsOff().assertIsNotEnabled()
+            inPanelText("Send").assertIsNotEnabled()
         }
     }
 
     @Test
     fun bulkSendConfirmationRechecksSwitchAndAbortsWithoutSendingWhenDisabled() {
-        val fixture = Fixture(batchEnabled = true)
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").performClick()
-            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").performClick()
-            compose.onNode(inPanel and hasText("Send 2")).performClick()
+        withBatch(waitFor = hasText("Quarterly follow-up")) { fixture ->
+            checkbox(firstMailId).performClick()
+            checkbox(secondMailId).performClick()
+            inPanelText("Send 2").performClick()
 
             compose.onNodeWithText("Send 2 emails?").assertIsDisplayed()
             compose.onNodeWithText("Each email will be sent separately.").assertIsDisplayed()
 
             fixture.batchEnabled = false
-            compose.onNode(hasText("Send 2") and !inPanel).performClick()
+            dialogAction("Send 2").performClick()
             compose.waitUntilDoesNotExist(hasTestTag("mail-review-panel"), 10_000)
             compose.runOnIdle { assertTrue(fixture.batchSends.isEmpty()) }
-        } finally {
-            compose.runOnIdle { fixture.close() }
         }
     }
 
     @Test
     fun bulkSendReportsPartialSentAndQueuedOutcomeAndUpdatesSelection() {
-        val fixture = Fixture(batchEnabled = true)
-        fixture.onSendBatch = {
-            SendMailDraftsResponse(
-                listOf(
-                    MailDraftBatchSendResult(
-                        firstMailId,
-                        MailDraftBatchSendOutcome.SENT,
-                        mailDraft().copy(status = MailDraftStatus.SENT),
-                    ),
-                    MailDraftBatchSendResult(secondMailId, MailDraftBatchSendOutcome.QUEUED),
-                ),
-            )
-        }
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").performClick()
-            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").performClick()
+        val fixture =
+            Fixture(batchEnabled = true).apply {
+                onSendBatch = {
+                    SendMailDraftsResponse(
+                        listOf(
+                            MailDraftBatchSendResult(
+                                firstMailId,
+                                MailDraftBatchSendOutcome.SENT,
+                                mailDraft().copy(status = MailDraftStatus.SENT),
+                            ),
+                            MailDraftBatchSendResult(
+                                secondMailId,
+                                MailDraftBatchSendOutcome.QUEUED,
+                            ),
+                        ),
+                    )
+                }
+            }
+        withBatch(fixture, hasText("Quarterly follow-up")) {
+            checkbox(firstMailId).performClick()
+            checkbox(secondMailId).performClick()
             val readsBefore = compose.runOnIdle { fixture.reads.size }
 
-            compose.onNode(inPanel and hasText("Send 2")).performClick()
+            inPanelText("Send 2").performClick()
             compose.onNodeWithText("Send 2 emails?").assertIsDisplayed()
-            compose.onNode(hasText("Send 2") and !inPanel).performClick()
+            dialogAction("Send 2").performClick()
 
-            compose.waitUntilAtLeastOneExists(hasText("1 sent · 1 queued"), 10_000)
+            waitText("1 sent · 1 queued")
             compose
                 .onNodeWithText("1 sent · 1 queued")
                 .assertIsDisplayed()
@@ -349,13 +247,8 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 // Queued item must not trigger an extra GET storm.
                 assertEquals(readsBefore, fixture.reads.size)
             }
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").assertDoesNotExist()
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$secondMailId")
-                .assertIsOff()
-                .assertIsNotEnabled()
-        } finally {
-            compose.runOnIdle { fixture.close() }
+            checkbox(firstMailId).assertDoesNotExist()
+            checkbox(secondMailId).assertIsOff().assertIsNotEnabled()
         }
     }
 
@@ -368,141 +261,89 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
                 batchEnabled = true,
                 draft = mailDraft("Single preview").copy(cc = listOf("cc@example.com")),
                 moreDrafts =
-                    mapOf(
-                        thirdId to mailDraft("Third note"),
-                        fourthId to mailDraft("Fourth note"),
-                    ),
+                    mapOf(thirdId to mailDraft("Third note"), fourthId to mailDraft("Fourth note")),
             )
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(hasText("Fourth note"), 10_000)
-
+        withBatch(fixture, hasText("Fourth note")) {
             // 1 selected draft shows To/Cc lines.
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").performClick()
-            compose.onNode(inPanel and hasText("Send 1")).performClick()
+            checkbox(firstMailId).performClick()
+            inPanelText("Send 1").performClick()
             compose.onNodeWithText("Send 1 email?").assertIsDisplayed()
             compose.onNodeWithText("To: recipient@example.com").assertIsDisplayed()
             compose.onNodeWithText("Cc: cc@example.com").assertIsDisplayed()
             compose.onNodeWithText("Cancel").performClick()
 
             // 4 selected drafts show 3 previews + "+1 more email" + separate-send note.
-            compose.onNodeWithTag("mail-review-select-all").performClick()
-            compose.onNode(inPanel and hasText("Send 4")).performClick()
+            selectAll().performClick()
+            inPanelText("Send 4").performClick()
             compose.onNodeWithText("Send 4 emails?").assertIsDisplayed()
             compose.onNodeWithText("+1 more email").assertIsDisplayed()
             compose.onNodeWithText("Each email will be sent separately.").assertIsDisplayed()
             compose.onNodeWithText("Cancel").performClick()
-        } finally {
-            compose.runOnIdle { fixture.close() }
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h560dp", fontScale = 2.0f)
     fun bulkDiscardReportsPartialOutcomeAndWrapsAtNarrow200PercentScale() {
-        val fixture = Fixture(batchEnabled = true)
-        fixture.deleteFailure = { id ->
-            if (id == secondMailId) ApiFailure.Http(400, null, null, null) else null
-        }
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(
-                hasTestTag("mail-review-batch-checkbox-$firstMailId"),
-                10_000,
-            )
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$firstMailId")
-                .performScrollTo()
-                .performClick()
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$secondMailId")
-                .performScrollTo()
-                .performClick()
+        val fixture =
+            Fixture(batchEnabled = true).apply {
+                deleteFailure = { id ->
+                    if (id == secondMailId) ApiFailure.Http(400, null, null, null) else null
+                }
+            }
+        withBatch(fixture, checkboxTag(firstMailId)) {
+            checkbox(firstMailId).performScrollTo().performClick()
+            checkbox(secondMailId).performScrollTo().performClick()
 
-            compose.onNode(inPanel and hasText("Discard")).performClick()
+            inPanelText("Discard").performClick()
             compose.onNodeWithText("Discard 2 drafts?").assertIsDisplayed()
             compose
                 .onNodeWithText(
                     "This removes the selected drafts from your mail account. Sent emails aren’t affected.",
                 )
                 .assertIsDisplayed()
-            compose.onNode(hasText("Discard") and !inPanel).performClick()
+            dialogAction("Discard").performClick()
 
-            compose.waitUntilAtLeastOneExists(hasText("1 discarded · 1 failed"), 10_000)
+            waitText("1 discarded · 1 failed")
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
             compose
                 .onNodeWithText("1 discarded · 1 failed")
                 .assertIsDisplayed()
                 .assertTextColor(colors.error)
             // Failed draft remains selected for retry with a Failed status row.
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$secondMailId")
-                .performScrollTo()
-                .assertIsOn()
-            compose
-                .onNode(
-                    hasTestTag("mail-review-batch-row") and
-                        hasText("Quarterly follow-up") and
-                        hasText("Failed"),
-                )
-                .assertIsDisplayed()
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").assertDoesNotExist()
-            compose
-                .onNode(hasTestTag("mail-review-batch-row") and hasText("Email draft unavailable"))
-                .assert(!hasClickAction())
+            checkbox(secondMailId).performScrollTo().assertIsOn()
+            compose.onNode(batchRow("Quarterly follow-up", "Failed")).assertIsDisplayed()
+            checkbox(firstMailId).assertDoesNotExist()
+            compose.onNode(batchRow("Email draft unavailable")).assert(!hasClickAction())
 
             // Manual selection toggle clears the previous partial outcome notice.
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$secondMailId")
-                .performScrollTo()
-                .performClick()
-                .assertIsOff()
+            checkbox(secondMailId).performScrollTo().performClick().assertIsOff()
             compose.onNodeWithText("1 discarded · 1 failed").assertDoesNotExist()
-        } finally {
-            compose.runOnIdle { fixture.close() }
         }
     }
 
     @Test
     fun bulkSendConfirmationSurfacesSwitchCheckFailureWithoutSending() {
-        val fixture = Fixture(batchEnabled = true)
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(hasText("Quarterly follow-up"), 10_000)
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").performClick()
-            compose.onNode(inPanel and hasText("Send 1")).performClick()
+        withBatch(waitFor = hasText("Quarterly follow-up")) { fixture ->
+            checkbox(firstMailId).performClick()
+            inPanelText("Send 1").performClick()
             compose.onNodeWithText("Send 1 email?").assertIsDisplayed()
 
             fixture.switchFailure = ApiFailure.Network(IOException("offline"))
-            compose.onNode(hasText("Send 1") and !inPanel).performClick()
-            compose.waitUntilAtLeastOneExists(
-                hasText("Couldn’t verify batch sending availability. Try again."),
-                10_000,
-            )
+            dialogAction("Send 1").performClick()
+            waitText("Couldn’t verify batch sending availability. Try again.")
             compose.runOnIdle { assertTrue(fixture.batchSends.isEmpty()) }
-        } finally {
-            compose.runOnIdle { fixture.close() }
         }
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun batchFooterDiscardUsesDefaultColorWhileConfirmationRemainsDestructive() {
-        val fixture = Fixture(batchEnabled = true)
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(
-                hasTestTag("mail-review-batch-checkbox-$firstMailId"),
-                10_000,
-            )
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").performClick()
+        withBatch(waitFor = checkboxTag(firstMailId)) {
+            checkbox(firstMailId).performClick()
 
             val colors = resolvePalette(UserPreferencesColorTheme.DEFAULT, dark = false)
-            val footerDiscard = compose.onNode(inPanel and hasText("Discard"))
+            val footerDiscard = inPanelText("Discard")
             val footerPixels = footerDiscard.captureToImage().toPixelMap()
             assertFalse(
                 "Pre-confirmation batch Discard should not use Error color",
@@ -514,14 +355,11 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             )
 
             footerDiscard.performClick()
-            val confirmDiscard = compose.onNode(hasText("Discard") and !inPanel)
-            confirmDiscard.assertIsDisplayed()
+            val confirmDiscard = dialogAction("Discard").assertIsDisplayed()
             assertTrue(
                 "Confirmation dialog Discard should render in Error color",
                 containsColor(confirmDiscard.captureToImage().toPixelMap(), colors.error),
             )
-        } finally {
-            compose.runOnIdle { fixture.close() }
         }
     }
 
@@ -531,60 +369,62 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         instrumentation.setInTouchMode(false)
         val sendGate = CompletableDeferred<Unit>()
         val discardGate = CompletableDeferred<Unit>()
-        val fixture = Fixture(batchEnabled = true)
-        fixture.onSendBatch = { ids ->
-            sendGate.await()
-            SendMailDraftsResponse(
-                ids.map { id ->
-                    val updated = mailDraft().copy(status = MailDraftStatus.SENT)
-                    MailDraftBatchSendResult(id, MailDraftBatchSendOutcome.SENT, updated)
-                },
-            )
-        }
         try {
             compose.activityRule.scenario.recreate()
-            content(fixture, keyboard = true)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(
-                hasTestTag("mail-review-batch-checkbox-$firstMailId"),
-                10_000,
-            )
-            compose.onNodeWithTag("mail-review-batch-checkbox-$firstMailId").performClick()
+            val fixture =
+                Fixture(batchEnabled = true).apply {
+                    onSendBatch = { ids ->
+                        sendGate.await()
+                        SendMailDraftsResponse(
+                            ids.map { id ->
+                                MailDraftBatchSendResult(
+                                    id,
+                                    MailDraftBatchSendOutcome.SENT,
+                                    mailDraft().copy(status = MailDraftStatus.SENT),
+                                )
+                            },
+                        )
+                    }
+                }
+            withBatch(
+                fixture,
+                checkboxTag(firstMailId),
+                keyboard = true,
+                onFinally = {
+                    sendGate.complete(Unit)
+                    discardGate.complete(Unit)
+                },
+            ) {
+                checkbox(firstMailId).performClick()
 
-            val sendButton = inPanel and hasText("Send 1") and hasClickAction()
-            val discardButton = inPanel and hasText("Discard") and hasClickAction()
-            compose.onNode(sendButton).performSemanticsAction(SemanticsActions.RequestFocus) {
-                assertTrue(it())
+                val sendButton = inPanel and hasText("Send 1") and hasClickAction()
+                val discardButton = inPanel and hasText("Discard") and hasClickAction()
+                focusAndClick(sendButton)
+                dialogAction("Send 1").performClick()
+
+                waitMatcher(inPanel and hasText("Sending…"))
+                compose.onNode(sendButton).assertIsNotEnabled().assertIsFocused()
+                compose.onNode(discardButton).assertIsNotEnabled().assert(isNotFocusable())
+                sendGate.complete(Unit)
+                waitText("1 sent")
+
+                fixture.deleteGate = discardGate
+                checkbox(secondMailId).performClick()
+                focusAndClick(discardButton)
+                dialogAction("Discard").performClick()
+
+                waitMatcher(inPanel and hasText("Discarding 1 of 1…"))
+                compose.onNode(discardButton).assertIsNotEnabled().assertIsFocused()
+                compose
+                    .onNode(inPanel and hasText("Send") and hasClickAction())
+                    .assertIsNotEnabled()
+                    .assert(isNotFocusable())
+                discardGate.complete(Unit)
+                waitText("1 discarded")
             }
-            compose.onNode(sendButton).assertIsFocused().performClick()
-            compose.onNode(hasText("Send 1") and !inPanel).performClick()
-
-            compose.waitUntilAtLeastOneExists(inPanel and hasText("Sending…"), 10_000)
-            compose.onNode(sendButton).assertIsNotEnabled().assertIsFocused()
-            compose.onNode(discardButton).assertIsNotEnabled().assert(isNotFocusable())
-            sendGate.complete(Unit)
-            compose.waitUntilAtLeastOneExists(hasText("1 sent"), 10_000)
-
-            fixture.deleteGate = discardGate
-            compose.onNodeWithTag("mail-review-batch-checkbox-$secondMailId").performClick()
-            compose.onNode(discardButton).performSemanticsAction(SemanticsActions.RequestFocus) {
-                assertTrue(it())
-            }
-            compose.onNode(discardButton).assertIsFocused().performClick()
-            compose.onNode(hasText("Discard") and !inPanel).performClick()
-
-            compose.waitUntilAtLeastOneExists(inPanel and hasText("Discarding 1 of 1…"), 10_000)
-            compose.onNode(discardButton).assertIsNotEnabled().assertIsFocused()
-            compose
-                .onNode(inPanel and hasText("Send") and hasClickAction())
-                .assertIsNotEnabled()
-                .assert(isNotFocusable())
-            discardGate.complete(Unit)
-            compose.waitUntilAtLeastOneExists(hasText("1 discarded"), 10_000)
         } finally {
             sendGate.complete(Unit)
             discardGate.complete(Unit)
-            compose.runOnIdle { fixture.close() }
             instrumentation.resetInTouchMode()
         }
     }
@@ -592,50 +432,88 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h420dp", fontScale = 2.0f)
     fun batchFooterScrollsInShortWindowWithMultiLineRateLimitedOutcome() {
-        val fixture = Fixture(batchEnabled = true)
-        fixture.onSendBatch = {
-            SendMailDraftsResponse(
-                listOf(
-                    MailDraftBatchSendResult(firstMailId, MailDraftBatchSendOutcome.FAILED),
-                    MailDraftBatchSendResult(secondMailId, MailDraftBatchSendOutcome.RATE_LIMITED),
-                ),
-            )
-        }
-        try {
-            content(fixture)
-            openBatch()
-            compose.waitUntilAtLeastOneExists(
-                hasTestTag("mail-review-batch-checkbox-$firstMailId"),
-                10_000,
-            )
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$firstMailId")
-                .performScrollTo()
-                .performClick()
-            compose
-                .onNodeWithTag("mail-review-batch-checkbox-$secondMailId")
-                .performScrollTo()
-                .performClick()
-            compose.onNode(inPanel and hasText("Send 2")).performClick()
-            compose.onNode(hasText("Send 2") and !inPanel).performClick()
+        val fixture =
+            Fixture(batchEnabled = true).apply {
+                onSendBatch = {
+                    SendMailDraftsResponse(
+                        listOf(
+                            MailDraftBatchSendResult(firstMailId, MailDraftBatchSendOutcome.FAILED),
+                            MailDraftBatchSendResult(
+                                secondMailId,
+                                MailDraftBatchSendOutcome.RATE_LIMITED,
+                            ),
+                        ),
+                    )
+                }
+            }
+        withBatch(fixture, checkboxTag(firstMailId)) {
+            checkbox(firstMailId).performScrollTo().performClick()
+            checkbox(secondMailId).performScrollTo().performClick()
+            inPanelText("Send 2").performClick()
+            dialogAction("Send 2").performClick()
 
-            compose.waitUntilAtLeastOneExists(hasText("1 failed · 1 not sent"), 10_000)
+            waitText("1 failed · 1 not sent")
             compose
                 .onNodeWithText("Your email provider is limiting requests. Try again later.")
                 .performScrollTo()
                 .assertIsDisplayed()
-            val footerSend = compose.onNode(inPanel and hasText("Send 2"))
-            footerSend.assertIsDisplayed().assertIsEnabled()
+            val footerSend = inPanelText("Send 2").assertIsDisplayed().assertIsEnabled()
             val panelBounds = compose.onNodeWithTag("mail-review-panel").getUnclippedBoundsInRoot()
             val sendBounds = footerSend.getUnclippedBoundsInRoot()
             assertTrue(
                 "Expected footer action (${sendBounds.bottom}) within panel (${panelBounds.bottom})",
                 sendBounds.bottom <= panelBounds.bottom,
             )
+        }
+    }
+
+    private fun withBatch(
+        fixture: Fixture = Fixture(batchEnabled = true),
+        waitFor: SemanticsMatcher? = null,
+        keyboard: Boolean = false,
+        onFinally: () -> Unit = {},
+        block: (Fixture) -> Unit,
+    ) {
+        try {
+            if (keyboard) content(fixture, keyboard = true) else content(fixture)
+            openBatch()
+            if (waitFor != null) waitMatcher(waitFor)
+            block(fixture)
         } finally {
+            onFinally()
             compose.runOnIdle { fixture.close() }
         }
     }
+
+    private fun checkboxTag(id: String) = hasTestTag("mail-review-batch-checkbox-$id")
+
+    private fun checkbox(id: String) = compose.onNodeWithTag("mail-review-batch-checkbox-$id")
+
+    private fun filterChip(name: String) = compose.onNodeWithTag("mail-review-filter-$name")
+
+    private fun selectAll() = compose.onNodeWithTag("mail-review-select-all")
+
+    private fun batchRow(vararg texts: String) =
+        texts.fold(hasTestTag("mail-review-batch-row")) { acc, text -> acc and hasText(text) }
+
+    private fun inPanelText(text: String) = compose.onNode(inPanel and hasText(text))
+
+    private fun dialogAction(text: String) = compose.onNode(hasText(text) and !inPanel)
+
+    private fun waitText(text: String) = waitMatcher(hasText(text))
+
+    private fun waitMatcher(matcher: SemanticsMatcher) =
+        compose.waitUntilAtLeastOneExists(matcher, 10_000)
+
+    private fun focusAndClick(matcher: SemanticsMatcher) {
+        compose.onNode(matcher).performSemanticsAction(SemanticsActions.RequestFocus) {
+            assertTrue(it())
+        }
+        compose.onNode(matcher).assertIsFocused().performClick()
+    }
+
+    private fun SemanticsNodeInteraction.assertToggle(state: ToggleableState) =
+        assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, state))
 
     private fun containsColor(pixels: PixelMap, target: Color): Boolean {
         for (y in 0 until pixels.height) {

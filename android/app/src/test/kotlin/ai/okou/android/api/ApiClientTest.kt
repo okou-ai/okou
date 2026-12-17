@@ -52,6 +52,43 @@ class ApiClientTest {
         tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "workspace-token" },
     ) = ApiClient(server.url("/"), tokens, version = "0.1.0", allowLoopbackCleartext = true)
 
+    private fun response(body: String, code: Int = 200) =
+        MockResponse().setResponseCode(code).setBody(body)
+
+    private fun status(code: Int) = MockResponse().setResponseCode(code)
+
+    private fun enqueue(vararg responses: MockResponse) = responses.forEach(server::enqueue)
+
+    private fun dispatchWith(block: (RecordedRequest) -> MockResponse) {
+        server.dispatcher =
+            object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest) = block(request)
+            }
+    }
+
+    private fun assertRequest(
+        method: String,
+        path: String,
+        auth: String? = "Bearer workspace-token",
+    ): RecordedRequest =
+        server.requireRequest().also {
+            assertEquals(method, it.method)
+            assertEquals(path, it.path)
+            if (auth != null) assertEquals(auth, it.getHeader("Authorization"))
+        }
+
+    private fun assertJsonBody(request: RecordedRequest, expected: String) {
+        assertEquals(
+            Json.parseToJsonElement(expected),
+            Json.parseToJsonElement(request.body.readUtf8()),
+        )
+    }
+
+    private suspend fun ApiClient.initEnUs() =
+        initializePreferences(
+            InitializePreferencesRequest(locale = InitializePreferencesRequestLocale.EN_US),
+        )
+
     @Test
     fun mailBindingsUseAuthenticatedPathsAndBoundChunkedPartResponses() = runTest {
         val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
@@ -70,38 +107,29 @@ class ApiClientTest {
             }
         client(tokens).use { api ->
             val service = CanonicalMailDraftService(api)
-            server.enqueue(
-                MockResponse()
-                    .setBody(
-                        """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[],"provider":"outlook"}}""",
-                    ),
-            )
             val gmailDraft =
                 """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[{"filename":"notes.txt","contentType":"text/plain","size":12,"partId":"1"}],"provider":"gmail","gmailMessageId":"original-message"}}"""
-            server.enqueue(MockResponse().setBody(gmailDraft))
-            server.enqueue(
-                MockResponse().setBody(gmailDraft.replace("original-message", "replaced-message")),
+            enqueue(
+                response(
+                    """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[],"provider":"outlook"}}""",
+                ),
+                response(gmailDraft),
+                response(gmailDraft.replace("original-message", "replaced-message")),
+                MockResponse().setChunkedBody("part", 2),
+                MockResponse().setChunkedBody("over limit", 2),
+                status(401),
+                status(204),
+                status(401),
+                MockResponse().setChunkedBody("download", 2),
             )
-            server.enqueue(MockResponse().setChunkedBody("part", 2))
-            server.enqueue(MockResponse().setChunkedBody("over limit", 2))
-            server.enqueue(MockResponse().setResponseCode(401))
-            server.enqueue(MockResponse().setResponseCode(204))
-            server.enqueue(MockResponse().setResponseCode(401))
-            server.enqueue(MockResponse().setChunkedBody("download", 2))
             assertEquals(MailDraftProvider.OUTLOOK, service.get(id).provider)
             val original = service.get(id)
             val replacement = service.get(id)
             assertEquals(original.attachments, replacement.attachments)
             assertNotEquals(original, replacement)
             assertArrayEquals("part".encodeToByteArray(), service.part(id, part, 4))
-            assertTrue(
-                runCatching { service.part(id, part, 4) }.exceptionOrNull()
-                    is ApiFailure.IncompatibleResponse,
-            )
-            assertEquals(
-                401,
-                (runCatching { service.send(id) }.exceptionOrNull() as ApiFailure.Http).status,
-            )
+            failure<ApiFailure.IncompatibleResponse> { service.part(id, part, 4) }
+            assertEquals(401, failure<ApiFailure.Http> { service.send(id) }.status)
             assertEquals(0, tokens.renewals)
             service.delete(id)
             val file = File.createTempFile("okou-mail-test", ".part")
@@ -139,27 +167,23 @@ class ApiClientTest {
         val batchId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23113"
         val first = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
         val second = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
-        server.enqueue(
-            MockResponse()
-                .setBody(
-                    """{"title":"Launch","drafts":[{"mailDraftId":"$second","provider":"gmail","status":"sent"},{"mailDraftId":"$first","provider":null,"status":null}]}""",
-                ),
+        enqueue(
+            response(
+                """{"title":"Launch","drafts":[{"mailDraftId":"$second","provider":"gmail","status":"sent"},{"mailDraftId":"$first","provider":null,"status":null}]}""",
+            ),
         )
         client().use { api ->
             val batch = CanonicalMailDraftService(api).getBatch(batchId)
             assertEquals("Launch", batch.title)
             assertEquals(listOf(second, first), batch.drafts.map { it.mailDraftId })
             assertEquals(listOf("SENT", null), batch.drafts.map { it.status?.name })
-            val request = server.requireRequest()
-            assertEquals("GET", request.method)
-            assertEquals("/api/mail/batches/$batchId", request.path)
-            assertEquals("Bearer workspace-token", request.getHeader("Authorization"))
+            assertRequest("GET", "/api/mail/batches/$batchId")
         }
     }
 
     @Test
     fun closingAMailPartReadWhileItsBodyIsIncompleteReleasesTheDownload() = runTest {
-        server.enqueue(MockResponse().setBody("partial").setHeader("Content-Length", "1024"))
+        enqueue(response("partial").setHeader("Content-Length", "1024"))
         val directory = Files.createTempDirectory("okou-mail-preview")
         val target = Files.createFile(directory.resolve("draft.part"))
         try {
@@ -198,25 +222,16 @@ class ApiClientTest {
         val move = "0196ec2e-55b0-7000-8000-000000000000"
         val delete = "0196ec2e-55b0-7000-8000-000000000001"
         client().use { api ->
-            server.enqueue(MockResponse().setBody("""{"threadId":"$thread","projectId":null}"""))
-            server.enqueue(MockResponse().setResponseCode(204))
+            enqueue(response("""{"threadId":"$thread","projectId":null}"""), status(204))
             api.moveThreadToProject(thread, null, move)
             api.deleteProject(project, delete)
-            val membership = server.requireRequest()
-            assertEquals("PUT", membership.method)
-            assertEquals("/api/chat-threads/$thread/project", membership.path)
-            assertEquals("Bearer workspace-token", membership.getHeader("Authorization"))
-            assertEquals(
-                Json.parseToJsonElement("""{"eventId":"$move","projectId":null}"""),
-                Json.parseToJsonElement(membership.body.readUtf8()),
+            assertJsonBody(
+                assertRequest("PUT", "/api/chat-threads/$thread/project"),
+                """{"eventId":"$move","projectId":null}""",
             )
-            val deletion = server.requireRequest()
-            assertEquals("DELETE", deletion.method)
-            assertEquals("/api/projects/$project", deletion.path)
-            assertEquals("Bearer workspace-token", deletion.getHeader("Authorization"))
-            assertEquals(
-                Json.parseToJsonElement("""{"eventId":"$delete"}"""),
-                Json.parseToJsonElement(deletion.body.readUtf8()),
+            assertJsonBody(
+                assertRequest("DELETE", "/api/projects/$project"),
+                """{"eventId":"$delete"}""",
             )
         }
     }
@@ -228,15 +243,11 @@ class ApiClientTest {
             .use { api ->
                 assertEquals(0, resolved.get())
                 assertEquals(0, server.requestCount)
-                server.enqueue(MockResponse().setBody(organization))
-                server.enqueue(MockResponse().setBody(organization))
+                enqueue(response(organization), response(organization))
                 assertEquals(OrganizationRole.ADMIN, api.organization().role)
                 api.organization()
-                val first = server.requireRequest()
+                val first = assertRequest("GET", "/api/org", auth = "Bearer token-1")
                 val second = server.requireRequest()
-                assertEquals("GET", first.method)
-                assertEquals("/api/org", first.path)
-                assertEquals("Bearer token-1", first.getHeader("Authorization"))
                 assertEquals("Bearer token-2", second.getHeader("Authorization"))
                 assertEquals("Android", first.getHeader("X-Client-Type"))
                 assertEquals("0.1.0", first.getHeader("X-Client-Version"))
@@ -255,7 +266,7 @@ class ApiClientTest {
     @Test
     fun generatedInitializeRequestOmitsAbsentFieldsAndDecodesNullablePreferences() = runTest {
         client().use { api ->
-            server.enqueue(MockResponse().setBody(preferences))
+            enqueue(response(preferences))
             val value =
                 api.initializePreferences(
                     InitializePreferencesRequest(
@@ -264,12 +275,9 @@ class ApiClientTest {
                 )
             assertNull(value.timezone)
             assertTrue(value.memoryInitialized)
-            val request = server.requireRequest()
-            assertEquals("POST", request.method)
-            assertEquals("/api/user-preferences/initialize", request.path)
-            assertEquals(
-                Json.parseToJsonElement("""{"locale":"zh-Hant"}"""),
-                Json.parseToJsonElement(request.body.readUtf8()),
+            assertJsonBody(
+                assertRequest("POST", "/api/user-preferences/initialize", auth = null),
+                """{"locale":"zh-Hant"}""",
             )
         }
     }
@@ -283,7 +291,7 @@ class ApiClientTest {
                 preferences.replace("\"memoryInitialized\":true", "\"memoryInitialized\":{}"),
             )) {
             client().use { api ->
-                server.enqueue(MockResponse().setBody(body))
+                enqueue(response(body))
                 val result = runCatching { api.preferences() }.exceptionOrNull()
                 assertTrue(
                     "Expected incompatible response for $body; actual=$result",
@@ -296,21 +304,16 @@ class ApiClientTest {
     @Test
     fun preservesHttpErrorsAndRetryInformationWithoutReplayingRequests() = runTest {
         client().use { api ->
-            for ((index, status) in listOf(401, 403, 409, 429, 500, 503).withIndex()) {
-                server.enqueue(
-                    MockResponse()
-                        .setResponseCode(status)
-                        .setHeader("Retry-After", "0")
-                        .setBody(error),
-                )
+            for ((index, code) in listOf(401, 403, 409, 429, 500, 503).withIndex()) {
+                enqueue(response(error, code).setHeader("Retry-After", "0"))
                 val result = failure<ApiFailure.Http> { api.organization() }
-                assertEquals(status, result.status)
+                assertEquals(code, result.status)
                 assertEquals("FIXTURE_ERROR", result.code)
                 assertEquals("Try again", result.serverMessage)
                 assertEquals(0L, result.retryAfterSeconds)
                 assertEquals(index + 1, server.requestCount)
             }
-            server.enqueue(MockResponse().setResponseCode(502).setBody("not json"))
+            enqueue(response("not json", 502))
             val malformed = failure<ApiFailure.Http> { api.organization() }
             assertEquals(502, malformed.status)
             assertNull(malformed.code)
@@ -330,8 +333,7 @@ class ApiClientTest {
                 }
             }
         client(provider).use { api ->
-            server.enqueue(MockResponse().setResponseCode(401))
-            server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+            enqueue(status(401), response("""{"results":[]}"""))
             assertTrue(api.searchChatMessages("fixture").results.isEmpty())
             val first = server.requireRequest()
             val replay = server.requireRequest()
@@ -344,21 +346,12 @@ class ApiClientTest {
                 replay.getHeader("X-Client-Request-Id"),
             )
 
-            server.enqueue(MockResponse().setResponseCode(401))
-            server.enqueue(MockResponse().setResponseCode(401))
+            enqueue(status(401), status(401))
             assertEquals(401, failure<ApiFailure.Http> { api.organization() }.status)
             assertEquals(4, server.requestCount)
 
-            server.enqueue(MockResponse().setResponseCode(401))
-            val write =
-                failure<ApiFailure.Http> {
-                    api.initializePreferences(
-                        InitializePreferencesRequest(
-                            locale = InitializePreferencesRequestLocale.EN_US,
-                        ),
-                    )
-                }
-            assertEquals(401, write.status)
+            enqueue(status(401))
+            assertEquals(401, failure<ApiFailure.Http> { api.initEnUs() }.status)
             assertEquals(5, server.requestCount)
             assertEquals(listOf("initial", "initial"), renewals)
         }
@@ -366,17 +359,9 @@ class ApiClientTest {
 
     @Test
     fun aRetryAfterZeroWriteIsNotReplayed() = runTest {
-        server.dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest) =
-                    MockResponse().setResponseCode(503).setHeader("Retry-After", "0").setBody(error)
-            }
+        dispatchWith { response(error, 503).setHeader("Retry-After", "0") }
         client().use { api ->
-            failure<ApiFailure.Http> {
-                api.initializePreferences(
-                    InitializePreferencesRequest(locale = InitializePreferencesRequestLocale.EN_US),
-                )
-            }
+            failure<ApiFailure.Http> { api.initEnUs() }
             assertEquals(1, server.requestCount)
         }
     }
@@ -394,7 +379,7 @@ class ApiClientTest {
             )) {
             val before = server.requestCount
             client().use { api ->
-                server.enqueue(MockResponse().setResponseCode(426).setBody(body))
+                enqueue(response(body, 426))
                 val rejected = failure<ApiFailure.UpdateRequired> { api.organization() }
                 assertEquals(minimum, rejected.requirement.minimumSupportedVersion)
                 assertEquals(rejected.requirement, api.updateRequired.value)
@@ -423,16 +408,12 @@ class ApiClientTest {
 
     @Test
     fun callDeadlinePreservesReceivedHttpStatusAndRetainsRequiredUpdate() = runTest {
-        server.dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest) =
-                    MockResponse()
-                        .setResponseCode(if (request.path == "/api/org") 426 else 503)
-                        .setBody("")
-                        // Headers are complete, but the peer never finishes its error body.
-                        .setHeader("Content-Length", "8")
-                        .setHeader("Retry-After", "0")
-            }
+        dispatchWith { request ->
+            response("", if (request.path == "/api/org") 426 else 503)
+                // Headers are complete, but the peer never finishes its error body.
+                .setHeader("Content-Length", "8")
+                .setHeader("Retry-After", "0")
+        }
         ApiClient(
                 server.url("/"),
                 WorkspaceTokenProvider { "workspace-token" },
@@ -462,14 +443,11 @@ class ApiClientTest {
     fun pendingHttpCallIsCancellableAndRetiredOwnerCannotPublish() = runTest {
         val received = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
-        server.dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    received.complete(Unit)
-                    release.await()
-                    return MockResponse().setBody(organization)
-                }
-            }
+        dispatchWith {
+            received.complete(Unit)
+            release.await()
+            response(organization)
+        }
         try {
             client().use { api ->
                 val request = async { api.organization() }
@@ -487,11 +465,7 @@ class ApiClientTest {
     fun rejectsRedirectsWithoutForwardingCredentialsAndRejectsInvalidOrigins() = runTest {
         MockWebServer().use { destination ->
             destination.start()
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(302)
-                    .setHeader("Location", destination.url("/capture")),
-            )
+            enqueue(status(302).setHeader("Location", destination.url("/capture")))
             client().use { api ->
                 assertEquals(302, failure<ApiFailure.Http> { api.organization() }.status)
             }
@@ -521,13 +495,13 @@ class ApiClientTest {
     fun streamsLargeKnownLengthChunkedAndCompressedCanonicalResponses() = runTest {
         val oversized = """{"id":"org_large","name":"${"x".repeat(2 * 1024 * 1024)}"}"""
         client().use { api ->
-            for (response in
+            for (mock in
                 listOf(
-                    MockResponse().setBody(oversized),
+                    response(oversized),
                     MockResponse().setChunkedBody(oversized, 8192),
                     gzipResponse(oversized),
                 )) {
-                server.enqueue(response)
+                enqueue(mock)
                 val organization = api.organization()
                 assertEquals("org_large", organization.id)
                 assertEquals(2 * 1024 * 1024, organization.name.length)
@@ -538,29 +512,24 @@ class ApiClientTest {
     @Test
     fun decodesAndBoundsCompressedResponsesAfterDecompression() = runTest {
         client().use { api ->
-            server.enqueue(gzipResponse(organization))
-            assertEquals(OrganizationRole.ADMIN, api.organization().role)
-            server.enqueue(gzipResponse(error).setResponseCode(503).setHeader("Retry-After", "0"))
-            assertEquals("FIXTURE_ERROR", failure<ApiFailure.Http> { api.organization() }.code)
             val oversized =
                 """{"error":{"code":"TOO_LARGE","message":"${"x".repeat(64 * 1024)}"}}"""
-            server.enqueue(gzipResponse(oversized).setResponseCode(500))
-            val rejected = failure<ApiFailure.Http> { api.organization() }
-            assertEquals(500, rejected.status)
-            assertNull(rejected.code)
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(502)
-                    .setHeader("Content-Encoding", "gzip")
-                    .setBody("invalid gzip"),
-            )
-            assertEquals(502, failure<ApiFailure.Http> { api.organization() }.status)
-            server.enqueue(
+            enqueue(
+                gzipResponse(organization),
+                gzipResponse(error).setResponseCode(503).setHeader("Retry-After", "0"),
+                gzipResponse(oversized).setResponseCode(500),
+                response("invalid gzip", 502).setHeader("Content-Encoding", "gzip"),
                 gzipResponse(
                         """{"error":{"code":"ANDROID_UPDATE_REQUIRED","message":"Update"},"minimumSupportedVersion":"0.2.0"}""",
                     )
                     .setResponseCode(426),
             )
+            assertEquals(OrganizationRole.ADMIN, api.organization().role)
+            assertEquals("FIXTURE_ERROR", failure<ApiFailure.Http> { api.organization() }.code)
+            val rejected = failure<ApiFailure.Http> { api.organization() }
+            assertEquals(500, rejected.status)
+            assertNull(rejected.code)
+            assertEquals(502, failure<ApiFailure.Http> { api.organization() }.status)
             assertEquals(
                 "0.2.0",
                 failure<ApiFailure.UpdateRequired> { api.organization() }
@@ -573,13 +542,9 @@ class ApiClientTest {
 
     @Test
     fun lostWriteResponseRemainsUncertainAndIsNotReplayed() = runTest {
-        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
         client().use { api ->
-            failure<ApiFailure.Network> {
-                api.initializePreferences(
-                    InitializePreferencesRequest(locale = InitializePreferencesRequestLocale.EN_US),
-                )
-            }
+            failure<ApiFailure.Network> { api.initEnUs() }
             assertEquals(1, server.requestCount)
             assertEquals("POST", server.requireRequest().method)
         }
@@ -589,17 +554,15 @@ class ApiClientTest {
     fun pendingSuccessCannotEscapeAnUpdateRequiredState() = runTest {
         val received = CompletableDeferred<Unit>()
         val release = CountDownLatch(1)
-        server.dispatcher =
-            object : Dispatcher() {
-                override fun dispatch(request: RecordedRequest): MockResponse {
-                    if (request.path == "/api/org") {
-                        received.complete(Unit)
-                        release.await()
-                        return MockResponse().setBody(organization)
-                    }
-                    return MockResponse().setResponseCode(426).setBody("invalid")
-                }
+        dispatchWith { request ->
+            if (request.path == "/api/org") {
+                received.complete(Unit)
+                release.await()
+                response(organization)
+            } else {
+                response("invalid", 426)
             }
+        }
         try {
             client().use { api ->
                 val first = async { runCatching { api.organization() } }
@@ -616,7 +579,7 @@ class ApiClientTest {
     @Test
     fun incompatibleResponseDiagnosticsDoNotExposeWireValues() = runTest {
         val privateValue = "fixture-private-response-value"
-        server.enqueue(MockResponse().setBody(organization.replace("admin", privateValue)))
+        enqueue(response(organization.replace("admin", privateValue)))
         client().use { api ->
             val error = failure<ApiFailure.IncompatibleResponse> { api.organization() }
             assertFalse(error.stackTraceToString().contains(privateValue))

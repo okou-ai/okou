@@ -155,6 +155,106 @@ class NotificationTapRoutingTest {
             putExtra(PushNotificationRenderer.EXTRA_NOTIFICATION_ID, notificationId)
         }
 
+    private fun awaitPendingCleared() = waitUntilIdle { app.notificationTaps.pending.value == null }
+
+    private fun setWorkspaceService(service: ChatListService) {
+        app.chatServicesByWorkspace = mapOf("org-a" to service)
+    }
+
+    private fun pushPayload(
+        workspaceId: String,
+        threadId: String,
+        runId: String,
+        body: String,
+    ) =
+        AndroidPushPayload(
+            version = 1,
+            userId = "user-a",
+            workspaceId = workspaceId,
+            threadId = threadId,
+            runId = runId,
+            status = AndroidPushRunStatus.Completed,
+            notificationId = "$runId:completed",
+            title = "Okou",
+            body = body,
+        )
+
+    private fun withDelayedCatchup(
+        title: String,
+        replyText: String,
+        block:
+            (
+                ActivityScenario<MainActivity>,
+                CompletableDeferred<Unit>,
+                CompletableDeferred<Unit>,
+            ) -> Unit,
+    ) {
+        val catchupStarted = CompletableDeferred<Unit>()
+        val allowCatchup = CompletableDeferred<Unit>()
+        setWorkspaceService(
+            workspaceChatService(
+                threads = emptyList(),
+                delayedThread = Triple(THREAD_A, title, RUN_A to replyText),
+            ) { read ->
+                if (read >= 2) {
+                    catchupStarted.complete(Unit)
+                    allowCatchup.await()
+                }
+            },
+        )
+        ActivityScenario.launch<MainActivity>(notificationTapIntent()).use { scenario ->
+            try {
+                block(scenario, catchupStarted, allowCatchup)
+            } finally {
+                allowCatchup.complete(Unit)
+            }
+        }
+    }
+
+    private fun withGatedOrgCMembership(
+        otherWorkspace: Pair<String, ChatListService>,
+        block:
+            (
+                MainActivity,
+                () -> Unit,
+                TestAuthentication,
+                CompletableDeferred<Unit>,
+            ) -> Unit,
+    ) {
+        val auth = app.authentication as TestAuthentication
+        val membershipsEntered = CompletableDeferred<Unit>()
+        val releaseMemberships = CompletableDeferred<Unit>()
+        auth.available = twoWorkspaces()
+        val extraMemberships =
+            auth.available + WorkspaceMembership("org-c", "Workspace C", "org:member")
+        app.chatServicesByWorkspace =
+            mapOf(
+                "org-a" to
+                    workspaceChatService(listOf(Triple(THREAD_A, "Thread A", RUN_A to "Reply A"))),
+                otherWorkspace,
+            )
+        withMainController(onBeforeDestroy = { releaseMemberships.complete(Unit) }) {
+            activity,
+            sendNewIntent ->
+            val triggerGate = {
+                auth.membershipsAction = {
+                    membershipsEntered.complete(Unit)
+                    releaseMemberships.await()
+                    extraMemberships
+                }
+                sendNewIntent(
+                    notificationTapIntent(
+                        workspaceId = "org-c",
+                        threadId = THREAD_B,
+                        runId = RUN_B,
+                    ),
+                )
+                waitUntilIdle { membershipsEntered.isCompleted }
+            }
+            block(activity, triggerGate, auth, releaseMemberships)
+        }
+    }
+
     private abstract class BaseNotificationChatService : TestChatService() {
         override suspend fun threadDetail(threadId: String) = ThreadDetail(null)
 
@@ -194,6 +294,19 @@ class NotificationTapRoutingTest {
                 false,
             )
 
+        protected fun createdEvent(
+            seq: Long,
+            thread: String,
+            title: String,
+            id: String = "10000000-0000-4000-8000-00000000000$seq",
+        ): String =
+            chatEventWire(id = id, seq = seq, thread = thread, kind = "created", title = title)
+
+        protected fun singleThreadEvents(since: Long?, title: String = "Thread A"): ChatEvents =
+            decodeChatEvents(
+                if ((since ?: 0L) < 1L) listOf(createdEvent(1L, THREAD_A, title)) else emptyList(),
+            )
+
         protected fun decodeChatEvents(rawEvents: List<String>): ChatEvents =
             Json.decodeFromString("""{"events":[${rawEvents.joinToString(",")}],"hasMore":false}""")
     }
@@ -217,28 +330,17 @@ class NotificationTapRoutingTest {
                 val rawEvents = buildList {
                     threads.forEachIndexed { index, (id, title, _) ->
                         val seq = (index + 1).toLong()
-                        if (seq > floor) {
-                            add(
-                                chatEventWire(
-                                    id = "10000000-0000-4000-8000-00000000000${index + 1}",
-                                    seq = seq,
-                                    thread = id,
-                                    kind = "created",
-                                    title = title,
-                                ),
-                            )
-                        }
+                        if (seq > floor) add(createdEvent(seq, id, title))
                     }
                     val added = delayedThread?.takeIf { eventReadCount >= 2 }
                     val delayedSeq = (threads.size + 1).toLong()
                     if (added != null && delayedSeq > floor) {
                         add(
-                            chatEventWire(
-                                id = "77777777-7777-4777-8777-777777777777",
-                                seq = delayedSeq,
-                                thread = added.first,
-                                kind = "created",
-                                title = added.second,
+                            createdEvent(
+                                delayedSeq,
+                                added.first,
+                                added.second,
+                                "77777777-7777-4777-8777-777777777777",
                             ),
                         )
                     }
@@ -272,49 +374,25 @@ class NotificationTapRoutingTest {
             val nm = app.getSystemService(NotificationManager::class.java)
             shadowOf(nm).setNotificationsEnabled(true)
 
-            val payload1 =
-                AndroidPushPayload(
-                    version = 1,
-                    userId = "user-a",
-                    workspaceId = "org-a",
-                    threadId = THREAD_A,
-                    runId = RUN_A,
-                    status = AndroidPushRunStatus.Completed,
-                    notificationId = "$RUN_A:completed",
-                    title = "Okou",
-                    body = "Run A finished",
-                )
-            val payload2 =
-                AndroidPushPayload(
-                    version = 1,
-                    userId = "user-a",
-                    workspaceId = "org-b",
-                    threadId = THREAD_B,
-                    runId = RUN_B,
-                    status = AndroidPushRunStatus.Completed,
-                    notificationId = "$RUN_B:completed",
-                    title = "Okou",
-                    body = "Run B finished",
-                )
+            val payload1 = pushPayload("org-a", THREAD_A, RUN_A, "Run A finished")
+            val payload2 = pushPayload("org-b", THREAD_B, RUN_B, "Run B finished")
             assertEquals(payload1.notificationId.hashCode(), payload2.notificationId.hashCode())
             assertEquals(NotificationPostResult.Posted, app.notificationTray.post(payload1))
             assertEquals(NotificationPostResult.Posted, app.notificationTray.post(payload2))
 
-            val n1 =
-                shadowOf(nm)
-                    .getNotification(
-                        notificationTag("user-a", "$RUN_A:completed"),
-                        PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+            fun savedIntent(notificationId: String) =
+                shadowOf(
+                        shadowOf(nm)
+                            .getNotification(
+                                notificationTag("user-a", notificationId),
+                                PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
+                            )
+                            .contentIntent,
                     )
-            val n2 =
-                shadowOf(nm)
-                    .getNotification(
-                        notificationTag("user-a", payload2.notificationId),
-                        PushNotificationRenderer.NOTIFICATION_ID_CHAT_RUN,
-                    )
-            val intent1 = shadowOf(n1.contentIntent).savedIntent
-            val intent2 = shadowOf(n2.contentIntent).savedIntent
+                    .savedIntent
 
+            val intent1 = savedIntent(payload1.notificationId)
+            val intent2 = savedIntent(payload2.notificationId)
             val dest1 = extractNotificationDestination(intent1)
             val dest2 = extractNotificationDestination(intent2)
             assertNotNull(dest1)
@@ -325,27 +403,23 @@ class NotificationTapRoutingTest {
             assertEquals(THREAD_B, dest2?.threadId)
 
             // Recents relaunch flag must be rejected.
-            val fromHistory = Intent(intent1).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
-            assertNull(extractNotificationDestination(fromHistory))
-
-            // Non-UUID threadId or runId must be rejected.
-            val badUuid =
-                Intent(intent1).apply {
-                    putExtra(PushNotificationRenderer.EXTRA_THREAD_ID, "not-a-uuid")
+            assertNull(
+                extractNotificationDestination(
+                    Intent(intent1).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY),
+                ),
+            )
+            // Non-UUID threadId or runId and oversized untrusted userId/workspaceId must be
+            // rejected.
+            listOf(
+                    PushNotificationRenderer.EXTRA_THREAD_ID to "not-a-uuid",
+                    PushNotificationRenderer.EXTRA_USER_ID to "u".repeat(513),
+                    PushNotificationRenderer.EXTRA_WORKSPACE_ID to "w".repeat(513),
+                )
+                .forEach { (key, value) ->
+                    assertNull(
+                        extractNotificationDestination(Intent(intent1).putExtra(key, value)),
+                    )
                 }
-            assertNull(extractNotificationDestination(badUuid))
-
-            // Oversized untrusted userId or workspaceId extras must be rejected.
-            val oversizedUser =
-                Intent(intent1).apply {
-                    putExtra(PushNotificationRenderer.EXTRA_USER_ID, "u".repeat(513))
-                }
-            assertNull(extractNotificationDestination(oversizedUser))
-            val oversizedWorkspace =
-                Intent(intent1).apply {
-                    putExtra(PushNotificationRenderer.EXTRA_WORKSPACE_ID, "w".repeat(513))
-                }
-            assertNull(extractNotificationDestination(oversizedWorkspace))
 
             // Clearing extras strips all notification keys.
             clearNotificationDestinationExtras(intent1)
@@ -354,45 +428,28 @@ class NotificationTapRoutingTest {
 
     @Test
     fun coldStartNotificationTapOpensTargetChatBackReturnsToListAndRecreateDoesNotReplay() {
-        val catchupStarted = CompletableDeferred<Unit>()
-        val allowCatchup = CompletableDeferred<Unit>()
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        threads = emptyList(),
-                        delayedThread =
-                            Triple(THREAD_A, "Target Thread A", RUN_A to "Completed answer A"),
-                    ) { read ->
-                        if (read >= 2) {
-                            catchupStarted.complete(Unit)
-                            allowCatchup.await()
-                        }
-                    },
-            )
-        ActivityScenario.launch<MainActivity>(notificationTapIntent()).use { scenario ->
-            try {
-                waitUntilIdle { catchupStarted.isCompleted }
-                scenario.recreate()
-                allowCatchup.complete(Unit)
-                waitForText("Completed answer A", substring = true)
-                assertNull(app.notificationTaps.pending.value)
-                scenario.onActivity { activity ->
-                    assertNull(extractNotificationDestination(activity.intent))
-                }
-
-                // Back from notification-opened chat returns to workspace list.
-                compose.onNodeWithContentDescription("Back").performClick()
-                waitForText("New chat")
-
-                // Configuration change (recreate) must not replay the consumed launch tap and must
-                // pass Debug SavedStatePolicy verification.
-                scenario.recreate()
-                waitForText("New chat")
-                compose.onNodeWithText("Completed answer A", substring = true).assertDoesNotExist()
-            } finally {
-                allowCatchup.complete(Unit)
+        withDelayedCatchup("Target Thread A", "Completed answer A") {
+            scenario,
+            catchupStarted,
+            allowCatchup ->
+            waitUntilIdle { catchupStarted.isCompleted }
+            scenario.recreate()
+            allowCatchup.complete(Unit)
+            waitForText("Completed answer A", substring = true)
+            assertNull(app.notificationTaps.pending.value)
+            scenario.onActivity { activity ->
+                assertNull(extractNotificationDestination(activity.intent))
             }
+
+            // Back from notification-opened chat returns to workspace list.
+            compose.onNodeWithContentDescription("Back").performClick()
+            waitForText("New chat")
+
+            // Configuration change (recreate) must not replay the consumed launch tap and must
+            // pass Debug SavedStatePolicy verification.
+            scenario.recreate()
+            waitForText("New chat")
+            compose.onNodeWithText("Completed answer A", substring = true).assertDoesNotExist()
         }
     }
 
@@ -449,13 +506,11 @@ class NotificationTapRoutingTest {
 
     @Test
     fun missingThreadTapShowsUnavailableFeedbackOnWorkspaceList() {
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Existing Thread", RUN_A to "Existing reply")),
-                    ),
-            )
+        setWorkspaceService(
+            workspaceChatService(
+                listOf(Triple(THREAD_A, "Existing Thread", RUN_A to "Existing reply")),
+            ),
+        )
         val missingMessage = app.getString(R.string.history_missing)
         ActivityScenario.launch<MainActivity>(
                 notificationTapIntent(threadId = THREAD_MISSING, runId = RUN_B),
@@ -471,13 +526,9 @@ class NotificationTapRoutingTest {
     fun mismatchedUserUnauthorizedWorkspaceAndColdStartAuthRestorationFailClosedOrResume() {
         val auth = app.authentication as TestAuthentication
         auth.state.value = AuthenticationState(initialized = false)
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Restored reply A")),
-                    ),
-            )
+        setWorkspaceService(
+            workspaceChatService(listOf(Triple(THREAD_A, "Thread A", RUN_A to "Restored reply A"))),
+        )
 
         // Cold-start tap submitted before auth initializes must survive until auth restores user-a.
         withMainController(notificationTapIntent()) { activity, sendNewIntent ->
@@ -497,7 +548,7 @@ class NotificationTapRoutingTest {
                     runId = RUN_B,
                 ),
             )
-            waitUntilIdle { app.notificationTaps.pending.value == null }
+            awaitPendingCleared()
             val switchFailure = app.getString(R.string.auth_switch_workspace_failed)
             compose.onNodeWithText(switchFailure).assertDoesNotExist()
             assertEquals("org-a", readyWorkspaceId(activity))
@@ -520,7 +571,7 @@ class NotificationTapRoutingTest {
             sendNewIntent(
                 notificationTapIntent(workspaceId = "org-b", threadId = THREAD_B, runId = RUN_B),
             )
-            waitUntilIdle { app.notificationTaps.pending.value == null }
+            awaitPendingCleared()
             assertEquals(1, selectAttempts)
             assertEquals("org-a", readyWorkspaceId(activity))
         }
@@ -528,14 +579,12 @@ class NotificationTapRoutingTest {
 
     @Test
     fun notificationThreadReadFailureShowsLoadFailureOnTheInbox() {
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    object : TestChatService() {
-                        override suspend fun chatEvents(since: Long?): ChatEvents =
-                            throw ApiFailure.Network(IOException("offline"))
-                    },
-            )
+        setWorkspaceService(
+            object : TestChatService() {
+                override suspend fun chatEvents(since: Long?): ChatEvents =
+                    throw ApiFailure.Network(IOException("offline"))
+            },
+        )
         val missingMessage = app.getString(R.string.history_missing)
         val readFailure = app.getString(R.string.history_failed)
         ActivityScenario.launch<MainActivity>(
@@ -553,19 +602,17 @@ class NotificationTapRoutingTest {
         val holdHistory = CompletableDeferred<Unit>()
         val historyEntered = CompletableDeferred<Unit>()
         val releaseHistory = CompletableDeferred<Unit>()
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        listOf(Triple(THREAD_A, "Thread A", RUN_A to "Known reply")),
-                        beforeHistory = {
-                            if (holdHistory.isCompleted) {
-                                historyEntered.complete(Unit)
-                                releaseHistory.await()
-                            }
-                        },
-                    ),
-            )
+        setWorkspaceService(
+            workspaceChatService(
+                listOf(Triple(THREAD_A, "Thread A", RUN_A to "Known reply")),
+                beforeHistory = {
+                    if (holdHistory.isCompleted) {
+                        historyEntered.complete(Unit)
+                        releaseHistory.await()
+                    }
+                },
+            ),
+        )
         val missingRun = app.getString(R.string.chat_search_message_unavailable)
         withMainController(
             notificationTapIntent(),
@@ -592,59 +639,44 @@ class NotificationTapRoutingTest {
         val secondReadEntered = CompletableDeferred<Unit>()
         val releaseSecondRead = CompletableDeferred<Unit>()
         var historyCalls = 0
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    object : BaseNotificationChatService() {
-                        override suspend fun chatEvents(since: Long?): ChatEvents =
-                            decodeChatEvents(
-                                if ((since ?: 0L) >= 1L) emptyList()
-                                else
-                                    listOf(
-                                        chatEventWire(
-                                            id = "10000000-0000-4000-8000-000000000001",
-                                            seq = 1L,
-                                            thread = THREAD_A,
-                                            kind = "created",
-                                            title = "Thread A",
-                                        ),
-                                    ),
-                            )
+        setWorkspaceService(
+            object : BaseNotificationChatService() {
+                override suspend fun chatEvents(since: Long?) = singleThreadEvents(since)
 
-                        override suspend fun historyRows(
-                            threadId: String,
-                            cursor: HistoryCursor,
-                        ): HistoryPage =
-                            when (++historyCalls) {
-                                1 -> {
-                                    firstReadEntered.complete(Unit)
-                                    releaseFirstRead.await()
-                                    singleReplyPage(
-                                        "88888888-8888-4888-8888-888888888881",
-                                        10L,
-                                        threadId,
-                                        RUN_A,
-                                        "First reply",
-                                    )
-                                }
-                                // Confirm the cold read tail so the first read finishes before the
-                                // queued follow-up refresh starts.
-                                2 -> HistoryPage(emptyList(), cursor, false)
-                                3 -> {
-                                    secondReadEntered.complete(Unit)
-                                    releaseSecondRead.await()
-                                    singleReplyPage(
-                                        "88888888-8888-4888-8888-888888888882",
-                                        20L,
-                                        threadId,
-                                        RUN_B,
-                                        "Second reply",
-                                    )
-                                }
-                                else -> HistoryPage(emptyList(), cursor, false)
-                            }
-                    },
-            )
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage =
+                    when (++historyCalls) {
+                        1 -> {
+                            firstReadEntered.complete(Unit)
+                            releaseFirstRead.await()
+                            singleReplyPage(
+                                "88888888-8888-4888-8888-888888888881",
+                                10L,
+                                threadId,
+                                RUN_A,
+                                "First reply",
+                            )
+                        }
+                        // Confirm the cold read tail so the first read finishes before the
+                        // queued follow-up refresh starts.
+                        2 -> HistoryPage(emptyList(), cursor, false)
+                        3 -> {
+                            secondReadEntered.complete(Unit)
+                            releaseSecondRead.await()
+                            singleReplyPage(
+                                "88888888-8888-4888-8888-888888888882",
+                                20L,
+                                threadId,
+                                RUN_B,
+                                "Second reply",
+                            )
+                        }
+                        else -> HistoryPage(emptyList(), cursor, false)
+                    }
+            },
+        )
         val missingRun = app.getString(R.string.chat_search_message_unavailable)
         withMainController(
             notificationTapIntent(),
@@ -656,7 +688,7 @@ class NotificationTapRoutingTest {
             waitUntilIdle { firstReadEntered.isCompleted }
 
             sendNewIntent(notificationTapIntent(runId = RUN_B))
-            waitUntilIdle { app.notificationTaps.pending.value == null }
+            awaitPendingCleared()
 
             releaseFirstRead.complete(Unit)
             waitUntilIdle {
@@ -700,36 +732,15 @@ class NotificationTapRoutingTest {
 
     @Test
     fun manualWorkspaceSelectionCancelsInFlightNotificationWorkspaceSwitch() {
-        val auth = app.authentication as TestAuthentication
-        val membershipsEntered = CompletableDeferred<Unit>()
-        val releaseMemberships = CompletableDeferred<Unit>()
-        auth.available = twoWorkspaces()
-        val extraMemberships =
-            auth.available + WorkspaceMembership("org-c", "Workspace C", "org:member")
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(listOf(Triple(THREAD_A, "Thread A", RUN_A to "Reply A"))),
-                "org-b" to
-                    workspaceChatService(listOf(Triple(THREAD_B, "Thread B", RUN_B to "Reply B"))),
-            )
-
-        withMainController(onBeforeDestroy = { releaseMemberships.complete(Unit) }) {
-            activity,
-            sendNewIntent ->
+        withGatedOrgCMembership(
+            "org-b" to
+                workspaceChatService(listOf(Triple(THREAD_B, "Thread B", RUN_B to "Reply B"))),
+        ) { activity, sendGatedOrgCTap, auth, releaseMemberships ->
             val model = sessionModel(activity)
             waitUntilIdle { readyWorkspaceId(activity) == "org-a" }
 
             // Gate the live membership lookup triggered by a tap for newly joined org-c.
-            auth.membershipsAction = {
-                membershipsEntered.complete(Unit)
-                releaseMemberships.await()
-                extraMemberships
-            }
-            sendNewIntent(
-                notificationTapIntent(workspaceId = "org-c", threadId = THREAD_B, runId = RUN_B),
-            )
-            waitUntilIdle { membershipsEntered.isCompleted }
+            sendGatedOrgCTap()
 
             // User explicitly chooses org-b before org-c lookup resolves; manual choice must
             // win.
@@ -746,60 +757,44 @@ class NotificationTapRoutingTest {
     @Test
     fun sameThreadWarmTapDismissesOpenConversationActionsMenuAndRefreshesNewRun() {
         var secondRunReady = false
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    object : BaseNotificationChatService() {
-                        override suspend fun chatEvents(since: Long?): ChatEvents =
-                            decodeChatEvents(
-                                if (1L > (since ?: 0L))
-                                    listOf(
-                                        chatEventWire(
-                                            id = "10000000-0000-4000-8000-000000000001",
-                                            seq = 1L,
-                                            thread = THREAD_A,
-                                            kind = "created",
-                                            title = "Thread A",
-                                        ),
-                                    )
-                                else emptyList(),
-                            )
+        setWorkspaceService(
+            object : BaseNotificationChatService() {
+                override suspend fun chatEvents(since: Long?) = singleThreadEvents(since)
 
-                        override suspend fun historyRows(
-                            threadId: String,
-                            cursor: HistoryCursor,
-                        ): HistoryPage {
-                            val events = buildList {
-                                if (cursor.seqId < 10L) {
-                                    add(
-                                        decodeReplyEvent(
-                                            "88888888-8888-4888-8888-888888888888",
-                                            10L,
-                                            THREAD_A,
-                                            RUN_A,
-                                            "Open reply A",
-                                        ),
-                                    )
-                                }
-                                if (secondRunReady && cursor.seqId < 20L) {
-                                    add(
-                                        decodeReplyEvent(
-                                            "99999999-9999-4999-8999-999999999999",
-                                            20L,
-                                            THREAD_A,
-                                            RUN_B,
-                                            "Fresh run B reply",
-                                        ),
-                                    )
-                                }
-                            }
-                            val nextCursor =
-                                events.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) }
-                                    ?: cursor
-                            return HistoryPage(events, nextCursor, false)
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    val events = buildList {
+                        if (cursor.seqId < 10L) {
+                            add(
+                                decodeReplyEvent(
+                                    "88888888-8888-4888-8888-888888888888",
+                                    10L,
+                                    THREAD_A,
+                                    RUN_A,
+                                    "Open reply A",
+                                ),
+                            )
                         }
-                    },
-            )
+                        if (secondRunReady && cursor.seqId < 20L) {
+                            add(
+                                decodeReplyEvent(
+                                    "99999999-9999-4999-8999-999999999999",
+                                    20L,
+                                    THREAD_A,
+                                    RUN_B,
+                                    "Fresh run B reply",
+                                ),
+                            )
+                        }
+                    }
+                    val nextCursor =
+                        events.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: cursor
+                    return HistoryPage(events, nextCursor, false)
+                }
+            },
+        )
         withMainController(notificationTapIntent()) { _, sendNewIntent ->
             waitForText("Open reply A", substring = true)
             val renameLabel = app.getString(R.string.chat_rename)
@@ -809,7 +804,7 @@ class NotificationTapRoutingTest {
 
             secondRunReady = true
             sendNewIntent(notificationTapIntent(runId = RUN_B))
-            waitUntilIdle { app.notificationTaps.pending.value == null }
+            awaitPendingCleared()
             waitUntilIdle {
                 compose.onAllNodes(hasText(renameLabel)).fetchSemanticsNodes().isEmpty()
             }
@@ -819,23 +814,10 @@ class NotificationTapRoutingTest {
 
     @Test
     fun userNavigationInCurrentWorkspacePreservesAnInFlightTapToAnotherWorkspace() {
-        val auth = app.authentication as TestAuthentication
-        val membershipsEntered = CompletableDeferred<Unit>()
-        val releaseMemberships = CompletableDeferred<Unit>()
-        auth.available = twoWorkspaces()
-        val extraMemberships =
-            auth.available + WorkspaceMembership("org-c", "Workspace C", "org:member")
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(listOf(Triple(THREAD_A, "Thread A", RUN_A to "Reply A"))),
-                "org-c" to
-                    workspaceChatService(listOf(Triple(THREAD_B, "Thread C", RUN_B to "Reply C"))),
-            )
-
-        withMainController(onBeforeDestroy = { releaseMemberships.complete(Unit) }) {
-            activity,
-            sendNewIntent ->
+        withGatedOrgCMembership(
+            "org-c" to
+                workspaceChatService(listOf(Triple(THREAD_B, "Thread C", RUN_B to "Reply C"))),
+        ) { activity, sendGatedOrgCTap, _, releaseMemberships ->
             waitUntilIdle {
                 readyWorkspaceId(activity) == "org-a" &&
                     compose
@@ -843,16 +825,7 @@ class NotificationTapRoutingTest {
                         .fetchSemanticsNodes()
                         .isNotEmpty()
             }
-
-            auth.membershipsAction = {
-                membershipsEntered.complete(Unit)
-                releaseMemberships.await()
-                extraMemberships
-            }
-            sendNewIntent(
-                notificationTapIntent(workspaceId = "org-c", threadId = THREAD_B, runId = RUN_B),
-            )
-            waitUntilIdle { membershipsEntered.isCompleted }
+            sendGatedOrgCTap()
 
             // User opens Connectors in org-a while org-c membership verification is still
             // pending.
@@ -870,42 +843,25 @@ class NotificationTapRoutingTest {
 
     @Test
     fun openingConnectorsAndRecreatingDuringCatchUpCancelsTapAndKeepsConnectorsOpen() {
-        val catchupStarted = CompletableDeferred<Unit>()
-        val allowCatchup = CompletableDeferred<Unit>()
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    workspaceChatService(
-                        threads = emptyList(),
-                        delayedThread =
-                            Triple(THREAD_A, "Delayed Thread A", RUN_A to "Should not hijack"),
-                    ) { read ->
-                        if (read >= 2) {
-                            catchupStarted.complete(Unit)
-                            allowCatchup.await()
-                        }
-                    },
-            )
-        ActivityScenario.launch<MainActivity>(notificationTapIntent()).use { scenario ->
-            try {
-                waitUntilIdle { catchupStarted.isCompleted }
-                waitForNode(hasTestTag("workspace_search_entry"))
-                compose.onNodeWithTag("workspace_search_entry").performClick()
-                compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
-                waitUntilIdle { app.notificationTaps.pending.value == null }
+        withDelayedCatchup("Delayed Thread A", "Should not hijack") {
+            scenario,
+            catchupStarted,
+            allowCatchup ->
+            waitUntilIdle { catchupStarted.isCompleted }
+            waitForNode(hasTestTag("workspace_search_entry"))
+            compose.onNodeWithTag("workspace_search_entry").performClick()
+            compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+            awaitPendingCleared()
 
-                scenario.recreate()
-                allowCatchup.complete(Unit)
-                compose.waitForIdle()
-                shadowOf(Looper.getMainLooper()).idle()
+            scenario.recreate()
+            allowCatchup.complete(Unit)
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
 
-                // Connectors stays open across recreation and is not hijacked by the cancelled tap.
-                compose.onNodeWithTag("search_type_Connectors").assertIsSelected()
-                compose.onNodeWithText("Should not hijack", substring = true).assertDoesNotExist()
-                assertNull(app.notificationTaps.pending.value)
-            } finally {
-                allowCatchup.complete(Unit)
-            }
+            // Connectors stays open across recreation and is not hijacked by the cancelled tap.
+            compose.onNodeWithTag("search_type_Connectors").assertIsSelected()
+            compose.onNodeWithText("Should not hijack", substring = true).assertDoesNotExist()
+            assertNull(app.notificationTaps.pending.value)
         }
     }
 
@@ -913,73 +869,51 @@ class NotificationTapRoutingTest {
     fun notificationTapFromRemotelyDeletedOpenChatStillRoutesToTargetThread() {
         var deleteThreadA = false
         var eventReadCount = 0
-        app.chatServicesByWorkspace =
-            mapOf(
-                "org-a" to
-                    object : BaseNotificationChatService() {
-                        override suspend fun chatEvents(since: Long?): ChatEvents {
-                            eventReadCount++
-                            val floor = since ?: 0L
-                            val raw = buildList {
-                                if (1L > floor) {
-                                    add(
-                                        chatEventWire(
-                                            id = "10000000-0000-4000-8000-000000000001",
-                                            seq = 1L,
-                                            thread = THREAD_A,
-                                            kind = "created",
-                                            title = "Soon Deleted A",
-                                        ),
-                                    )
-                                }
-                                if (deleteThreadA) {
-                                    if (2L > floor) {
-                                        add(
-                                            chatEventWire(
-                                                id = "10000000-0000-4000-8000-000000000002",
-                                                seq = 2L,
-                                                thread = THREAD_A,
-                                                kind = "deleted",
-                                            ),
-                                        )
-                                    }
-                                    if (3L > floor) {
-                                        add(
-                                            chatEventWire(
-                                                id = "10000000-0000-4000-8000-000000000003",
-                                                seq = 3L,
-                                                thread = THREAD_B,
-                                                kind = "created",
-                                                title = "Arrived Thread B",
-                                            ),
-                                        )
-                                    }
-                                }
+        setWorkspaceService(
+            object : BaseNotificationChatService() {
+                override suspend fun chatEvents(since: Long?): ChatEvents {
+                    eventReadCount++
+                    val floor = since ?: 0L
+                    val raw = buildList {
+                        if (1L > floor) add(createdEvent(1L, THREAD_A, "Soon Deleted A"))
+                        if (deleteThreadA) {
+                            if (2L > floor) {
+                                add(
+                                    chatEventWire(
+                                        id = "10000000-0000-4000-8000-000000000002",
+                                        seq = 2L,
+                                        thread = THREAD_A,
+                                        kind = "deleted",
+                                    ),
+                                )
                             }
-                            return decodeChatEvents(raw)
+                            if (3L > floor) add(createdEvent(3L, THREAD_B, "Arrived Thread B"))
                         }
+                    }
+                    return decodeChatEvents(raw)
+                }
 
-                        override suspend fun historyRows(
-                            threadId: String,
-                            cursor: HistoryCursor,
-                        ): HistoryPage {
-                            if (cursor.seqId >= 10L) return HistoryPage(emptyList(), cursor, false)
-                            val (runId, text) =
-                                when (threadId) {
-                                    THREAD_A -> RUN_A to "Old reply in A"
-                                    THREAD_B -> RUN_B to "New reply in B"
-                                    else -> return HistoryPage(emptyList(), cursor, false)
-                                }
-                            return singleReplyPage(
-                                "88888888-8888-4888-8888-888888888888",
-                                10L,
-                                threadId,
-                                runId,
-                                text,
-                            )
+                override suspend fun historyRows(
+                    threadId: String,
+                    cursor: HistoryCursor,
+                ): HistoryPage {
+                    if (cursor.seqId >= 10L) return HistoryPage(emptyList(), cursor, false)
+                    val (runId, text) =
+                        when (threadId) {
+                            THREAD_A -> RUN_A to "Old reply in A"
+                            THREAD_B -> RUN_B to "New reply in B"
+                            else -> return HistoryPage(emptyList(), cursor, false)
                         }
-                    },
-            )
+                    return singleReplyPage(
+                        "88888888-8888-4888-8888-888888888888",
+                        10L,
+                        threadId,
+                        runId,
+                        text,
+                    )
+                }
+            },
+        )
         val missingMessage = app.getString(R.string.history_missing)
         withMainController(notificationTapIntent()) { _, sendNewIntent ->
             waitForText("Old reply in A", substring = true)

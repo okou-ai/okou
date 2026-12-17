@@ -46,6 +46,7 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputContentInfo
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
@@ -54,7 +55,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
@@ -148,36 +151,18 @@ open class ComposerReceiveContentApplication : ComposerRootApplication() {
 internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture() {
     @Test
     fun pastingMediaOnlyClipAttachesImageAndPreservesDraftTextAndSelection() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
-        val pngBytes = encodeTestPng()
-        val uri = registerExternalFile("com.external.ui.paste", "pasted.png", "image/png", pngBytes)
-
-        openNewChat()
-        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
-        input.performClick()
-        input.performTextInput("Keep this draft")
+        val uri = registerExternalFile("com.external.ui.paste", "pasted.png")
+        val input = openFocusedInput("Keep this draft")
         input.performTextInputSelection(TextRange(5, 9))
 
-        clipboard()
-            .setPrimaryClip(
-                ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(uri)),
-            )
-        input.performSemanticsAction(SemanticsActions.PasteText)
+        pasteClip(input, imageClip(uri))
 
-        compose.waitUntilExactlyOneExists(hasContentDescription("pasted.png"), 10_000)
-        awaitConversation {
-            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
-        }
-        val attachment = checkNotNull(editor).uiState.value.attachments(ComposerTarget()).single()
+        val attachment = awaitUploadedAttachment("pasted.png")
         assertEquals("pasted.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
         assertNotNull(attachment.reference)
         input.assertTextContains("Keep this draft")
-        assertEquals(
-            "Keep this draft",
-            checkNotNull(editor).uiState.value.entry(ComposerTarget()).text,
-        )
+        assertEquals("Keep this draft", draftText())
         assertEquals(
             TextRange(5, 9),
             input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
@@ -186,8 +171,6 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
 
     @Test
     fun pastingMixedTextAndPdfAttachesFileAndInsertsRemainingText() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
         val pdfUri =
             registerExternalFile(
                 "com.external.ui.mixed",
@@ -195,125 +178,68 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
                 "application/pdf",
                 "PDF bytes".toByteArray(),
             )
-
-        openNewChat()
-        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
-        input.performClick()
-
+        val input = openFocusedInput()
         val mixed =
             ClipData(
                     ClipDescription("mixed", arrayOf("text/plain", "application/pdf")),
                     ClipData.Item("Please review"),
                 )
                 .apply { addItem(ClipData.Item(pdfUri)) }
-        clipboard().setPrimaryClip(mixed)
-        input.performSemanticsAction(SemanticsActions.PasteText)
 
-        compose.waitUntilExactlyOneExists(hasContentDescription("spec.pdf"), 10_000)
-        awaitConversation {
-            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
-        }
+        pasteClip(input, mixed)
+
+        val attachment = awaitUploadedAttachment("spec.pdf")
         input.assertTextContains("Please review")
-        assertEquals(
-            "Please review",
-            checkNotNull(editor).uiState.value.entry(ComposerTarget()).text,
-        )
-        val attachment = checkNotNull(editor).uiState.value.attachments(ComposerTarget()).single()
+        assertEquals("Please review", draftText())
         assertEquals("spec.pdf", attachment.filename)
         assertEquals("application/pdf", attachment.contentType)
     }
 
     @Test
     fun pastingSingleItemWithDistinctTextAndUriAttachesFileAndInsertsText() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
-        val uri =
-            registerExternalFile(
-                "com.external.ui.singlemixed",
-                "caption.png",
-                "image/png",
-                encodeTestPng(),
-            )
-
-        openNewChat()
-        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
-        input.performClick()
-
+        val uri = registerExternalFile("com.external.ui.singlemixed", "caption.png")
+        val input = openFocusedInput()
         val clip =
             ClipData(
                 ClipDescription("mixed", arrayOf("text/plain", "image/png")),
                 ClipData.Item("Photo caption", null, uri),
             )
-        clipboard().setPrimaryClip(clip)
-        input.performSemanticsAction(SemanticsActions.PasteText)
 
-        compose.waitUntilExactlyOneExists(hasContentDescription("caption.png"), 10_000)
-        awaitConversation {
-            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
-        }
+        pasteClip(input, clip)
+
+        awaitUploadedAttachment("caption.png")
         input.assertTextContains("Photo caption")
-        assertEquals(
-            "Photo caption",
-            checkNotNull(editor).uiState.value.entry(ComposerTarget()).text,
-        )
+        assertEquals("Photo caption", draftText())
     }
 
     @Test
     fun imeCommitContentAttachesExternalImageAndRejectsUnsafeUri() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
-        val validUri =
-            registerExternalFile("com.external.ui.ime", "sticker.png", "image/png", encodeTestPng())
-        val unsafeUri = Uri.parse("content://${app.packageName}.chat-attachments/secret.png")
+        val validUri = registerExternalFile("com.external.ui.ime", "sticker.png")
+        val unsafeUri =
+            Uri.parse(
+                "content://${compose.activity.application.packageName}.chat-attachments/secret.png",
+            )
 
-        openNewChat()
-        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
-        input.performClick()
+        openFocusedInput()
+        val connection = compose.runOnIdle { focusedInputConnection(compose.activity) }
 
-        val focused = compose.runOnIdle {
-            checkNotNull(compose.activity.window.decorView.findFocus())
-        }
-        val connection = compose.runOnIdle {
-            checkNotNull(focused.onCreateInputConnection(EditorInfo()))
-        }
-
-        val accepted = compose.runOnIdle {
-            connection.commitContent(
-                InputContentInfo(
+        assertTrue(
+            compose.runOnIdle {
+                connection.commitImage(
                     validUri,
-                    ClipDescription("sticker", arrayOf("image/png")),
-                    null,
-                ),
-                InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
-                null,
-            )
-        }
-        assertTrue(accepted)
+                    "sticker",
+                    InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION,
+                )
+            },
+        )
+        assertFalse(compose.runOnIdle { connection.commitImage(unsafeUri, "unsafe") })
 
-        val rejected = compose.runOnIdle {
-            connection.commitContent(
-                InputContentInfo(
-                    unsafeUri,
-                    ClipDescription("unsafe", arrayOf("image/png")),
-                    null,
-                ),
-                0,
-                null,
-            )
-        }
-        assertFalse(rejected)
-
-        compose.waitUntilExactlyOneExists(hasContentDescription("sticker.png"), 10_000)
-        awaitConversation {
-            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
-        }
+        awaitUploadedAttachment("sticker.png")
         assertEquals(1, checkNotNull(editor).uiState.value.attachments(ComposerTarget()).size)
     }
 
     @Test
     fun dragAndDropAttachesExternalPdfWithoutLeakingRawUriText() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
         val pdfUri =
             registerExternalFile(
                 "com.external.ui.drop",
@@ -321,40 +247,27 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
                 "application/pdf",
                 "Dropped PDF".toByteArray(),
             )
-
-        openNewChat()
-        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
-        input.performClick()
-        input.performTextInput("Notes: ")
-
+        val input = openFocusedInput("Notes: ")
         val node = input.fetchSemanticsNode()
-        val center = compose.runOnIdle {
-            node.layoutInfo.coordinates.localToWindow(
-                Offset(node.size.width / 2f, node.size.height / 2f),
-            )
-        }
-        val composeView = compose.runOnIdle {
-            findAndroidComposeView(compose.activity.window.decorView)
-        }
-        val description = ClipDescription("drop", arrayOf("application/pdf"))
-        val clip = ClipData(description, ClipData.Item(pdfUri.toString(), null, pdfUri))
 
         compose.runOnIdle {
-            assertTrue(dispatchDrop(composeView, center, description, clip))
+            assertTrue(
+                dispatchDropOnNode(
+                    compose.activity,
+                    node,
+                    "application/pdf",
+                    ClipData.Item(pdfUri.toString(), null, pdfUri),
+                ),
+            )
         }
 
-        compose.waitUntilExactlyOneExists(hasContentDescription("dropped.pdf"), 10_000)
-        awaitConversation {
-            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
-        }
+        awaitUploadedAttachment("dropped.pdf")
         input.assertTextContains("Notes: ")
-        assertEquals("Notes: ", checkNotNull(editor).uiState.value.entry(ComposerTarget()).text)
+        assertEquals("Notes: ", draftText())
     }
 
     @Test
     fun pastingRawUriClipWithoutProviderTypeSniffsPngInsteadOfUriListMime() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
         val uri =
             registerTestContentProvider(
                 context = compose.activity.application,
@@ -365,48 +278,23 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
                 bytes = encodeTestPng(),
                 contentResolver = compose.activity.contentResolver,
             )
+        val input = openFocusedInput()
 
-        openNewChat()
-        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
-        input.performClick()
+        pasteClip(input, ClipData.newRawUri("photo", uri))
 
-        clipboard().setPrimaryClip(ClipData.newRawUri("photo", uri))
-        input.performSemanticsAction(SemanticsActions.PasteText)
-
-        compose.waitUntilExactlyOneExists(hasContentDescription("photo.png"), 10_000)
-        awaitConversation {
-            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
-        }
-        val attachment = checkNotNull(editor).uiState.value.attachments(ComposerTarget()).single()
+        val attachment = awaitUploadedAttachment("photo.png")
         assertEquals("photo.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
     }
 
     @Test
     fun hardwareCtrlVPastesMediaOnlyClipAndAttachesImage() {
-        val app = compose.activity.application as ComposerRootApplication
-        app.contextGate.countDown()
-        val uri =
-            registerExternalFile(
-                "com.external.ui.ctrlv",
-                "shortcut.png",
-                "image/png",
-                encodeTestPng(),
-            )
+        val uri = registerExternalFile("com.external.ui.ctrlv", "shortcut.png")
+        openFocusedInput("Draft")
 
-        openNewChat()
-        val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
-        input.performClick()
-        input.performTextInput("Draft")
-
-        clipboard()
-            .setPrimaryClip(
-                ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(uri)),
-            )
-        val composeView = compose.runOnIdle {
-            findAndroidComposeView(compose.activity.window.decorView)
-        }
+        clipboard().setPrimaryClip(imageClip(uri))
         compose.runOnIdle {
+            val composeView = findAndroidComposeView(compose.activity.window.decorView)
             // Robolectric's ShadowKeyCharacterMap ignores META_CTRL_ON and returns 'v', which
             // Compose treats as a typed character; real Android KeyCharacterMap returns 0.
             val meta = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
@@ -432,21 +320,38 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
             composeView.dispatchKeyEvent(ctrlV(KeyEvent.ACTION_UP))
         }
 
-        compose.waitUntilExactlyOneExists(hasContentDescription("shortcut.png"), 10_000)
-        awaitConversation {
-            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
-        }
-        val attachment = checkNotNull(editor).uiState.value.attachments(ComposerTarget()).single()
+        val attachment = awaitUploadedAttachment("shortcut.png")
         assertEquals("shortcut.png", attachment.filename)
         assertEquals("image/png", attachment.contentType)
-        assertEquals("Draft", checkNotNull(editor).uiState.value.entry(ComposerTarget()).text)
+        assertEquals("Draft", draftText())
     }
 
-    private fun openNewChat() {
+    private fun openFocusedInput(draft: String? = null): SemanticsNodeInteraction {
+        (compose.activity.application as ComposerRootApplication).contextGate.countDown()
         compose.onNode(hasText("New chat") and hasClickAction()).performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
+        return compose.onNodeWithTag("message_input").assertIsDisplayed().apply {
+            performClick()
+            if (draft != null) performTextInput(draft)
+        }
     }
+
+    private fun pasteClip(input: SemanticsNodeInteraction, clip: ClipData) {
+        clipboard().setPrimaryClip(clip)
+        input.performSemanticsAction(SemanticsActions.PasteText)
+    }
+
+    private fun awaitUploadedAttachment(filename: String) = run {
+        compose.waitUntilExactlyOneExists(hasContentDescription(filename), 10_000)
+        awaitConversation {
+            editor?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.reference != null
+        }
+        checkNotNull(editor).uiState.value.attachments(ComposerTarget()).single()
+    }
+
+    private fun draftText(): String =
+        checkNotNull(editor).uiState.value.entry(ComposerTarget()).text
 
     private fun clipboard(): ClipboardManager =
         checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
@@ -454,8 +359,8 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
     private fun registerExternalFile(
         authority: String,
         filename: String,
-        mimeType: String,
-        bytes: ByteArray,
+        mimeType: String = "image/png",
+        bytes: ByteArray = encodeTestPng(),
     ): Uri =
         registerTestContentProvider(
             context = compose.activity.application,
@@ -535,25 +440,28 @@ internal class ChatComposerReceiveContentPreparingTest {
             input.performClick()
 
             val clipboard = checkNotNull(app.getSystemService(ClipboardManager::class.java))
-            clipboard.setPrimaryClip(
-                ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(uri)),
-            )
+            clipboard.setPrimaryClip(imageClip(uri))
             input.performSemanticsAction(SemanticsActions.PasteText)
 
-            compose.waitUntilExactlyOneExists(hasContentDescription("early.png"), 10_000)
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                var staged = false
-                scenario.onActivity { activity ->
-                    val state = ViewModelProvider(activity)[SessionModel::class.java].uiState.value
-                    val composer =
-                        (state.opening as? OpeningWorkspace.Cached)?.draftComposer
-                            ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
-                    val item =
-                        composer?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()
-                    staged = item?.staged == true && item.reference == null
+            fun waitUntilSession(predicate: (SessionModel) -> Boolean) {
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    var matched = false
+                    scenario.onActivity {
+                        matched = predicate(ViewModelProvider(it)[SessionModel::class.java])
+                    }
+                    matched
                 }
-                staged
+            }
+
+            compose.waitUntilExactlyOneExists(hasContentDescription("early.png"), 10_000)
+            waitUntilSession { session ->
+                val state = session.uiState.value
+                val composer =
+                    (state.opening as? OpeningWorkspace.Cached)?.draftComposer
+                        ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
+                val item = composer?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()
+                item?.staged == true && item.reference == null
             }
             assertTrue(app.uploadedFilenames.isEmpty())
 
@@ -562,21 +470,15 @@ internal class ChatComposerReceiveContentPreparingTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 app.uploadedFilenames.contains("early.png")
             }
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                var uploaded = false
-                scenario.onActivity { activity ->
-                    val state = ViewModelProvider(activity)[SessionModel::class.java].uiState.value
-                    val item =
-                        state.ready
-                            ?.composer
-                            ?.uiState
-                            ?.value
-                            ?.attachments(ComposerTarget())
-                            ?.singleOrNull()
-                    uploaded = item?.reference != null && item.failure == null
-                }
-                uploaded
+            waitUntilSession { session ->
+                val item =
+                    session.uiState.value.ready
+                        ?.composer
+                        ?.uiState
+                        ?.value
+                        ?.attachments(ComposerTarget())
+                        ?.singleOrNull()
+                item?.reference != null && item.failure == null
             }
             assertEquals(listOf("early.png"), app.uploadedFilenames.toList())
         } finally {
@@ -601,14 +503,7 @@ internal class ChatComposerReceiveContentLockTest {
     fun lockedComposerLeavesDroppedRichContentUntouchedAndAddsNoAttachment() {
         val target = ComposerTarget()
         val uri =
-            registerTestContentProvider(
-                context = compose.activity,
-                authority = "com.external.ui.locked",
-                path = "locked.pdf",
-                displayName = "locked.pdf",
-                mimeType = "application/pdf",
-                bytes = "pdfbytes".toByteArray(),
-            )
+            registerFile("com.external.ui.locked", "locked.pdf", "application/pdf", "pdfbytes")
 
         withComposer { model ->
             compose.setContent {
@@ -616,21 +511,18 @@ internal class ChatComposerReceiveContentLockTest {
                     ChatComposerField(model = model, target = target, editAvailable = false)
                 }
             }
-            val input = compose.onNodeWithTag("message_input").assertIsNotEnabled()
-            val node = input.fetchSemanticsNode()
-            val center = compose.runOnIdle {
-                node.layoutInfo.coordinates.localToWindow(
-                    Offset(node.size.width / 2f, node.size.height / 2f),
-                )
-            }
-            val composeView = compose.runOnIdle {
-                findAndroidComposeView(compose.activity.window.decorView)
-            }
-            val description = ClipDescription("drop", arrayOf("application/pdf"))
-            val clip = ClipData(description, ClipData.Item(uri))
+            val node =
+                compose.onNodeWithTag("message_input").assertIsNotEnabled().fetchSemanticsNode()
 
             compose.runOnIdle {
-                assertFalse(dispatchDrop(composeView, center, description, clip))
+                assertFalse(
+                    dispatchDropOnNode(
+                        compose.activity,
+                        node,
+                        "application/pdf",
+                        ClipData.Item(uri),
+                    ),
+                )
             }
             compose.runOnIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
@@ -642,15 +534,7 @@ internal class ChatComposerReceiveContentLockTest {
     @Test
     fun unlockingComposerReenablesReceiveContent() {
         val target = ComposerTarget()
-        val uri =
-            registerTestContentProvider(
-                context = compose.activity,
-                authority = "com.external.ui.unlock",
-                path = "unlocked.png",
-                displayName = "unlocked.png",
-                mimeType = "image/png",
-                bytes = "pngbytes".toByteArray(),
-            )
+        val uri = registerFile("com.external.ui.unlock", "unlocked.png", "image/png", "pngbytes")
         var editable by mutableStateOf(false)
 
         withComposer { model ->
@@ -665,26 +549,13 @@ internal class ChatComposerReceiveContentLockTest {
             }
             compose.onNodeWithTag("message_input").assertIsNotEnabled()
             compose.runOnIdle { editable = true }
-            val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
-            input.performClick()
+            compose.onNodeWithTag("message_input").assertIsDisplayed().performClick()
             val editorInfo = EditorInfo()
             val connection = compose.runOnIdle {
-                val focused = checkNotNull(compose.activity.window.decorView.findFocus())
-                checkNotNull(focused.onCreateInputConnection(editorInfo))
+                focusedInputConnection(compose.activity, editorInfo)
             }
             assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isNotEmpty())
-            val accepted = compose.runOnIdle {
-                connection.commitContent(
-                    InputContentInfo(
-                        uri,
-                        ClipDescription("img", arrayOf("image/png")),
-                        null,
-                    ),
-                    0,
-                    null,
-                )
-            }
-            assertTrue(accepted)
+            assertTrue(compose.runOnIdle { connection.commitImage(uri) })
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.uiState.value.attachments(target).singleOrNull()?.reference != null
@@ -707,38 +578,21 @@ internal class ChatComposerReceiveContentLockTest {
             val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
             input.performClick()
             val editorInfo = EditorInfo()
-            val focused = compose.runOnIdle {
-                checkNotNull(compose.activity.window.decorView.findFocus())
-            }
             val connection = compose.runOnIdle {
-                checkNotNull(focused.onCreateInputConnection(editorInfo))
+                focusedInputConnection(compose.activity, editorInfo)
             }
             assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isEmpty())
-            val accepted = compose.runOnIdle {
-                connection.commitContent(
-                    InputContentInfo(
-                        uri,
-                        ClipDescription("img", arrayOf("image/png")),
-                        null,
-                    ),
-                    0,
-                    null,
-                )
-            }
-            assertFalse(accepted)
+            assertFalse(compose.runOnIdle { connection.commitImage(uri) })
             val node = input.fetchSemanticsNode()
-            val center = compose.runOnIdle {
-                node.layoutInfo.coordinates.localToWindow(
-                    Offset(node.size.width / 2f, node.size.height / 2f),
-                )
-            }
-            val composeView = compose.runOnIdle {
-                findAndroidComposeView(compose.activity.window.decorView)
-            }
-            val description = ClipDescription("drop", arrayOf("application/pdf"))
-            val clip = ClipData(description, ClipData.Item(uri))
             compose.runOnIdle {
-                assertFalse(dispatchDrop(composeView, center, description, clip))
+                assertFalse(
+                    dispatchDropOnNode(
+                        compose.activity,
+                        node,
+                        "application/pdf",
+                        ClipData.Item(uri),
+                    ),
+                )
             }
             compose.runOnIdle {
                 assertTrue(model.uiState.value.attachments(target).isEmpty())
@@ -809,10 +663,7 @@ internal class ChatComposerReceiveContentLockTest {
 
             val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
             input.performClick()
-            val firstConnection = compose.runOnIdle {
-                val focused = checkNotNull(compose.activity.window.decorView.findFocus())
-                checkNotNull(focused.onCreateInputConnection(EditorInfo()))
-            }
+            val firstConnection = compose.runOnIdle { focusedInputConnection(compose.activity) }
             compose.runOnIdle {
                 assertTrue(firstConnection.commitText("Draft A", 1))
                 activeTarget = secondTarget
@@ -826,10 +677,7 @@ internal class ChatComposerReceiveContentLockTest {
             }
 
             input.performClick()
-            val secondConnection = compose.runOnIdle {
-                val focused = checkNotNull(compose.activity.window.decorView.findFocus())
-                checkNotNull(focused.onCreateInputConnection(EditorInfo()))
-            }
+            val secondConnection = compose.runOnIdle { focusedInputConnection(compose.activity) }
             compose.runOnIdle {
                 assertTrue(secondConnection.commitText("Draft B", 1))
                 mounted = false
@@ -938,6 +786,21 @@ internal class ChatComposerReceiveContentLockTest {
         }
     }
 
+    private fun registerFile(
+        authority: String,
+        filename: String,
+        mimeType: String,
+        content: String,
+    ): Uri =
+        registerTestContentProvider(
+            context = compose.activity,
+            authority = authority,
+            path = filename,
+            displayName = filename,
+            mimeType = mimeType,
+            bytes = content.toByteArray(),
+        )
+
     private fun openDraft(model: ChatComposerModel, target: ComposerTarget) {
         compose.runOnUiThread { model.open(target) }
         compose.waitUntil(5_000) {
@@ -1040,29 +903,59 @@ private fun buildDragEvent(
     return method.invoke(null, *args.toTypedArray()) as DragEvent
 }
 
+private fun imageClip(uri: Uri): ClipData =
+    ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(uri))
+
+private fun focusedInputConnection(
+    activity: ComponentActivity,
+    editorInfo: EditorInfo = EditorInfo(),
+): InputConnection =
+    checkNotNull(
+        checkNotNull(activity.window.decorView.findFocus()).onCreateInputConnection(editorInfo),
+    )
+
+private fun InputConnection.commitImage(
+    uri: Uri,
+    label: String = "img",
+    flags: Int = 0,
+): Boolean =
+    commitContent(
+        InputContentInfo(uri, ClipDescription(label, arrayOf("image/png")), null),
+        flags,
+        null,
+    )
+
+private fun dispatchDropOnNode(
+    activity: ComponentActivity,
+    node: SemanticsNode,
+    mimeType: String,
+    item: ClipData.Item,
+): Boolean {
+    val center =
+        node.layoutInfo.coordinates.localToWindow(
+            Offset(node.size.width / 2f, node.size.height / 2f),
+        )
+    val description = ClipDescription("drop", arrayOf(mimeType))
+    return dispatchDrop(
+        findAndroidComposeView(activity.window.decorView),
+        center,
+        description,
+        ClipData(description, item),
+    )
+}
+
 private fun dispatchDrop(
     composeView: View,
     center: Offset,
     description: ClipDescription,
     clip: ClipData,
 ): Boolean {
-    composeView.dispatchDragEvent(
-        buildDragEvent(DragEvent.ACTION_DRAG_STARTED, center.x, center.y, description, null),
-    )
-    composeView.dispatchDragEvent(
-        buildDragEvent(DragEvent.ACTION_DRAG_ENTERED, center.x, center.y, description, null),
-    )
-    composeView.dispatchDragEvent(
-        buildDragEvent(DragEvent.ACTION_DRAG_LOCATION, center.x, center.y, description, null),
-    )
-    val handled =
-        composeView.dispatchDragEvent(
-            buildDragEvent(DragEvent.ACTION_DROP, center.x, center.y, description, clip),
-        )
-    composeView.dispatchDragEvent(
-        buildDragEvent(DragEvent.ACTION_DRAG_ENDED, center.x, center.y, description, null),
-    )
-    return handled
+    fun send(action: Int, data: ClipData? = null) =
+        composeView.dispatchDragEvent(buildDragEvent(action, center.x, center.y, description, data))
+    send(DragEvent.ACTION_DRAG_STARTED)
+    send(DragEvent.ACTION_DRAG_ENTERED)
+    send(DragEvent.ACTION_DRAG_LOCATION)
+    return send(DragEvent.ACTION_DROP, clip).also { send(DragEvent.ACTION_DRAG_ENDED) }
 }
 
 private fun encodeTestPng(): ByteArray {

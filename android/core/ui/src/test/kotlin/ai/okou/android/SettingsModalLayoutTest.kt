@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -152,20 +153,109 @@ class SettingsModalLayoutTest {
         compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
     }
 
-    @Composable
-    private fun TrackPageLifecycle(
-        page: Boolean,
-        mounted: MutableSet<Boolean>,
-        interactivePages: MutableSet<Boolean>,
-    ) {
-        val interactive = LocalDestinationInteractive.current
-        DisposableEffect(page) {
-            mounted += page
-            onDispose { mounted -= page }
+    private fun setThemedContent(content: @Composable () -> Unit) {
+        compose.setContent { OkouTheme(false) { content() } }
+    }
+
+    private fun setNoticeContent(
+        message: String,
+        content: @Composable (SnackbarHostState) -> Unit,
+    ): Pair<SnackbarHostState, () -> Unit> {
+        val snackbar = SnackbarHostState()
+        lateinit var triggerNotice: () -> Unit
+        setThemedContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                triggerNotice = { scope.launch { snackbar.showFeedbackFailure(message) } }
+            }
+            content(snackbar)
         }
-        DisposableEffect(page, interactive) {
-            if (interactive) interactivePages += page
-            onDispose { if (interactive) interactivePages -= page }
+        return snackbar to { compose.runOnIdle { triggerNotice() } }
+    }
+
+    private fun openWithActiveFailure(
+        message: String,
+        content: @Composable (SnackbarHostState) -> Unit,
+    ) {
+        val snackbar = SnackbarHostState()
+        val open = mutableStateOf(false)
+        setThemedContent {
+            val scope = rememberCoroutineScope()
+            SideEffect {
+                if (snackbar.currentSnackbarData == null) {
+                    scope.launch { snackbar.showFeedbackFailure(message) }
+                }
+            }
+            if (open.value) content(snackbar)
+        }
+        compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
+        compose.runOnIdle { open.value = true }
+    }
+
+    @Composable
+    private fun CaptureDialogWindow(onWindow: (Window) -> Unit) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.let(onWindow) }
+    }
+
+    private fun SemanticsNodeInteraction.heightDp(): Dp =
+        getUnclippedBoundsInRoot().let { it.bottom - it.top }
+
+    private fun advanceAndSettle(ms: Long) {
+        compose.mainClock.advanceTimeBy(ms)
+        compose.waitForIdle()
+    }
+
+    private inner class PageLifecycleTracker {
+        val mounted = mutableSetOf<Boolean>()
+        val interactive = mutableSetOf<Boolean>()
+
+        @Composable
+        fun Track(page: Boolean) {
+            val isInteractive = LocalDestinationInteractive.current
+            DisposableEffect(page) {
+                mounted += page
+                onDispose { mounted -= page }
+            }
+            DisposableEffect(page, isInteractive) {
+                if (isInteractive) interactive += page
+                onDispose { if (isInteractive) interactive -= page }
+            }
+        }
+
+        fun assertState(
+            expectedInteractive: Set<Boolean>,
+            expectedMounted: Set<Boolean>,
+            extra: () -> Unit = {},
+        ) = compose.runOnIdle {
+            assertEquals(expectedInteractive, interactive)
+            assertEquals(expectedMounted, mounted)
+            extra()
+        }
+    }
+
+    private class ModalState {
+        val open = mutableStateOf(true)
+        val subpage = mutableStateOf(true)
+        var backCalls = 0
+        var dismissCalls = 0
+
+        val onDismiss: () -> Unit = {
+            dismissCalls++
+            open.value = false
+        }
+
+        fun onBack(): (() -> Unit)? =
+            if (subpage.value) {
+                {
+                    backCalls++
+                    subpage.value = false
+                }
+            } else null
+
+        fun assertCounts(back: Int, dismiss: Int) {
+            assertEquals(back, backCalls)
+            assertEquals(dismiss, dismissCalls)
         }
     }
 
@@ -177,8 +267,7 @@ class SettingsModalLayoutTest {
         compose.setContent {
             OkouTheme(dark.value) {
                 SettingsSheet(title = "Settings", onDismiss = {}) {
-                    val dialogWindow = (LocalView.current.parent as DialogWindowProvider).window
-                    SideEffect { modalWindow = dialogWindow }
+                    CaptureDialogWindow { modalWindow = it }
                     Text("Panel content")
                 }
             }
@@ -202,26 +291,21 @@ class SettingsModalLayoutTest {
         val open = mutableStateOf(true)
         val loaded = mutableStateOf(false)
         lateinit var window: Window
-        compose.setContent {
-            OkouTheme(false) {
-                if (open.value) {
-                    SettingsModal(onDismiss = { open.value = false }) { centered ->
-                        check(centered)
-                        val dialogWindow = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { window = dialogWindow }
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .animateContentSize(alignment = Alignment.Center)
-                                .testTag("settings-modal-panel"),
-                        ) {
-                            Column(Modifier.verticalScroll(rememberScrollState())) {
-                                if (loaded.value) {
-                                    repeat(30) { index ->
-                                        Text("Item ${index + 1}", Modifier.height(48.dp))
-                                    }
-                                } else {
-                                    Text("Loading", Modifier.height(120.dp))
-                                }
+        setThemedContent {
+            if (open.value) {
+                SettingsModal(onDismiss = { open.value = false }) { centered ->
+                    check(centered)
+                    CaptureDialogWindow { window = it }
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .animateContentSize(alignment = Alignment.Center)
+                            .testTag("settings-modal-panel"),
+                    ) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            if (loaded.value) {
+                                repeat(30) { Text("Item ${it + 1}", Modifier.height(48.dp)) }
+                            } else {
+                                Text("Loading", Modifier.height(120.dp))
                             }
                         }
                     }
@@ -230,8 +314,7 @@ class SettingsModalLayoutTest {
         }
 
         val panel = compose.onNodeWithTag("settings-modal-panel")
-        fun panelHeight() = panel.getUnclippedBoundsInRoot().let { it.bottom - it.top }
-        val loadingHeight = panelHeight()
+        val loadingHeight = panel.heightDp()
         assertEquals(120.dp, loadingHeight)
         val windowHeight = compose.runOnIdle {
             assertEquals(MATCH_PARENT, window.attributes.height)
@@ -248,7 +331,7 @@ class SettingsModalLayoutTest {
                 }
             }
         }
-        assertTrue(panelHeight() > loadingHeight)
+        assertTrue(panel.heightDp() > loadingHeight)
         compose.onNodeWithText("Item 30").performScrollTo().assertIsDisplayed()
 
         tapOutside(window)
@@ -260,30 +343,29 @@ class SettingsModalLayoutTest {
         val step = mutableStateOf("Preview")
         val scale = mutableFloatStateOf(1f)
         val limitedHeight = mutableStateOf(false)
-        compose.setContent {
+        setThemedContent {
             val page = step.value
-            OkouTheme(false) {
-                CompositionLocalProvider(
-                    LocalLayoutDirection provides LayoutDirection.Rtl,
-                    LocalPlatformAnimationScale provides scale,
-                ) {
-                    SettingsSheet(
-                        page = page,
-                        pageDepth = { if (it == "Access") 1 else 0 },
-                        title = "$page heading",
-                        onDismiss = {},
-                        modifier =
-                            Modifier.testTag("share-sheet")
-                                .heightIn(
-                                    max = if (limitedHeight.value) 130.dp else Dp.Unspecified,
-                                ),
-                        actions = { Text("Done", Modifier.height(48.dp)) },
-                        pinActions = true,
-                        animateSize = true,
-                    ) { entryPage ->
-                        val height = if (entryPage == "Preview") 96.dp else 216.dp
-                        Text(entryPage, Modifier.fillMaxWidth().height(height))
-                    }
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl,
+                LocalPlatformAnimationScale provides scale,
+            ) {
+                SettingsSheet(
+                    page = page,
+                    pageDepth = { if (it == "Access") 1 else 0 },
+                    title = "$page heading",
+                    onDismiss = {},
+                    modifier =
+                        Modifier.testTag("share-sheet")
+                            .heightIn(max = if (limitedHeight.value) 130.dp else Dp.Unspecified),
+                    actions = { Text("Done", Modifier.height(48.dp)) },
+                    pinActions = true,
+                    animateSize = true,
+                ) { entryPage ->
+                    Text(
+                        entryPage,
+                        Modifier.fillMaxWidth()
+                            .height(if (entryPage == "Preview") 96.dp else 216.dp),
+                    )
                 }
             }
         }
@@ -294,10 +376,9 @@ class SettingsModalLayoutTest {
         val access = compose.onNodeWithText("Access")
         val linkHeading = compose.onNodeWithText("Link heading")
         val accessHeading = compose.onNodeWithText("Access heading")
-        fun sheetHeight() = sheet.getUnclippedBoundsInRoot().let { it.bottom - it.top }
         fun headingEnd() = sheet.getUnclippedBoundsInRoot().right - 16.dp
         val previewLeft = preview.getUnclippedBoundsInRoot().left
-        val previewHeight = sheetHeight()
+        val previewHeight = sheet.heightDp()
 
         withManualClock {
             fun show(page: String) {
@@ -310,10 +391,10 @@ class SettingsModalLayoutTest {
             assertEquals(previewLeft, link.getUnclippedBoundsInRoot().left)
             assertEquals(headingEnd(), linkHeading.getUnclippedBoundsInRoot().right)
             drawFrames(3)
-            val growingHeight = sheetHeight()
+            val growingHeight = sheet.heightDp()
             compose.mainClock.advanceTimeBy(250)
             val linkBounds = link.getUnclippedBoundsInRoot()
-            val settledHeight = sheetHeight()
+            val settledHeight = sheet.heightDp()
             assertTrue(
                 "Expected a height between $previewHeight and $settledHeight, saw $growingHeight",
                 growingHeight > previewHeight && growingHeight < settledHeight,
@@ -339,12 +420,12 @@ class SettingsModalLayoutTest {
             show("Preview")
             link.assertDoesNotExist()
             assertEquals(previewLeft, preview.getUnclippedBoundsInRoot().left)
-            assertEquals(previewHeight, sheetHeight())
+            assertEquals(previewHeight, sheet.heightDp())
 
             show("Access")
             preview.assertDoesNotExist()
             assertEquals(linkBounds, access.getUnclippedBoundsInRoot())
-            assertEquals(settledHeight, sheetHeight())
+            assertEquals(settledHeight, sheet.heightDp())
 
             compose.runOnIdle {
                 scale.floatValue = 1f
@@ -365,30 +446,27 @@ class SettingsModalLayoutTest {
     fun sheetSubpageMotionKeepsOutgoingDrawingAndUsesActiveHeightAndBack() {
         val detail = mutableStateOf(false)
         val scale = mutableFloatStateOf(1f)
-        val mounted = mutableSetOf<Boolean>()
-        val interactivePages = mutableSetOf<Boolean>()
-        compose.setContent {
+        val lifecycle = PageLifecycleTracker()
+        setThemedContent {
             val showingDetail = detail.value
-            OkouTheme(false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                    SettingsSheet(
-                        page = showingDetail,
-                        pageDepth = { if (it) 1 else 0 },
-                        title = if (showingDetail) "Details" else "Options",
-                        onDismiss = {},
-                        modifier = Modifier.testTag("options-sheet"),
-                        onBack = if (showingDetail) ({ detail.value = false }) else null,
-                    ) { entryDetail ->
-                        TrackPageLifecycle(entryDetail, mounted, interactivePages)
-                        if (entryDetail) {
-                            Text("Detail body", Modifier.height(72.dp))
-                        } else {
-                            TextButton(
-                                onClick = { detail.value = true },
-                                modifier = Modifier.height(216.dp).testTag("options-body"),
-                            ) {
-                                Text("Open details")
-                            }
+            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                SettingsSheet(
+                    page = showingDetail,
+                    pageDepth = { if (it) 1 else 0 },
+                    title = if (showingDetail) "Details" else "Options",
+                    onDismiss = {},
+                    modifier = Modifier.testTag("options-sheet"),
+                    onBack = if (showingDetail) ({ detail.value = false }) else null,
+                ) { entryDetail ->
+                    lifecycle.Track(entryDetail)
+                    if (entryDetail) {
+                        Text("Detail body", Modifier.height(72.dp))
+                    } else {
+                        TextButton(
+                            onClick = { detail.value = true },
+                            modifier = Modifier.height(216.dp).testTag("options-body"),
+                        ) {
+                            Text("Open details")
                         }
                     }
                 }
@@ -411,10 +489,8 @@ class SettingsModalLayoutTest {
         withManualClock {
             open.performClick()
             drawFrames(3)
-            compose.runOnIdle {
+            lifecycle.assertState(setOf(true), setOf(false, true)) {
                 assertSame(dialog, ShadowDialog.getLatestDialog())
-                assertEquals(setOf(true), interactivePages)
-                assertEquals(setOf(false, true), mounted)
             }
             open.assertDoesNotExist()
             options.assertDoesNotExist()
@@ -441,19 +517,13 @@ class SettingsModalLayoutTest {
             compose.onNodeWithText("Detail body").assertDoesNotExist()
             details.assertDoesNotExist()
             compose.mainClock.advanceTimeBy(256)
-            compose.runOnIdle {
-                assertEquals(setOf(false), interactivePages)
-                assertEquals(setOf(false), mounted)
-            }
+            lifecycle.assertState(setOf(false), setOf(false))
             assertEquals(optionsBounds, sheet.getUnclippedBoundsInRoot())
 
             compose.runOnIdle { scale.floatValue = 0f }
             open.performClick()
             drawFrames(3)
-            compose.runOnIdle {
-                assertEquals(setOf(true), interactivePages)
-                assertEquals(setOf(true), mounted)
-            }
+            lifecycle.assertState(setOf(true), setOf(true))
             assertEquals(detailBounds, sheet.getUnclippedBoundsInRoot())
             assertEquals(detailTitleStart, details.getUnclippedBoundsInRoot().left)
             back.assertExists()
@@ -464,20 +534,18 @@ class SettingsModalLayoutTest {
     fun pagedSheetKeepsBackPositionAndKeyboardFocusWhileTitleMoves() = withNonTouchMode {
         val detail = mutableStateOf(false)
         val backFocus = FocusRequester()
-        compose.setContent {
+        setThemedContent {
             val showingDetail = detail.value
-            OkouTheme(false) {
-                SettingsSheet(
-                    page = showingDetail,
-                    pageDepth = { if (it) 2 else 1 },
-                    title = if (showingDetail) "Accounts" else "Connectors",
-                    onDismiss = {},
-                    showBack = true,
-                    onBack = if (showingDetail) ({ detail.value = false }) else null,
-                    backFocus = backFocus,
-                ) {
-                    TextButton(onClick = { detail.value = true }) { Text("Open accounts") }
-                }
+            SettingsSheet(
+                page = showingDetail,
+                pageDepth = { if (it) 2 else 1 },
+                title = if (showingDetail) "Accounts" else "Connectors",
+                onDismiss = {},
+                showBack = true,
+                onBack = if (showingDetail) ({ detail.value = false }) else null,
+                backFocus = backFocus,
+            ) {
+                TextButton(onClick = { detail.value = true }) { Text("Open accounts") }
             }
         }
         val back = compose.onNodeWithContentDescription("Back")
@@ -512,38 +580,35 @@ class SettingsModalLayoutTest {
         val message = "Could not change the model."
         val replacement = "Could not save the setting."
         lateinit var scope: CoroutineScope
-        compose.setContent {
+        setThemedContent {
             scope = rememberCoroutineScope()
             val showingDetail = detail.value
             LaunchedEffect(snackbar) {
                 snackbar.showSnackbar(message, duration = SnackbarDuration.Indefinite)
             }
-            OkouTheme(false) {
-                SettingsSheet(
-                    page = showingDetail,
-                    pageDepth = { if (it) 2 else 1 },
-                    title = if (showingDetail) "Accounts" else "Connectors",
-                    onDismiss = {},
-                    onBack = if (showingDetail) ({ detail.value = false }) else null,
-                    actions =
-                        if (showingDetail) null else ({ Text("Manage", Modifier.height(56.dp)) }),
-                    pinActions = true,
-                    pageRetainedScroll = { entry -> overviewScroll.takeUnless { entry } },
-                    feedback =
-                        if (showingDetail) null
-                        else SettingsSheetFeedback(snackbar, manageTimeout = false),
-                ) { entryDetail ->
-                    if (entryDetail) Text("Account", Modifier.height(72.dp))
-                    else
-                        Box(Modifier.height(1_200.dp)) {
-                            TextButton(
-                                onClick = { detail.value = true },
-                                modifier = Modifier.align(Alignment.BottomStart),
-                            ) {
-                                Text("Open accounts")
-                            }
+            SettingsSheet(
+                page = showingDetail,
+                pageDepth = { if (it) 2 else 1 },
+                title = if (showingDetail) "Accounts" else "Connectors",
+                onDismiss = {},
+                onBack = if (showingDetail) ({ detail.value = false }) else null,
+                actions = if (showingDetail) null else ({ Text("Manage", Modifier.height(56.dp)) }),
+                pinActions = true,
+                pageRetainedScroll = { entry -> overviewScroll.takeUnless { entry } },
+                feedback =
+                    if (showingDetail) null
+                    else SettingsSheetFeedback(snackbar, manageTimeout = false),
+            ) { entryDetail ->
+                if (entryDetail) Text("Account", Modifier.height(72.dp))
+                else
+                    Box(Modifier.height(1_200.dp)) {
+                        TextButton(
+                            onClick = { detail.value = true },
+                            modifier = Modifier.align(Alignment.BottomStart),
+                        ) {
+                            Text("Open accounts")
                         }
-                }
+                    }
             }
         }
 
@@ -581,47 +646,44 @@ class SettingsModalLayoutTest {
         val showingModel = mutableStateOf(false)
         val optionsScroll = ScrollState(0)
         val choices = (1..20).map { "Model $it" }
-        val mounted = mutableSetOf<Boolean>()
-        val interactivePages = mutableSetOf<Boolean>()
-        compose.setContent {
+        val lifecycle = PageLifecycleTracker()
+        setThemedContent {
             val model = showingModel.value
-            OkouTheme(false) {
-                SettingsSheet(
-                    page = model,
-                    pageDepth = { if (it) 1 else 0 },
-                    title = if (model) "Model" else "Options",
-                    onDismiss = {},
-                    onBack = if (model) ({ showingModel.value = false }) else null,
-                    pageRetainedScroll = { entry -> optionsScroll.takeUnless { entry } },
-                ) { entryModel ->
-                    TrackPageLifecycle(entryModel, mounted, interactivePages)
-                    if (entryModel) {
-                        val focusedKey = remember { mutableStateOf<String?>(null) }
-                        SettingsChoiceFocus(
-                            focusedKey = focusedKey,
-                            initialKey = choices[16],
-                            isAvailable = { it in choices },
-                        ) { position ->
-                            Column(Modifier.fillMaxWidth()) {
-                                for (choice in choices) {
-                                    SettingsRadioRow(
-                                        title = choice,
-                                        selected = choice == choices[16],
-                                        enabled = true,
-                                        supportingText = null,
-                                        modifier = position(choice),
-                                        onClick = {},
-                                    )
-                                }
+            SettingsSheet(
+                page = model,
+                pageDepth = { if (it) 1 else 0 },
+                title = if (model) "Model" else "Options",
+                onDismiss = {},
+                onBack = if (model) ({ showingModel.value = false }) else null,
+                pageRetainedScroll = { entry -> optionsScroll.takeUnless { entry } },
+            ) { entryModel ->
+                lifecycle.Track(entryModel)
+                if (entryModel) {
+                    val focusedKey = remember { mutableStateOf<String?>(null) }
+                    SettingsChoiceFocus(
+                        focusedKey = focusedKey,
+                        initialKey = choices[16],
+                        isAvailable = { it in choices },
+                    ) { position ->
+                        Column(Modifier.fillMaxWidth()) {
+                            for (choice in choices) {
+                                SettingsRadioRow(
+                                    title = choice,
+                                    selected = choice == choices[16],
+                                    enabled = true,
+                                    supportingText = null,
+                                    modifier = position(choice),
+                                    onClick = {},
+                                )
                             }
                         }
-                    } else {
-                        TextButton(
-                            onClick = { showingModel.value = true },
-                            modifier = Modifier.height(56.dp),
-                        ) {
-                            Text("Open model")
-                        }
+                    }
+                } else {
+                    TextButton(
+                        onClick = { showingModel.value = true },
+                        modifier = Modifier.height(56.dp),
+                    ) {
+                        Text("Open model")
                     }
                 }
             }
@@ -636,18 +698,11 @@ class SettingsModalLayoutTest {
         withManualClock {
             compose.onNodeWithContentDescription("Back").performClick()
             drawFrames(2)
-            compose.runOnIdle {
-                assertEquals(setOf(false), interactivePages)
-                assertEquals(setOf(false, true), mounted)
-            }
+            lifecycle.assertState(setOf(false), setOf(false, true))
             compose.onNodeWithText("Open model").performClick()
             drawFrames(1)
-            compose.mainClock.advanceTimeBy(256)
-            compose.waitForIdle()
-            compose.runOnIdle {
-                assertEquals(setOf(true), interactivePages)
-                assertEquals(setOf(true), mounted)
-            }
+            advanceAndSettle(256)
+            lifecycle.assertState(setOf(true), setOf(true))
             assertTrue(verticalScrollOffset() > 0f)
             focusedChoice.assertIsDisplayed().assertIsFocused()
         }
@@ -658,32 +713,26 @@ class SettingsModalLayoutTest {
     fun shortWindowScrolledActionsKeepOverviewScrollDuringSubpageMotion() {
         val detail = mutableStateOf(false)
         val overviewScroll = ScrollState(0)
-        val mounted = mutableSetOf<Boolean>()
-        val interactivePages = mutableSetOf<Boolean>()
-        compose.setContent {
+        val lifecycle = PageLifecycleTracker()
+        setThemedContent {
             val showingDetail = detail.value
-            OkouTheme(false) {
-                SettingsSheet(
-                    page = showingDetail,
-                    pageDepth = { if (it) 2 else 1 },
-                    title = if (showingDetail) "Accounts" else "Connectors",
-                    onDismiss = {},
-                    onBack = if (showingDetail) ({ detail.value = false }) else null,
-                    actions =
-                        if (showingDetail) null else ({ Text("Manage", Modifier.height(48.dp)) }),
-                    pinActions = true,
-                    pageRetainedScroll = { entry -> overviewScroll.takeUnless { entry } },
-                ) { entryDetail ->
-                    TrackPageLifecycle(entryDetail, mounted, interactivePages)
-                    if (entryDetail) {
-                        Text("Account", Modifier.height(48.dp))
-                    } else {
-                        Column(Modifier.fillMaxWidth()) {
-                            Box(Modifier.height(240.dp))
-                            TextButton(onClick = { detail.value = true }) {
-                                Text("Open accounts")
-                            }
-                        }
+            SettingsSheet(
+                page = showingDetail,
+                pageDepth = { if (it) 2 else 1 },
+                title = if (showingDetail) "Accounts" else "Connectors",
+                onDismiss = {},
+                onBack = if (showingDetail) ({ detail.value = false }) else null,
+                actions = if (showingDetail) null else ({ Text("Manage", Modifier.height(48.dp)) }),
+                pinActions = true,
+                pageRetainedScroll = { entry -> overviewScroll.takeUnless { entry } },
+            ) { entryDetail ->
+                lifecycle.Track(entryDetail)
+                if (entryDetail) {
+                    Text("Account", Modifier.height(48.dp))
+                } else {
+                    Column(Modifier.fillMaxWidth()) {
+                        Box(Modifier.height(240.dp))
+                        TextButton(onClick = { detail.value = true }) { Text("Open accounts") }
                     }
                 }
             }
@@ -699,33 +748,22 @@ class SettingsModalLayoutTest {
         withManualClock {
             open.performClick()
             drawFrames(3)
-            compose.runOnIdle {
-                assertEquals(setOf(true), interactivePages)
-                assertEquals(setOf(false, true), mounted)
+            lifecycle.assertState(setOf(true), setOf(false, true)) {
                 assertEquals(previousOffset, overviewScroll.value)
             }
             manage.assertDoesNotExist()
             compose.onNodeWithText("Account").assertExists()
 
-            compose.mainClock.advanceTimeBy(200)
-            compose.waitForIdle()
-            compose.runOnIdle {
-                assertEquals(setOf(true), interactivePages)
-                assertEquals(setOf(true), mounted)
-            }
+            advanceAndSettle(200)
+            lifecycle.assertState(setOf(true), setOf(true))
             compose.onNodeWithText("Account").assertIsDisplayed()
             compose.onNodeWithContentDescription("Back").performClick()
             drawFrames(3)
-            compose.runOnIdle {
-                assertEquals(setOf(false), interactivePages)
-                assertEquals(setOf(false, true), mounted)
+            lifecycle.assertState(setOf(false), setOf(false, true)) {
                 assertEquals(previousOffset, overviewScroll.value)
             }
-            compose.mainClock.advanceTimeBy(200)
-            compose.waitForIdle()
-            compose.runOnIdle {
-                assertEquals(setOf(false), interactivePages)
-                assertEquals(setOf(false), mounted)
+            advanceAndSettle(200)
+            lifecycle.assertState(setOf(false), setOf(false)) {
                 assertEquals(previousOffset, overviewScroll.value)
             }
             open.assertIsDisplayed()
@@ -736,16 +774,14 @@ class SettingsModalLayoutTest {
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
     fun pinnedSheetKeepsScrollOffsetWhenKeyboardTogglesHeaderScrolling() {
-        compose.setContent {
-            OkouTheme(false) {
-                SettingsSheet(
-                    title = "Details",
-                    onDismiss = {},
-                    pinActions = true,
-                    actions = { Text("Save", Modifier.height(48.dp)) },
-                ) {
-                    repeat(20) { Text("Row ${it + 1}", Modifier.height(40.dp)) }
-                }
+        setThemedContent {
+            SettingsSheet(
+                title = "Details",
+                onDismiss = {},
+                pinActions = true,
+                actions = { Text("Save", Modifier.height(48.dp)) },
+            ) {
+                repeat(20) { Text("Row ${it + 1}", Modifier.height(40.dp)) }
             }
         }
 
@@ -784,17 +820,9 @@ class SettingsModalLayoutTest {
     @Test
     @Config(qualifiers = "en-rUS-w960dp-h480dp")
     fun regularHeightWideWindowKeepsCenteredPanelWidthAndOverlaySnackbar() {
-        val snackbar = SnackbarHostState()
         var dialogWindow: Window? = null
-        lateinit var triggerNotice: () -> Unit
-        compose.setContent {
-            val scope = rememberCoroutineScope()
-            SideEffect {
-                triggerNotice = {
-                    scope.launch { snackbar.showFeedbackFailure("Could not submit feedback.") }
-                }
-            }
-            OkouTheme(false) {
+        val (_, triggerNotice) =
+            setNoticeContent("Could not submit feedback.") { snackbar ->
                 SettingsSheet(
                     title = "Feedback",
                     onDismiss = {},
@@ -806,13 +834,10 @@ class SettingsModalLayoutTest {
                         }
                     },
                 ) {
-                    val provider = LocalView.current.parent as? DialogWindowProvider
-                    SideEffect { dialogWindow = provider?.window }
-                    Text("Reason 1", Modifier.height(48.dp))
-                    Text("Reason 2", Modifier.height(48.dp))
+                    CaptureDialogWindow { dialogWindow = it }
+                    listOf("Reason 1", "Reason 2").forEach { Text(it, Modifier.height(48.dp)) }
                 }
             }
-        }
 
         compose.runOnIdle {
             assertEquals(MATCH_PARENT, checkNotNull(dialogWindow).attributes.height)
@@ -823,7 +848,7 @@ class SettingsModalLayoutTest {
         val cancelBounds = cancel.getUnclippedBoundsInRoot()
         assertEquals(22.dp, sheetBounds.bottom - cancelBounds.bottom)
 
-        compose.runOnIdle { triggerNotice() }
+        triggerNotice()
         compose.onNodeWithText("Could not submit feedback.").assertIsDisplayed()
         assertEquals(sheetBounds, sheet.getUnclippedBoundsInRoot())
         assertEquals(cancelBounds, cancel.getUnclippedBoundsInRoot())
@@ -833,14 +858,8 @@ class SettingsModalLayoutTest {
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun bodyOverlayDoesNotResizeThePreviewOrMoveItsActions() {
-        val snackbar = SnackbarHostState()
-        lateinit var triggerNotice: () -> Unit
-        compose.setContent {
-            val scope = rememberCoroutineScope()
-            SideEffect {
-                triggerNotice = { scope.launch { snackbar.showFeedbackFailure("Save failed") } }
-            }
-            OkouTheme(false) {
+        val (_, triggerNotice) =
+            setNoticeContent("Save failed") { snackbar ->
                 SettingsSheet(
                     title = "Preview",
                     onDismiss = {},
@@ -853,7 +872,6 @@ class SettingsModalLayoutTest {
                     Text("Body", Modifier.height(144.dp))
                 }
             }
-        }
         val panel = compose.onNodeWithTag("preview-panel")
         val body = compose.onNodeWithText("Body")
         val close = compose.onNodeWithText("Close")
@@ -861,7 +879,7 @@ class SettingsModalLayoutTest {
         val bodyBounds = body.getUnclippedBoundsInRoot()
         val closeBounds = close.getUnclippedBoundsInRoot()
 
-        compose.runOnIdle { triggerNotice() }
+        triggerNotice()
         compose.onNodeWithText("Save failed").assertIsDisplayed()
         assertEquals(panelBounds, panel.getUnclippedBoundsInRoot())
         assertEquals(bodyBounds, body.getUnclippedBoundsInRoot())
@@ -872,25 +890,23 @@ class SettingsModalLayoutTest {
     fun pinnedSheetHeaderKeepsProgressBetweenTitleAndBody() {
         val snackbar = SnackbarHostState()
         var bodyCompositions = 0
-        compose.setContent {
-            OkouTheme(false) {
-                SettingsSheet(
-                    title = "Why isn’t this helpful?",
-                    onDismiss = {},
-                    pinActions = true,
-                    feedback = SettingsSheetFeedback(snackbar),
-                    progress = {
-                        ContentReadProgress(
-                            R.string.back,
-                            visible = true,
-                            modifier = Modifier.testTag("sheet-progress"),
-                        )
-                    },
-                    actions = { TextButton(onClick = {}) { Text("Cancel") } },
-                ) {
-                    SideEffect { bodyCompositions++ }
-                    Text("Reason 1", Modifier.height(48.dp))
-                }
+        setThemedContent {
+            SettingsSheet(
+                title = "Why isn’t this helpful?",
+                onDismiss = {},
+                pinActions = true,
+                feedback = SettingsSheetFeedback(snackbar),
+                progress = {
+                    ContentReadProgress(
+                        R.string.back,
+                        visible = true,
+                        modifier = Modifier.testTag("sheet-progress"),
+                    )
+                },
+                actions = { TextButton(onClick = {}) { Text("Cancel") } },
+            ) {
+                SideEffect { bodyCompositions++ }
+                Text("Reason 1", Modifier.height(48.dp))
             }
         }
 
@@ -911,22 +927,19 @@ class SettingsModalLayoutTest {
         val showFeedback = mutableStateOf(false)
         val snackbar = SnackbarHostState()
         lateinit var scope: CoroutineScope
-        compose.setContent {
+        setThemedContent {
             scope = rememberCoroutineScope()
-            OkouTheme(false) {
-                SettingsSheet(
-                    title = "Release notes",
-                    onDismiss = {},
-                    actions = { TextButton(onClick = {}) { Text("Done reading") } },
-                    pinActions = true,
-                    keyboardReadingBody = true,
-                    feedback =
-                        if (showFeedback.value)
-                            SettingsSheetFeedback(snackbar, manageTimeout = false)
-                        else null,
-                ) {
-                    repeat(24) { Text("Change ${it + 1}", Modifier.height(40.dp)) }
-                }
+            SettingsSheet(
+                title = "Release notes",
+                onDismiss = {},
+                actions = { TextButton(onClick = {}) { Text("Done reading") } },
+                pinActions = true,
+                keyboardReadingBody = true,
+                feedback =
+                    if (showFeedback.value) SettingsSheetFeedback(snackbar, manageTimeout = false)
+                    else null,
+            ) {
+                repeat(24) { Text("Change ${it + 1}", Modifier.height(40.dp)) }
             }
         }
         val reader = compose.onNode(hasScrollAction())
@@ -952,16 +965,8 @@ class SettingsModalLayoutTest {
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun emptySheetBodyStillDisplaysInlineFeedbackBelowHeader() {
-        val snackbar = SnackbarHostState()
-        lateinit var triggerNotice: () -> Unit
-        compose.setContent {
-            val scope = rememberCoroutineScope()
-            SideEffect {
-                triggerNotice = {
-                    scope.launch { snackbar.showFeedbackFailure("Could not load options.") }
-                }
-            }
-            OkouTheme(false) {
+        val (_, triggerNotice) =
+            setNoticeContent("Could not load options.") { snackbar ->
                 SettingsSheet(
                     title = "Model",
                     onDismiss = {},
@@ -969,10 +974,9 @@ class SettingsModalLayoutTest {
                     feedback = SettingsSheetFeedback(snackbar),
                 ) {}
             }
-        }
 
         val title = compose.onNodeWithText("Model").assertIsDisplayed()
-        compose.runOnIdle { triggerNotice() }
+        triggerNotice()
         val noticeBounds = textBounds("Could not load options.")
         val titleBounds = title.assertIsDisplayed().getUnclippedBoundsInRoot()
         assertTrue(
@@ -985,32 +989,19 @@ class SettingsModalLayoutTest {
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun sheetOpeningWithActiveFeedbackDisplaysShortOptionsClearOfNotice() {
-        val snackbar = SnackbarHostState()
-        val open = mutableStateOf(false)
-        compose.setContent {
-            val scope = rememberCoroutineScope()
-            SideEffect {
-                if (snackbar.currentSnackbarData == null) {
-                    scope.launch { snackbar.showFeedbackFailure("Could not send message.") }
-                }
-            }
-            OkouTheme(false) {
-                if (open.value) {
-                    SettingsSheet(
-                        title = "Chat options",
-                        onDismiss = {},
-                        pinActions = true,
-                        feedback = SettingsSheetFeedback(snackbar, manageTimeout = false),
-                    ) {
-                        Text("Add photos or files", Modifier.height(56.dp))
-                        Text("Workflows", Modifier.height(56.dp))
-                    }
+        openWithActiveFailure("Could not send message.") { snackbar ->
+            SettingsSheet(
+                title = "Chat options",
+                onDismiss = {},
+                pinActions = true,
+                feedback = SettingsSheetFeedback(snackbar, manageTimeout = false),
+            ) {
+                listOf("Add photos or files", "Workflows").forEach {
+                    Text(it, Modifier.height(56.dp))
                 }
             }
         }
 
-        compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
-        compose.runOnIdle { open.value = true }
         val firstBounds = textBounds("Add photos or files")
         val secondBounds = textBounds("Workflows")
         val noticeBounds = textBounds("Could not send message.")
@@ -1024,40 +1015,26 @@ class SettingsModalLayoutTest {
     @Config(qualifiers = "en-rUS-w400dp-h400dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun shortChoiceSheetOpeningWithActiveFeedbackDisplaysChoicesClearOfNotice() {
-        val snackbar = SnackbarHostState()
-        val open = mutableStateOf(false)
         val options = listOf("Standard", "Vivid")
-        compose.setContent {
-            val scope = rememberCoroutineScope()
-            SideEffect {
-                if (snackbar.currentSnackbarData == null) {
-                    scope.launch { snackbar.showFeedbackFailure("Could not save image model.") }
-                }
-            }
-            OkouTheme(false) {
-                if (open.value) {
-                    SettingsChoiceSheet(
-                        title = "Image model",
-                        dismiss = {},
-                        options = options,
-                        selectedIndex = 0,
-                        optionKey = { it },
-                        snackbar = snackbar,
-                    ) { option, position ->
-                        SettingsChoiceRow(
-                            option,
-                            selected = option == "Standard",
-                            enabled = true,
-                            onClick = {},
-                            modifier = position,
-                        )
-                    }
-                }
+        openWithActiveFailure("Could not save image model.") { snackbar ->
+            SettingsChoiceSheet(
+                title = "Image model",
+                dismiss = {},
+                options = options,
+                selectedIndex = 0,
+                optionKey = { it },
+                snackbar = snackbar,
+            ) { option, position ->
+                SettingsChoiceRow(
+                    option,
+                    selected = option == "Standard",
+                    enabled = true,
+                    onClick = {},
+                    modifier = position,
+                )
             }
         }
 
-        compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
-        compose.runOnIdle { open.value = true }
         compose.onNodeWithTag("compact-panel-top-app-bar").assertIsDisplayed()
         val firstBounds = textBounds("Standard")
         val secondBounds = textBounds("Vivid")
@@ -1072,17 +1049,9 @@ class SettingsModalLayoutTest {
     @Config(qualifiers = "en-rUS-w400dp-h800dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun returningFromShorterSubpageWithActiveFeedbackDisplaysOptionsClearOfNotice() {
-        val snackbar = SnackbarHostState()
         val showingConnectors = mutableStateOf(false)
-        lateinit var triggerNotice: () -> Unit
-        compose.setContent {
-            val scope = rememberCoroutineScope()
-            SideEffect {
-                triggerNotice = {
-                    scope.launch { snackbar.showFeedbackFailure("Could not send message.") }
-                }
-            }
-            OkouTheme(false) {
+        val (snackbar, triggerNotice) =
+            setNoticeContent("Could not send message.") { snackbar ->
                 SettingsSheet(
                     title = if (showingConnectors.value) "Connectors" else "Chat options",
                     onDismiss = {},
@@ -1098,19 +1067,17 @@ class SettingsModalLayoutTest {
                     if (showingConnectors.value) {
                         Text("Google Calendar", Modifier.height(72.dp))
                     } else {
-                        Text("Add photos", Modifier.height(56.dp))
-                        Text("Add files", Modifier.height(56.dp))
-                        Text("Workflows", Modifier.height(56.dp))
-                        Text("Connectors", Modifier.height(56.dp))
+                        listOf("Add photos", "Add files", "Workflows", "Connectors").forEach {
+                            Text(it, Modifier.height(56.dp))
+                        }
                     }
                 }
             }
-        }
 
         compose.onNodeWithText("Connectors").assertIsDisplayed()
         compose.runOnIdle { showingConnectors.value = true }
         compose.onNodeWithText("Google Calendar").assertIsDisplayed()
-        compose.runOnIdle { triggerNotice() }
+        triggerNotice()
         compose.waitUntil(5_000) { snackbar.currentSnackbarData != null }
         compose.runOnIdle { showingConnectors.value = false }
 
@@ -1124,35 +1091,17 @@ class SettingsModalLayoutTest {
 
     @Test
     fun wideCenteredModalSeparatesOutsideDismissAndEscapeFromSystemBack() {
-        val open = mutableStateOf(true)
-        val subpage = mutableStateOf(true)
-        var backCalls = 0
-        var dismissCalls = 0
+        val modal = ModalState()
         lateinit var window: Window
-        compose.setContent {
-            OkouTheme(false) {
-                if (open.value) {
-                    SettingsModal(
-                        onDismiss = {
-                            dismissCalls++
-                            open.value = false
-                        },
-                        onBack =
-                            if (subpage.value) {
-                                {
-                                    backCalls++
-                                    subpage.value = false
-                                }
-                            } else null,
-                    ) { centered ->
-                        check(centered)
-                        val dialogWindow = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { window = dialogWindow }
-                        Text(
-                            if (subpage.value) "Subpage" else "Parent",
-                            Modifier.height(96.dp).testTag("modal-content"),
-                        )
-                    }
+        setThemedContent {
+            if (modal.open.value) {
+                SettingsModal(onDismiss = modal.onDismiss, onBack = modal.onBack()) { centered ->
+                    check(centered)
+                    CaptureDialogWindow { window = it }
+                    Text(
+                        if (modal.subpage.value) "Subpage" else "Parent",
+                        Modifier.height(96.dp).testTag("modal-content"),
+                    )
                 }
             }
         }
@@ -1161,59 +1110,42 @@ class SettingsModalLayoutTest {
         compose.onNodeWithText("Subpage").assertIsDisplayed()
         dispatchSystemBack(initialDialog)
         compose.onNodeWithText("Parent").assertIsDisplayed()
-        assertEquals(1, backCalls)
-        assertEquals(0, dismissCalls)
+        modal.assertCounts(back = 1, dismiss = 0)
         compose.runOnIdle { assertSame(initialDialog, ShadowDialog.getLatestDialog()) }
 
         // Re-enter subpage and verify outside tap invokes onDismiss rather than onBack.
-        compose.runOnIdle { subpage.value = true }
+        compose.runOnIdle { modal.subpage.value = true }
         compose.onNodeWithText("Subpage").assertIsDisplayed()
         tapOutside(window)
         compose.onNodeWithTag("modal-content").assertDoesNotExist()
-        assertEquals(1, backCalls)
-        assertEquals(1, dismissCalls)
+        modal.assertCounts(back = 1, dismiss = 1)
 
         // Re-open on subpage and verify hardware Escape invokes onDismiss rather than onBack.
         compose.runOnIdle {
-            subpage.value = true
-            open.value = true
+            modal.subpage.value = true
+            modal.open.value = true
         }
         compose.onNodeWithText("Subpage").assertIsDisplayed()
         dispatchEscape()
         compose.onNodeWithTag("modal-content").assertDoesNotExist()
-        assertEquals(1, backCalls)
-        assertEquals(2, dismissCalls)
+        modal.assertCounts(back = 1, dismiss = 2)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
     fun compactFullScreenModalRoutesSystemBackToOnBackWithoutDismissing() {
-        val open = mutableStateOf(true)
-        val subpage = mutableStateOf(true)
-        var backCalls = 0
-        var dismissCalls = 0
-        compose.setContent {
-            OkouTheme(false) {
-                if (open.value) {
-                    SettingsModal(
-                        onDismiss = {
-                            dismissCalls++
-                            open.value = false
-                        },
-                        fullScreen = true,
-                        onBack =
-                            if (subpage.value) {
-                                {
-                                    backCalls++
-                                    subpage.value = false
-                                }
-                            } else null,
-                    ) {
-                        Text(
-                            if (subpage.value) "Subpage" else "Parent",
-                            Modifier.height(96.dp).testTag("modal-content"),
-                        )
-                    }
+        val modal = ModalState()
+        setThemedContent {
+            if (modal.open.value) {
+                SettingsModal(
+                    onDismiss = modal.onDismiss,
+                    fullScreen = true,
+                    onBack = modal.onBack(),
+                ) {
+                    Text(
+                        if (modal.subpage.value) "Subpage" else "Parent",
+                        Modifier.height(96.dp).testTag("modal-content"),
+                    )
                 }
             }
         }
@@ -1222,27 +1154,22 @@ class SettingsModalLayoutTest {
         compose.onNodeWithText("Subpage").assertIsDisplayed()
         dispatchSystemBack(dialog)
         compose.onNodeWithText("Parent").assertIsDisplayed()
-        assertEquals(1, backCalls)
-        assertEquals(0, dismissCalls)
+        modal.assertCounts(back = 1, dismiss = 0)
         compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
 
         // System Back on the root page dismisses the full-screen modal.
         dispatchSystemBack(dialog)
         compose.onNodeWithTag("modal-content").assertDoesNotExist()
-        assertEquals(1, backCalls)
-        assertEquals(1, dismissCalls)
+        modal.assertCounts(back = 1, dismiss = 1)
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun phoneModalBottomSheetSeparatesEscapeFromSystemBackAndRespectsGuards() {
-        val open = mutableStateOf(true)
-        val subpage = mutableStateOf(true)
+        val modal = ModalState()
         val dismissible = mutableStateOf(false)
         val allowConfirm = mutableStateOf(false)
         val childConsumesEscape = mutableStateOf(true)
-        var backCalls = 0
-        var dismissCalls = 0
         var confirmCalls = 0
         val keyboardInput =
             object : InputModeManager {
@@ -1250,45 +1177,34 @@ class SettingsModalLayoutTest {
 
                 override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
             }
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(LocalInputModeManager provides keyboardInput) {
-                    if (open.value) {
-                        SettingsModal(
-                            onDismiss = {
-                                dismissCalls++
-                                open.value = false
-                            },
-                            dismissible = dismissible.value,
-                            confirmDismiss = {
-                                confirmCalls++
-                                allowConfirm.value
-                            },
-                            onBack =
-                                if (subpage.value) {
-                                    {
-                                        backCalls++
-                                        subpage.value = false
-                                    }
-                                } else null,
-                        ) { centered ->
-                            check(!centered)
-                            TextButton(
-                                onClick = {},
-                                modifier =
-                                    Modifier.testTag("sheet-focus").onKeyEvent { event ->
-                                        if (
-                                            childConsumesEscape.value &&
-                                                event.key == Key.Escape &&
-                                                event.type == KeyEventType.KeyDown
-                                        ) {
-                                            childConsumesEscape.value = false
-                                            true
-                                        } else false
-                                    },
-                            ) {
-                                Text(if (subpage.value) "Subpage" else "Parent")
-                            }
+        setThemedContent {
+            CompositionLocalProvider(LocalInputModeManager provides keyboardInput) {
+                if (modal.open.value) {
+                    SettingsModal(
+                        onDismiss = modal.onDismiss,
+                        dismissible = dismissible.value,
+                        confirmDismiss = {
+                            confirmCalls++
+                            allowConfirm.value
+                        },
+                        onBack = modal.onBack(),
+                    ) { centered ->
+                        check(!centered)
+                        TextButton(
+                            onClick = {},
+                            modifier =
+                                Modifier.testTag("sheet-focus").onKeyEvent { event ->
+                                    if (
+                                        childConsumesEscape.value &&
+                                            event.key == Key.Escape &&
+                                            event.type == KeyEventType.KeyDown
+                                    ) {
+                                        childConsumesEscape.value = false
+                                        true
+                                    } else false
+                                },
+                        ) {
+                            Text(if (modal.subpage.value) "Subpage" else "Parent")
                         }
                     }
                 }
@@ -1296,13 +1212,16 @@ class SettingsModalLayoutTest {
         }
 
         val target = compose.onNodeWithTag("sheet-focus")
-        target.assertIsDisplayed().performSemanticsAction(SemanticsActions.RequestFocus)
-        target.assertIsFocused()
+        fun focusTarget() {
+            target.assertIsDisplayed().performSemanticsAction(SemanticsActions.RequestFocus)
+            target.assertIsFocused()
+        }
+        focusTarget()
 
         // Escape does not dismiss when dismissible is false.
         target.performKeyInput { pressKey(Key.Escape) }
         target.assertIsDisplayed()
-        assertEquals(0, dismissCalls)
+        modal.assertCounts(back = 0, dismiss = 0)
         assertEquals(0, confirmCalls)
 
         // A child consuming KeyDown prevents the sheet from dismissing on the matching KeyUp.
@@ -1313,7 +1232,7 @@ class SettingsModalLayoutTest {
         }
         target.performKeyInput { pressKey(Key.Escape) }
         target.assertIsDisplayed()
-        assertEquals(0, dismissCalls)
+        assertEquals(0, modal.dismissCalls)
 
         // An orphaned KeyUp without KeyDown does not dismiss.
         compose.runOnIdle {
@@ -1321,34 +1240,31 @@ class SettingsModalLayoutTest {
                 .dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
         }
         target.assertIsDisplayed()
-        assertEquals(0, dismissCalls)
+        assertEquals(0, modal.dismissCalls)
 
         // confirmDismiss can veto Escape dismissal.
         compose.runOnIdle { allowConfirm.value = false }
         target.performKeyInput { pressKey(Key.Escape) }
         target.assertIsDisplayed()
         assertEquals(1, confirmCalls)
-        assertEquals(0, dismissCalls)
+        assertEquals(0, modal.dismissCalls)
 
         // Escape from a subpage dismisses directly without calling onBack.
         compose.runOnIdle { allowConfirm.value = true }
         target.performKeyInput { pressKey(Key.Escape) }
         target.assertDoesNotExist()
         assertEquals(2, confirmCalls)
-        assertEquals(0, backCalls)
-        assertEquals(1, dismissCalls)
+        modal.assertCounts(back = 0, dismiss = 1)
 
         // Re-open on a subpage and verify hardware Escape dispatched to the dialog also dismisses.
         compose.runOnIdle {
-            subpage.value = true
-            open.value = true
+            modal.subpage.value = true
+            modal.open.value = true
         }
-        target.assertIsDisplayed().performSemanticsAction(SemanticsActions.RequestFocus)
-        target.assertIsFocused()
+        focusTarget()
         dispatchEscape()
         target.assertDoesNotExist()
         assertEquals(3, confirmCalls)
-        assertEquals(0, backCalls)
-        assertEquals(2, dismissCalls)
+        modal.assertCounts(back = 0, dismiss = 2)
     }
 }

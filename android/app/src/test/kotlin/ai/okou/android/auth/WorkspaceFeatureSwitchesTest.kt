@@ -32,6 +32,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -50,27 +51,117 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
-    @Test
-    fun concurrentReadsCoalesceIntoOneRequestAndNextReadRefreshesLive() = runTest {
+    private fun withSwitchStore(
+        readEnabled: suspend () -> Set<String>,
+        block: suspend TestScope.(ViewModelStore, WorkspaceFeatureSwitches) -> Unit,
+    ) = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         try {
-            val reads = AtomicInteger()
-            val gate = CompletableDeferred<Unit>()
-            val switches =
-                WorkspaceFeatureSwitches(
-                    readEnabled = {
-                        when (reads.incrementAndGet()) {
-                            1 -> {
-                                gate.await()
-                                setOf("_debug", "mailBatchSend")
-                            }
-                            else -> setOf("futureFeature")
-                        }
-                    },
-                )
+            val switches = WorkspaceFeatureSwitches(readEnabled = readEnabled)
             store.put("switches", switches)
+            block(store, switches)
+        } finally {
+            store.clearAndJoin()
+            Dispatchers.resetMain()
+        }
+    }
 
+    private fun unusedMailDraftService(): MailDraftService =
+        object : MailDraftService {
+            override suspend fun get(id: String) = error("unused")
+
+            override suspend fun getBatch(id: String) = error("unused")
+
+            override suspend fun part(id: String, partId: String, maxBytes: Long) = error("unused")
+
+            override suspend fun downloadPart(
+                id: String,
+                partId: String,
+                file: File,
+                maxBytes: Long,
+            ) = error("unused")
+
+            override suspend fun send(id: String) = error("unused")
+
+            override suspend fun sendBatch(ids: List<String>) = error("unused")
+
+            override suspend fun delete(id: String) = error("unused")
+        }
+
+    private fun ViewModelStore.createMailDrafts(
+        switches: WorkspaceFeatureSwitches,
+    ): MailDraftModel {
+        val mailService = unusedMailDraftService()
+        val cards = ConversationActionCards.forTesting { scope ->
+            ConversationActionCardStores(
+                mailDrafts = MailDraftModel(mailService, switches, { throw it }, scope),
+            )
+        }
+        put("cards", cards)
+        return checkNotNull(cards.mailDrafts)
+    }
+
+    private fun withSettingsSwitchTest(
+        tempPrefix: String,
+        configure: (Resource) -> Unit = {},
+        readEnabled: suspend () -> Set<String>,
+        block:
+            suspend TestScope.(
+                ViewModelStore,
+                WorkspaceFeatureSwitches,
+                WorkspaceSettingsModel,
+            ) -> Unit,
+    ) {
+        check(configure = configure) { model, resources ->
+            runCurrent()
+            val store = ViewModelStore()
+            val dir = createTempDirectory(tempPrefix).toFile()
+            try {
+                val switches = WorkspaceFeatureSwitches(readEnabled = readEnabled)
+                store.put("switches", switches)
+                val defaultModelStore =
+                    DefaultModelStore(
+                        PreferenceDataStoreFactory.create(scope = backgroundScope) {
+                            File(dir, "default-model.preferences_pb")
+                        },
+                        backgroundScope,
+                    )
+                val settings =
+                    WorkspaceSettingsModel(
+                        resources.last(),
+                        checkNotNull(model.uiState.value.ready).identity,
+                        defaultModelStore,
+                        initialWorkspaceAdmin = false,
+                        readWorkspaceAdmin = { false },
+                        authorized = { true },
+                        onSessionFailure = { throw it },
+                        workspaceFeatureSwitches = switches,
+                    )
+                store.put("settings", settings)
+                block(store, switches, settings)
+            } finally {
+                store.clearAndJoin()
+                dir.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun concurrentReadsCoalesceIntoOneRequestAndNextReadRefreshesLive() {
+        val reads = AtomicInteger()
+        val gate = CompletableDeferred<Unit>()
+        withSwitchStore(
+            readEnabled = {
+                when (reads.incrementAndGet()) {
+                    1 -> {
+                        gate.await()
+                        setOf("_debug", "mailBatchSend")
+                    }
+                    else -> setOf("futureFeature")
+                }
+            },
+        ) { _, switches ->
             val first = async { switches.read() }
             val second = async { switches.read() }
             runCurrent()
@@ -84,46 +175,37 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             assertEquals(setOf("futureFeature"), switches.read())
             assertEquals(2, reads.get())
             assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
-        } finally {
-            store.clearAndJoin()
-            Dispatchers.resetMain()
         }
     }
 
     @Test
-    fun cancellingOneWaiterKeepsReadAliveAndCancellingLastWaiterCancelsRead() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            val firstStarted = CompletableDeferred<Unit>()
-            val firstGate = CompletableDeferred<Unit>()
-            val secondStarted = CompletableDeferred<Unit>()
-            val secondCancelled = CompletableDeferred<Unit>()
-            val calls = AtomicInteger()
-            val switches =
-                WorkspaceFeatureSwitches(
-                    readEnabled = {
-                        when (calls.incrementAndGet()) {
-                            1 -> {
-                                firstStarted.complete(Unit)
-                                firstGate.await()
-                                setOf("_debug")
-                            }
-                            else -> {
-                                secondStarted.complete(Unit)
-                                try {
-                                    CompletableDeferred<Unit>().await()
-                                } catch (cancelled: CancellationException) {
-                                    secondCancelled.complete(Unit)
-                                    throw cancelled
-                                }
-                                emptySet()
-                            }
+    fun cancellingOneWaiterKeepsReadAliveAndCancellingLastWaiterCancelsRead() {
+        val firstStarted = CompletableDeferred<Unit>()
+        val firstGate = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val secondCancelled = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        withSwitchStore(
+            readEnabled = {
+                when (calls.incrementAndGet()) {
+                    1 -> {
+                        firstStarted.complete(Unit)
+                        firstGate.await()
+                        setOf("_debug")
+                    }
+                    else -> {
+                        secondStarted.complete(Unit)
+                        try {
+                            CompletableDeferred<Unit>().await()
+                        } catch (cancelled: CancellationException) {
+                            secondCancelled.complete(Unit)
+                            throw cancelled
                         }
-                    },
-                )
-            store.put("switches", switches)
-
+                        emptySet()
+                    }
+                }
+            },
+        ) { _, switches ->
             val first = async { switches.read() }
             val second = async { switches.read() }
             firstStarted.await()
@@ -137,46 +219,33 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             secondStarted.await()
             sole.cancel()
             secondCancelled.await()
-        } finally {
-            store.clearAndJoin()
-            Dispatchers.resetMain()
         }
     }
 
     @Test
-    fun applyEffectiveAndMarkDisabledBeatOlderInFlightReadAndPreserveUnmentionedKeys() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            val entered = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
-            val thirdEntered = CompletableDeferred<Unit>()
-            val thirdRelease = CompletableDeferred<Unit>()
-            val calls = AtomicInteger()
-            val switches =
-                WorkspaceFeatureSwitches(
-                    readEnabled = {
-                        when (calls.incrementAndGet()) {
-                            1 -> {
-                                entered.complete(Unit)
-                                release.await()
-                                setOf(
-                                    "mailBatchSend",
-                                    "usageSubscriptionTokens",
-                                    "futureFeature",
-                                )
-                            }
-                            2 -> setOf("mailBatchSend")
-                            else -> {
-                                thirdEntered.complete(Unit)
-                                thirdRelease.await()
-                                setOf("mailBatchSend")
-                            }
-                        }
-                    },
-                )
-            store.put("switches", switches)
-
+    fun applyEffectiveAndMarkDisabledBeatOlderInFlightReadAndPreserveUnmentionedKeys() {
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val thirdEntered = CompletableDeferred<Unit>()
+        val thirdRelease = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        withSwitchStore(
+            readEnabled = {
+                when (calls.incrementAndGet()) {
+                    1 -> {
+                        entered.complete(Unit)
+                        release.await()
+                        setOf("mailBatchSend", "usageSubscriptionTokens", "futureFeature")
+                    }
+                    2 -> setOf("mailBatchSend")
+                    else -> {
+                        thirdEntered.complete(Unit)
+                        thirdRelease.await()
+                        setOf("mailBatchSend")
+                    }
+                }
+            },
+        ) { _, switches ->
             switches.applyEffective(mapOf("_debug" to true))
             assertEquals(true, switches.snapshot.value["_debug"])
             assertNull(switches.snapshot.value["mailBatchSend"])
@@ -212,42 +281,33 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             assertEquals(emptySet<String>(), later.await())
             assertEquals(false, switches.snapshot.value["_debug"])
             assertEquals(false, switches.snapshot.value["mailBatchSend"])
-        } finally {
-            store.clearAndJoin()
-            Dispatchers.resetMain()
         }
     }
 
     @Test
-    fun supersededCancelledReadCannotOverwriteSnapshotOrStealNewerPendingMutations() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            val firstEntered = CompletableDeferred<Unit>()
-            val firstRelease = CompletableDeferred<Unit>()
-            val secondEntered = CompletableDeferred<Unit>()
-            val secondRelease = CompletableDeferred<Unit>()
-            val calls = AtomicInteger()
-            val switches =
-                WorkspaceFeatureSwitches(
-                    readEnabled = {
-                        when (calls.incrementAndGet()) {
-                            1 ->
-                                withContext(NonCancellable) {
-                                    firstEntered.complete(Unit)
-                                    firstRelease.await()
-                                    setOf("_debug", "mailBatchSend")
-                                }
-                            else -> {
-                                secondEntered.complete(Unit)
-                                secondRelease.await()
-                                setOf("mailBatchSend", "futureFeature")
-                            }
+    fun supersededCancelledReadCannotOverwriteSnapshotOrStealNewerPendingMutations() {
+        val firstEntered = CompletableDeferred<Unit>()
+        val firstRelease = CompletableDeferred<Unit>()
+        val secondEntered = CompletableDeferred<Unit>()
+        val secondRelease = CompletableDeferred<Unit>()
+        val calls = AtomicInteger()
+        withSwitchStore(
+            readEnabled = {
+                when (calls.incrementAndGet()) {
+                    1 ->
+                        withContext(NonCancellable) {
+                            firstEntered.complete(Unit)
+                            firstRelease.await()
+                            setOf("_debug", "mailBatchSend")
                         }
-                    },
-                )
-            store.put("switches", switches)
-
+                    else -> {
+                        secondEntered.complete(Unit)
+                        secondRelease.await()
+                        setOf("mailBatchSend", "futureFeature")
+                    }
+                }
+            },
+        ) { _, switches ->
             val cancelledCaller = launch { switches.read() }
             firstEntered.await()
             cancelledCaller.cancel()
@@ -265,9 +325,6 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             secondRelease.complete(Unit)
             assertEquals(setOf("futureFeature"), replacement.await())
             assertEquals(setOf("futureFeature"), switches.snapshot.value.full)
-        } finally {
-            store.clearAndJoin()
-            Dispatchers.resetMain()
         }
     }
 
@@ -360,48 +417,15 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
     }
 
     @Test
-    fun partialSwitchUpdatesKeepFailedStateAndDisableBounceWhilePaused() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            var failRead = true
-            val switches =
-                WorkspaceFeatureSwitches(
-                    readEnabled = {
-                        if (failRead) throw ApiFailure.Network(IOException("offline"))
-                        setOf("mailBatchSend", "mailBounceStatus")
-                    },
-                )
-            store.put("switches", switches)
-            val mailService =
-                object : MailDraftService {
-                    override suspend fun get(id: String) = error("unused")
-
-                    override suspend fun getBatch(id: String) = error("unused")
-
-                    override suspend fun part(id: String, partId: String, maxBytes: Long) =
-                        error("unused")
-
-                    override suspend fun downloadPart(
-                        id: String,
-                        partId: String,
-                        file: File,
-                        maxBytes: Long,
-                    ) = error("unused")
-
-                    override suspend fun send(id: String) = error("unused")
-
-                    override suspend fun sendBatch(ids: List<String>) = error("unused")
-
-                    override suspend fun delete(id: String) = error("unused")
-                }
-            val cards = ConversationActionCards.forTesting { scope ->
-                ConversationActionCardStores(
-                    mailDrafts = MailDraftModel(mailService, switches, { throw it }, scope),
-                )
-            }
-            store.put("cards", cards)
-            val mail = checkNotNull(cards.mailDrafts)
+    fun partialSwitchUpdatesKeepFailedStateAndDisableBounceWhilePaused() {
+        var failRead = true
+        withSwitchStore(
+            readEnabled = {
+                if (failRead) throw ApiFailure.Network(IOException("offline"))
+                setOf("mailBatchSend", "mailBounceStatus")
+            },
+        ) { store, switches ->
+            val mail = store.createMailDrafts(switches)
 
             mail.mountSwitches()
             mail.observeSwitches()
@@ -424,178 +448,87 @@ class WorkspaceFeatureSwitchesTest : SessionModelTestFixture() {
             switches.applyEffective(mapOf("mailBounceStatus" to false))
             runCurrent()
             assertFalse(mail.switches.value.bounceEnabled)
-        } finally {
-            store.clearAndJoin()
-            Dispatchers.resetMain()
         }
     }
 
     @Test
     fun unrelatedSwitchChangeDoesNotClearMailFailureOrSettingsUnavailable() {
-        check { model, resources ->
+        var failRead = false
+        withSettingsSwitchTest(
+            tempPrefix = "switches-unrelated",
+            readEnabled = {
+                if (failRead) throw ApiFailure.Network(IOException("offline"))
+                setOf(
+                    "mailBatchSend",
+                    "mailBounceStatus",
+                    "usageSubscriptionTokens",
+                    "futureFeature",
+                )
+            },
+        ) { store, switches, settings ->
+            val mail = store.createMailDrafts(switches)
+
+            // Seed a confirmed full snapshot, then force subsequent visits to fail.
+            switches.read()
             runCurrent()
-            val store = ViewModelStore()
-            val dir = createTempDirectory("switches-unrelated").toFile()
-            try {
-                var failRead = false
-                val switches =
-                    WorkspaceFeatureSwitches(
-                        readEnabled = {
-                            if (failRead) throw ApiFailure.Network(IOException("offline"))
-                            setOf(
-                                "mailBatchSend",
-                                "mailBounceStatus",
-                                "usageSubscriptionTokens",
-                                "futureFeature",
-                            )
-                        },
-                    )
-                store.put("switches", switches)
-                val mailService =
-                    object : MailDraftService {
-                        override suspend fun get(id: String) = error("unused")
+            failRead = true
 
-                        override suspend fun getBatch(id: String) = error("unused")
+            mail.mountSwitches()
+            mail.observeSwitches()
+            mail.switches.first { it.failed }
+            assertFalse(mail.switches.value.bounceEnabled)
 
-                        override suspend fun part(id: String, partId: String, maxBytes: Long) =
-                            error("unused")
+            settings.showConversation(true)
+            settings.uiState.first { it.conversationOptions.unavailable }
 
-                        override suspend fun downloadPart(
-                            id: String,
-                            partId: String,
-                            file: File,
-                            maxBytes: Long,
-                        ) = error("unused")
+            // Changing unrelated switches must not clear mail failure, flip bounce on,
+            // or clear settings unavailable from the earlier full snapshot.
+            switches.markDisabled("futureFeature")
+            runCurrent()
+            assertTrue(mail.switches.value.failed)
+            assertFalse(mail.switches.value.bounceEnabled)
+            assertTrue(settings.uiState.value.conversationOptions.unavailable)
+            assertNull(settings.uiState.value.conversationOptions.value)
 
-                        override suspend fun send(id: String) = error("unused")
-
-                        override suspend fun sendBatch(ids: List<String>) = error("unused")
-
-                        override suspend fun delete(id: String) = error("unused")
-                    }
-                val cards = ConversationActionCards.forTesting { scope ->
-                    ConversationActionCardStores(
-                        mailDrafts = MailDraftModel(mailService, switches, { throw it }, scope),
-                    )
-                }
-                store.put("cards", cards)
-                val mail = checkNotNull(cards.mailDrafts)
-                val defaultModelStore =
-                    DefaultModelStore(
-                        PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                            File(dir, "default-model.preferences_pb")
-                        },
-                        backgroundScope,
-                    )
-                val settings =
-                    WorkspaceSettingsModel(
-                        resources.last(),
-                        checkNotNull(model.uiState.value.ready).identity,
-                        defaultModelStore,
-                        initialWorkspaceAdmin = false,
-                        readWorkspaceAdmin = { false },
-                        authorized = { true },
-                        onSessionFailure = { throw it },
-                        workspaceFeatureSwitches = switches,
-                    )
-                store.put("settings", settings)
-
-                // Seed a confirmed full snapshot, then force subsequent visits to fail.
-                switches.read()
-                runCurrent()
-                failRead = true
-
-                mail.mountSwitches()
-                mail.observeSwitches()
-                mail.switches.first { it.failed }
-                assertFalse(mail.switches.value.bounceEnabled)
-
-                settings.showConversation(true)
-                settings.uiState.first { it.conversationOptions.unavailable }
-
-                // Changing unrelated switches must not clear mail failure, flip bounce on,
-                // or clear settings unavailable from the earlier full snapshot.
-                switches.markDisabled("futureFeature")
-                runCurrent()
-                assertTrue(mail.switches.value.failed)
-                assertFalse(mail.switches.value.bounceEnabled)
-                assertTrue(settings.uiState.value.conversationOptions.unavailable)
-                assertNull(settings.uiState.value.conversationOptions.value)
-
-                switches.markDisabled("usageSubscriptionTokens")
-                runCurrent()
-                assertTrue(mail.switches.value.failed)
-                assertFalse(mail.switches.value.bounceEnabled)
-            } finally {
-                store.clearAndJoin()
-                dir.deleteRecursively()
-            }
+            switches.markDisabled("usageSubscriptionTokens")
+            runCurrent()
+            assertTrue(mail.switches.value.failed)
+            assertFalse(mail.switches.value.bounceEnabled)
         }
     }
 
     @Test
     fun partialSwitchUpdateDoesNotFabricateUnconfirmedSettingsSwitches() {
-        check(
+        var failRead = true
+        withSettingsSwitchTest(
+            tempPrefix = "switches-settings",
             configure = { resource ->
                 resource.readFeatureSwitches = { throw ApiFailure.Network(IOException("offline")) }
             },
-        ) { model, resources ->
+            readEnabled = {
+                if (failRead) throw ApiFailure.Network(IOException("offline"))
+                setOf("_debug", "markdownHtmlPreview")
+            },
+        ) { _, switches, settings ->
+            settings.showConversation(true)
+            settings.uiState.first { it.conversationOptions.unavailable }
+            assertNull(settings.uiState.value.conversationOptions.value)
+
+            switches.applyEffective(mapOf("_debug" to true))
             runCurrent()
-            val store = ViewModelStore()
-            val dir = createTempDirectory("switches-settings").toFile()
-            try {
-                var failRead = true
-                val switches =
-                    WorkspaceFeatureSwitches(
-                        readEnabled = {
-                            if (failRead) throw ApiFailure.Network(IOException("offline"))
-                            setOf("_debug", "markdownHtmlPreview")
-                        },
-                    )
-                store.put("switches", switches)
-                val defaultModelStore =
-                    DefaultModelStore(
-                        PreferenceDataStoreFactory.create(scope = backgroundScope) {
-                            File(dir, "default-model.preferences_pb")
-                        },
-                        backgroundScope,
-                    )
-                val settings =
-                    WorkspaceSettingsModel(
-                        resources.last(),
-                        checkNotNull(model.uiState.value.ready).identity,
-                        defaultModelStore,
-                        initialWorkspaceAdmin = false,
-                        readWorkspaceAdmin = { false },
-                        authorized = { true },
-                        onSessionFailure = { throw it },
-                        workspaceFeatureSwitches = switches,
-                    )
-                store.put("settings", settings)
+            assertNull(settings.uiState.value.conversationOptions.value)
 
-                settings.showConversation(true)
-                settings.uiState.first { it.conversationOptions.unavailable }
-                assertNull(settings.uiState.value.conversationOptions.value)
-
-                switches.applyEffective(mapOf("_debug" to true))
-                runCurrent()
-                assertNull(settings.uiState.value.conversationOptions.value)
-
-                failRead = false
-                switches.read()
-                val populated = settings.uiState.first { it.conversationOptions.value != null }
-                assertEquals(
-                    ConversationSwitches(
-                        debug = true,
-                        usageSubscriptionTokens = false,
-                        markdownHtmlPreview = true,
-                    ),
-                    populated.conversationOptions.value,
-                )
-            } finally {
-                store.clearAndJoin()
-                dir.deleteRecursively()
-            }
+            failRead = false
+            switches.read()
+            val populated = settings.uiState.first { it.conversationOptions.value != null }
+            assertEquals(
+                ConversationSwitches(
+                    debug = true,
+                    usageSubscriptionTokens = false,
+                    markdownHtmlPreview = true,
+                ),
+                populated.conversationOptions.value,
+            )
         }
     }
 

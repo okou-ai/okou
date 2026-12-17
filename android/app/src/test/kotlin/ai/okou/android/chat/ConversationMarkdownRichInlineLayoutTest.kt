@@ -60,13 +60,9 @@ class ConversationMarkdownRichInlineLayoutTest {
             "<br>\n**Use** <kbd>Ctrl</kbd>, <b>bold</b>, <i>italic</i>, x<sup>2</sup>, H<sub>2</sub>O.<br>" +
                 "<s>[Old docs](https://example.org)</s> and <del>old</del>.\n\n" +
                 "| Name |\n| --- |\n| Top<br/>Bottom |"
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Reply(source, links = linkActions {})
-            }
-        }
+        setReply(source, onOpen = {})
 
-        val text = compose.onNodeWithText("Use Ctrl", substring = true).layout().layoutInput.text
+        val text = compose.onNodeWithText("Use Ctrl", substring = true).annotatedText()
         assertEquals("\nUse Ctrl, bold, italic, x2, H2O.\nOld docs and old.", text.text)
         assertTrue(
             text.spanStyles.any {
@@ -96,11 +92,9 @@ class ConversationMarkdownRichInlineLayoutTest {
         val source =
             "At [**<time datetime=\"2026-02-02T18:30:00Z\">Schedule</time>**](https://example.org)"
         var format by mutableStateOf(MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"))
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalMarkdownTimeFormat provides format) {
-                    Reply(source, links = linkActions { opened += it })
-                }
+        setLightContent {
+            CompositionLocalProvider(LocalMarkdownTimeFormat provides format) {
+                Reply(source, links = linkActions { opened += it })
             }
         }
         compose.onNodeWithText("At 18:30").assertIsDisplayed()
@@ -109,10 +103,7 @@ class ConversationMarkdownRichInlineLayoutTest {
         }
         compose.waitUntilExactlyOneExists(hasText("At 10:30 AM"), 5_000)
         compose.onNodeWithText("At 10:30 AM").performFirstLinkClick()
-        assertEquals(
-            "https://example.org/",
-            (opened.single() as ConversationLink.Web).url.toString(),
-        )
+        assertEquals("https://example.org/", opened.single().webUrl())
     }
 
     @Test
@@ -126,13 +117,11 @@ class ConversationMarkdownRichInlineLayoutTest {
         try {
             TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
             Settings.System.putString(context.contentResolver, setting, "24")
-            compose.setContent {
-                OkouTheme(dark = false) {
-                    CompositionLocalProvider(
-                        LocalMarkdownTimeFormat provides rememberMarkdownTimeFormat(),
-                    ) {
-                        Reply(source)
-                    }
+            setLightContent {
+                CompositionLocalProvider(
+                    LocalMarkdownTimeFormat provides rememberMarkdownTimeFormat(),
+                ) {
+                    Reply(source)
                 }
             }
             compose.onNodeWithText("18:30", substring = true).assertIsDisplayed()
@@ -156,22 +145,12 @@ class ConversationMarkdownRichInlineLayoutTest {
             "Color #ffffff [#123456](https://example.org) `#000000` `pink #ff00ff`.\n\n" +
                 "```\n#fefefe\n```"
         val opened = mutableListOf<ConversationLink>()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Reply(source, links = linkActions { opened += it })
-            }
-        }
+        setReply(source, onOpen = { opened += it })
         val paragraph = compose.onNodeWithText("Color #ffffff", substring = true)
-        val layout = paragraph.layout()
-        assertEquals(2, layout.placeholderRects.filterNotNull().size)
-        val text = layout.layoutInput.text
-        val link = text.getLinkAnnotations(0, text.length).single()
-        assertEquals("#123456", text.text.substring(link.start, link.end))
+        assertEquals(2, paragraph.layout().placeholderRects.filterNotNull().size)
+        assertEquals("#123456", paragraph.singleLinkLabel())
         paragraph.performFirstLinkClick()
-        assertEquals(
-            "https://example.org/",
-            (opened.single() as ConversationLink.Web).url.toString(),
-        )
+        assertEquals("https://example.org/", opened.single().webUrl())
         assertEquals(emptyList<Any>(), compose.onNodeWithText("#fefefe").layout().placeholderRects)
     }
 
@@ -230,25 +209,16 @@ class ConversationMarkdownRichInlineLayoutTest {
                 "<b>www.example.org/path</b>!\n\n" +
                 "Bare team@example.org.\n\n" +
                 "Visit www.example.net."
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Reply(source, links = linkActions { opened += it }, streaming = true)
-            }
-        }
+        setReply(source, onOpen = { opened += it }, streaming = true)
 
         compose.onNodeWithText("Email").performFirstLinkClick()
         compose.onNodeWithText("user@example.org").performFirstLinkClick()
         compose.onNodeWithText("www.example.org/path!").performFirstLinkClick()
         assertEquals(ConversationLink.Mail("mailto:team@example.org?subject=Hi"), opened[0])
         assertEquals(ConversationLink.Mail("mailto:user@example.org"), opened[1])
-        assertEquals(
-            "https://www.example.org/path",
-            (opened[2] as ConversationLink.Web).url.toString(),
-        )
-        val bareEmail = compose.onNodeWithText("Bare team@example.org.").layout().layoutInput.text
-        assertTrue(bareEmail.getLinkAnnotations(0, bareEmail.length).isEmpty())
-        val tail = compose.onNodeWithText("Visit www.example.net.").layout().layoutInput.text
-        assertTrue(tail.getLinkAnnotations(0, tail.length).isEmpty())
+        assertEquals("https://www.example.org/path", opened[2].webUrl())
+        compose.onNodeWithText("Bare team@example.org.").assertNoLinks()
+        compose.onNodeWithText("Visit www.example.net.").assertNoLinks()
     }
 
     @Test
@@ -257,14 +227,9 @@ class ConversationMarkdownRichInlineLayoutTest {
         val web = "https://example.org"
         val fallback = "https://example.net"
         var source by mutableStateOf("Open $web<br")
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Reply(source, links = linkActions { opened += it }, streaming = true)
-            }
-        }
+        setLightContent { Reply(source, links = linkActions { opened += it }, streaming = true) }
 
-        val partial = compose.onNodeWithText("Open $web<br").layout().layoutInput.text
-        assertTrue(partial.getLinkAnnotations(0, partial.length).isEmpty())
+        compose.onNodeWithText("Open $web<br").assertNoLinks()
 
         source =
             "Open $web<br>Next line.\n\n" +
@@ -273,13 +238,10 @@ class ConversationMarkdownRichInlineLayoutTest {
         val promotedWeb = hasText("Open $web\nNext line.")
         compose.waitUntilExactlyOneExists(promotedWeb, 5_000)
         compose.onNode(promotedWeb).performFirstLinkClick()
-        val domains =
-            compose.onNodeWithText("www.foo. Then www.example.orgnow.").layout().layoutInput.text
-        val link = domains.getLinkAnnotations(0, domains.length).single()
-        assertEquals("www.example.org", domains.text.substring(link.start, link.end))
-        compose.onNodeWithText(domains.text).performFirstLinkClick()
-        val pending = compose.onNodeWithText(fallback, substring = true).layout().layoutInput.text
-        assertTrue(pending.getLinkAnnotations(0, pending.length).isEmpty())
+        val domains = compose.onNodeWithText("www.foo. Then www.example.orgnow.")
+        assertEquals("www.example.org", domains.singleLinkLabel())
+        domains.performFirstLinkClick()
+        compose.onNodeWithText(fallback, substring = true).assertNoLinks()
 
         source += "</time>"
         val promotedFallback = hasText("$fallback.")
@@ -287,7 +249,7 @@ class ConversationMarkdownRichInlineLayoutTest {
         compose.onNode(promotedFallback).performFirstLinkClick()
         assertEquals(
             listOf("$web/", "https://www.example.org/", "$fallback/"),
-            opened.map { (it as ConversationLink.Web).url.toString() },
+            opened.map { it.webUrl() },
         )
     }
 
@@ -300,24 +262,22 @@ class ConversationMarkdownRichInlineLayoutTest {
         val openedArtifacts = mutableListOf<String>()
         val openedLinks = mutableListOf<ConversationLink>()
         var source by mutableStateOf("$artifact<br")
-        compose.setContent {
-            OkouTheme(dark = false) {
-                HistoryMarkdown(
-                    source,
-                    MaterialTheme.typography.bodyLarge,
-                    artifacts =
-                        ChatArtifactActions(
-                            open = { link, _ -> openedArtifacts += link },
-                            restoreKey = null,
-                            restored = {},
-                        ),
-                    messageId = "reply",
-                    artifactTurnKey = "reply",
-                    links = linkActions { openedLinks += it },
-                    requireUrlTerminator = true,
-                    actionContext = ConversationActionContext(threadId),
-                )
-            }
+        setLightContent {
+            HistoryMarkdown(
+                source,
+                MaterialTheme.typography.bodyLarge,
+                artifacts =
+                    ChatArtifactActions(
+                        open = { link, _ -> openedArtifacts += link },
+                        restoreKey = null,
+                        restored = {},
+                    ),
+                messageId = "reply",
+                artifactTurnKey = "reply",
+                links = linkActions { openedLinks += it },
+                requireUrlTerminator = true,
+                actionContext = ConversationActionContext(threadId),
+            )
         }
 
         compose.onNodeWithText("$artifact<br").assertIsDisplayed()
@@ -343,6 +303,18 @@ class ConversationMarkdownRichInlineLayoutTest {
                 .dataString,
         )
     }
+
+    private fun setLightContent(content: @Composable () -> Unit) = compose.setContent {
+        OkouTheme(dark = false) { content() }
+    }
+
+    private fun setReply(
+        source: String,
+        onOpen: ((ConversationLink) -> Unit)? = null,
+        streaming: Boolean = false,
+    ) = setLightContent { Reply(source, links = onOpen?.let(::linkActions), streaming = streaming) }
+
+    private fun ConversationLink.webUrl() = (this as ConversationLink.Web).url.toString()
 
     private fun linkActions(onOpen: (ConversationLink) -> Unit) =
         ConversationLinkActions(
@@ -375,6 +347,17 @@ class ConversationMarkdownRichInlineLayoutTest {
         performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         return layouts.single()
     }
+
+    private fun SemanticsNodeInteraction.annotatedText() = layout().layoutInput.text
+
+    private fun SemanticsNodeInteraction.assertNoLinks() =
+        annotatedText().let { assertTrue(it.getLinkAnnotations(0, it.length).isEmpty()) }
+
+    private fun SemanticsNodeInteraction.singleLinkLabel() =
+        annotatedText().let { text ->
+            val link = text.getLinkAnnotations(0, text.length).single()
+            text.text.substring(link.start, link.end)
+        }
 
     private fun SemanticsNodeInteraction.assertSwatches(count: Int) {
         val layout = layout()

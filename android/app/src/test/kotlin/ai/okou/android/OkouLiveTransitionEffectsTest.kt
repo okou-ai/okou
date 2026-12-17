@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -110,22 +111,13 @@ internal class OkouLiveTransitionEffectsTest {
         var interactive by mutableStateOf(true)
         var key by mutableIntStateOf(1)
         var runs = 0
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                LaunchedWhenInteractive(key) { runs++ }
-            }
-        }
+        setInteractiveContent({ interactive }) { LaunchedWhenInteractive(key) { runs++ } }
 
         compose.runOnIdle { assertEquals(1, runs) }
-
-        compose.runOnIdle { interactive = false }
-        compose.waitForIdle()
-        compose.runOnIdle { interactive = true }
-        compose.waitForIdle()
+        setAndWait { interactive = false }
+        setAndWait { interactive = true }
         compose.runOnIdle { assertEquals(1, runs) }
-
-        compose.runOnIdle { key = 2 }
-        compose.waitForIdle()
+        setAndWait { key = 2 }
         compose.runOnIdle { assertEquals(2, runs) }
     }
 
@@ -136,16 +128,11 @@ internal class OkouLiveTransitionEffectsTest {
 
         drag()
         compose.runOnIdle { assertEquals(0, runs) }
-
-        compose.runOnIdle { input.backCancelled() }
-        compose.waitForIdle()
+        cancelBack()
         compose.runOnIdle { assertEquals(0, runs) }
-
         drag()
         compose.runOnIdle { assertEquals(0, runs) }
-
-        compose.runOnIdle { input.backCompleted() }
-        compose.waitForIdle()
+        completeBack()
         compose.runOnIdle { assertEquals(1, runs) }
     }
 
@@ -155,13 +142,11 @@ internal class OkouLiveTransitionEffectsTest {
         var starts = 0
         var finishes = 0
         val layoutReady = CompletableDeferred<Unit>()
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                LaunchedWhenInteractive(Unit) {
-                    starts++
-                    layoutReady.await()
-                    finishes++
-                }
+        setInteractiveContent({ interactive }) {
+            LaunchedWhenInteractive(Unit) {
+                starts++
+                layoutReady.await()
+                finishes++
             }
         }
 
@@ -185,17 +170,15 @@ internal class OkouLiveTransitionEffectsTest {
         var interactive by mutableStateOf(true)
         var starts = 0
         var active = false
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                LaunchedWhileInteractive(Unit) {
-                    starts++
-                    active = true
-                    try {
-                        awaitCancellation()
-                    } catch (cancelled: CancellationException) {
-                        active = false
-                        throw cancelled
-                    }
+        setInteractiveContent({ interactive }) {
+            LaunchedWhileInteractive(Unit) {
+                starts++
+                active = true
+                try {
+                    awaitCancellation()
+                } catch (cancelled: CancellationException) {
+                    active = false
+                    throw cancelled
                 }
             }
         }
@@ -204,16 +187,12 @@ internal class OkouLiveTransitionEffectsTest {
             assertEquals(1, starts)
             assertTrue(active)
         }
-
-        compose.runOnIdle { interactive = false }
-        compose.waitForIdle()
+        setAndWait { interactive = false }
         compose.runOnIdle {
             assertEquals(1, starts)
             assertFalse(active)
         }
-
-        compose.runOnIdle { interactive = true }
-        compose.waitForIdle()
+        setAndWait { interactive = true }
         compose.runOnIdle {
             assertEquals(2, starts)
             assertTrue(active)
@@ -238,22 +217,16 @@ internal class OkouLiveTransitionEffectsTest {
         }
 
         val homeAction = compose.onNodeWithTag("home-action")
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             homeAction.performTouchInput { down(center) }
             compose.runOnIdle { showingDetail = true }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(48)
-            compose.waitForIdle()
+            advanceFrameAndMillis(48)
             compose.onNodeWithTag("detail").assertExists()
             homeAction.assertDoesNotExist()
             compose.runOnIdle { assertTrue(mounted) }
 
             compose.onNodeWithTag("viewport").performTouchInput { up() }
             compose.runOnIdle { assertEquals(0, clicks) }
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
 
         compose.runOnIdle { showingDetail = false }
@@ -276,13 +249,9 @@ internal class OkouLiveTransitionEffectsTest {
         }
         compose.onNodeWithTag("detail").performTouchInput { click() }
         drag(progress = 0.05f)
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             compose.runOnIdle { input.backCompleted() }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(32)
-            compose.waitForIdle()
+            advanceFrameAndMillis(32)
             compose.onNodeWithTag("detail").assertDoesNotExist()
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertExists()
             val home = compose.onNodeWithTag("home-action")
@@ -294,8 +263,6 @@ internal class OkouLiveTransitionEffectsTest {
             compose.onNodeWithTag("detail", useUnmergedTree = true).assertDoesNotExist()
             home.performTouchInput { click() }
             compose.runOnIdle { assertEquals(listOf("detail", "home"), actions) }
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -303,7 +270,7 @@ internal class OkouLiveTransitionEffectsTest {
     fun replacingEitherLivePageRetiresItsInProgressBackGesture() {
         var page by mutableIntStateOf(2)
         var parent by mutableIntStateOf(1)
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        attachBackInput()
         compose.setContent {
             MaterialTheme {
                 OkouNavDisplay(
@@ -329,8 +296,7 @@ internal class OkouLiveTransitionEffectsTest {
         compose.onNodeWithTag("page-3").assertExists()
 
         drag()
-        compose.runOnIdle { parent = 2 }
-        compose.waitForIdle()
+        setAndWait { parent = 2 }
         compose.runOnIdle { input.backCompleted() }
         compose.onNodeWithTag("page-3").assertExists()
 
@@ -343,7 +309,7 @@ internal class OkouLiveTransitionEffectsTest {
     fun replacingAConversationInTheSamePaneRetiresItsBackGesture() {
         var chat by mutableStateOf("first-chat")
         var showList by mutableStateOf(false)
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        attachBackInput()
         compose.setContent {
             MaterialTheme {
                 WorkspaceTwoPaneLayout(
@@ -368,22 +334,15 @@ internal class OkouLiveTransitionEffectsTest {
         compose.onNodeWithTag("replacement-chat").assertExists()
 
         drag()
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             compose.runOnIdle { input.backCancelled() }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            advanceFrame()
             compose.runOnIdle { chat = "next-chat" }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(320)
-            compose.waitForIdle()
+            advanceFrameAndMillis(320)
             assertEquals(
                 settledBounds,
                 compose.onNodeWithTag("next-chat").getUnclippedBoundsInRoot(),
             )
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
 
         drag()
@@ -422,20 +381,14 @@ internal class OkouLiveTransitionEffectsTest {
         val settled = conversation.getUnclippedBoundsInRoot()
         drag()
         assertTrue(conversation.getUnclippedBoundsInRoot().left > settled.left)
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
             compose.runOnIdle { showingDetail = true }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(48)
-            compose.waitForIdle()
+            advanceFrameAndMillis(48)
             compose.onNodeWithTag("detail").assertExists()
             compose.runOnIdle {
                 assertTrue(workspaceMounted)
                 input.backCompleted()
             }
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
 
         drag()
@@ -452,19 +405,15 @@ internal class OkouLiveTransitionEffectsTest {
     fun brieflyCoveringTheFallbackPageRetiresItsBackGesture() {
         var interactive by mutableStateOf(true)
         var detail by mutableStateOf(true)
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                LiveDestinationBackHandler(enabled = detail) { detail = false }
-                Box(Modifier.fillMaxSize().testTag(if (detail) "detail" else "home"))
-            }
+        attachBackInput()
+        setInteractiveContent({ interactive }) {
+            LiveDestinationBackHandler(enabled = detail) { detail = false }
+            Box(Modifier.fillMaxSize().testTag(if (detail) "detail" else "home"))
         }
 
         drag()
-        compose.runOnIdle { interactive = false }
-        compose.waitForIdle()
-        compose.runOnIdle { interactive = true }
-        compose.waitForIdle()
+        setAndWait { interactive = false }
+        setAndWait { interactive = true }
         compose.runOnIdle { input.backCompleted() }
         compose.onNodeWithTag("detail").assertExists()
 
@@ -488,38 +437,22 @@ internal class OkouLiveTransitionEffectsTest {
                 }
             }
         }
+        fun assertResumeState(expectedResumes: Int, expectedPauses: Int, expectedActive: Boolean) =
+            compose.runOnIdle {
+                assertEquals(expectedResumes, resumes)
+                assertEquals(expectedPauses, pauses)
+                assertEquals(expectedActive, active)
+            }
 
         drag()
-        compose.runOnIdle {
-            assertEquals(0, resumes)
-            assertEquals(0, pauses)
-            assertFalse(active)
-        }
-
-        compose.runOnIdle { input.backCancelled() }
-        compose.waitForIdle()
-        compose.runOnIdle {
-            assertEquals(0, resumes)
-            assertEquals(0, pauses)
-            assertFalse(active)
-        }
-
+        assertResumeState(0, 0, false)
+        cancelBack()
+        assertResumeState(0, 0, false)
         drag()
-        compose.runOnIdle { input.backCompleted() }
-        compose.waitForIdle()
-        compose.runOnIdle {
-            assertEquals(1, resumes)
-            assertEquals(0, pauses)
-            assertTrue(active)
-        }
-
-        compose.runOnIdle { showingDetail = true }
-        compose.waitForIdle()
-        compose.runOnIdle {
-            assertEquals(1, resumes)
-            assertEquals(1, pauses)
-            assertFalse(active)
-        }
+        completeBack()
+        assertResumeState(1, 0, true)
+        setAndWait { showingDetail = true }
+        assertResumeState(1, 1, false)
     }
 
     @Test
@@ -531,7 +464,7 @@ internal class OkouLiveTransitionEffectsTest {
         var whileStarts = 0
         var whileActive = false
         var backCalls = 0
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        attachBackInput()
         compose.setContent {
             ScopedEntryLifecycleOwner(maxState) {
                 resumedNow = rememberDestinationResumed()
@@ -551,49 +484,35 @@ internal class OkouLiveTransitionEffectsTest {
             }
         }
 
-        compose.runOnIdle {
-            assertFalse(resumedNow)
-            assertFalse(activated)
-            assertEquals(0, oneShotRuns)
-            assertEquals(0, whileStarts)
-            assertFalse(whileActive)
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backCompleted()
-            assertEquals(0, backCalls)
-            maxState = Lifecycle.State.RESUMED
+        fun verifyPhase(
+            expectedResumed: Boolean,
+            expectedActivated: Boolean,
+            expectedOneShot: Int,
+            expectedWhileStarts: Int,
+            expectedWhileActive: Boolean,
+            expectedBackCalls: Int? = null,
+            nextState: Lifecycle.State? = null,
+        ) {
+            compose.runOnIdle {
+                assertEquals(expectedResumed, resumedNow)
+                assertEquals(expectedActivated, activated)
+                assertEquals(expectedOneShot, oneShotRuns)
+                assertEquals(expectedWhileStarts, whileStarts)
+                assertEquals(expectedWhileActive, whileActive)
+                if (expectedBackCalls != null) {
+                    input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+                    input.backCompleted()
+                    assertEquals(expectedBackCalls, backCalls)
+                }
+                if (nextState != null) maxState = nextState
+            }
+            if (nextState != null) compose.waitForIdle()
         }
-        compose.waitForIdle()
-        compose.runOnIdle {
-            assertTrue(resumedNow)
-            assertTrue(activated)
-            assertEquals(1, oneShotRuns)
-            assertEquals(1, whileStarts)
-            assertTrue(whileActive)
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backCompleted()
-            assertEquals(1, backCalls)
-            maxState = Lifecycle.State.STARTED
-        }
-        compose.waitForIdle()
-        compose.runOnIdle {
-            assertFalse(resumedNow)
-            assertTrue(activated)
-            assertEquals(1, oneShotRuns)
-            assertEquals(1, whileStarts)
-            assertFalse(whileActive)
-            input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
-            input.backCompleted()
-            assertEquals(1, backCalls)
-            maxState = Lifecycle.State.RESUMED
-        }
-        compose.waitForIdle()
-        compose.runOnIdle {
-            assertTrue(resumedNow)
-            assertTrue(activated)
-            assertEquals(1, oneShotRuns)
-            assertEquals(2, whileStarts)
-            assertTrue(whileActive)
-        }
+
+        verifyPhase(false, false, 0, 0, false, 0, Lifecycle.State.RESUMED)
+        verifyPhase(true, true, 1, 1, true, 1, Lifecycle.State.STARTED)
+        verifyPhase(false, true, 1, 1, false, 1, Lifecycle.State.RESUMED)
+        verifyPhase(true, true, 1, 2, true)
     }
 
     @Test
@@ -659,19 +578,20 @@ internal class OkouLiveTransitionEffectsTest {
             assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
         }
 
-        compose.mainClock.autoAdvance = false
-        try {
+        withManualClock {
+            fun advanceUntilState(expected: Lifecycle.State) {
+                var frames = 0
+                while (frames < 5 && nestedLifecycle?.currentState != expected) {
+                    advanceFrame()
+                    frames++
+                }
+                assertEquals(expected, nestedLifecycle?.currentState)
+            }
             compose.runOnIdle {
                 committed = true
                 maxState = Lifecycle.State.RESUMED
             }
-            var frames = 0
-            while (frames < 5 && nestedLifecycle?.currentState != Lifecycle.State.RESUMED) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-                frames++
-            }
-            assertEquals(Lifecycle.State.RESUMED, nestedLifecycle?.currentState)
+            advanceUntilState(Lifecycle.State.RESUMED)
             assertTrue(resumedStatesWhileInteractive.isNotEmpty())
             assertTrue(resumedStatesWhileInteractive.all { it })
             assertTrue(resumedNow)
@@ -679,35 +599,19 @@ internal class OkouLiveTransitionEffectsTest {
             assertEquals(1, oneShotRuns)
 
             compose.runOnIdle { maxState = Lifecycle.State.STARTED }
-            frames = 0
-            while (frames < 5 && nestedLifecycle?.currentState != Lifecycle.State.STARTED) {
-                compose.mainClock.advanceTimeByFrame()
-                compose.waitForIdle()
-                frames++
-            }
-            assertEquals(Lifecycle.State.STARTED, nestedLifecycle?.currentState)
+            advanceUntilState(Lifecycle.State.STARTED)
             assertTrue(resumedStatesWhilePausedAfterCommit.isNotEmpty())
             assertTrue(resumedStatesWhilePausedAfterCommit.none { it })
             assertFalse(resumedNow)
             assertTrue(activated)
             assertEquals(1, oneShotRuns)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     @Test
     fun customLocalLifecycleOwnerOverridesOuterScopedEntryLifecycleState() {
-        val startedOverride =
-            object : LifecycleOwner {
-                override val lifecycle =
-                    LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
-            }
-        val resumedOverride =
-            object : LifecycleOwner {
-                override val lifecycle =
-                    LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
-            }
+        val startedOverride = lifecycleOwner(Lifecycle.State.STARTED)
+        val resumedOverride = lifecycleOwner(Lifecycle.State.RESUMED)
         var insideResumedOuter = true
         var insideStartedOuter = false
         compose.setContent {
@@ -723,13 +627,12 @@ internal class OkouLiveTransitionEffectsTest {
             }
         }
 
-        compose.runOnIdle {
+        setAndWait {
             assertFalse(insideResumedOuter)
             assertTrue(insideStartedOuter)
             startedOverride.lifecycle.currentState = Lifecycle.State.RESUMED
             resumedOverride.lifecycle.currentState = Lifecycle.State.STARTED
         }
-        compose.waitForIdle()
         compose.runOnIdle {
             assertTrue(insideResumedOuter)
             assertFalse(insideStartedOuter)
@@ -853,16 +756,12 @@ internal class OkouLiveTransitionEffectsTest {
                 assertEquals(0, resumedCount)
                 assertFalse(active)
             }
-
-            compose.runOnIdle { routeVisible = true }
-            compose.waitForIdle()
+            setAndWait { routeVisible = true }
             compose.runOnIdle {
                 assertEquals(1, resumedCount)
                 assertTrue(active)
             }
-
-            compose.runOnIdle { routeVisible = false }
-            compose.waitForIdle()
+            setAndWait { routeVisible = false }
             compose.runOnIdle {
                 assertEquals(1, resumedCount)
                 assertFalse(active)
@@ -925,10 +824,7 @@ internal class OkouLiveTransitionEffectsTest {
                     assertNotNull(model.state.value.connectLaunch)
                     assertNull(shadowOf(compose.activity).nextStartedActivity)
                 }
-
-                compose.runOnIdle { interactive = true }
-                compose.waitForIdle()
-
+                setAndWait { interactive = true }
                 compose.runOnIdle {
                     assertNull(model.state.value.connectLaunch)
                     assertEquals(
@@ -973,13 +869,9 @@ internal class OkouLiveTransitionEffectsTest {
             assertEquals(1, mountCount)
             assertTrue(sheetMounted)
         }
-
-        compose.runOnIdle { interactive = false }
-        compose.waitForIdle()
+        setAndWait { interactive = false }
         compose.runOnIdle { assertFalse(sheetMounted) }
-
-        compose.runOnIdle { interactive = true }
-        compose.waitForIdle()
+        setAndWait { interactive = true }
         compose.runOnIdle {
             assertEquals(2, mountCount)
             assertTrue(sheetMounted)
@@ -1045,31 +937,78 @@ internal class OkouLiveTransitionEffectsTest {
                     }
                 }
             }
-            compose.runOnIdle { preserve = true }
-            compose.waitForIdle()
+            setAndWait { preserve = true }
 
             val sibling = compose.onNodeWithTag("sibling")
             sibling.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             sibling.assertIsFocused()
 
-            compose.runOnIdle {
+            setAndWait {
                 preserve = false
                 interactive = false
             }
-            compose.waitForIdle()
-            compose.runOnIdle { interactive = true }
-            compose.waitForIdle()
+            setAndWait { interactive = true }
             compose.onNodeWithContentDescription("Clip").assertIsNotFocused()
         } finally {
             instrumentation.resetInTouchMode()
         }
     }
 
+    private fun attachBackInput() {
+        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+    }
+
+    private fun setInteractiveContent(
+        interactive: () -> Boolean,
+        content: @Composable () -> Unit,
+    ) {
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactive(),
+                content = content,
+            )
+        }
+    }
+
+    private fun setAndWait(update: () -> Unit) {
+        compose.runOnIdle(update)
+        compose.waitForIdle()
+    }
+
+    private fun withManualClock(block: () -> Unit) {
+        compose.mainClock.autoAdvance = false
+        try {
+            block()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    private fun advanceFrame() {
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+    }
+
+    private fun advanceFrameAndMillis(millis: Long) {
+        advanceFrame()
+        compose.mainClock.advanceTimeBy(millis)
+        compose.waitForIdle()
+    }
+
+    private fun completeBack() = setAndWait { input.backCompleted() }
+
+    private fun cancelBack() = setAndWait { input.backCancelled() }
+
+    private fun lifecycleOwner(state: Lifecycle.State) =
+        object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this).apply { currentState = state }
+        }
+
     private fun renderUnderlay(
         detailModifier: Modifier = Modifier,
-        underlay: @androidx.compose.runtime.Composable () -> Unit,
+        underlay: @Composable () -> Unit,
     ) {
-        compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(input) }
+        attachBackInput()
         compose.setContent {
             MaterialTheme {
                 OkouNavDisplay(

@@ -19,6 +19,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -42,22 +43,98 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
+    private suspend fun ChatConnectorOptions.awaitDetail(
+        slug: String = CONNECTOR_CALENDAR,
+        predicate: (ChatConnectorDetails) -> Boolean,
+    ): ChatConnectorDetails =
+        withTimeout(10.seconds) {
+            state.first { it.details[slug]?.let(predicate) == true }.details.getValue(slug)
+        }
+
+    private suspend fun ChatConnectorOptions.showAndAwaitPolicies(
+        slug: String = CONNECTOR_CALENDAR,
+        opening: Boolean = true,
+    ): ChatConnectorDetails {
+        showAccounts(slug, opening = opening)
+        return awaitDetail(slug) { it.policies.confirmedAt != null }
+    }
+
+    private suspend fun ChatConnectorOptions.awaitOverview(
+        predicate: (ChatConnectorOptionsState) -> Boolean,
+    ) = withTimeout(10.seconds) { state.first(predicate) }
+
+    private suspend fun CountDownLatch.awaitAssert() {
+        assertTrue(withContext(Dispatchers.IO) { await(10, TimeUnit.SECONDS) })
+    }
+
+    private fun ConnectorApiFixture.calendarReadCount(path: String): Int =
+        chatConnectorReads.count {
+            it == (path to CONNECTOR_CALENDAR)
+        }
+
+    private fun assertPickerEvicted(
+        options: ChatConnectorOptions,
+        slug: String = CONNECTOR_CALENDAR,
+    ) {
+        assertNull(options.state.value.overview.data)
+        assertNull(options.state.value.details[slug]?.accounts?.data)
+        assertNull(options.state.value.details[slug]?.policies?.data)
+    }
+
+    private fun assertModelSnapshotsCleared(model: ConnectorModel) {
+        assertNull(model.uiState.value.browse.data)
+        assertNull(model.uiState.value.connected.data)
+        assertNull(model.uiState.value.detail.data)
+        assertNull(model.uiState.value.accounts.data)
+    }
+
+    private suspend fun withCustomMainModel(
+        main: CoroutineDispatcher,
+        clock: TestTimeSource = TestTimeSource(),
+        isAuthorized: () -> Boolean,
+        onSessionFailure: (Exception) -> Unit,
+        block: suspend (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) {
+        ConnectorApiFixture().use { fixture ->
+            Dispatchers.setMain(main)
+            try {
+                withContext(main) {
+                    val store = ViewModelStore()
+                    val model =
+                        ViewModelProvider.create(
+                                store,
+                                viewModelFactory {
+                                    initializer {
+                                        ConnectorModel(
+                                            fixture.service,
+                                            isAuthorized,
+                                            clock = clock,
+                                            snapshotClock = clock,
+                                            sessionFailure = onSessionFailure,
+                                        )
+                                    }
+                                },
+                            )[ConnectorModel::class]
+                    val modelJob = model.viewModelScope.coroutineContext.job
+                    try {
+                        block(fixture, model)
+                    } finally {
+                        store.clear()
+                        withContext(NonCancellable) { modelJob.join() }
+                    }
+                }
+            } finally {
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
     @Test
     fun directoryPolicyDenialKeepsReadableAccountsInBothSurfaces() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
             val picker = model.chatOptions
             picker.openOverview()
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            val pickerAccounts =
-                withTimeout(10.seconds) {
-                    picker.state
-                        .first {
-                            it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
-                        }
-                        .details
-                        .getValue(CONNECTOR_CALENDAR)
-                        .accounts
-                }
+            val pickerAccounts = picker.showAndAwaitPolicies().accounts
             val ids = checkNotNull(pickerAccounts.data).map { it.id }
             assertTrue(CONNECTOR_CALENDAR_PRIMARY in ids)
             fixture.denyPolicyReads = true
@@ -74,10 +151,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertEquals(ConnectorReadFailure.Unavailable, pickerDetail.policies.failure)
 
             fixture.denyPolicyReads = false
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first { it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null }
-            }
+            picker.showAndAwaitPolicies()
         }
 
     @Test
@@ -92,15 +166,10 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 fixture.overviewReplyStarted = captured
                 fixture.overviewReplyGate = release
                 model.enterDirectoryTab(connected = true)
-                assertTrue(withContext(Dispatchers.IO) { captured.await(10, TimeUnit.SECONDS) })
+                captured.awaitAssert()
                 fixture.denyAccountReads = true
                 picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-                withTimeout(10.seconds) {
-                    picker.state.first {
-                        it.details[CONNECTOR_CALENDAR]?.accounts?.failure ==
-                            ConnectorReadFailure.Unavailable
-                    }
-                }
+                picker.awaitDetail { it.accounts.failure == ConnectorReadFailure.Unavailable }
                 assertNull(model.uiState.value.connected.data?.get(CONNECTOR_CALENDAR))
                 release.countDown()
                 val overview = model.await { it.connected.startedAt == null }.connected.data
@@ -118,12 +187,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             assertEquals(2, model.uiState.value.selectedAccountContent?.size)
             val picker = model.chatOptions
             picker.openOverview()
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
-                }
-            }
+            picker.showAndAwaitPolicies()
 
             // Populate recentServices[CONNECTOR_CALENDAR] by switching to slack.
             model.select("slack")
@@ -140,11 +204,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     CONNECTOR_CALENDAR_PRIMARY,
                     ConnectorAccountPolicyRequestPolicy.DENY,
                 )
-                assertTrue(
-                    withContext(Dispatchers.IO) {
-                        fixture.policyWriteReplyStarted.await(10, TimeUnit.SECONDS)
-                    },
-                )
+                fixture.policyWriteReplyStarted.awaitAssert()
                 assertFalse(picker.state.value.pendingPolicies.isEmpty())
                 val revisionBefore403 = picker.state.value.revision
 
@@ -190,20 +250,15 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
             model.await { it.detail.data?.entry?.slug == "slack" && it.accounts.data != null }
             picker.openOverview()
             picker.showAccounts("slack", opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details["slack"]?.accounts?.confirmedAt != null &&
-                        it.details["slack"]?.policies?.confirmedAt != null
-                }
+            picker.awaitDetail("slack") {
+                it.accounts.confirmedAt != null && it.policies.confirmedAt != null
             }
             val slackAccountsGate = CountDownLatch(1)
             try {
                 fixture.accountsReplyGate = slackAccountsGate
                 model.pause()
                 model.resume()
-                withTimeout(10.seconds) {
-                    model.uiState.first { it.accounts.startedAt != null }
-                }
+                withTimeout(10.seconds) { model.uiState.first { it.accounts.startedAt != null } }
                 // Release the accounts gate for subsequent picker reads after ConnectorModel's
                 // in-flight accounts read has started, then trigger a 403 on picker policies.
                 model.setOpen(false)
@@ -212,455 +267,280 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 fixture.denyPolicyReads = true
                 clock += 10.minutes
                 picker.showAccounts("slack", opening = false)
-                withTimeout(10.seconds) {
-                    picker.state.first {
-                        it.details["slack"]?.policies?.failure == ConnectorReadFailure.Unavailable
-                    }
+                picker.awaitDetail("slack") {
+                    it.policies.failure == ConnectorReadFailure.Unavailable
                 }
             } finally {
                 fixture.accountsReplyGate = null
                 slackAccountsGate.countDown()
             }
-            assertTrue(
-                model.uiState.value.accountsFor("slack").all { account -> account.policy == null },
-            )
+            assertTrue(model.uiState.value.accountsFor("slack").all { it.policy == null })
             assertNull(model.uiState.value.accounts.confirmedAt)
             fixture.denyPolicyReads = false
 
             fixture.denyAccountReads = true
             picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details[CONNECTOR_CALENDAR]?.accounts?.failure ==
-                        ConnectorReadFailure.Unavailable
-                }
-            }
+            picker.awaitDetail { it.accounts.failure == ConnectorReadFailure.Unavailable }
             assertNull(model.uiState.value.connected.data?.get(CONNECTOR_CALENDAR))
 
             fixture.denyAccountReads = false
             fixture.rejectOverviewStatus = 403
             clock += 10.minutes
             picker.showOverview(opening = false)
-            withTimeout(10.seconds) {
-                picker.state.first { it.overview.failure == ConnectorReadFailure.Unavailable }
-            }
+            picker.awaitOverview { it.overview.failure == ConnectorReadFailure.Unavailable }
             assertNull(model.uiState.value.connected.data)
-            assertEquals(
-                ConnectorReadFailure.Unavailable,
-                model.uiState.value.connected.failure,
-            )
+            assertEquals(ConnectorReadFailure.Unavailable, model.uiState.value.connected.failure)
             assertNull(model.uiState.value.cachedAccounts)
         }
     }
 
     @Test
     fun unauthorizedReadsEvictConnectorAndPolicySnapshots() = runBlocking {
-        ConnectorApiFixture().use { fixture ->
-            Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
-                Dispatchers.setMain(main)
-                try {
-                    withContext(main) {
-                        val clock = TestTimeSource()
-                        val store = ViewModelStore()
-                        var isAuthorized = true
-                        val firstSessionFailure = CompletableDeferred<Exception>()
-                        val model =
-                            ViewModelProvider.create(
-                                    store,
-                                    viewModelFactory {
-                                        initializer {
-                                            ConnectorModel(
-                                                fixture.service,
-                                                { isAuthorized },
-                                                clock = clock,
-                                                snapshotClock = clock,
-                                            ) {
-                                                isAuthorized = false
-                                                firstSessionFailure.complete(it)
-                                            }
-                                        }
-                                    },
-                                )[ConnectorModel::class]
-                        val modelJob = model.viewModelScope.coroutineContext.job
-                        try {
-                            model.setOpen(true)
-                            model.select(CONNECTOR_CALENDAR)
-                            val emailFilter = ConnectorBrowseFilter(null, "email")
-                            model.setFilter(emailFilter)
-                            model.await {
-                                it.browse.data != null &&
-                                    it.connected.data != null &&
-                                    it.detail.data != null &&
-                                    it.accounts.data != null &&
-                                    it.matches?.entries?.data != null
-                            }
-                            model.select("slack")
-                            model.await { it.detail.data?.entry?.slug == "slack" }
-
-                            val picker = model.chatOptions
-                            picker.openOverview()
-                            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-                            withTimeout(10.seconds) {
-                                picker.state.first {
-                                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
-                                }
-                            }
-
-                            // 401 on overview immediately evicts open ConnectorModel and picker
-                            // snapshots and clears startedAt marks without requiring page close.
-                            fixture.rejectOverviewStatus = 401
-                            model.pause()
-                            model.resume()
-                            val observedFailure =
-                                withTimeout(10.seconds) { firstSessionFailure.await() }
-                            assertEquals(401, (observedFailure as? ApiFailure.Http)?.status)
-                            withTimeout(10.seconds) {
-                                model.uiState.first {
-                                    it.connected.startedAt == null && it.browse.startedAt == null
-                                }
-                            }
-                            assertNull(model.uiState.value.browse.data)
-                            assertNull(model.uiState.value.connected.data)
-                            assertNull(model.uiState.value.detail.data)
-                            assertNull(model.uiState.value.accounts.data)
-                            assertNull(model.uiState.value.cachedAccounts)
-                            assertNull(model.uiState.value.matches?.entries?.data)
-                            assertNull(picker.state.value.overview.data)
-                            assertNull(
-                                picker.state.value.details[CONNECTOR_CALENDAR]?.accounts?.data,
-                            )
-                            assertNull(
-                                picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data,
-                            )
-
-                            model.pause()
-                            model.setOpen(false)
-                            fixture.rejectOverviewStatus = null
-                            isAuthorized = true
-                            model.setOpen(true)
-                            model.select(CONNECTOR_CALENDAR)
-                            assertNull(model.uiState.value.detail.data)
-                            model.resume()
-                            model.await {
-                                it.detail.data?.entry?.slug == CONNECTOR_CALENDAR &&
-                                    it.accounts.data != null
-                            }
-
-                            // An unauthenticated account action clears action busy/state and
-                            // cancels sibling in-flight picker policy writes instead of stranding
-                            // busy == true.
-                            val policyGate = CountDownLatch(1)
-                            try {
-                                fixture.policyWriteReplyGate = policyGate
-                                picker.saveDirectoryPolicy(
-                                    CONNECTOR_CALENDAR,
-                                    CONNECTOR_CALENDAR_PRIMARY,
-                                    ConnectorAccountPolicyRequestPolicy.DENY,
-                                )
-                                assertTrue(
-                                    withContext(Dispatchers.IO) {
-                                        fixture.policyWriteReplyStarted.await(10, TimeUnit.SECONDS)
-                                    },
-                                )
-                                assertFalse(picker.state.value.pendingPolicies.isEmpty())
-                                fixture.unauthenticated = true
-                                assertTrue(
-                                    model.rename(CONNECTOR_CALENDAR_PRIMARY, "Unauthorized rename"),
-                                )
-                                withTimeout(10.seconds) {
-                                    model.uiState.first { !isAuthorized && it.action == null }
-                                }
-                                assertNull(model.uiState.value.action)
-                                assertNull(model.uiState.value.accounts.data)
-                                assertTrue(picker.state.value.pendingPolicies.isEmpty())
-                            } finally {
-                                fixture.unauthenticated = false
-                                fixture.policyWriteReplyGate = null
-                                policyGate.countDown()
-                            }
-
-                            // Standalone ChatConnectorOptions also evicts recentPolicies on
-                            // 401 and Unauthenticated.
-                            fixture.rejectOverviewStatus = null
-                            val standaloneFailures = mutableListOf<Exception>()
-                            val standalone =
-                                ChatConnectorOptions(
-                                    fixture.service,
-                                    model.viewModelScope,
-                                    { true },
-                                    clock,
-                                ) {
-                                    standaloneFailures += it
-                                }
-                            standalone.openOverview()
-                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = true)
-                            withTimeout(10.seconds) {
-                                standalone.state.first {
-                                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
-                                }
-                            }
-                            val readsBefore401 =
-                                fixture.chatConnectorReads.count {
-                                    it ==
-                                        ("/api/connector-account-access/policies" to
-                                            CONNECTOR_CALENDAR)
-                                }
-                            fixture.rejectPolicyReadStatus = 401
-                            standalone.invalidate(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
-                            standalone.openOverview()
-                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = true)
-                            withTimeout(10.seconds) {
-                                standalone.state.first {
-                                    it.details[CONNECTOR_CALENDAR]?.policies?.failure ==
-                                        ConnectorReadFailure.Sustained
-                                }
-                            }
-                            assertEquals(1, standaloneFailures.size)
-                            assertNull(standalone.state.value.overview.data)
-                            assertNull(
-                                standalone.state.value.details[CONNECTOR_CALENDAR]?.accounts?.data,
-                            )
-                            assertNull(
-                                standalone.state.value.details[CONNECTOR_CALENDAR]?.policies?.data,
-                            )
-
-                            fixture.rejectPolicyReadStatus = null
-                            standalone.showOverview(opening = true)
-                            withTimeout(10.seconds) {
-                                standalone.state.first { it.overview.confirmedAt != null }
-                            }
-                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = true)
-                            withTimeout(10.seconds) {
-                                standalone.state.first {
-                                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null
-                                }
-                            }
-                            val readsAfter401 =
-                                fixture.chatConnectorReads.count {
-                                    it ==
-                                        ("/api/connector-account-access/policies" to
-                                            CONNECTOR_CALENDAR)
-                                }
-                            assertEquals(readsBefore401 + 2, readsAfter401)
-
-                            val accountReadsAfter401 =
-                                fixture.chatConnectorReads.count {
-                                    it ==
-                                        ("/api/connector-accounts/connections" to
-                                            CONNECTOR_CALENDAR)
-                                }
-                            clock += 10.minutes
-                            fixture.unauthenticated = true
-                            standalone.showOverview(opening = false)
-                            withTimeout(10.seconds) {
-                                standalone.state.first {
-                                    it.overview.failure == ConnectorReadFailure.Sustained
-                                }
-                            }
-                            assertTrue(standaloneFailures.last() is ApiFailure.Unauthenticated)
-                            assertNull(standalone.state.value.overview.data)
-                            assertNull(
-                                standalone.state.value.details[CONNECTOR_CALENDAR]?.accounts?.data,
-                            )
-                            assertNull(
-                                standalone.state.value.details[CONNECTOR_CALENDAR]?.policies?.data,
-                            )
-
-                            // Recovering while staying on the open accounts subpage refreshes
-                            // evicted accounts and policies via showAccounts(opening = false).
-                            fixture.unauthenticated = false
-                            standalone.showOverview(opening = false)
-                            withTimeout(10.seconds) {
-                                standalone.state.first { it.overview.confirmedAt != null }
-                            }
-                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = false)
-                            withTimeout(10.seconds) {
-                                standalone.state.first {
-                                    it.details[CONNECTOR_CALENDAR]?.accounts?.confirmedAt != null &&
-                                        it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt !=
-                                            null
-                                }
-                            }
-                            val accountReadsAfterUnauthenticated =
-                                fixture.chatConnectorReads.count {
-                                    it ==
-                                        ("/api/connector-accounts/connections" to
-                                            CONNECTOR_CALENDAR)
-                                }
-                            val readsAfterUnauthenticated =
-                                fixture.chatConnectorReads.count {
-                                    it ==
-                                        ("/api/connector-account-access/policies" to
-                                            CONNECTOR_CALENDAR)
-                                }
-                            assertEquals(accountReadsAfter401 + 1, accountReadsAfterUnauthenticated)
-                            assertEquals(readsAfter401 + 1, readsAfterUnauthenticated)
-
-                            // After 10 minutes, showAccounts(opening = false) also refreshes stale
-                            // accounts and policies without requiring page re-entry.
-                            clock += 10.minutes
-                            standalone.showAccounts(CONNECTOR_CALENDAR, opening = false)
-                            withTimeout(10.seconds) {
-                                standalone.state.first {
-                                    it.details[CONNECTOR_CALENDAR]
-                                        ?.accounts
-                                        ?.confirmedAt
-                                        ?.elapsedNow() == 0.seconds &&
-                                        it.details[CONNECTOR_CALENDAR]
-                                            ?.policies
-                                            ?.confirmedAt
-                                            ?.elapsedNow() == 0.seconds
-                                }
-                            }
-                            assertEquals(
-                                accountReadsAfterUnauthenticated + 1,
-                                fixture.chatConnectorReads.count {
-                                    it ==
-                                        ("/api/connector-accounts/connections" to
-                                            CONNECTOR_CALENDAR)
-                                },
-                            )
-                            assertEquals(
-                                readsAfterUnauthenticated + 1,
-                                fixture.chatConnectorReads.count {
-                                    it ==
-                                        ("/api/connector-account-access/policies" to
-                                            CONNECTOR_CALENDAR)
-                                },
-                            )
-                        } finally {
-                            store.clear()
-                            withContext(NonCancellable) { modelJob.join() }
-                        }
-                    }
-                } finally {
-                    Dispatchers.resetMain()
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
+            val clock = TestTimeSource()
+            var isAuthorized = true
+            val firstSessionFailure = CompletableDeferred<Exception>()
+            withCustomMainModel(
+                main = main,
+                clock = clock,
+                isAuthorized = { isAuthorized },
+                onSessionFailure = {
+                    isAuthorized = false
+                    firstSessionFailure.complete(it)
+                },
+            ) { fixture, model ->
+                model.setOpen(true)
+                model.select(CONNECTOR_CALENDAR)
+                model.setFilter(ConnectorBrowseFilter(null, "email"))
+                model.await {
+                    it.browse.data != null &&
+                        it.connected.data != null &&
+                        it.detail.data != null &&
+                        it.accounts.data != null &&
+                        it.matches?.entries?.data != null
                 }
+                model.select("slack")
+                model.await { it.detail.data?.entry?.slug == "slack" }
+
+                val picker = model.chatOptions
+                picker.openOverview()
+                picker.showAndAwaitPolicies()
+
+                // 401 on overview immediately evicts open ConnectorModel and picker
+                // snapshots and clears startedAt marks without requiring page close.
+                fixture.rejectOverviewStatus = 401
+                model.pause()
+                model.resume()
+                val observedFailure = withTimeout(10.seconds) { firstSessionFailure.await() }
+                assertEquals(401, (observedFailure as? ApiFailure.Http)?.status)
+                withTimeout(10.seconds) {
+                    model.uiState.first {
+                        it.connected.startedAt == null && it.browse.startedAt == null
+                    }
+                }
+                assertModelSnapshotsCleared(model)
+                assertNull(model.uiState.value.cachedAccounts)
+                assertNull(model.uiState.value.matches?.entries?.data)
+                assertPickerEvicted(picker)
+
+                model.pause()
+                model.setOpen(false)
+                fixture.rejectOverviewStatus = null
+                isAuthorized = true
+                model.setOpen(true)
+                model.select(CONNECTOR_CALENDAR)
+                assertNull(model.uiState.value.detail.data)
+                model.resume()
+                model.await {
+                    it.detail.data?.entry?.slug == CONNECTOR_CALENDAR && it.accounts.data != null
+                }
+
+                // An unauthenticated account action clears action busy/state and
+                // cancels sibling in-flight picker policy writes instead of stranding
+                // busy == true.
+                val policyGate = CountDownLatch(1)
+                try {
+                    fixture.policyWriteReplyGate = policyGate
+                    picker.saveDirectoryPolicy(
+                        CONNECTOR_CALENDAR,
+                        CONNECTOR_CALENDAR_PRIMARY,
+                        ConnectorAccountPolicyRequestPolicy.DENY,
+                    )
+                    fixture.policyWriteReplyStarted.awaitAssert()
+                    assertFalse(picker.state.value.pendingPolicies.isEmpty())
+                    fixture.unauthenticated = true
+                    assertTrue(model.rename(CONNECTOR_CALENDAR_PRIMARY, "Unauthorized rename"))
+                    withTimeout(10.seconds) {
+                        model.uiState.first { !isAuthorized && it.action == null }
+                    }
+                    assertNull(model.uiState.value.action)
+                    assertNull(model.uiState.value.accounts.data)
+                    assertTrue(picker.state.value.pendingPolicies.isEmpty())
+                } finally {
+                    fixture.unauthenticated = false
+                    fixture.policyWriteReplyGate = null
+                    policyGate.countDown()
+                }
+
+                // Standalone ChatConnectorOptions also evicts recentPolicies on
+                // 401 and Unauthenticated.
+                fixture.rejectOverviewStatus = null
+                val standaloneFailures = mutableListOf<Exception>()
+                val standalone =
+                    ChatConnectorOptions(fixture.service, model.viewModelScope, { true }, clock) {
+                        standaloneFailures += it
+                    }
+                standalone.openOverview()
+                standalone.showAndAwaitPolicies()
+                val policiesPath = "/api/connector-account-access/policies"
+                val accountsPath = "/api/connector-accounts/connections"
+                val readsBefore401 = fixture.calendarReadCount(policiesPath)
+                fixture.rejectPolicyReadStatus = 401
+                standalone.invalidate(CONNECTOR_CALENDAR, CONNECTOR_CALENDAR_PRIMARY)
+                standalone.openOverview()
+                standalone.showAccounts(CONNECTOR_CALENDAR, opening = true)
+                standalone.awaitDetail { it.policies.failure == ConnectorReadFailure.Sustained }
+                assertEquals(1, standaloneFailures.size)
+                assertPickerEvicted(standalone)
+
+                fixture.rejectPolicyReadStatus = null
+                standalone.showOverview(opening = true)
+                standalone.awaitOverview { it.overview.confirmedAt != null }
+                standalone.showAndAwaitPolicies()
+                val readsAfter401 = fixture.calendarReadCount(policiesPath)
+                assertEquals(readsBefore401 + 2, readsAfter401)
+
+                val accountReadsAfter401 = fixture.calendarReadCount(accountsPath)
+                clock += 10.minutes
+                fixture.unauthenticated = true
+                standalone.showOverview(opening = false)
+                standalone.awaitOverview { it.overview.failure == ConnectorReadFailure.Sustained }
+                assertTrue(standaloneFailures.last() is ApiFailure.Unauthenticated)
+                assertPickerEvicted(standalone)
+
+                // Recovering while staying on the open accounts subpage refreshes
+                // evicted accounts and policies via showAccounts(opening = false).
+                fixture.unauthenticated = false
+                standalone.showOverview(opening = false)
+                standalone.awaitOverview { it.overview.confirmedAt != null }
+                standalone.showAccounts(CONNECTOR_CALENDAR, opening = false)
+                standalone.awaitDetail {
+                    it.accounts.confirmedAt != null && it.policies.confirmedAt != null
+                }
+                val accountReadsAfterUnauthenticated = fixture.calendarReadCount(accountsPath)
+                val readsAfterUnauthenticated = fixture.calendarReadCount(policiesPath)
+                assertEquals(accountReadsAfter401 + 1, accountReadsAfterUnauthenticated)
+                assertEquals(readsAfter401 + 1, readsAfterUnauthenticated)
+
+                // After 10 minutes, showAccounts(opening = false) also refreshes stale
+                // accounts and policies without requiring page re-entry.
+                clock += 10.minutes
+                standalone.showAccounts(CONNECTOR_CALENDAR, opening = false)
+                standalone.awaitDetail {
+                    it.accounts.confirmedAt?.elapsedNow() == 0.seconds &&
+                        it.policies.confirmedAt?.elapsedNow() == 0.seconds
+                }
+                assertEquals(
+                    accountReadsAfterUnauthenticated + 1,
+                    fixture.calendarReadCount(accountsPath),
+                )
+                assertEquals(readsAfterUnauthenticated + 1, fixture.calendarReadCount(policiesPath))
             }
         }
     }
 
     @Test
     fun immediateMainUnauthenticatedActionAndReadsEvictCleanly(): Unit = runBlocking {
-        ConnectorApiFixture().use { fixture ->
-            val executor = Executors.newSingleThreadExecutor()
-            val mainThread = executor.submit<Thread> { Thread.currentThread() }.get()
-            val immediateMain =
-                object : MainCoroutineDispatcher() {
-                    override val immediate: MainCoroutineDispatcher = this
+        val executor = Executors.newSingleThreadExecutor()
+        val mainThread = executor.submit<Thread> { Thread.currentThread() }.get()
+        val immediateMain =
+            object : MainCoroutineDispatcher() {
+                override val immediate: MainCoroutineDispatcher = this
 
-                    override fun isDispatchNeeded(context: CoroutineContext): Boolean =
-                        Thread.currentThread() !== mainThread
+                override fun isDispatchNeeded(context: CoroutineContext): Boolean =
+                    Thread.currentThread() !== mainThread
 
-                    override fun dispatch(context: CoroutineContext, block: Runnable) {
-                        executor.execute(block)
-                    }
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    executor.execute(block)
                 }
-            Dispatchers.setMain(immediateMain)
-            try {
-                withContext(immediateMain) {
-                    val clock = TestTimeSource()
-                    val store = ViewModelStore()
-                    var isAuthorized = true
-                    var sessionFailures = 0
-                    val firstFailure = CompletableDeferred<Exception>()
-                    val secondFailure = CompletableDeferred<Exception>()
-                    val model =
-                        ViewModelProvider.create(
-                                store,
-                                viewModelFactory {
-                                    initializer {
-                                        ConnectorModel(
-                                            fixture.service,
-                                            { isAuthorized },
-                                            clock = clock,
-                                            snapshotClock = clock,
-                                        ) { error ->
-                                            sessionFailures++
-                                            isAuthorized = false
-                                            if (!firstFailure.complete(error)) {
-                                                secondFailure.complete(error)
-                                            }
-                                        }
-                                    }
-                                },
-                            )[ConnectorModel::class]
-                    val modelJob = model.viewModelScope.coroutineContext.job
-                    try {
-                        model.setOpen(true)
-                        model.select(CONNECTOR_CALENDAR)
-                        // The overview arrives before account inspection. With Calendar selected,
-                        // only inspection can set Slack's status. Let it finish so the rename
-                        // triggers the first session failure.
-                        model.await {
-                            it.browse.data != null &&
-                                it.connected.data != null &&
-                                it.detail.data != null &&
-                                it.accounts.data != null &&
-                                it.accountsFor("slack").singleOrNull()?.status ==
-                                    ConnectorAccountStatus.Reauthorize
-                        }
-
-                        // Unauthenticated action on an immediate Main dispatcher assigns
-                        // actionJob before starting and clears action + snapshots cleanly.
-                        fixture.unauthenticated = true
-                        assertTrue(
-                            model.rename(CONNECTOR_CALENDAR_PRIMARY, "Immediate unauthenticated"),
-                        )
-                        assertTrue(
-                            withTimeout(10.seconds) { firstFailure.await() }
-                                is ApiFailure.Unauthenticated,
-                        )
-                        withTimeout(10.seconds) { model.uiState.first { it.action == null } }
-                        assertFalse(isAuthorized)
-                        assertEquals(1, sessionFailures)
-                        assertNull(model.uiState.value.action)
-                        assertNull(model.uiState.value.browse.data)
-                        assertNull(model.uiState.value.connected.data)
-                        assertNull(model.uiState.value.detail.data)
-                        assertNull(model.uiState.value.accounts.data)
-
-                        // Unauthenticated directory refresh on an immediate Main dispatcher clears
-                        // startedAt marks instead of leaving stale handles or loading indicators.
-                        model.pause()
-                        isAuthorized = true
-                        model.resume()
-                        assertTrue(
-                            withTimeout(10.seconds) { secondFailure.await() }
-                                is ApiFailure.Unauthenticated,
-                        )
-                        withTimeout(10.seconds) {
-                            model.uiState.first {
-                                it.browse.startedAt == null &&
-                                    it.connected.startedAt == null &&
-                                    it.detail.startedAt == null &&
-                                    it.accounts.startedAt == null
-                            }
-                        }
-                        assertFalse(isAuthorized)
-                        assertTrue(sessionFailures >= 2)
-                        assertNull(model.uiState.value.browse.startedAt)
-                        assertNull(model.uiState.value.connected.startedAt)
-
-                        fixture.unauthenticated = false
-                        model.pause()
-                        isAuthorized = true
-                        model.resume()
-                        model.await {
-                            it.browse.data != null &&
-                                it.connected.data != null &&
-                                it.detail.data != null &&
-                                it.accounts.data != null
-                        }
-                    } finally {
-                        store.clear()
-                        withContext(NonCancellable) { modelJob.join() }
-                    }
-                }
-            } finally {
-                Dispatchers.resetMain()
-                executor.shutdown()
             }
+        try {
+            var isAuthorized = true
+            var sessionFailures = 0
+            val firstFailure = CompletableDeferred<Exception>()
+            val secondFailure = CompletableDeferred<Exception>()
+            withCustomMainModel(
+                main = immediateMain,
+                isAuthorized = { isAuthorized },
+                onSessionFailure = { error ->
+                    sessionFailures++
+                    isAuthorized = false
+                    if (!firstFailure.complete(error)) {
+                        secondFailure.complete(error)
+                    }
+                },
+            ) { fixture, model ->
+                model.setOpen(true)
+                model.select(CONNECTOR_CALENDAR)
+                // The overview arrives before account inspection. With Calendar selected,
+                // only inspection can set Slack's status. Let it finish so the rename
+                // triggers the first session failure.
+                model.await {
+                    it.browse.data != null &&
+                        it.connected.data != null &&
+                        it.detail.data != null &&
+                        it.accounts.data != null &&
+                        it.accountsFor("slack").singleOrNull()?.status ==
+                            ConnectorAccountStatus.Reauthorize
+                }
+
+                // Unauthenticated action on an immediate Main dispatcher assigns
+                // actionJob before starting and clears action + snapshots cleanly.
+                fixture.unauthenticated = true
+                assertTrue(model.rename(CONNECTOR_CALENDAR_PRIMARY, "Immediate unauthenticated"))
+                assertTrue(
+                    withTimeout(10.seconds) { firstFailure.await() } is ApiFailure.Unauthenticated,
+                )
+                withTimeout(10.seconds) { model.uiState.first { it.action == null } }
+                assertFalse(isAuthorized)
+                assertEquals(1, sessionFailures)
+                assertNull(model.uiState.value.action)
+                assertModelSnapshotsCleared(model)
+
+                // Unauthenticated directory refresh on an immediate Main dispatcher clears
+                // startedAt marks instead of leaving stale handles or loading indicators.
+                model.pause()
+                isAuthorized = true
+                model.resume()
+                assertTrue(
+                    withTimeout(10.seconds) { secondFailure.await() } is ApiFailure.Unauthenticated,
+                )
+                withTimeout(10.seconds) {
+                    model.uiState.first {
+                        it.browse.startedAt == null &&
+                            it.connected.startedAt == null &&
+                            it.detail.startedAt == null &&
+                            it.accounts.startedAt == null
+                    }
+                }
+                assertFalse(isAuthorized)
+                assertTrue(sessionFailures >= 2)
+                assertNull(model.uiState.value.browse.startedAt)
+                assertNull(model.uiState.value.connected.startedAt)
+
+                fixture.unauthenticated = false
+                model.pause()
+                isAuthorized = true
+                model.resume()
+                model.await {
+                    it.browse.data != null &&
+                        it.connected.data != null &&
+                        it.detail.data != null &&
+                        it.accounts.data != null
+                }
+            }
+        } finally {
+            executor.shutdown()
         }
     }
 
@@ -706,9 +586,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     CONNECTOR_SLACK_ACCOUNT,
                     ConnectorAccountPolicyRequestPolicy.ALLOW_1H,
                 )
-                assertTrue(
-                    withContext(Dispatchers.IO) { initialReplies.await(10, TimeUnit.SECONDS) },
-                )
+                initialReplies.awaitAssert()
                 assertTrue(calendarKey in options.state.value.pendingPolicies)
                 assertTrue(slackKey in options.state.value.pendingPolicies)
 
@@ -717,12 +595,7 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 fixture.denyPolicyReads = true
                 clock += 10.minutes
                 options.showAccounts(CONNECTOR_CALENDAR, opening = false)
-                withTimeout(10.seconds) {
-                    options.state.first {
-                        it.details[CONNECTOR_CALENDAR]?.policies?.failure ==
-                            ConnectorReadFailure.Unavailable
-                    }
-                }
+                options.awaitDetail { it.policies.failure == ConnectorReadFailure.Unavailable }
                 assertFalse(calendarKey in options.state.value.pendingPolicies)
                 assertTrue(slackKey in options.state.value.pendingPolicies)
 
@@ -730,10 +603,8 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                 fixture.denyPolicyReads = false
                 fixture.denyAccountReads = true
                 options.showAccounts("slack", opening = false)
-                withTimeout(10.seconds) {
-                    options.state.first {
-                        it.details["slack"]?.accounts?.failure == ConnectorReadFailure.Unavailable
-                    }
+                options.awaitDetail("slack") {
+                    it.accounts.failure == ConnectorReadFailure.Unavailable
                 }
                 assertTrue(options.state.value.pendingPolicies.isEmpty())
 
@@ -747,18 +618,14 @@ internal class ConnectorReadTimingAndCacheTest : ConnectorModelTestFixture() {
                     CONNECTOR_CALENDAR_PRIMARY,
                     ConnectorAccountPolicyRequestPolicy.DENY,
                 )
-                assertTrue(
-                    withContext(Dispatchers.IO) { overviewWriteReply.await(10, TimeUnit.SECONDS) },
-                )
+                overviewWriteReply.awaitAssert()
                 assertTrue(calendarKey in options.state.value.pendingPolicies)
                 val revisionBefore403 = options.state.value.revision
 
                 fixture.rejectOverviewStatus = 403
                 clock += 10.minutes
                 options.showOverview(opening = false)
-                withTimeout(10.seconds) {
-                    options.state.first { it.overview.failure == ConnectorReadFailure.Unavailable }
-                }
+                options.awaitOverview { it.overview.failure == ConnectorReadFailure.Unavailable }
                 assertTrue(options.state.value.details.isEmpty())
                 assertTrue(options.state.value.pendingPolicies.isEmpty())
                 assertTrue(options.state.value.policyFailures.isEmpty())

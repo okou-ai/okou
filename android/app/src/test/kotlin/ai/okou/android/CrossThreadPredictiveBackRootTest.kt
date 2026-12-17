@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ChatRowAction
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
@@ -28,36 +29,19 @@ import org.robolectric.annotation.GraphicsMode
 internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun resourcesDocumentToLinkedChatPreviewsReadOnlyResourcesAndCommits() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        installSourceAndPeerThreads(fixture.sourceTitle)
-        val respond = app.fixture.commandResponse
         val sourceReads = CopyOnWriteArrayList<String>()
-        app.fixture.commandResponse = { request ->
-            val path = request.requestUrl?.encodedPath
-            if (path == "/artifact-bytes/summary") {
-                sourceReads.add(path)
-                MockResponse().setBody("[Peer chat](/chats/$CHAT_IN_PROJECT)")
-            } else {
-                if (path != null && path.startsWith("/api/artifacts")) {
-                    sourceReads.add(path)
-                }
-                respond(request)
-            }
-        }
+        val fixture =
+            installArtifactToPeerFixture(
+                recordPath = { path ->
+                    if (path == "/artifact-bytes/summary" || path.startsWith("/api/artifacts")) {
+                        sourceReads.add(path)
+                    }
+                },
+            )
         app.fixture.beforeHistoryResponse = { request ->
             val path = checkNotNull(request.requestUrl).encodedPath
             if (path.startsWith("/api/chat-threads/$CHAT_PERSONAL")) sourceReads.add(path)
         }
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_IN_PROJECT,
-                    payload = """{"content":"Peer transcript"}""",
-                ),
-            ),
-        )
         app.responseGate.countDown()
         openChatResources(fixture.sourceTitle)
         awaitText(fixture.summary.title)
@@ -71,10 +55,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
         assertTrue(before.isNotEmpty())
 
         val back = PredictiveBackGesture(compose)
-        val underlay = compose.onNodeWithText("Peer chat", substring = true, useUnmergedTree = true)
-        back.assertSlides(conversation)
-        underlay.assertExists()
-        compose.onNodeWithText("Peer chat", substring = true).assertDoesNotExist()
+        val underlay = back.previewReadOnlyUnderlay(conversation, "Peer chat")
         back.cancel()
         underlay.assertDoesNotExist()
         assertEquals(before, sourceReads.toList())
@@ -89,25 +70,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
     @Test
     fun inlineArtifactToLinkedChatPreviewsReadOnlyInlineArtifactAndCommits() {
-        val fixture = ArtifactApiFixture(app.fixture)
-        fixture.install()
-        installSourceAndPeerThreads(fixture.sourceTitle)
-        fixture.installInlineHistory()
-        val respond = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
-            if (request.requestUrl?.encodedPath == "/artifact-bytes/summary") {
-                MockResponse().setBody("[Peer chat](/chats/$CHAT_IN_PROJECT)")
-            } else respond(request)
-        }
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_IN_PROJECT,
-                    payload = """{"content":"Peer transcript"}""",
-                ),
-            ),
-        )
+        val fixture = installArtifactToPeerFixture(inlineHistory = true)
         app.responseGate.countDown()
         awaitText(fixture.sourceTitle)
         compose.onNodeWithText(fixture.sourceTitle).performClick()
@@ -119,10 +82,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
         awaitText("Peer transcript")
         val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
-        val underlay = compose.onNodeWithText("Peer chat", substring = true, useUnmergedTree = true)
-        back.assertSlides(conversation)
-        underlay.assertExists()
-        compose.onNodeWithText("Peer chat", substring = true).assertDoesNotExist()
+        val underlay = back.previewReadOnlyUnderlay(conversation, "Peer chat")
         back.cancel()
         underlay.assertDoesNotExist()
         compose.onNodeWithText("Peer transcript").assertIsDisplayed()
@@ -136,41 +96,22 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
     @Test
     fun cyclicLinkedChatsDeduplicateBackStackAndPreviewPreviousThread() {
-        app.fixture.historyReply = "[Peer chat](/chats/$CHAT_IN_PROJECT)"
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_IN_PROJECT,
-                    payload = """{"content":"[Back to personal](/chats/$CHAT_PERSONAL)"}""",
-                ),
-            ),
+        openLinkedPeerChat(
+            linkLabel = "Peer chat",
+            peerContent = "[Back to personal](/chats/$CHAT_PERSONAL)",
+            expectedPeerText = "Back to personal",
+            expectedPartial = true,
         )
-        app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText("Peer chat", partial = true)
-
-        compose.onNodeWithText("Peer chat", substring = true).performFirstLinkClick()
-        awaitText("Back to personal", partial = true)
         compose.onNodeWithText("Back to personal", substring = true).performFirstLinkClick()
         awaitText("Peer chat", partial = true)
 
         val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
-        val peerUnderlay =
-            compose.onNodeWithText("Back to personal", substring = true, useUnmergedTree = true)
-        back.assertSlides(conversation)
-        peerUnderlay.assertExists()
-        compose.onNodeWithText("Back to personal", substring = true).assertDoesNotExist()
+        back.previewReadOnlyUnderlay(conversation, "Back to personal")
         back.commit()
         awaitText("Back to personal", partial = true)
 
-        val personalUnderlay =
-            compose.onNodeWithText("Peer chat", substring = true, useUnmergedTree = true)
-        back.assertSlides(conversation)
-        personalUnderlay.assertExists()
-        compose.onNodeWithText("Peer chat", substring = true).assertDoesNotExist()
+        back.previewReadOnlyUnderlay(conversation, "Peer chat")
         back.commit()
         awaitText("Peer chat", partial = true)
     }
@@ -194,23 +135,7 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
                 MockResponse().setResponseCode(204)
             } else respond(request)
         }
-        app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_IN_PROJECT,
-                    payload = """{"content":"Peer transcript"}""",
-                ),
-            ),
-        )
-        app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText("Project update", partial = true)
-
-        compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
-        awaitText("Peer transcript")
+        openLinkedPeerChat()
         val conversation = compose.onNodeWithTag("conversation")
         try {
             compose.runOnIdle {
@@ -242,24 +167,11 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
     @Test
     fun sameChatAnchorInsideLinkedChainConsumesAnchorBeforeExposingOlderThread() {
-        app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_IN_PROJECT,
-                    payload =
-                        """{"content":"[Jump inside peer](/chats/$CHAT_IN_PROJECT#run-$HISTORY_RUN)"}""",
-                ),
-            ),
+        openLinkedPeerChat(
+            peerContent = "[Jump inside peer](/chats/$CHAT_IN_PROJECT#run-$HISTORY_RUN)",
+            expectedPeerText = "Jump inside peer",
+            expectedPartial = true,
         )
-        app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText("Project update", partial = true)
-
-        compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
-        awaitText("Jump inside peer", partial = true)
         compose.onNodeWithText("Jump inside peer", substring = true).performFirstLinkClick()
 
         val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
@@ -281,35 +193,70 @@ internal class CrossThreadPredictiveBackRootTest : ArtifactCatalogRootTestFixtur
 
     @Test
     fun recreatedLinkedChatStillPreviewsSourceConversationAndCommits() {
-        app.fixture.historyReply = "[Project update](/chats/$CHAT_IN_PROJECT)"
-        app.fixture.setHistoryEvents(
-            CHAT_IN_PROJECT,
-            listOf(
-                historyEventWire(
-                    thread = CHAT_IN_PROJECT,
-                    payload = """{"content":"Peer transcript"}""",
-                ),
-            ),
-        )
-        app.responseGate.countDown()
-        awaitText("Personal chat")
-        compose.onNodeWithText("Personal chat").performClick()
-        awaitText("Project update", partial = true)
-
-        compose.onNodeWithText("Project update", substring = true).performFirstLinkClick()
-        awaitText("Peer transcript")
+        openLinkedPeerChat()
 
         compose.activityRule.scenario.recreate()
         awaitText("Peer transcript")
         val conversation = compose.onNodeWithTag("conversation").assertIsDisplayed()
         val back = PredictiveBackGesture(compose)
-        val source =
-            compose.onNodeWithText("Project update", substring = true, useUnmergedTree = true)
-        back.assertSlides(conversation)
-        source.assertExists()
-        compose.onNodeWithText("Project update", substring = true).assertDoesNotExist()
+        back.previewReadOnlyUnderlay(conversation, "Project update")
         back.commit()
         awaitText("Project update", partial = true)
+    }
+
+    private fun setPeerHistory(content: String) {
+        app.fixture.setHistoryEvents(
+            CHAT_IN_PROJECT,
+            listOf(
+                historyEventWire(thread = CHAT_IN_PROJECT, payload = """{"content":"$content"}"""),
+            ),
+        )
+    }
+
+    private fun openLinkedPeerChat(
+        linkLabel: String = "Project update",
+        peerContent: String = "Peer transcript",
+        expectedPeerText: String = peerContent,
+        expectedPartial: Boolean = false,
+    ) {
+        app.fixture.historyReply = "[$linkLabel](/chats/$CHAT_IN_PROJECT)"
+        setPeerHistory(peerContent)
+        app.responseGate.countDown()
+        awaitText("Personal chat")
+        compose.onNodeWithText("Personal chat").performClick()
+        awaitText(linkLabel, partial = true)
+        compose.onNodeWithText(linkLabel, substring = true).performFirstLinkClick()
+        awaitText(expectedPeerText, partial = expectedPartial)
+    }
+
+    private fun installArtifactToPeerFixture(
+        inlineHistory: Boolean = false,
+        recordPath: (String) -> Unit = {},
+    ): ArtifactApiFixture {
+        val fixture = ArtifactApiFixture(app.fixture).also { it.install() }
+        installSourceAndPeerThreads(fixture.sourceTitle)
+        if (inlineHistory) fixture.installInlineHistory()
+        val respond = app.fixture.commandResponse
+        app.fixture.commandResponse = { request ->
+            val path = request.requestUrl?.encodedPath
+            if (path != null) recordPath(path)
+            if (path == "/artifact-bytes/summary") {
+                MockResponse().setBody("[Peer chat](/chats/$CHAT_IN_PROJECT)")
+            } else respond(request)
+        }
+        setPeerHistory("Peer transcript")
+        return fixture
+    }
+
+    private fun PredictiveBackGesture.previewReadOnlyUnderlay(
+        conversation: SemanticsNodeInteraction,
+        text: String,
+    ): SemanticsNodeInteraction {
+        val underlay = compose.onNodeWithText(text, substring = true, useUnmergedTree = true)
+        assertSlides(conversation)
+        underlay.assertExists()
+        compose.onNodeWithText(text, substring = true).assertDoesNotExist()
+        return underlay
     }
 
     private fun installSourceAndPeerThreads(sourceTitle: String) {

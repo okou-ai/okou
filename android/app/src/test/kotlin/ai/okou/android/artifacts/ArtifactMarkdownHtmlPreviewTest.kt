@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -85,6 +86,107 @@ class ArtifactMarkdownHtmlPreviewTest {
             document
     }
 
+    @Composable
+    private fun PreviewUnderTest(
+        preview: ArtifactPreviewState,
+        position: ScrollState = rememberScrollState(),
+        active: Boolean = true,
+        paging: Boolean = false,
+    ) {
+        ArtifactPreview(
+            source = ViewerMediaSource.Artifact(preview, model = null),
+            position = position,
+            wide = false,
+            sourceChat = null,
+            restoreSourceFocus = false,
+            onSourceFocusRestored = {},
+            onSource = {},
+            chrome = ViewerPageChrome(),
+            onBrowserLaunchFailure = null,
+            active = active,
+            paging = paging,
+        )
+    }
+
+    @Composable
+    private fun rememberSeededHtmlHost(
+        document: ArtifactMarkdownDocument,
+        html: String,
+        onStart: () -> CompletableDeferred<Boolean>,
+    ): MarkdownHtmlPreviewHost {
+        val density = LocalDensity.current
+        return remember {
+            MarkdownHtmlPreviewHost { onStart() }
+                .also {
+                    with(density) {
+                        it.heights.put(
+                            HtmlSizeKey(
+                                "document/${document.revision.hex()}/0",
+                                html.hashCode(),
+                                200.dp.roundToPx(),
+                            ),
+                            132.dp.roundToPx(),
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun waitTagCount(tag: String, count: Int) {
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == count
+        }
+    }
+
+    private fun loadSummaryModel(
+        api: ChatListApiFixture,
+        fixture: ArtifactApiFixture,
+    ): Pair<ArtifactCatalogModel, ArtifactMarkdownDocument> {
+        val model = compose.runOnUiThread {
+            ViewModelProvider(
+                compose.activity,
+                viewModelFactory {
+                    initializer {
+                        ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
+                    }
+                },
+            )[ArtifactCatalogModel::class.java]
+        }
+        compose.runOnUiThread {
+            model.setActive(true, showCatalog = false)
+            model.select(fixture.summary.id)
+        }
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                ?.markdown != null
+        }
+        val document =
+            checkNotNull(
+                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
+                    ?.markdown,
+            )
+        return model to document
+    }
+
+    @Composable
+    private fun SummarySelectionPreview(
+        model: ArtifactCatalogModel,
+        page: ArtifactPageState,
+        selectedId: String,
+    ) {
+        val saveLauncher = rememberArtifactSaveLauncher(model, page)
+        ArtifactSelectionPreview(
+            model = model,
+            page = page,
+            selectedId = selectedId,
+            wide = false,
+            saveLauncher = saveLauncher,
+            onBack = {},
+            backLabel = UiR.string.back,
+        )
+    }
+
     @Test
     fun closedHtmlPreviewFencesRenderUnderSwitchAndImmediatelyFallBackWhenDisabled() {
         val source =
@@ -120,32 +222,18 @@ class ArtifactMarkdownHtmlPreviewTest {
                 CompositionLocalProvider(
                     LocalMarkdownHtmlPreview provides host.takeIf { enabled.value },
                 ) {
-                    ArtifactPreview(
-                        source = ViewerMediaSource.Artifact(preview, model = null),
-                        position = rememberScrollState(),
-                        wide = false,
-                        sourceChat = null,
-                        restoreSourceFocus = false,
-                        onSourceFocusRestored = {},
-                        onSource = {},
-                        chrome = ViewerPageChrome(),
-                        onBrowserLaunchFailure = null,
-                    )
+                    PreviewUnderTest(preview)
                 }
             }
         }
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("conversation_html_preview").fetchSemanticsNodes().size == 2
-        }
+        waitTagCount("conversation_html_preview", 2)
         compose.onAllNodesWithTag("conversation_html_preview").assertCountEquals(2)
         compose.onAllNodesWithTag("conversation_code_card").assertCountEquals(2)
         compose.onNodeWithText("Summary prose").assertIsDisplayed()
 
         // Turning the switch off immediately shows code cards for the same cached document.
         compose.runOnIdle { enabled.value = false }
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("conversation_code_card").fetchSemanticsNodes().size == 4
-        }
+        waitTagCount("conversation_code_card", 4)
         compose.onAllNodesWithTag("conversation_html_preview").assertCountEquals(0)
         compose.onAllNodesWithTag("conversation_html_placeholder").assertCountEquals(0)
         compose.onNodeWithText("<p>Metric</p>", substring = true).assertIsDisplayed()
@@ -153,9 +241,7 @@ class ArtifactMarkdownHtmlPreviewTest {
 
         // Re-enabling restores the static HTML previews without re-parsing.
         compose.runOnIdle { enabled.value = true }
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("conversation_html_preview").fetchSemanticsNodes().size == 2
-        }
+        waitTagCount("conversation_html_preview", 2)
         compose.onAllNodesWithTag("conversation_code_card").assertCountEquals(2)
     }
 
@@ -177,18 +263,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                 LaunchedEffect(scroll) { scroll.scroll { stopped.await() } }
                 CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
                     Box(Modifier.width(260.dp).height(140.dp)) {
-                        ArtifactPreview(
-                            source = ViewerMediaSource.Artifact(preview, model = null),
-                            position = scroll,
-                            wide = false,
-                            sourceChat = null,
-                            restoreSourceFocus = false,
-                            onSourceFocusRestored = {},
-                            onSource = {},
-                            chrome = ViewerPageChrome(),
-                            onBrowserLaunchFailure = null,
-                            paging = paging.value,
-                        )
+                        PreviewUnderTest(preview, position = scroll, paging = paging.value)
                     }
                 }
             }
@@ -233,43 +308,18 @@ class ArtifactMarkdownHtmlPreviewTest {
         val startup = CompletableDeferred(true)
         compose.setContent {
             OkouTheme(dark = false) {
-                val density = LocalDensity.current
-                val host = remember {
-                    MarkdownHtmlPreviewHost {
+                val host =
+                    rememberSeededHtmlHost(document, html) {
                         starts++
                         startup
                     }
-                        .also {
-                            with(density) {
-                                it.heights.put(
-                                    HtmlSizeKey(
-                                        "document/${document.revision.hex()}/0",
-                                        html.hashCode(),
-                                        200.dp.roundToPx(),
-                                    ),
-                                    132.dp.roundToPx(),
-                                )
-                            }
-                        }
-                }
                 CompositionLocalProvider(
                     LocalLifecycleOwner provides lifecycle,
                     LocalDestinationInteractive provides active.value,
                     LocalMarkdownHtmlPreview provides host,
                 ) {
                     Box(Modifier.width(240.dp).height(300.dp)) {
-                        ArtifactPreview(
-                            source = ViewerMediaSource.Artifact(preview, model = null),
-                            position = rememberScrollState(),
-                            wide = false,
-                            sourceChat = null,
-                            restoreSourceFocus = false,
-                            onSourceFocusRestored = {},
-                            onSource = {},
-                            chrome = ViewerPageChrome(),
-                            onBrowserLaunchFailure = null,
-                            active = active.value,
-                        )
+                        PreviewUnderTest(preview, active = active.value)
                     }
                 }
             }
@@ -301,39 +351,15 @@ class ArtifactMarkdownHtmlPreviewTest {
         var starts = 0
         compose.setContent {
             OkouTheme(dark = false) {
-                val density = LocalDensity.current
-                val host = remember {
-                    MarkdownHtmlPreviewHost {
+                val host =
+                    rememberSeededHtmlHost(first.second, html) {
                         starts++
                         startup
                     }
-                        .also {
-                            with(density) {
-                                it.heights.put(
-                                    HtmlSizeKey(
-                                        "document/${first.second.revision.hex()}/0",
-                                        html.hashCode(),
-                                        200.dp.roundToPx(),
-                                    ),
-                                    132.dp.roundToPx(),
-                                )
-                            }
-                        }
-                }
                 CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
                     if (shown.value) {
                         Box(Modifier.width(width.value).height(320.dp)) {
-                            ArtifactPreview(
-                                source = ViewerMediaSource.Artifact(current.value, model = null),
-                                position = rememberScrollState(),
-                                wide = false,
-                                sourceChat = null,
-                                restoreSourceFocus = false,
-                                onSourceFocusRestored = {},
-                                onSource = {},
-                                chrome = ViewerPageChrome(),
-                                onBrowserLaunchFailure = null,
-                            )
+                            PreviewUnderTest(current.value)
                         }
                     }
                 }
@@ -380,17 +406,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                         MarkdownHtmlPreviewHost { startChatWebView(context) }
                     }
                 CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
-                    ArtifactPreview(
-                        source = ViewerMediaSource.Artifact(preview, model = null),
-                        position = rememberScrollState(),
-                        wide = false,
-                        sourceChat = null,
-                        restoreSourceFocus = false,
-                        onSourceFocusRestored = {},
-                        onSource = {},
-                        chrome = ViewerPageChrome(),
-                        onBrowserLaunchFailure = null,
-                    )
+                    PreviewUnderTest(preview)
                 }
             }
         }
@@ -431,31 +447,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                     else -> previous(request)
                 }
             }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
-            compose.runOnUiThread {
-                model.setActive(true, showCatalog = false)
-                model.select(fixture.summary.id)
-            }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
-                    ?.markdown != null
-            }
-            val summaryDoc =
-                checkNotNull(
-                    (model.observePreview(fixture.summary.id).value?.content
-                            as? ArtifactContent.Text)
-                        ?.markdown,
-                )
+            val (model, summaryDoc) = loadSummaryModel(api, fixture)
             assertFalse(summaryDoc.hasInlineMedia)
             assertTrue(summaryDoc.hasHtmlPreviews)
 
@@ -471,16 +463,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                         LocalMarkdownHtmlPreview provides host,
                     ) {
                         if (shown.value) {
-                            val saveLauncher = rememberArtifactSaveLauncher(model, page)
-                            ArtifactSelectionPreview(
-                                model = model,
-                                page = page,
-                                selectedId = fixture.summary.id,
-                                wide = false,
-                                saveLauncher = saveLauncher,
-                                onBack = {},
-                                backLabel = UiR.string.back,
-                            )
+                            SummarySelectionPreview(model, page, fixture.summary.id)
                         }
                     }
                 }
@@ -541,17 +524,7 @@ class ArtifactMarkdownHtmlPreviewTest {
         compose.setContent {
             OkouTheme(dark = true) {
                 CompositionLocalProvider(LocalMarkdownHtmlPreview provides host) {
-                    ArtifactPreview(
-                        source = ViewerMediaSource.Artifact(preview, model = null),
-                        position = rememberScrollState(),
-                        wide = false,
-                        sourceChat = null,
-                        restoreSourceFocus = false,
-                        onSourceFocusRestored = {},
-                        onSource = {},
-                        chrome = ViewerPageChrome(),
-                        onBrowserLaunchFailure = null,
-                    )
+                    PreviewUnderTest(preview)
                 }
             }
         }
@@ -589,25 +562,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                     MockResponse().setBody(longExternalHtml)
                 } else previous(request)
             }
-            val model = compose.runOnUiThread {
-                ViewModelProvider(
-                    compose.activity,
-                    viewModelFactory {
-                        initializer {
-                            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-                        }
-                    },
-                )[ArtifactCatalogModel::class.java]
-            }
-            compose.runOnUiThread {
-                model.setActive(true, showCatalog = false)
-                model.select(fixture.summary.id)
-            }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                (model.observePreview(fixture.summary.id).value?.content as? ArtifactContent.Text)
-                    ?.markdown != null
-            }
+            val (model, _) = loadSummaryModel(api, fixture)
             val page = ArtifactPageState()
             val host = MarkdownHtmlPreviewHost { CompletableDeferred(true) }
             val viewCodeLabel = compose.activity.getString(R.string.conversation_code_view)
@@ -617,16 +572,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                         LocalDestinationInteractive provides true,
                         LocalMarkdownHtmlPreview provides host,
                     ) {
-                        val saveLauncher = rememberArtifactSaveLauncher(model, page)
-                        ArtifactSelectionPreview(
-                            model = model,
-                            page = page,
-                            selectedId = fixture.summary.id,
-                            wide = false,
-                            saveLauncher = saveLauncher,
-                            onBack = {},
-                            backLabel = UiR.string.back,
-                        )
+                        SummarySelectionPreview(model, page, fixture.summary.id)
                     }
                 }
             }

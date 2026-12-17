@@ -19,11 +19,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ProvidedValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -37,6 +40,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.width
 import androidx.core.view.allViews
 import androidx.lifecycle.Lifecycle
@@ -71,10 +75,8 @@ class ArtifactWideExpandStateTest {
 
     @Test
     fun sequenceWideCollapsePreservesReadingScrollAndHidesListPaneWhileExpanded() {
-        val viewModels = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = ArtifactApiFixture(api).apply { install() }
+        withTwoPaneSequence(
+            configure = { api, fixture ->
                 val longBody =
                     (1..40).joinToString("\n\n") { index ->
                         "Paragraph ${index.toString().padStart(2, '0')}: " +
@@ -86,108 +88,84 @@ class ArtifactWideExpandStateTest {
                         MockResponse().setBody(longBody)
                     } else previous(request)
                 }
-                val summary =
-                    ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, null)
-                val checklist =
+                listOf(
+                    ArtifactItem(
+                        fixture.summary.id,
+                        fixture.summary.title,
+                        ArtifactKind.File,
+                        null,
+                    ),
                     ArtifactItem(
                         fixture.checklist.id,
                         fixture.checklist.title,
                         ArtifactKind.File,
                         null,
-                    )
-                val visit =
-                    ArtifactPreviewVisit(
-                        threadId = null,
-                        entries = listOf(summary.previewEntry(), checklist.previewEntry()),
-                        start = 0,
-                    )
-                val model = createModel(viewModels, api, visit)
-                val page = ArtifactPageState(selectedId = fixture.summary.id)
-                compose.setContent {
-                    OkouTheme(false) {
-                        val saveLauncher =
-                            rememberLauncherForActivityResult(
-                                ActivityResultContracts.StartActivityForResult(),
-                            ) {}
-                        WorkspaceTwoPaneLayout(
-                            listWidth = 360,
-                            showList = true,
-                            showDetail = true,
-                            animateNavigation = false,
-                            list = { modifier -> Box(modifier) { Text("Workspace list item") } },
-                            detail = { modifier ->
-                                Box(modifier) {
-                                    ArtifactPreviewSequence(
-                                        model = model,
-                                        visit = visit,
-                                        wide = true,
-                                        onBack = {},
-                                        backLabel = R.string.artifact_return_list,
-                                        page = page,
-                                        saveLauncher = saveLauncher,
-                                    )
-                                }
-                            },
-                        )
-                    }
-                }
-
-                compose.waitUntilExactlyOneExists(hasText("Paragraph 01", substring = true), 5_000)
-                val preview = compose.onNodeWithTag("artifact_preview")
-                val paneWidth = preview.getUnclippedBoundsInRoot().width
-                compose.onNodeWithText("Workspace list item").assertIsDisplayed()
-
-                val verticalScroll =
-                    SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
-                val scrollable =
-                    compose.onNode(
-                        verticalScroll and hasAnyAncestor(hasTestTag("artifact_preview")),
-                    )
-                fun scrollOffset(): Float =
-                    scrollable
-                        .fetchSemanticsNode()
-                        .config[SemanticsProperties.VerticalScrollAxisRange]
-                        .value()
-
-                scrollable.performSemanticsAction(SemanticsActions.ScrollBy) {
-                    assertTrue(it(0f, 300f))
-                }
-                val beforeExpand = scrollOffset()
-                assertTrue("Expected document to scroll before expand", beforeExpand > 0f)
-
-                compose.onNodeWithContentDescription("Expand preview").performClick()
-                compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
-                assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
-                compose.onNodeWithText("Workspace list item").assertDoesNotExist()
-                assertEquals(beforeExpand, scrollOffset(), 1f)
-
-                scrollable.performSemanticsAction(SemanticsActions.ScrollBy) {
-                    assertTrue(it(0f, 300f))
-                }
-                val expandedOffset = scrollOffset()
-                assertTrue(
-                    "Expected document to scroll further while expanded",
-                    expandedOffset > beforeExpand,
+                    ),
                 )
+            },
+        ) { _ ->
+            compose.waitUntilExactlyOneExists(hasText("Paragraph 01", substring = true), 5_000)
+            val preview = compose.onNodeWithTag("artifact_preview")
+            val paneWidth = preview.getUnclippedBoundsInRoot().width
+            compose.onNodeWithText("Workspace list item").assertIsDisplayed()
 
-                compose.onNodeWithContentDescription("Collapse preview").performClick()
-                compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
-                assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
-                compose.onNodeWithText("Workspace list item").assertIsDisplayed()
-                assertEquals(expandedOffset, scrollOffset(), 1f)
+            val verticalScroll =
+                SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+            val scrollable =
+                compose.onNode(verticalScroll and hasAnyAncestor(hasTestTag("artifact_preview")))
+            fun scrollOffset(): Float =
+                scrollable
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.VerticalScrollAxisRange]
+                    .value()
+
+            scrollable.performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(0f, 300f))
             }
-        } finally {
-            compose.runOnUiThread { viewModels.clear() }
+            val beforeExpand = scrollOffset()
+            assertTrue("Expected document to scroll before expand", beforeExpand > 0f)
+
+            expandPreview(preview, paneWidth)
+            compose.onNodeWithText("Workspace list item").assertDoesNotExist()
+            assertEquals(beforeExpand, scrollOffset(), 1f)
+
+            scrollable.performSemanticsAction(SemanticsActions.ScrollBy) {
+                assertTrue(it(0f, 300f))
+            }
+            val expandedOffset = scrollOffset()
+            assertTrue(
+                "Expected document to scroll further while expanded",
+                expandedOffset > beforeExpand,
+            )
+
+            collapsePreview(preview, paneWidth)
+            compose.onNodeWithText("Workspace list item").assertIsDisplayed()
+            assertEquals(expandedOffset, scrollOffset(), 1f)
         }
     }
 
     @Test
     fun sequenceWideExpandAndCollapsePreservesUnlockedPdfDocumentAndView() {
-        val viewModels = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = ArtifactApiFixture(api).apply { install() }
-                val pdfId = "10000000-1000-4000-8000-000000000077"
+        val pdfFile = temporary.newFile("locked.pdf").apply { writeText("%PDF-1.7") }
+        val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
+        val openCount = AtomicInteger(0)
+        val opener = PdfDocumentOpener { _, _, password ->
+            if (password == "open-sesame") {
+                openCount.incrementAndGet()
+                handle.document
+            } else {
+                throw PdfPasswordException("Password required")
+            }
+        }
+        val pdfId = "10000000-1000-4000-8000-000000000077"
+        withTwoPaneSequence(
+            locals =
+                arrayOf(
+                    LocalPdfDocumentOpener provides opener,
+                    LocalPdfPasswordUnlockSupported provides true,
+                ),
+            beforeContent = { attachRobolectricDisplay(compose.activity) },
+            configure = { api, fixture ->
                 val pdfUrl = api.server.url("/artifact-bytes/locked-report.pdf").toString()
                 val previous = api.commandResponse
                 api.commandResponse = { request ->
@@ -196,26 +174,7 @@ class ArtifactWideExpandStateTest {
                             MockResponse()
                                 .setHeader("Content-Type", "application/json")
                                 .setBody(
-                                    """
-                                    {
-                                      "id": "$pdfId",
-                                      "kind": "file",
-                                      "title": "Locked report.pdf",
-                                      "thumbnail": null,
-                                      "createdAt": "2026-12-14T08:00:00.000Z",
-                                      "updatedAt": "2026-12-14T08:30:00.000Z",
-                                      "sourceChatThreadId": "thread-1",
-                                      "file": {
-                                        "id": "file-pdf-1",
-                                        "filename": "locked-report.pdf",
-                                        "contentType": "application/pdf",
-                                        "size": 1024,
-                                        "url": "$pdfUrl",
-                                        "previewImageUrl": null
-                                      }
-                                    }
-                                    """
-                                        .trimIndent(),
+                                    """{"id":"$pdfId","kind":"file","title":"Locked report.pdf","thumbnail":null,"createdAt":"2026-12-14T08:00:00.000Z","updatedAt":"2026-12-14T08:30:00.000Z","sourceChatThreadId":"thread-1","file":{"id":"file-pdf-1","filename":"locked-report.pdf","contentType":"application/pdf","size":1024,"url":"$pdfUrl","previewImageUrl":null}}""",
                                 )
                         "/artifact-bytes/locked-report.pdf" ->
                             MockResponse()
@@ -224,95 +183,23 @@ class ArtifactWideExpandStateTest {
                         else -> previous(request)
                     }
                 }
-                val pdfFile = temporary.newFile("locked.pdf").apply { writeText("%PDF-1.7") }
-                val handle = FakePdfDocumentHandle(Uri.fromFile(pdfFile))
-                val openCount = AtomicInteger(0)
-                val opener = PdfDocumentOpener { _, _, password ->
-                    if (password == "open-sesame") {
-                        openCount.incrementAndGet()
-                        handle.document
-                    } else {
-                        throw PdfPasswordException("Password required")
-                    }
-                }
-                val pdfItem = ArtifactItem(pdfId, "Locked report.pdf", ArtifactKind.Pdf, null)
-                val imageItem =
-                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null)
-                val visit =
-                    ArtifactPreviewVisit(
-                        threadId = null,
-                        entries = listOf(pdfItem.previewEntry(), imageItem.previewEntry()),
-                        start = 0,
-                    )
-                val model = createModel(viewModels, api, visit)
-                val page = ArtifactPageState(selectedId = pdfId)
-
-                attachRobolectricDisplay(compose.activity)
-                compose.setContent {
-                    CompositionLocalProvider(
-                        LocalPdfDocumentOpener provides opener,
-                        LocalPdfPasswordUnlockSupported provides true,
-                    ) {
-                        OkouTheme(false) {
-                            val saveLauncher =
-                                rememberLauncherForActivityResult(
-                                    ActivityResultContracts.StartActivityForResult(),
-                                ) {}
-                            WorkspaceTwoPaneLayout(
-                                listWidth = 360,
-                                showList = true,
-                                showDetail = true,
-                                animateNavigation = false,
-                                list = { modifier ->
-                                    Box(modifier) { Text("Workspace list item") }
-                                },
-                                detail = { modifier ->
-                                    Box(modifier) {
-                                        ArtifactPreviewSequence(
-                                            model = model,
-                                            visit = visit,
-                                            wide = true,
-                                            onBack = {},
-                                            backLabel = R.string.artifact_return_list,
-                                            page = page,
-                                            saveLauncher = saveLauncher,
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-
-                compose.waitUntilExactlyOneExists(hasText("Password required"), 5_000)
-                compose.onNodeWithTag("artifact_pdf_password_input").performTextInput("open-sesame")
-                compose.onNodeWithText("Unlock").performClick()
-                compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
-                compose.onNodeWithText("Password required").assertDoesNotExist()
-
-                val preview = compose.onNodeWithTag("artifact_preview")
-                val paneWidth = preview.getUnclippedBoundsInRoot().width
-                val initialPdfView =
-                    checkNotNull(
-                        compose.runOnIdle { findPdfView(compose.activity.window.decorView) },
-                    )
-                assertEquals(1, openCount.get())
-                assertEquals(0, handle.closeCount.get())
-
-                compose.onNodeWithContentDescription("Expand preview").performClick()
-                compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
-                assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
-                compose.onNodeWithText("Password required").assertDoesNotExist()
-                assertEquals(1, openCount.get())
-                assertEquals(0, handle.closeCount.get())
-                assertSame(
-                    initialPdfView,
-                    compose.runOnIdle { findPdfView(compose.activity.window.decorView) },
+                listOf(
+                    ArtifactItem(pdfId, "Locked report.pdf", ArtifactKind.Pdf, null),
+                    ArtifactItem(fixture.image.id, fixture.image.title, ArtifactKind.Image, null),
                 )
+            },
+        ) { _ ->
+            compose.waitUntilExactlyOneExists(hasText("Password required"), 5_000)
+            compose.onNodeWithTag("artifact_pdf_password_input").performTextInput("open-sesame")
+            compose.onNodeWithText("Unlock").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_pdf_surface"), 5_000)
+            compose.onNodeWithText("Password required").assertDoesNotExist()
 
-                compose.onNodeWithContentDescription("Collapse preview").performClick()
-                compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
-                assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
+            val preview = compose.onNodeWithTag("artifact_preview")
+            val paneWidth = preview.getUnclippedBoundsInRoot().width
+            val initialPdfView =
+                checkNotNull(compose.runOnIdle { findPdfView(compose.activity.window.decorView) })
+            fun assertPdfIntact() {
                 compose.onNodeWithText("Password required").assertDoesNotExist()
                 assertEquals(1, openCount.get())
                 assertEquals(0, handle.closeCount.get())
@@ -321,8 +208,11 @@ class ArtifactWideExpandStateTest {
                     compose.runOnIdle { findPdfView(compose.activity.window.decorView) },
                 )
             }
-        } finally {
-            compose.runOnUiThread { viewModels.clear() }
+            assertPdfIntact()
+            expandPreview(preview, paneWidth)
+            assertPdfIntact()
+            collapsePreview(preview, paneWidth)
+            assertPdfIntact()
         }
     }
 
@@ -331,64 +221,31 @@ class ArtifactWideExpandStateTest {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()
-        val viewModels = ViewModelStore()
+        val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+        var onBackCount = 0
         try {
-            ChatListApiFixture().use { api ->
-                val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }
-                val video =
-                    ArtifactItem(fixture.video.id, fixture.video.title, ArtifactKind.Video, null)
-                val slides =
-                    ArtifactItem(
-                        fixture.slides.id,
-                        fixture.slides.title,
-                        ArtifactKind.Presentation,
-                        null,
+            withTwoPaneSequence(
+                includeVideo = true,
+                locals = arrayOf(LocalLifecycleOwner provides lifecycle),
+                onBack = { onBackCount++ },
+                detailOverlay = { LiveDestinationBackHandler(onBack = { onBackCount++ }) },
+                configure = { _, fixture ->
+                    listOf(
+                        ArtifactItem(
+                            fixture.video.id,
+                            fixture.video.title,
+                            ArtifactKind.Video,
+                            null,
+                        ),
+                        ArtifactItem(
+                            fixture.slides.id,
+                            fixture.slides.title,
+                            ArtifactKind.Presentation,
+                            null,
+                        ),
                     )
-                val visit =
-                    ArtifactPreviewVisit(
-                        threadId = null,
-                        entries = listOf(video.previewEntry(), slides.previewEntry()),
-                        start = 0,
-                    )
-                val model = createModel(viewModels, api, visit)
-                val page = ArtifactPageState(selectedId = fixture.video.id)
-                val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
-                var onBackCount = 0
-
-                compose.setContent {
-                    CompositionLocalProvider(LocalLifecycleOwner provides lifecycle) {
-                        OkouTheme(false) {
-                            val saveLauncher =
-                                rememberLauncherForActivityResult(
-                                    ActivityResultContracts.StartActivityForResult(),
-                                ) {}
-                            WorkspaceTwoPaneLayout(
-                                listWidth = 360,
-                                showList = true,
-                                showDetail = true,
-                                animateNavigation = false,
-                                list = { modifier ->
-                                    Box(modifier) { Text("Workspace list item") }
-                                },
-                                detail = { modifier ->
-                                    Box(modifier) {
-                                        LiveDestinationBackHandler(onBack = { onBackCount++ })
-                                        ArtifactPreviewSequence(
-                                            model = model,
-                                            visit = visit,
-                                            wide = true,
-                                            onBack = { onBackCount++ },
-                                            backLabel = R.string.artifact_return_list,
-                                            page = page,
-                                            saveLauncher = saveLauncher,
-                                        )
-                                    }
-                                },
-                            )
-                        }
-                    }
-                }
-
+                },
+            ) { fixture ->
                 compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 5_000)
                 val preview = compose.onNodeWithTag("artifact_preview")
                 val paneWidth = preview.getUnclippedBoundsInRoot().width
@@ -399,20 +256,20 @@ class ArtifactWideExpandStateTest {
                     initialPlayer.seekTo(3_750L)
                 }
 
-                compose.onNodeWithContentDescription("Expand preview").performClick()
-                compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
-                assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
-                assertSame(initialPlayer, compose.runOnIdle { players.current })
-                assertEquals(3_750L, compose.runOnIdle { players.current?.currentPosition })
-                assertEquals(1, players.maxActiveCount)
+                fun assertPlayerIntact() {
+                    assertSame(initialPlayer, compose.runOnIdle { players.current })
+                    assertEquals(3_750L, compose.runOnIdle { players.current?.currentPosition })
+                    assertEquals(1, players.maxActiveCount)
+                }
+
+                expandPreview(preview, paneWidth)
+                assertPlayerIntact()
 
                 compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
                 compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
                 assertEquals(0, onBackCount)
                 assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
-                assertSame(initialPlayer, compose.runOnIdle { players.current })
-                assertEquals(3_750L, compose.runOnIdle { players.current?.currentPosition })
-                assertEquals(1, players.maxActiveCount)
+                assertPlayerIntact()
 
                 val actions =
                     compose
@@ -439,9 +296,7 @@ class ArtifactWideExpandStateTest {
                     initialWebView.scrollTo(0, 120)
                 }
 
-                compose.onNodeWithContentDescription("Expand preview").performClick()
-                compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
-                assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
+                expandPreview(preview, paneWidth)
                 compose.runOnIdle {
                     assertSame(initialWebView, activeWebView())
                     assertEquals(120, initialWebView.scrollY)
@@ -462,8 +317,83 @@ class ArtifactWideExpandStateTest {
             }
         } finally {
             app.mediaPlayerFactory = null
+        }
+    }
+
+    private fun withTwoPaneSequence(
+        includeVideo: Boolean = false,
+        locals: Array<ProvidedValue<*>> = emptyArray(),
+        onBack: () -> Unit = {},
+        detailOverlay: @Composable () -> Unit = {},
+        beforeContent: () -> Unit = {},
+        configure: (ChatListApiFixture, ArtifactApiFixture) -> List<ArtifactItem>,
+        block: (ArtifactApiFixture) -> Unit,
+    ) {
+        val viewModels = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture =
+                    ArtifactApiFixture(api, includeVideo = includeVideo).apply { install() }
+                val items = configure(api, fixture)
+                val visit =
+                    ArtifactPreviewVisit(
+                        threadId = null,
+                        entries = items.map { it.previewEntry() },
+                        start = 0,
+                    )
+                val model = createModel(viewModels, api, visit)
+                val page = ArtifactPageState(selectedId = items.first().id)
+                beforeContent()
+                compose.setContent {
+                    CompositionLocalProvider(*locals) {
+                        OkouTheme(false) {
+                            val saveLauncher =
+                                rememberLauncherForActivityResult(
+                                    ActivityResultContracts.StartActivityForResult(),
+                                ) {}
+                            WorkspaceTwoPaneLayout(
+                                listWidth = 360,
+                                showList = true,
+                                showDetail = true,
+                                animateNavigation = false,
+                                list = { modifier ->
+                                    Box(modifier) { Text("Workspace list item") }
+                                },
+                                detail = { modifier ->
+                                    Box(modifier) {
+                                        detailOverlay()
+                                        ArtifactPreviewSequence(
+                                            model = model,
+                                            visit = visit,
+                                            wide = true,
+                                            onBack = onBack,
+                                            backLabel = R.string.artifact_return_list,
+                                            page = page,
+                                            saveLauncher = saveLauncher,
+                                        )
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
+                block(fixture)
+            }
+        } finally {
             compose.runOnUiThread { viewModels.clear() }
         }
+    }
+
+    private fun expandPreview(preview: SemanticsNodeInteraction, paneWidth: Dp) {
+        compose.onNodeWithContentDescription("Expand preview").performClick()
+        compose.onNodeWithContentDescription("Collapse preview").assertIsDisplayed()
+        assertTrue(preview.getUnclippedBoundsInRoot().width > paneWidth)
+    }
+
+    private fun collapsePreview(preview: SemanticsNodeInteraction, paneWidth: Dp) {
+        compose.onNodeWithContentDescription("Collapse preview").performClick()
+        compose.onNodeWithContentDescription("Expand preview").assertIsDisplayed()
+        assertEquals(paneWidth, preview.getUnclippedBoundsInRoot().width)
     }
 
     private fun createModel(

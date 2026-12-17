@@ -85,6 +85,69 @@ class InlineArtifactImagesTest {
             }
         }
 
+    private fun withInlineImages(
+        block:
+            suspend TestScope.(
+                ChatListApiFixture,
+                InlineImageFixture,
+                InlineArtifactImages,
+            ) -> Unit,
+    ) =
+        runTest(timeout = 15.seconds) {
+            ChatListApiFixture().use { api ->
+                val fixture = InlineImageFixture(api).also { it.install(earlier = false) }
+                val images =
+                    InlineArtifactImages(api.service.artifacts, backgroundScope) { throw it }
+                block(api, fixture, images)
+            }
+        }
+
+    private fun TestScope.observeEagerly(
+        images: InlineArtifactImages,
+        request: InlineImageRequest,
+    ) = images.observe(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+
+    private fun TestScope.observeCachedEagerly(
+        images: InlineArtifactImages,
+        request: InlineImageRequest,
+    ) = images.observeCached(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+
+    private suspend fun TestScope.whileBlocked(gate: RequestGate, block: suspend () -> Unit) {
+        try {
+            testScheduler.runCurrent()
+            gate.started.await()
+            block()
+        } finally {
+            gate.release.countDown()
+        }
+    }
+
+    private suspend fun ChatListApiFixture.cacheUploadedPng(
+        id: String,
+        filename: String,
+    ): ChatAttachmentReference {
+        val (attachment, staged) = stagedPngAttachment(id, filename)
+        service.artifacts.cacheUploadedVisual(attachment, staged)
+        assertTrue(staged.delete())
+        return attachment
+    }
+
+    private fun ChatAttachmentReference.authenticatedLink() =
+        checkNotNull(inlineImageSource("/api/web/file-url?file_id=$id&filename=$filename"))
+
+    private suspend fun TestScope.awaitOriginalPreview(
+        model: ArtifactCatalogModel,
+        previewId: String,
+        filename: String,
+    ): ByteArray {
+        model.setActive(visible = true, showCatalog = false)
+        model.select(previewId, ArtifactItem(previewId, filename, ArtifactKind.Image, null))
+        testScheduler.runCurrent()
+        val preview =
+            model.observePreview(previewId).first { it?.content is ArtifactContent.OriginalImage }
+        return (preview?.content as ArtifactContent.OriginalImage).source.file.readBytes()
+    }
+
     private fun stagedPngAttachment(
         id: String,
         filename: String,
@@ -159,94 +222,70 @@ class InlineArtifactImagesTest {
 
     @Test
     fun aRestoredGrantKeepsAnInFlightLookupForAnotherWidth() =
-        runTest(timeout = 15.seconds) {
-            ChatListApiFixture().use { api ->
-                val fixture = InlineImageFixture(api)
-                fixture.install(earlier = false)
-                val images =
-                    InlineArtifactImages(api.service.artifacts, backgroundScope) { throw it }
-                val narrow =
-                    InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.readyReference}", 80)
-                images.revoke(narrow.source)
-                val visible =
-                    images.observe(narrow).stateIn(backgroundScope, SharingStarted.Eagerly, null)
-                visible.first { it?.status == InlineImageStatus.Unavailable }
+        withInlineImages { _, fixture, images ->
+            val narrow =
+                InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.readyReference}", 80)
+            images.revoke(narrow.source)
+            val visible = observeEagerly(images, narrow)
+            visible.first { it?.status == InlineImageStatus.Unavailable }
 
-                val gate = RequestGate()
-                fixture.beforeReadyReference = gate::blockOnce
-                try {
-                    images.revisit(narrow.threadId)
-                    gate.started.await()
-                    images.observe(narrow.copy(width = 160)).first { it?.bitmap != null }
-                    assertEquals(emptySet<String>(), images.unavailableSources(narrow.threadId))
-                } finally {
-                    gate.release.countDown()
-                }
-                visible.first { it?.bitmap != null }
-                assertEquals(2, fixture.references.size)
-                assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
+            val gate = RequestGate()
+            fixture.beforeReadyReference = gate::blockOnce
+            try {
+                images.revisit(narrow.threadId)
+                gate.started.await()
+                images.observe(narrow.copy(width = 160)).first { it?.bitmap != null }
+                assertEquals(emptySet<String>(), images.unavailableSources(narrow.threadId))
+            } finally {
+                gate.release.countDown()
             }
+            visible.first { it?.bitmap != null }
+            assertEquals(2, fixture.references.size)
+            assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         }
 
     @Test
     fun aDocumentChangeLeavesAnInFlightChatImageReadAlone() =
-        runTest(timeout = 15.seconds) {
-            ChatListApiFixture().use { api ->
-                val fixture = InlineImageFixture(api)
-                fixture.install(earlier = false)
-                val images =
-                    InlineArtifactImages(api.service.artifacts, backgroundScope) { throw it }
-                val document =
-                    InlineImageRequest(
-                        artifactDocumentImageScope("document"),
-                        "/artifacts/${fixture.earlierReference}",
-                        80,
-                    )
-                val documentState =
-                    images.observe(document).stateIn(backgroundScope, SharingStarted.Eagerly, null)
-                documentState.first { it?.bitmap != null }
+        withInlineImages { _, fixture, images ->
+            val document =
+                InlineImageRequest(
+                    artifactDocumentImageScope("document"),
+                    "/artifacts/${fixture.earlierReference}",
+                    80,
+                )
+            val documentState = observeEagerly(images, document)
+            documentState.first { it?.bitmap != null }
 
-                val started = CompletableDeferred<Unit>()
-                val release = CountDownLatch(1)
-                fixture.beforeReadyReference = {
-                    started.complete(Unit)
-                    check(release.await(10, TimeUnit.SECONDS))
-                }
-                val chat =
-                    InlineImageRequest(
-                        CHAT_PERSONAL,
-                        "/artifacts/${fixture.readyReference}",
-                        80,
-                    )
-                val chatState =
-                    images.observe(chat).stateIn(backgroundScope, SharingStarted.Eagerly, null)
-                try {
-                    started.await()
-                    images.invalidate(setOf(document.threadId))
-                    testScheduler.runCurrent()
-                    documentState.first { it?.bitmap != null }
-                } finally {
-                    release.countDown()
-                }
-                chatState.first { it?.bitmap != null }
-                assertEquals(2, fixture.references.count { it == fixture.earlierReference })
-                assertEquals(1, fixture.references.count { it == fixture.readyReference })
-
-                fixture.filename = "renamed.png"
-                images.revisit(CHAT_PERSONAL)
-                chatState.first { it?.grant?.filename == "renamed.png" }
-                assertEquals(2, fixture.references.count { it == fixture.earlierReference })
-
-                fixture.filename = "after-reconnect.png"
-                val changed = setOf(document.threadId)
-                images.invalidate(changed)
-                images.revalidate(excluding = changed)
+            val gate = RequestGate()
+            fixture.beforeReadyReference = gate::blockOnce
+            val chat = InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.readyReference}", 80)
+            val chatState = observeEagerly(images, chat)
+            try {
+                gate.started.await()
+                images.invalidate(setOf(document.threadId))
                 testScheduler.runCurrent()
                 documentState.first { it?.bitmap != null }
-                chatState.first { it?.grant?.filename == "after-reconnect.png" }
-                assertEquals(3, fixture.references.count { it == fixture.earlierReference })
-                assertEquals(3, fixture.references.count { it == fixture.readyReference })
+            } finally {
+                gate.release.countDown()
             }
+            chatState.first { it?.bitmap != null }
+            assertEquals(2, fixture.references.count { it == fixture.earlierReference })
+            assertEquals(1, fixture.references.count { it == fixture.readyReference })
+
+            fixture.filename = "renamed.png"
+            images.revisit(CHAT_PERSONAL)
+            chatState.first { it?.grant?.filename == "renamed.png" }
+            assertEquals(2, fixture.references.count { it == fixture.earlierReference })
+
+            fixture.filename = "after-reconnect.png"
+            val changed = setOf(document.threadId)
+            images.invalidate(changed)
+            images.revalidate(excluding = changed)
+            testScheduler.runCurrent()
+            documentState.first { it?.bitmap != null }
+            chatState.first { it?.grant?.filename == "after-reconnect.png" }
+            assertEquals(3, fixture.references.count { it == fixture.earlierReference })
+            assertEquals(3, fixture.references.count { it == fixture.readyReference })
         }
 
     @Test
@@ -259,9 +298,7 @@ class InlineArtifactImagesTest {
                 InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.readyReference}", 80)
             val denied =
                 InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.deniedReference}", 80)
-            val watched =
-                images.observe(visible).stateIn(backgroundScope, SharingStarted.Eagerly, null)
-            watched.first { it?.bitmap != null }
+            observeEagerly(images, visible).first { it?.bitmap != null }
             images.observe(denied).first { it?.status == InlineImageStatus.Unavailable }
 
             // Fill the metadata cache while reusing a single set of image bytes.
@@ -286,7 +323,7 @@ class InlineArtifactImagesTest {
     @Test
     fun uploadedChatImageHandsOffToAuthorizedStateWithoutBlankingOrDownloading() =
         withCatalogFixture { api, createCatalog ->
-            val (attachment, staged) = stagedPngAttachment("uploaded-img-1", "photo.png")
+            val attachment = api.cacheUploadedPng("uploaded-img-1", "photo.png")
             val gate = RequestGate()
             val resolveCount = AtomicInteger()
             val downloadCount = AtomicInteger()
@@ -300,9 +337,6 @@ class InlineArtifactImagesTest {
                 beforeResolve = gate::blockOnce,
             )
 
-            api.service.artifacts.cacheUploadedVisual(attachment, staged)
-            assertTrue(staged.delete())
-
             val images = createCatalog().inlineImages
             val request = InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 240)
             // Available synchronously on frame 0 before resolveChatUpload finishes.
@@ -313,15 +347,10 @@ class InlineArtifactImagesTest {
             val collector = backgroundScope.launch {
                 images.observe(request).collect { emissions.add(it) }
             }
-            val observed =
-                images.observe(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
-            try {
-                testScheduler.runCurrent()
-                gate.started.await()
+            val observed = observeEagerly(images, request)
+            whileBlocked(gate) {
                 assertNotNull(observed.first { it?.bitmap != null })
                 assertTrue(emissions.none { it == null || it.bitmap == null })
-            } finally {
-                gate.release.countDown()
             }
 
             val ready = observed.first { it?.status == InlineImageStatus.Ready }
@@ -353,14 +382,8 @@ class InlineArtifactImagesTest {
                 previousAfter(req)
             }
             denied.set(false)
-            try {
-                images.invalidate(setOf(CHAT_PERSONAL), discardActive = false)
-                testScheduler.runCurrent()
-                retryGate.started.await()
-                assertNull(images.get(request)?.bitmap)
-            } finally {
-                retryGate.release.countDown()
-            }
+            images.invalidate(setOf(CHAT_PERSONAL), discardActive = false)
+            whileBlocked(retryGate) { assertNull(images.get(request)?.bitmap) }
             val restored = observed.first { it?.status == InlineImageStatus.Ready }
             assertNotNull(restored?.bitmap)
             assertEquals(0, downloadCount.get())
@@ -402,15 +425,10 @@ class InlineArtifactImagesTest {
             val collector = backgroundScope.launch {
                 images.observe(request).collect { emissions.add(it) }
             }
-            val observed =
-                images.observe(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
-            try {
-                testScheduler.runCurrent()
-                gate.started.await()
+            val observed = observeEagerly(images, request)
+            whileBlocked(gate) {
                 assertNull(images.get(request)?.bitmap)
                 assertTrue(emissions.none { it?.bitmap != null })
-            } finally {
-                gate.release.countDown()
             }
 
             val unavailable = observed.first { it?.status == InlineImageStatus.Unavailable }
@@ -431,7 +449,7 @@ class InlineArtifactImagesTest {
     @Test
     fun hardInvalidationClearsObserveCachedUploadedPreviewsWithoutExistingEntries() =
         withCatalogFixture { api, createCatalog ->
-            val (attachment, staged) = stagedPngAttachment("uploaded-denied-1", "pending.png")
+            val attachment = api.cacheUploadedPng("uploaded-denied-1", "pending.png")
             val gate = RequestGate()
             api.stubUploadResolver(
                 attachment.id,
@@ -439,14 +457,10 @@ class InlineArtifactImagesTest {
                 beforeResolve = gate::blockOnce,
             )
 
-            api.service.artifacts.cacheUploadedVisual(attachment, staged)
-            assertTrue(staged.delete())
-
             val images = createCatalog().inlineImages
             val request = InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 240)
             // Pending attachment observes cache only (no slot in entries yet).
-            val cached =
-                images.observeCached(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+            val cached = observeCachedEagerly(images, request)
             assertNotNull(cached.first { it?.bitmap != null }?.bitmap)
 
             // Workspace denial / evictDeniedCatalogs calls invalidate() with no entries.
@@ -458,15 +472,8 @@ class InlineArtifactImagesTest {
 
             // Subsequent active observation must not display local bytes before
             // authorization.
-            val observed =
-                images.observe(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
-            try {
-                testScheduler.runCurrent()
-                gate.started.await()
-                assertNull(images.get(request)?.bitmap)
-            } finally {
-                gate.release.countDown()
-            }
+            val observed = observeEagerly(images, request)
+            whileBlocked(gate) { assertNull(images.get(request)?.bitmap) }
             assertEquals(
                 InlineImageStatus.Unavailable,
                 observed.first { it?.status == InlineImageStatus.Unavailable }?.status,
@@ -476,23 +483,14 @@ class InlineArtifactImagesTest {
     @Test
     fun revokingAuthenticatedFileLinkClearsMatchingSessionUploadedPreview() =
         withCatalogFixture { api, createCatalog ->
-            val (attachment, staged) = stagedPngAttachment("uploaded-auth-link-1", "shared.png")
-            api.service.artifacts.cacheUploadedVisual(attachment, staged)
-            assertTrue(staged.delete())
+            val attachment = api.cacheUploadedPng("uploaded-auth-link-1", "shared.png")
 
             val images = createCatalog().inlineImages
             val request = InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 240)
-            val cached =
-                images.observeCached(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+            val cached = observeCachedEagerly(images, request)
             assertNotNull(cached.first { it?.bitmap != null }?.bitmap)
 
-            val authenticatedLink =
-                checkNotNull(
-                    inlineImageSource(
-                        "/api/web/file-url?file_id=${attachment.id}&filename=${attachment.filename}",
-                    ),
-                )
-            images.revoke(authenticatedLink)
+            images.revoke(attachment.authenticatedLink())
             testScheduler.runCurrent()
 
             assertNull(cached.first { it == null })
@@ -503,8 +501,8 @@ class InlineArtifactImagesTest {
     @Test
     fun revokingAuthenticatedFileLinkClearsDiskDecodedSessionPreviewAndActiveObserver() =
         withCatalogFixture { api, createCatalog ->
-            val (attachment, staged) =
-                stagedPngAttachment("uploaded-disk-preview-revoke-1", "disk-preview.png")
+            val attachment =
+                api.cacheUploadedPng("uploaded-disk-preview-revoke-1", "disk-preview.png")
             val gate = RequestGate()
             api.stubUploadResolver(
                 attachment.id,
@@ -512,8 +510,6 @@ class InlineArtifactImagesTest {
                 beforeResolve = gate::blockOnce,
             )
 
-            api.service.artifacts.cacheUploadedVisual(attachment, staged)
-            assertTrue(staged.delete())
             val uploadedKey = uploadedAttachmentImageKey(attachment.id)
             // Simulate memory pressure evicting the warmed upload key before observe()
             // falls back to readCachedUploadedVisual() from disk.
@@ -521,29 +517,18 @@ class InlineArtifactImagesTest {
 
             val images = createCatalog().inlineImages
             val request = InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 240)
-            val observed =
-                images.observe(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
-            try {
-                testScheduler.runCurrent()
-                gate.started.await()
+            val observed = observeEagerly(images, request)
+            whileBlocked(gate) {
                 assertNotNull(observed.first { it?.bitmap != null }?.bitmap)
                 assertNotNull(api.service.artifacts.images.cachedBitmap(uploadedKey, 240))
 
-                val authenticatedLink =
-                    checkNotNull(
-                        inlineImageSource(
-                            "/api/web/file-url?file_id=${attachment.id}&filename=${attachment.filename}",
-                        ),
-                    )
-                images.revoke(authenticatedLink)
+                images.revoke(attachment.authenticatedLink())
                 testScheduler.runCurrent()
 
                 assertNull(observed.first { it != null && it.bitmap == null }?.bitmap)
                 assertNull(images.get(request)?.bitmap)
                 assertNull(images.thumbnail(CHAT_PERSONAL, request.source))
                 assertNull(api.service.artifacts.images.cachedBitmap(uploadedKey, 240))
-            } finally {
-                gate.release.countDown()
             }
             assertEquals(
                 InlineImageStatus.Unavailable,
@@ -570,8 +555,7 @@ class InlineArtifactImagesTest {
             )
 
             val emissions = mutableListOf<InlineImageState?>()
-            val observed =
-                images.observe(visible).stateIn(backgroundScope, SharingStarted.Eagerly, null)
+            val observed = observeEagerly(images, visible)
             val firstReady = observed.first { it?.bitmap != null }
             assertNotNull(firstReady?.bitmap)
             val collector = backgroundScope.launch {
@@ -581,17 +565,13 @@ class InlineArtifactImagesTest {
             val gate = RequestGate()
             fixture.filename = "updated-name.png"
             fixture.beforeReadyReference = gate::blockOnce
-            try {
-                images.invalidate(setOf(CHAT_PERSONAL), discardActive = false)
-                testScheduler.runCurrent()
-                gate.started.await()
+            images.invalidate(setOf(CHAT_PERSONAL), discardActive = false)
+            whileBlocked(gate) {
                 // Inactive slot was removed immediately so Find does not retain stale names.
                 assertFalse(inactive.source in images.authorizedNames(CHAT_PERSONAL))
                 // Active visible slot stayed non-null throughout re-authorization.
                 assertNotNull(images.get(visible)?.bitmap)
                 assertTrue(emissions.filterNotNull().all { it.bitmap != null })
-            } finally {
-                gate.release.countDown()
             }
 
             val refreshed = observed.first { it?.grant?.filename == "updated-name.png" }
@@ -616,7 +596,7 @@ class InlineArtifactImagesTest {
     @Test
     fun artifactImageViewerReusesRetainedUploadedOriginalWithoutDownloading() =
         withCatalogFixture { api, createCatalog ->
-            val (attachment, staged) = stagedPngAttachment("viewer-img-1", "fullsize.png")
+            val attachment = api.cacheUploadedPng("viewer-img-1", "fullsize.png")
             val resolveCalls = AtomicInteger()
             val imageDownloads = AtomicInteger()
             api.stubUploadResolver(
@@ -626,24 +606,13 @@ class InlineArtifactImagesTest {
                 downloadCount = imageDownloads,
             )
 
-            api.service.artifacts.cacheUploadedVisual(attachment, staged)
-            assertTrue(staged.delete())
-
-            val model = createCatalog()
-            val previewId = attachment.attachmentPreviewId()
-            model.setActive(visible = true, showCatalog = false)
-            model.select(
-                previewId,
-                ArtifactItem(previewId, attachment.filename, ArtifactKind.Image, null),
-            )
-            testScheduler.runCurrent()
-
-            val preview =
-                model.observePreview(previewId).first {
-                    it?.content is ArtifactContent.OriginalImage
-                }
-            val original = preview?.content as ArtifactContent.OriginalImage
-            assertArrayEquals(onePixelPng, original.source.file.readBytes())
+            val bytes =
+                awaitOriginalPreview(
+                    createCatalog(),
+                    attachment.attachmentPreviewId(),
+                    attachment.filename,
+                )
+            assertArrayEquals(onePixelPng, bytes)
             assertEquals(1, resolveCalls.get())
             assertEquals(0, imageDownloads.get())
         }
@@ -654,7 +623,7 @@ class InlineArtifactImagesTest {
             val revisedPng = onePixelPng + byteArrayOf(0x00)
             val originalFileId = "10000000-1000-4000-8000-000000000901"
             val reference = "10000000100040008000000000000901.png"
-            val (attachment, staged) = stagedPngAttachment(originalFileId, "edited.png")
+            api.cacheUploadedPng(originalFileId, "edited.png")
             val imageDownloads = AtomicInteger()
             val previous = api.commandResponse
             api.commandResponse = { request ->
@@ -679,52 +648,29 @@ class InlineArtifactImagesTest {
                 }
             }
 
-            api.service.artifacts.cacheUploadedVisual(attachment, staged)
-            assertTrue(staged.delete())
-
-            val model = createCatalog()
-            val previewId = "/artifacts/$reference"
-            model.setActive(visible = true, showCatalog = false)
-            model.select(
-                previewId,
-                ArtifactItem(previewId, "edited.png", ArtifactKind.Image, null),
-            )
-            testScheduler.runCurrent()
-
-            val preview =
-                model.observePreview(previewId).first {
-                    it?.content is ArtifactContent.OriginalImage
-                }
-            val original = preview?.content as ArtifactContent.OriginalImage
-            assertArrayEquals(revisedPng, original.source.file.readBytes())
+            val bytes = awaitOriginalPreview(createCatalog(), "/artifacts/$reference", "edited.png")
+            assertArrayEquals(revisedPng, bytes)
             assertEquals(1, imageDownloads.get())
         }
 
     @Test
     fun cachedObservationAndUnchangedRevisitClearNewlyLoaded() =
-        runTest(timeout = 15.seconds) {
-            ChatListApiFixture().use { api ->
-                val fixture = InlineImageFixture(api)
-                fixture.install(earlier = false)
-                val images =
-                    InlineArtifactImages(api.service.artifacts, backgroundScope) { throw it }
-                val request =
-                    InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.readyReference}", 80)
+        withInlineImages { _, fixture, images ->
+            val request =
+                InlineImageRequest(CHAT_PERSONAL, "/artifacts/${fixture.readyReference}", 80)
 
-                val first =
-                    images.observe(request).stateIn(backgroundScope, SharingStarted.Eagerly, null)
-                val initial = first.first { it?.bitmap != null }
-                assertTrue(checkNotNull(initial).newlyLoaded)
+            val first = observeEagerly(images, request)
+            val initial = first.first { it?.bitmap != null }
+            assertTrue(checkNotNull(initial).newlyLoaded)
 
-                val cached = images.observe(request).first { it?.bitmap != null }
-                assertFalse(checkNotNull(cached).newlyLoaded)
-                assertTrue(checkNotNull(first.value).newlyLoaded)
+            val cached = images.observe(request).first { it?.bitmap != null }
+            assertFalse(checkNotNull(cached).newlyLoaded)
+            assertTrue(checkNotNull(first.value).newlyLoaded)
 
-                fixture.filename = "renamed.png"
-                images.revisit(CHAT_PERSONAL)
-                val revisited = first.first { it?.grant?.filename == "renamed.png" }
-                assertFalse(checkNotNull(revisited).newlyLoaded)
-                assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
-            }
+            fixture.filename = "renamed.png"
+            images.revisit(CHAT_PERSONAL)
+            val revisited = first.first { it?.grant?.filename == "renamed.png" }
+            assertFalse(checkNotNull(revisited).newlyLoaded)
+            assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
         }
 }
