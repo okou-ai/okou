@@ -91,10 +91,11 @@ ScreenCapture.recordVideo("open.mp4", animationDurationScale = 10f) {
 ```
 
 Omitting `animationDurationScale` leaves the device setting alone. Values from `1f` to
-`20f` temporarily set Android's animator duration scale. On the managed phone, the helper
-restores both the setting and the active scale even if the setting was absent or the
-action failed. The settling timeout scales with the requested value. The recording limit
-and your action timeouts still measure real time.
+`20f` temporarily set Android's animator duration scale. The helper waits for WindowManager
+to apply the scale, even before the first Activity opens. Once recording stops, it restores
+the setting and active scale before checking or exporting either video. This also works
+when the setting was absent or the action failed. The settling timeout scales with the
+requested value. The recording limit and your action timeouts still measure real time.
 
 Above `1f`, the review page pairs the original (`videos/open.mp4`) with a separate
 MP4 (`playback/open-10x.mp4` in this example). The second file copies the encoded video
