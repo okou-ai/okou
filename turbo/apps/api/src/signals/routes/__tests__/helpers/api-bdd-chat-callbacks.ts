@@ -38,6 +38,7 @@ type OpenRouterCompletionResult =
 
 interface StoredS3Object {
   readonly bucket: string;
+  readonly lastModified?: Date;
   readonly body?: Uint8Array;
   readonly contentType?: string;
   readonly key: string;
@@ -139,7 +140,7 @@ function storedS3ObjectResponse(
       : undefined,
     ContentLength: object?.size,
     ContentType: object?.contentType,
-    LastModified: object ? nowDate() : undefined,
+    LastModified: object ? (object.lastModified ?? nowDate()) : undefined,
     Metadata: object?.metadata,
     Body: body
       ? {
@@ -154,8 +155,9 @@ function storedS3ObjectResponse(
   };
 }
 
-function isHostedMetadataKey(key: string): boolean {
+function isStoredObjectKey(key: string): boolean {
   return (
+    key.startsWith("home-backups/") ||
     key.startsWith("artifact-delivery/") ||
     key.startsWith("artifact-shares/") ||
     (key.startsWith("sites/") && key.endsWith(".json"))
@@ -164,7 +166,7 @@ function isHostedMetadataKey(key: string): boolean {
 
 function shouldStoreObject(key: string, body: unknown): boolean {
   return (
-    isHostedMetadataKey(key) ||
+    isStoredObjectKey(key) ||
     (key.startsWith("private-artifacts/") && body instanceof Uint8Array)
   );
 }
@@ -211,7 +213,7 @@ function putStoredObject(
   return { ETag: storedS3ObjectResponse(objects, bucket, key).ETag };
 }
 
-function requireHostedMetadataForRead(
+function requireStoredObjectForRead(
   objects: readonly StoredS3Object[],
   command: string,
   bucket: string,
@@ -219,12 +221,12 @@ function requireHostedMetadataForRead(
 ): void {
   if (
     (command === "GetObjectCommand" || command === "HeadObjectCommand") &&
-    isHostedMetadataKey(key) &&
+    isStoredObjectKey(key) &&
     !objects.some((object) => {
       return object.bucket === bucket && object.key === key;
     })
   ) {
-    throw Object.assign(new Error("Hosted metadata is missing"), {
+    throw Object.assign(new Error("Object is missing"), {
       name: "NoSuchKey",
       $metadata: { httpStatusCode: 404 },
     });
@@ -425,7 +427,7 @@ export function createChatCallbacksApi(context: TestContext) {
             );
           }
         }
-        requireHostedMetadataForRead(objects, name, bucket, key);
+        requireStoredObjectForRead(objects, name, bucket, key);
         if (name === "HeadObjectCommand") {
           return Promise.resolve(storedS3ObjectResponse(objects, bucket, key));
         }
@@ -440,6 +442,9 @@ export function createChatCallbacksApi(context: TestContext) {
           const contents = objects
             .filter((object) => {
               return object.bucket === bucket && object.key.startsWith(prefix);
+            })
+            .sort((a, b) => {
+              return Buffer.compare(Buffer.from(a.key), Buffer.from(b.key));
             })
             .map((object) => {
               return {

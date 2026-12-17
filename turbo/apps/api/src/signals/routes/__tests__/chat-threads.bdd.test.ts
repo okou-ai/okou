@@ -260,6 +260,7 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
       title: "Keep me",
     });
     const deleted = randomUUID();
+    createRouteMocks(context).s3.listObjects([]);
     await accept(remove(deleted), [204]);
     await expect(events(member)).resolves.toMatchObject({
       events: [

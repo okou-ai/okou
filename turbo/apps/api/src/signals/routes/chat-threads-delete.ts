@@ -16,6 +16,7 @@ import { logger } from "../../lib/log";
 import { deleteChatThread$ } from "../services/chat-thread.service";
 import { reconcileBrowsers$ } from "../services/browser-reconcile.service";
 import { cleanupBrowserScreenshots$ } from "../services/browser-screenshot-cleanup.service";
+import { purgeThreadHomeBackups$ } from "../services/home-backup.service";
 import { dispatchCancelSideEffects$ } from "../services/run-cancel.service";
 import { publishBrowserInvalidationsForRuns } from "../services/remote-runtime-wakeup.service";
 import { tapError } from "../utils";
@@ -55,6 +56,15 @@ const deleteAndCleanUp$ = command(
     if (!result.deleted) {
       return chatThreadNotFound();
     }
+
+    waitUntil(
+      tapError(
+        set(purgeThreadHomeBackups$, args, AbortSignal.timeout(30_000)),
+        () => {
+          L.error("Home backup purge failed", { threadId: args.threadId });
+        },
+      ),
+    );
 
     waitUntil(
       set(synchronizeUserPushBadge$, args.userId, new AbortController().signal),
