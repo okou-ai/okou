@@ -34,6 +34,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
@@ -472,17 +473,17 @@ class ConnectorPermissionsScreenTest {
                                     onClose = {},
                                 )
                             } else {
-                                DirectConnectorDetailScreen(
-                                    model,
-                                    slug,
-                                    initialPermissions = true,
-                                ) {}
+                                DirectConnectorDetailScreen(model, slug) {}
                             }
                         }
                     }
                 }
                 if (restoration == null) compose.setContent(content)
                 else restoration.setContent(content)
+                if (!wide) {
+                    awaitText("Permissions")
+                    compose.onNodeWithText("Permissions").performScrollTo().performClick()
+                }
                 verify(fixture, model)
             } finally {
                 compose.activityRule.scenario.close()

@@ -21,7 +21,7 @@ import org.junit.Test
 
 class ConnectorServiceTest {
     @Test
-    fun memberPolicyUsesTheSameAccountAcrossSettingsAndComposer() = runBlocking {
+    fun memberPolicyPersistsAcrossServiceAccountsAndPolicies() = runBlocking {
         ConnectorApiFixture().use { fixture ->
             val service = fixture.service
             val saved =
@@ -35,12 +35,6 @@ class ConnectorServiceTest {
 
             val accounts = service.accounts(CONNECTOR_CALENDAR)
             assertEquals(saved, accounts.first { it.id == CONNECTOR_CALENDAR_SECONDARY }.policy)
-            val summary = service.chatOverview().single { it.entry.slug == CONNECTOR_CALENDAR }
-            val chatAccounts = service.chatAccounts(summary)
-            assertEquals(
-                setOf(CONNECTOR_CALENDAR_PRIMARY, CONNECTOR_CALENDAR_SECONDARY),
-                chatAccounts.map { it.id }.toSet(),
-            )
             assertEquals(
                 saved,
                 service.accountPolicies(CONNECTOR_CALENDAR)[CONNECTOR_CALENDAR_SECONDARY],

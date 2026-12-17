@@ -176,7 +176,6 @@ internal fun WorkspaceTwoPaneHost(
     val showList = frame.showList
     val listWidth = frame.listWidth
     val codeVisit = frame.codeVisit
-    val managingChatConnectors = frame.managingChatConnectors
     val showingWorkspaceChatList = showList && !hub.workspaceSearchOpen
     Column(Modifier.fillMaxSize()) {
         if (
@@ -194,15 +193,12 @@ internal fun WorkspaceTwoPaneHost(
                     session.wideWelcome ||
                     codeVisit != null ||
                     (!hub.workspaceSearchOpen && frame.target != WorkspaceTarget.List) ||
-                    (models.chats != null && listWidth != null && !managingChatConnectors),
-            contextualHub = managingChatConnectors,
+                    (models.chats != null && listWidth != null),
             hubDetail = hub.phoneHubDetailVisible,
             hubImagePreview =
                 hub.activeHubDetailKind == HubDetailKind.Artifact &&
                     frame.openingHubMode == ArtifactPreviewMode.Image,
-            composerKey =
-                if (managingChatConnectors) frame.chatConnectorVisit?.composerKey
-                else session.activeComposerKey,
+            composerKey = session.activeComposerKey,
             showingFullCode = codeVisit != null,
             animateNavigation = frame.animateNavigation,
             predictiveBack = backNavigation.panePredictiveBack,
@@ -416,11 +412,8 @@ internal fun WorkspaceOverlayHost(
             onFocusedListUndo = { chrome.listUndoFocus.returningFrom(it, InputMode.Keyboard) },
             onFocusedConversationUndo = { chrome.resourcesFocus.requestFocus() },
             visibleConversationId = visibleConversationId,
-            firstSendFeedbackTarget = session.firstSendFeedbackTarget,
             firstSendFailure = session.firstSendFailure,
             dismissFirstSendFailure = { composer?.dismissFirstSendFailure(it) },
-            connectorOptions = state.composerConnectorOptions,
-            connectorFeedbackInSheet = chrome.connectorSheetVisible,
             navigationError =
                 chrome.conversationNavigationErrors.firstOrNull {
                     it.threadId == visibleConversationId

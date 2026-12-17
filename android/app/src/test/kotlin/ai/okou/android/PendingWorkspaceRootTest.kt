@@ -10,6 +10,10 @@ import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ThreadDetail
+import ai.okou.android.api.generated.UserModels
+import ai.okou.android.api.generated.UserModelsModelsItem
+import ai.okou.android.api.generated.UserModelsModelsItemProvider
+import ai.okou.android.api.generated.UserModelsPreference
 import ai.okou.android.api.generated.UserPreferences
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.api.generated.UserPreferencesTheme
@@ -21,6 +25,7 @@ import ai.okou.android.auth.SessionStage
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.scopeHash
+import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatCheckpoint
@@ -327,10 +332,29 @@ open class HeldConversationStartupApplication : FreshWorkspaceAccessApplication(
 }
 
 class CachedConversationStartupApplication : HeldConversationStartupApplication() {
-    internal val connectorFixture = ConnectorApiFixture()
-
     override fun onCreate() {
-        connectorService = connectorFixture.service
+        val selectableModels =
+            UserModels(
+                UserModelsPreference("auto", null, emptyMap()),
+                listOf(
+                    UserModelsModelsItem(
+                        "auto",
+                        "Okou",
+                        UserModelsModelsItemProvider.BUILT_IN,
+                        "Okou",
+                    ),
+                    UserModelsModelsItem(
+                        "gpt-test",
+                        "GPT 5.6 Sol",
+                        UserModelsModelsItemProvider.CODEX,
+                        "GPT 5.6 Sol",
+                    ),
+                ),
+            )
+        recoveryService =
+            object : AssistantRecoveryService by TestAssistantRecoveryService() {
+                override suspend fun userModels() = selectableModels
+            }
         super.onCreate()
     }
 
@@ -367,7 +391,6 @@ class PendingWorkspaceRootTest {
             application.historyResponse.complete(Unit)
             runBlocking { application.chatCache.close() }
             connectorFixture?.close()
-            (application as? CachedConversationStartupApplication)?.connectorFixture?.close()
         }
     }
 
@@ -750,16 +773,17 @@ class PendingWorkspaceRootTest {
         )
         add.performClick()
         compose.onNodeWithTag("chat-options-files").assertIsEnabled()
-        compose.onNodeWithTag("chat-options-model").assertIsDisplayed().assertIsNotEnabled()
-        val connector = compose.onNodeWithTag("chat-options-connectors")
-        connector.assertIsDisplayed().assertIsNotEnabled()
-        val connectorBounds = connector.getUnclippedBoundsInRoot()
+        compose.onNodeWithTag("chat-options-connectors").assertDoesNotExist()
+        val model = compose.onNodeWithTag("chat-options-model")
+        model.assertIsDisplayed().assertIsNotEnabled()
+        val modelBounds = model.getUnclippedBoundsInRoot()
 
         compose.runOnIdle { app.preferencesResponse.complete(Unit) }
         compose.waitUntil(10_000) { sessionState().stage == SessionStage.Ready }
+        compose.waitUntilExactlyOneExists(hasTestTag("chat-options-model") and isEnabled(), 10_000)
         compose.onNodeWithTag("chat-options-files").assertIsEnabled()
-        connector.assertIsDisplayed().assertIsEnabled()
-        assertEquals(connectorBounds, connector.getUnclippedBoundsInRoot())
+        model.assertIsDisplayed().assertIsEnabled()
+        assertEquals(modelBounds, model.getUnclippedBoundsInRoot())
         compose
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss))
             .performSemanticsAction(SemanticsActions.Dismiss)

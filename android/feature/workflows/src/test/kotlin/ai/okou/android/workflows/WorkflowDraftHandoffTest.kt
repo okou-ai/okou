@@ -72,7 +72,6 @@ internal class WorkflowDraftHandoffTest : WorkflowModelTestFixture() {
             id,
             TestOrigin,
             WorkflowTab.Automations,
-            promoteManageConnectors = false,
             draftReturn = null,
             prefill = prefill,
         )

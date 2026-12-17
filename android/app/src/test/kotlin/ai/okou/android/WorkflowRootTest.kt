@@ -2683,54 +2683,6 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
 )
 internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     @Test
-    fun managingConnectorsFromAnArtifactSourceKeepsThePreviewReturn() {
-        val fixture = ArtifactApiFixture(app.fixture.chats).apply { install() }
-        app.gate.countDown()
-        waitForTag("workspace_search_entry")
-        compose.onNodeWithTag("workspace_search_entry").performClick()
-        val category = compose.onNodeWithTag("search_type_Artifacts")
-        category.performScrollTo().performClick()
-        val query = compose.onNodeWithTag("chat_search_query")
-        query.performTextReplacement("Product launch")
-        waitFor(fixture.summary.title)
-        compose.onNodeWithText(fixture.summary.title).performClick()
-        val source = "artifact_source_conversation"
-        waitForTag(source)
-        compose.onNodeWithTag(source).performClick()
-
-        waitForTag("chat-options-button")
-        compose.onNodeWithTag("chat-options-button").performClick()
-        compose.onNodeWithTag("chat-options-connectors").performScrollTo().performClick()
-        val manage = compose.onNodeWithTag("chat-connector-manage")
-        manage.assertIsDisplayed().performClick()
-        waitForTag("connector_filter")
-        compose.onNodeWithTag("search_type_Connectors").assertIsSelected()
-        compose.onNodeWithTag("chat_search_query").assertIsNotFocused()
-
-        category.performScrollTo().performClick()
-        waitFor(fixture.checklist.title)
-        compose.onNodeWithText(fixture.checklist.title).performClick()
-        waitForTag("artifact_preview_title")
-        compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.checklist.title)
-        compose.onNodeWithContentDescription("Back to artifacts").performClick()
-        back()
-        manage.assertIsDisplayed()
-        compose
-            .onNode(
-                SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss) and
-                    !hasAnyAncestor(isPopup()),
-            )
-            .performSemanticsAction(SemanticsActions.Dismiss)
-        compose.onNodeWithContentDescription("Back to artifact preview").performClick()
-        waitForTag(source)
-        compose.onNodeWithTag("artifact_preview_title").assertTextContains(fixture.summary.title)
-        compose.onNodeWithContentDescription("Back to artifacts").performClick()
-        category.assertIsSelected()
-        query.assertTextContains("Product launch")
-        compose.onNodeWithText(fixture.summary.title).assertIsDisplayed()
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w1180dp-h800dp")
     fun wideArtifactSearchPreviewKeepsTheWorkflowDraftReturnPath() {
         val fixture = ArtifactApiFixture(app.fixture.chats).apply { install() }

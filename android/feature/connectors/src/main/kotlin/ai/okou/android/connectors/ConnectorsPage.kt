@@ -154,9 +154,7 @@ fun DirectConnectorDetailScreen(
     slug: String,
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
-    initialAccountId: String? = null,
     ownsVisibility: Boolean = true,
-    initialPermissions: Boolean = false,
     handleSystemBack: Boolean = true,
     state: ConnectorUiState =
         model?.uiState?.collectAsStateWithLifecycle()?.value ?: remember { ConnectorUiState() },
@@ -196,11 +194,8 @@ fun DirectConnectorDetailScreen(
         detailAnnouncements = detailAnnouncements,
         actionsEnabled = actionsEnabled,
         startupRecovery = startupRecovery,
-        initialAccountId = initialAccountId,
-        initialPermissions = initialPermissions,
         permissionTime = permissionTime,
         onBack = ::closeDetail,
-        onCloseInitialAccount = ::closeDetail,
         modifier =
             Modifier.fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
@@ -222,9 +217,6 @@ fun ConnectorDetailHost(
     modifier: Modifier = Modifier,
     actionsEnabled: Boolean = true,
     startupRecovery: (@Composable () -> Unit)? = null,
-    initialAccountId: String? = null,
-    onCloseInitialAccount: () -> Unit = onBack,
-    initialPermissions: Boolean = false,
     pendingPermissionExit: (() -> Unit)? = null,
     dismissPermissionExit: () -> Unit = {},
     permissionTime: Instant? = null,
@@ -270,10 +262,9 @@ fun ConnectorDetailHost(
                     } else catalog ?: connected
                 }
             var permissionsOpen by rememberConnectorPermissionsOpen(selected)
-            val showPermissions = permissionsOpen || initialPermissions
             val current = matchingState ?: ConnectorUiState()
             val now =
-                if (showPermissions) {
+                if (permissionsOpen) {
                     permissionTime ?: rememberConnectorPermissionTime(current.permissionGrants.data)
                 } else null
             val canApply = now?.let(current::permissionSavePlan) != null
@@ -283,18 +274,15 @@ fun ConnectorDetailHost(
             var restorePermissionsFocus by remember { mutableStateOf(false) }
             fun closePermissions() {
                 model?.hidePermissions(selected)
-                if (initialPermissions) onBack()
-                else {
-                    permissionsOpen = false
-                    restorePermissionsFocus = true
-                }
+                permissionsOpen = false
+                restorePermissionsFocus = true
             }
             val permissionsActive =
-                rememberDestinationActivated(model, selected, enabled = showPermissions)
+                rememberDestinationActivated(model, selected, enabled = permissionsOpen)
             if (
                 interactive &&
                     permissionsActive &&
-                    showPermissions &&
+                    permissionsOpen &&
                     model != null &&
                     matchingState != null
             ) {
@@ -309,11 +297,11 @@ fun ConnectorDetailHost(
             LaunchedWhenInteractive(
                 model,
                 selected,
-                showPermissions,
+                permissionsOpen,
                 matchingState?.permissionSave,
             ) {
                 if (
-                    !showPermissions &&
+                    !permissionsOpen &&
                         matchingState != null &&
                         matchingState.permissionSave != ConnectorPermissionSave.Saving
                 ) {
@@ -321,12 +309,12 @@ fun ConnectorDetailHost(
                 }
             }
             LaunchedWhenInteractive(
-                showPermissions,
+                permissionsOpen,
                 showsEntry,
                 detailResolved,
                 restorePermissionsFocus,
             ) {
-                if (!showPermissions && restorePermissionsFocus && detailResolved) {
+                if (!permissionsOpen && restorePermissionsFocus && detailResolved) {
                     if (showsEntry) {
                         withFrameNanos {}
                         permissionsFocus.requestFocus()
@@ -334,19 +322,11 @@ fun ConnectorDetailHost(
                     restorePermissionsFocus = false
                 }
             }
-            val backStack =
-                when {
-                    initialPermissions -> listOf(true)
-                    showPermissions -> listOf(false, true)
-                    else -> listOf(false)
-                }
+            val backStack = if (permissionsOpen) listOf(false, true) else listOf(false)
             OkouNavDisplay(
                 backStack = backStack,
                 modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
-                enabled = !initialPermissions,
-                onBack =
-                    if (showPermissions && !initialPermissions && !guardedBack) ::closePermissions
-                    else null,
+                onBack = if (permissionsOpen && !guardedBack) ::closePermissions else null,
                 transition = { _, opening ->
                     WorkspacePageTransition(
                         if (opening) WorkspacePageDirection.Push else WorkspacePageDirection.Pop,
@@ -354,7 +334,7 @@ fun ConnectorDetailHost(
                 },
             ) { permissions ->
                 if (permissions) {
-                    val displayedTime = retainLivePageContent(showPermissions, now)
+                    val displayedTime = retainLivePageContent(permissionsOpen, now)
                     ConnectorPermissionsScreen(
                         model,
                         current,
@@ -380,8 +360,6 @@ fun ConnectorDetailHost(
                             detailAnnouncements,
                             actionsEnabled = actionsEnabled,
                             startupRecovery = startupRecovery,
-                            initialAccountId = initialAccountId,
-                            onCloseInitialAccount = onCloseInitialAccount,
                             scroll = detailScroll,
                             permissionsFocus = permissionsFocus,
                             onOpenPermissions = { permissionsOpen = true },

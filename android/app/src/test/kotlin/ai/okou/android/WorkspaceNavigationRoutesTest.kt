@@ -128,13 +128,7 @@ internal class WorkspaceNavigationRoutesTest {
     @Test
     fun workspaceScreenDirectionResolvesPushPopAndSameKeySuppression() {
         val workspace = WorkspaceScreen.Workspace(depth = 0)
-        val directConnector =
-            WorkspaceScreen.DirectConnector(
-                slug = "github",
-                accountId = "acct-1",
-                depth = 1,
-                openPermissions = false,
-            )
+        val directConnector = WorkspaceScreen.DirectConnector(slug = "github", depth = 1)
         val directWorkflow =
             WorkspaceScreen.DirectWorkflow(
                 route = WorkflowsRoute(mode = WorkflowsMode.Chat, id = "wf-1"),

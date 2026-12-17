@@ -15,7 +15,6 @@ import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.triggerFocusMessage
 import ai.okou.android.connectors.ConnectorBrowseFilter
-import ai.okou.android.state.ChatConnectorVisit
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.RetainedExternalImagePreview
@@ -53,13 +52,10 @@ internal fun resolveWorkspaceTarget(
 internal fun opensWorkflowDirectly(
     route: WorkflowsRoute,
     searchOpen: Boolean,
-    managingChatConnectors: Boolean,
 ): Boolean =
     route.mode == WorkflowsMode.Directory &&
         route.id != null &&
-        (route.triggerSource != null ||
-            route.sourceReturnRow != null ||
-            (!searchOpen && !managingChatConnectors))
+        (route.triggerSource != null || route.sourceReturnRow != null || !searchOpen)
 
 internal fun isWorkflowDestinationOpen(
     route: WorkflowsRoute,
@@ -67,13 +63,11 @@ internal fun isWorkflowDestinationOpen(
     searchActive: Boolean,
     searchType: WorkspaceSearchType,
     searchOpen: Boolean,
-    managingChatConnectors: Boolean,
 ): Boolean =
     !showingDirectConnector &&
         (opensWorkflowDirectly(
             route = route,
             searchOpen = searchOpen,
-            managingChatConnectors = managingChatConnectors,
         ) ||
             (searchActive &&
                 (searchType == WorkspaceSearchType.Workflows ||
@@ -205,7 +199,6 @@ internal fun resolveActiveHubDetailKind(
     workspaceSearchOpen: Boolean,
     wide: Boolean,
     searchType: WorkspaceSearchType,
-    managingChatConnectors: Boolean,
 ): HubDetailKind? =
     selectedHubDetail
         ?: when {
@@ -213,7 +206,6 @@ internal fun resolveActiveHubDetailKind(
             wide && searchType == WorkspaceSearchType.Workflows -> HubDetailKind.Workflow
             wide && searchType == WorkspaceSearchType.Connectors -> HubDetailKind.Connector
             wide && searchType == WorkspaceSearchType.Artifacts -> HubDetailKind.Artifact
-            wide && managingChatConnectors -> HubDetailKind.Connector
             else -> null
         }
 
@@ -341,12 +333,10 @@ internal fun resolveProvisionalChatDestination(
     }
 
 internal fun resolveDeepLinkOriginComposerKey(
-    chatConnectorVisit: ChatConnectorVisit?,
     target: WorkspaceTarget,
     wide: Boolean,
 ): String? =
-    chatConnectorVisit?.composerKey
-        ?: (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" }
+    (target as? WorkspaceTarget.Chat)?.let { "thread:${it.id}" }
         ?: (target as? WorkspaceTarget.NewChat)?.let {
             ComposerTarget(projectId = it.projectId).key
         }
@@ -407,7 +397,7 @@ internal sealed interface WorkspaceBackStep {
 
     data object ReturnFromArtifactSource : WorkspaceBackStep
 
-    data class CloseSearch(val managingChatConnectors: Boolean) : WorkspaceBackStep
+    data object CloseSearch : WorkspaceBackStep
 
     data object ReturnToWorkflows : WorkspaceBackStep
 
@@ -425,7 +415,6 @@ internal fun resolveWorkspaceBackStep(
     returnsToForYou: Boolean,
     artifactSource: String?,
     searchOpen: Boolean,
-    managingChatConnectors: Boolean,
     chatFromWorkflows: Boolean,
 ): WorkspaceBackStep {
     if (settings == null && hasFind) {
@@ -467,8 +456,7 @@ internal fun resolveWorkspaceBackStep(
         returnsToForYou -> WorkspaceBackStep.ReturnToForYou
         target == WorkspaceTarget.ForYou -> WorkspaceBackStep.ExitForYouToList
         artifactSource != null -> WorkspaceBackStep.ReturnFromArtifactSource
-        searchOpen || managingChatConnectors ->
-            WorkspaceBackStep.CloseSearch(managingChatConnectors)
+        searchOpen -> WorkspaceBackStep.CloseSearch
         chatFromWorkflows -> WorkspaceBackStep.ReturnToWorkflows
         else -> WorkspaceBackStep.ReturnToList
     }
@@ -557,7 +545,6 @@ internal fun isPhoneDetailReturnsToStart(
 internal fun isSearchPredictiveBackEnabled(
     searchOwnsFallbackBack: Boolean,
     selectedHubDetail: HubDetailKind?,
-    managingChatConnectors: Boolean,
     showList: Boolean,
     hasActiveShare: Boolean,
     hasCodeVisit: Boolean,
@@ -570,7 +557,6 @@ internal fun isSearchPredictiveBackEnabled(
 ): Boolean =
     searchOwnsFallbackBack &&
         selectedHubDetail == null &&
-        !managingChatConnectors &&
         showList &&
         !hasActiveShare &&
         !hasCodeVisit &&
@@ -750,32 +736,26 @@ internal fun resolveDeleteActiveChatFallback(
 internal fun resolveOuterScreen(
     directConnectorSlug: String?,
     workflowConnectorVisit: WorkflowConnectorVisit?,
-    chatConnectorVisit: ChatConnectorVisit?,
-    initialConnectorPermissions: Boolean,
     showingDirectWorkflow: Boolean,
     workflowRoute: WorkflowsRoute,
     settings: SettingsDestination?,
     workflowDepth: Int,
     workspaceDepth: Int,
     searchOpen: Boolean,
-    managingChatConnectors: Boolean,
 ): WorkspaceScreen =
     when {
         directConnectorSlug != null ->
             WorkspaceScreen.DirectConnector(
                 directConnectorSlug,
-                if (workflowConnectorVisit == null) chatConnectorVisit?.accountId else null,
                 if (
                     workflowConnectorVisit != null &&
                         opensWorkflowDirectly(
                             route = workflowRoute,
                             searchOpen = searchOpen,
-                            managingChatConnectors = managingChatConnectors,
                         )
                 )
                     workflowDepth + 1
                 else workspaceDepth + 1,
-                openPermissions = initialConnectorPermissions,
             )
         showingDirectWorkflow -> WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth)
         settings != null -> WorkspaceScreen.Settings(settings, workspaceDepth)
@@ -788,7 +768,6 @@ internal fun buildOuterBackStack(
     workflowRoute: WorkflowsRoute,
     workflowOriginSearchOpen: Boolean,
     searchOpen: Boolean,
-    managingChatConnectors: Boolean,
     workflowDepth: Int,
     workspaceDepth: Int,
     settingsReturnDirectly: Boolean,
@@ -803,7 +782,6 @@ internal fun buildOuterBackStack(
                         opensWorkflowDirectly(
                             route = workflowRoute,
                             searchOpen = searchOpen,
-                            managingChatConnectors = managingChatConnectors,
                         )
                 ) {
                     listOf(
@@ -856,7 +834,6 @@ internal fun buildOuterBackStack(
                     opensWorkflowDirectly(
                         route = returnRoute,
                         searchOpen = workflowOriginSearchOpen,
-                        managingChatConnectors = managingChatConnectors,
                     )
             ) {
                 listOf(WorkspaceScreen.DirectWorkflow(returnRoute, workflowDepth), screen)
@@ -1082,7 +1059,6 @@ internal fun computeWorkspaceHubVisibility(
     connectorDirectory: ConnectorDirectoryState,
     activeHubSearchType: WorkspaceSearchType,
     activeHubSearchKeyword: String,
-    managingChatConnectors: Boolean,
     showingDirectConnector: Boolean,
     directConnectorSlug: String?,
     wide: Boolean,
@@ -1093,12 +1069,10 @@ internal fun computeWorkspaceHubVisibility(
 ): WorkspaceHubVisibility {
     val artifactSource = navigation.artifacts?.sourceId
     val showingDirectWorkflow =
-        !showingDirectConnector &&
-            opensWorkflowDirectly(workflowRoute, navigation.search.isOpen, managingChatConnectors)
+        !showingDirectConnector && opensWorkflowDirectly(workflowRoute, navigation.search.isOpen)
     val workspaceActive =
         navigation.settings == null && !showingDirectConnector && !showingDirectWorkflow
-    val workspaceSearchOpen =
-        artifactSource == null && (navigation.search.isOpen || managingChatConnectors)
+    val workspaceSearchOpen = artifactSource == null && navigation.search.isOpen
     val searchActive = workspaceActive && workspaceSearchOpen
     val searchKeyword =
         activeHubSearchKeyword
@@ -1110,11 +1084,7 @@ internal fun computeWorkspaceHubVisibility(
         workflowRoute.id.takeIf {
             workspaceSearchOpen &&
                 workflowRoute.mode == WorkflowsMode.Directory &&
-                !opensWorkflowDirectly(
-                    workflowRoute,
-                    navigation.search.isOpen,
-                    managingChatConnectors,
-                )
+                !opensWorkflowDirectly(workflowRoute, navigation.search.isOpen)
         }
     val hubSelectedConnectorSlug = connectorDirectory.slug.takeIf { workspaceSearchOpen }
     val selectedHubDetail =
@@ -1129,7 +1099,6 @@ internal fun computeWorkspaceHubVisibility(
             workspaceSearchOpen = workspaceSearchOpen,
             wide = wide,
             searchType = activeHubSearchType,
-            managingChatConnectors = managingChatConnectors,
         )
     val phoneHubDetailVisible = !wide && selectedHubDetail != null
     val hubShowingDirectoryDetail = activeHubDetailKind != null

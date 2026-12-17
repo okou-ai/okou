@@ -10,7 +10,6 @@ import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
 import ai.okou.android.state.ArtifactsDestination
-import ai.okou.android.state.ChatConnectorVisit
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SearchRoute
@@ -46,7 +45,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = true,
                 artifactSource = "chat-1",
                 searchOpen = true,
-                managingChatConnectors = true,
                 chatFromWorkflows = true,
             ),
         )
@@ -63,7 +61,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = null,
                 searchOpen = false,
-                managingChatConnectors = false,
                 chatFromWorkflows = false,
             ),
         )
@@ -84,7 +81,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = null,
                 searchOpen = false,
-                managingChatConnectors = false,
                 chatFromWorkflows = false,
             ),
         )
@@ -105,7 +101,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = null,
                 searchOpen = false,
-                managingChatConnectors = false,
                 chatFromWorkflows = false,
             ),
         )
@@ -126,7 +121,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = null,
                 searchOpen = false,
-                managingChatConnectors = false,
                 chatFromWorkflows = false,
             ),
         )
@@ -147,7 +141,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = null,
                 searchOpen = false,
-                managingChatConnectors = false,
                 chatFromWorkflows = false,
             ),
         )
@@ -168,7 +161,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = null,
                 searchOpen = false,
-                managingChatConnectors = false,
                 chatFromWorkflows = false,
             ),
         )
@@ -190,7 +182,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = true,
                 artifactSource = "chat-a",
                 searchOpen = true,
-                managingChatConnectors = true,
                 chatFromWorkflows = true,
             ),
         )
@@ -207,7 +198,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = true,
                 artifactSource = "chat-a",
                 searchOpen = true,
-                managingChatConnectors = false,
                 chatFromWorkflows = true,
             ),
         )
@@ -224,7 +214,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = true,
                 artifactSource = "chat-a",
                 searchOpen = true,
-                managingChatConnectors = false,
                 chatFromWorkflows = true,
             ),
         )
@@ -241,7 +230,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = "chat-a",
                 searchOpen = true,
-                managingChatConnectors = false,
                 chatFromWorkflows = true,
             ),
         )
@@ -258,29 +246,11 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = "chat-1",
                 searchOpen = true,
-                managingChatConnectors = true,
                 chatFromWorkflows = true,
             ),
         )
         assertEquals(
-            WorkspaceBackStep.CloseSearch(managingChatConnectors = true),
-            resolveWorkspaceBackStep(
-                settings = null,
-                settingsReturnDirectly = false,
-                hasFind = false,
-                hasFindTarget = false,
-                linkReturnDepth = 0,
-                recoveryNewChatOrigin = null,
-                target = WorkspaceTarget.Chat("chat-1"),
-                returnsToForYou = false,
-                artifactSource = null,
-                searchOpen = false,
-                managingChatConnectors = true,
-                chatFromWorkflows = true,
-            ),
-        )
-        assertEquals(
-            WorkspaceBackStep.CloseSearch(managingChatConnectors = false),
+            WorkspaceBackStep.CloseSearch,
             resolveWorkspaceBackStep(
                 settings = null,
                 settingsReturnDirectly = false,
@@ -292,7 +262,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = null,
                 searchOpen = true,
-                managingChatConnectors = false,
                 chatFromWorkflows = true,
             ),
         )
@@ -309,7 +278,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = null,
                 searchOpen = false,
-                managingChatConnectors = false,
                 chatFromWorkflows = true,
             ),
         )
@@ -326,7 +294,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 returnsToForYou = false,
                 artifactSource = null,
                 searchOpen = false,
-                managingChatConnectors = false,
                 chatFromWorkflows = false,
             ),
         )
@@ -558,28 +525,24 @@ internal class WorkspaceNavigationTransitionsTest {
     @Test
     fun opensWorkflowDirectlyAndIsWorkflowDestinationOpen() {
         val hubWorkflow = WorkflowsRoute(mode = WorkflowsMode.Directory, id = "wf-1")
-        assertTrue(opensWorkflowDirectly(hubWorkflow, searchOpen = false, false))
-        assertFalse(opensWorkflowDirectly(hubWorkflow, searchOpen = true, false))
-        assertFalse(opensWorkflowDirectly(hubWorkflow, searchOpen = false, true))
+        assertTrue(opensWorkflowDirectly(hubWorkflow, searchOpen = false))
+        assertFalse(opensWorkflowDirectly(hubWorkflow, searchOpen = true))
         assertTrue(
             opensWorkflowDirectly(
                 hubWorkflow.copy(triggerSource = ConversationLinkSource("k", null)),
                 searchOpen = true,
-                managingChatConnectors = true,
             ),
         )
         assertTrue(
             opensWorkflowDirectly(
                 hubWorkflow.copy(sourceReturnRow = "row-1"),
                 searchOpen = true,
-                managingChatConnectors = false,
             ),
         )
         assertFalse(
             opensWorkflowDirectly(
                 WorkflowsRoute(mode = WorkflowsMode.Chat, id = "wf-1"),
-                false,
-                false,
+                searchOpen = false,
             ),
         )
 
@@ -590,7 +553,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 searchActive = true,
                 searchType = WorkspaceSearchType.Workflows,
                 searchOpen = true,
-                managingChatConnectors = false,
             ),
         )
         assertTrue(
@@ -600,7 +562,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 searchActive = true,
                 searchType = WorkspaceSearchType.Workflows,
                 searchOpen = true,
-                managingChatConnectors = false,
             ),
         )
         assertTrue(
@@ -610,7 +571,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 searchActive = true,
                 searchType = WorkspaceSearchType.All,
                 searchOpen = true,
-                managingChatConnectors = false,
             ),
         )
     }
@@ -756,26 +716,18 @@ internal class WorkspaceNavigationTransitionsTest {
         )
 
         assertEquals(
-            "composer:override",
-            resolveDeepLinkOriginComposerKey(
-                chatConnectorVisit = ChatConnectorVisit("composer:override", null, null),
-                target = WorkspaceTarget.Chat("c1"),
-                wide = false,
-            ),
-        )
-        assertEquals(
             "thread:c1",
-            resolveDeepLinkOriginComposerKey(null, WorkspaceTarget.Chat("c1"), wide = false),
+            resolveDeepLinkOriginComposerKey(WorkspaceTarget.Chat("c1"), wide = false),
         )
         assertEquals(
             ComposerTarget(projectId = "p1").key,
-            resolveDeepLinkOriginComposerKey(null, WorkspaceTarget.NewChat("p1"), wide = false),
+            resolveDeepLinkOriginComposerKey(WorkspaceTarget.NewChat("p1"), wide = false),
         )
         assertEquals(
             ComposerTarget().key,
-            resolveDeepLinkOriginComposerKey(null, WorkspaceTarget.List, wide = true),
+            resolveDeepLinkOriginComposerKey(WorkspaceTarget.List, wide = true),
         )
-        assertNull(resolveDeepLinkOriginComposerKey(null, WorkspaceTarget.List, wide = false))
+        assertNull(resolveDeepLinkOriginComposerKey(WorkspaceTarget.List, wide = false))
 
         assertEquals(
             listOf("b", "a"),
@@ -869,7 +821,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 connectorDirectory = directory,
                 activeHubSearchType = WorkspaceSearchType.Connectors,
                 activeHubSearchKeyword = "git",
-                managingChatConnectors = false,
                 showingDirectConnector = false,
                 directConnectorSlug = null,
                 wide = false,
@@ -901,7 +852,6 @@ internal class WorkspaceNavigationTransitionsTest {
                 connectorDirectory = directory,
                 activeHubSearchType = WorkspaceSearchType.All,
                 activeHubSearchKeyword = "query",
-                managingChatConnectors = false,
                 showingDirectConnector = true,
                 directConnectorSlug = "slack",
                 wide = true,

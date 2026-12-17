@@ -5,15 +5,12 @@ import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -22,22 +19,16 @@ import org.junit.Test
 
 internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
     @Test
-    fun receiptInvalidatesClosedDirectoryAndPickerWhenAccountsArriveFirst() =
+    fun receiptInvalidatesClosedDirectoryWhenAccountsArriveFirst() =
         verifyReceiptAfterAuthorizationHostDisposes(accountsFirst = true)
 
     @Test
-    fun receiptInvalidatesClosedDirectoryAndPickerWhenDetailArrivesFirst() =
+    fun receiptInvalidatesClosedDirectoryWhenDetailArrivesFirst() =
         verifyReceiptAfterAuthorizationHostDisposes(accountsFirst = false)
 
     private fun verifyReceiptAfterAuthorizationHostDisposes(accountsFirst: Boolean) =
         withModel(CONNECTOR_CALENDAR) { fixture, directory ->
             directory.await { it.connected.data?.get("slack") != null }
-            val picker = directory.chatOptions
-            picker.openOverview()
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first { it.details[CONNECTOR_CALENDAR]?.accounts?.data != null }
-            }
             val changes = mutableListOf<Pair<String, String?>>()
             val authorization =
                 ConnectorModel(
@@ -88,7 +79,6 @@ internal class ConnectorExternalInvalidationTest : ConnectorModelTestFixture() {
                 assertNull(directory.uiState.value.selectedAccountContent)
                 assertNull(directory.uiState.value.connected.data?.get(CONNECTOR_CALENDAR))
                 assertNotNull(directory.uiState.value.connected.data?.get("slack"))
-                assertNull(picker.state.value.details[CONNECTOR_CALENDAR])
 
                 directory.setOpen(true)
                 val refreshed = directory.await {

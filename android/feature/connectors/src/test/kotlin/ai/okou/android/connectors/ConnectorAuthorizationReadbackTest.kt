@@ -54,14 +54,8 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
     }
 
     @Test
-    fun accountListDenialDuringVerificationClearsBothSurfacesAfterDirectoryExit() =
+    fun accountListDenialDuringVerificationClearsDirectoryAfterExit() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val picker = model.chatOptions
-            picker.openOverview()
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first { it.details[CONNECTOR_CALENDAR]?.policies?.data != null }
-            }
             model.prepareCalendarRepair(fixture)
             fixture.denyAccountReads = true
             model.checkAuthorization()
@@ -73,67 +67,13 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             assertNull(settled.selectedAccountContent)
             assertNull(settled.connected.data?.get(CONNECTOR_CALENDAR))
             assertNotNull(settled.connected.data?.get("slack"))
-            assertNull(picker.state.value.details[CONNECTOR_CALENDAR]?.accounts?.data)
-            assertNull(picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data)
         }
 
     @Test
-    fun olderReceiptCannotConfirmAccountsAfterPickerLosesAccess() =
+    fun olderReceiptKeepsThePolicyJustSaved() =
         withHeldAccountList { fixture, model, release ->
-            val picker = model.chatOptions
-            fixture.denyAccountReads = true
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details[CONNECTOR_CALENDAR]?.accounts?.failure ==
-                        ConnectorReadFailure.Unavailable
-                }
-            }
-            release()
-
-            val settled = model.await { it.action?.busy == false }
-            assertNull(settled.action?.result)
-            assertNull(settled.selectedAccountContent)
-            assertNotNull(settled.connected.data?.get("slack"))
-        }
-
-    @Test
-    fun olderReceiptCanConfirmTheAccountWithoutRestoringDeniedPolicies() =
-        withHeldAccountList { fixture, model, release ->
-            val picker = model.chatOptions
-            fixture.denyPolicyReads = true
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details[CONNECTOR_CALENDAR]?.policies?.failure ==
-                        ConnectorReadFailure.Unavailable
-                }
-            }
-            release()
-
-            val settled = model.await { it.action?.busy == false }
-            assertEquals(ConnectorResult.Authorized, settled.action?.result)
-            val accounts = checkNotNull(settled.selectedAccountContent)
-            assertEquals(
-                ConnectorAccountStatus.Connected,
-                accounts.single { it.id == CONNECTOR_CALENDAR_SECONDARY }.status,
-            )
-            assertTrue(accounts.all { it.policy == null })
-        }
-
-    @Test
-    fun olderReceiptKeepsThePolicyThePickerJustSaved() =
-        withHeldAccountList { fixture, model, release ->
-            val picker = model.chatOptions
             val id = CONNECTOR_CALENDAR_PRIMARY
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled == true
-                }
-            }
-            picker.savePolicy(
-                "draft",
+            model.memberPolicies.savePolicy(
                 CONNECTOR_CALENDAR,
                 id,
                 ConnectorAccountPolicyRequestPolicy.DENY,
@@ -156,55 +96,22 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
         }
 
     @Test
-    fun anUnrelatedServiceDenialKeepsTheOriginalReceiptRead() =
-        withHeldAccountList { fixture, model, release ->
-            val picker = model.chatOptions
-            fixture.denyAccountReads = true
-            picker.showAccounts("slack", opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details["slack"]?.accounts?.failure == ConnectorReadFailure.Unavailable
-                }
-            }
-            release()
-
-            val settled = model.await { it.action?.busy == false }
-            assertEquals(ConnectorResult.Authorized, settled.action?.result)
-            assertNotNull(settled.selectedAccountContent)
-            assertNull(settled.connected.data?.get("slack"))
-        }
-
-    @Test
     fun uncertainPolicyWriteDuringVerificationRechecksCommittedPolicyAgainstOriginalReceipt() =
         withHeldAccountList { fixture, model, release ->
-            val picker = model.chatOptions
             val id = CONNECTOR_CALENDAR_PRIMARY
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled == true
-                }
-            }
             val key = ConnectorAccountKey(CONNECTOR_CALENDAR, id)
             val releaseReplacement = CountDownLatch(1)
-            // Authorization completion invalidates the picker. Hold the replacement account
-            // response so the picker can reread policy while the original receipt is reconciling.
             fixture.accountsReplyGate = releaseReplacement
             try {
                 fixture.losePolicyReply = true
-                picker.savePolicy(
-                    "draft",
+                model.memberPolicies.savePolicy(
                     CONNECTOR_CALENDAR,
                     id,
                     ConnectorAccountPolicyRequestPolicy.DENY,
                 )
                 withTimeout(10.seconds) {
-                    picker.state.first {
-                        key !in it.pendingPolicies && it.policyFailures.isNotEmpty()
-                    }
+                    model.memberPolicies.state.first { key !in it.pendingPolicies }
                 }
-                // Neither surface can present the original grant as current.
-                assertNull(picker.state.value.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id))
                 assertNull(
                     model.uiState.value.connected.data
                         ?.get(CONNECTOR_CALENDAR)
@@ -213,12 +120,6 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                         ?.policy,
                 )
                 fixture.losePolicyReply = false
-                picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-                withTimeout(10.seconds) {
-                    picker.state.first {
-                        it.details[CONNECTOR_CALENDAR]?.policies?.data?.get(id)?.enabled == false
-                    }
-                }
                 assertTrue(model.uiState.value.action?.busy == true)
             } finally {
                 release()
@@ -237,29 +138,16 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
     @Test
     fun policyWriteDenialClearsAccountPolicyTimestampWithoutAbortingInFlightDetailRead() =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            val picker = model.chatOptions
-            picker.openOverview()
-            picker.showAccounts(CONNECTOR_CALENDAR, opening = true)
-            picker.showAccounts("slack", opening = true)
-            withTimeout(10.seconds) {
-                picker.state.first {
-                    it.details[CONNECTOR_CALENDAR]?.policies?.confirmedAt != null &&
-                        it.details["slack"]?.policies?.confirmedAt != null
-                }
-            }
+            val policies = model.memberPolicies
             assertNotNull(model.uiState.value.accounts.confirmedAt)
 
             fixture.rejectPolicyWrite = 403
-            picker.savePolicy(
-                "draft",
-                CONNECTOR_CALENDAR,
+            model.setMemberPolicy(
                 CONNECTOR_CALENDAR_PRIMARY,
                 ConnectorAccountPolicyRequestPolicy.DENY,
             )
             withTimeout(10.seconds) {
-                picker.state.first {
-                    it.policyFailures.size == 1 && it.pendingPolicies.isEmpty()
-                }
+                policies.state.first { it.policyFailures.size == 1 && it.pendingPolicies.isEmpty() }
             }
             assertNull(
                 model.uiState.value
@@ -275,8 +163,8 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
             )
             assertNull(model.uiState.value.accounts.confirmedAt)
 
-            // Hold slack detail and account reads in flight while a picker policy write returns
-            // 403: the detail read must complete uninterrupted and the account read must restart.
+            // Hold slack detail and account reads in flight while a policy write returns 403:
+            // the detail read must complete uninterrupted and the account read must restart.
             val detailGate = CountDownLatch(1)
             val firstAccountsStarted = CompletableDeferred<Unit>()
             val firstAccountsGate = CountDownLatch(1)
@@ -293,15 +181,14 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
                 fixture.onAccountListReply = null
                 fixture.denyPolicyReads = true
                 fixture.policyReadReplyGate = restartedPolicyGate
-                picker.savePolicy(
-                    "draft",
+                policies.savePolicy(
                     "slack",
                     CONNECTOR_SLACK_ACCOUNT,
                     ConnectorAccountPolicyRequestPolicy.ALLOW_1H,
                 )
                 withTimeout(10.seconds) {
-                    picker.state.first {
-                        it.policyFailures.size == 2 && it.pendingPolicies.isEmpty()
+                    policies.state.first {
+                        it.policyFailures.size == 1 && it.pendingPolicies.isEmpty()
                     }
                 }
             } finally {
@@ -332,7 +219,6 @@ internal class ConnectorAuthorizationReadbackTest : ConnectorModelTestFixture() 
         exercise: suspend (ConnectorApiFixture, ConnectorModel, release: () -> Unit) -> Unit,
     ) =
         withModel(CONNECTOR_CALENDAR) { fixture, model ->
-            model.chatOptions.openOverview()
             model.prepareCalendarRepair(fixture)
             val captured = CompletableDeferred<Unit>()
             val release = CountDownLatch(1)

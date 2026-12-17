@@ -92,7 +92,6 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                 refreshed.permissionSavePlan(Clock.System.now())?.grants,
             )
 
-            model.chatOptions.openOverview()
             fixture.removeAccount(CONNECTOR_CALENDAR_PRIMARY)
             fixture.removeAccount(CONNECTOR_CALENDAR_SECONDARY)
             changes.emit(ConnectorPermissionInvalidation.Refresh)
@@ -103,7 +102,6 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             assertNull(preview.permissionGrants.data)
             assertNull(preview.permissionGrants.failure)
             assertTrue(preview.permissionDraft.edits.isEmpty())
-            assertNull(model.chatOptions.state.value.overview.confirmedAt)
         }
     }
 
@@ -410,7 +408,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                 }
                 model.editPermissions(listOf(CALENDAR_WRITE), ConnectorFirewallChoice.Deny)
                 fixture.rejectOverviewStatus = 403
-                model.chatOptions.showOverview(opening = true)
+                model.enterDirectoryTab(connected = true)
                 val pending = model.await {
                     it.connected.failure == ConnectorReadFailure.Unavailable &&
                         it.permissionGrants.data == null

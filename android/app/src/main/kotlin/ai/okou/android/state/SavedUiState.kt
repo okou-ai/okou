@@ -367,48 +367,9 @@ internal fun rememberDraftAttachmentsOpen(): MutableState<Boolean> = rememberSav
     mutableStateOf(false)
 }
 
-internal data class ChatConnectorVisit(
-    val composerKey: String,
-    val slug: String?,
-    val accountId: String?,
-    val openPermissions: Boolean = false,
-)
-
-@Composable
-internal fun rememberChatConnectorVisit(): MutableState<ChatConnectorVisit?> =
-    rememberSaveable(
-        stateSaver =
-            listSaver<ChatConnectorVisit?, String>(
-                save = { visit ->
-                    if (visit == null) emptyList()
-                    else
-                        listOf(
-                            visit.composerKey,
-                            visit.slug.orEmpty(),
-                            visit.accountId.orEmpty(),
-                            visit.openPermissions.toString(),
-                        )
-                },
-                restore = { values ->
-                    values.firstOrNull()?.let {
-                        ChatConnectorVisit(
-                            it,
-                            values[1].ifEmpty { null },
-                            values[2].ifEmpty { null },
-                            values.getOrNull(3) == "true",
-                        )
-                    }
-                },
-            ),
-    ) {
-        mutableStateOf(null)
-    }
-
 internal enum class ComposerOptionsPage {
     Closed,
     Options,
-    Connectors,
-    ConnectorAccounts,
     Model,
     Workflow,
 }
@@ -417,8 +378,6 @@ internal data class ComposerOptionsPresentation(
     val page: ComposerOptionsPage = ComposerOptionsPage.Closed,
     val restoreEditor: Boolean = false,
     val restoreKeyboard: Boolean = false,
-    val returnAccount: String? = null,
-    val connectorSlug: String? = null,
     val directModel: Boolean = false,
 )
 
@@ -433,8 +392,6 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         value.page.name,
                         value.restoreEditor,
                         value.restoreKeyboard,
-                        value.returnAccount ?: "-",
-                        value.connectorSlug.orEmpty(),
                         value.directModel,
                     )
                 },
@@ -443,9 +400,7 @@ internal fun rememberComposerOptions(targetKey: String): MutableState<ComposerOp
                         ComposerOptionsPage.valueOf(values[0] as String),
                         values[1] as Boolean,
                         values[2] as Boolean,
-                        (values[3] as String).takeIf { it != "-" },
-                        (values.getOrNull(4) as? String)?.takeIf { it.isNotEmpty() },
-                        values.getOrNull(5) == true,
+                        values.getOrNull(3) == true,
                     )
                 },
             ),
@@ -653,36 +608,6 @@ internal class ChatSearchState(
             this.selection = selection
         }
         commitQuery(text)
-    }
-
-    fun adoptFrom(other: ChatSearchState) {
-        clearDirectoryCardReturn()
-        val saved = other.savedQuery()
-        restoreQuery(saved.text, saved.selection)
-        scope =
-            WorkspaceSearchScope(
-                other.keyword,
-                other.type,
-                other.savedScopeStartMillis()?.let { WorkspaceSearchScopeStart(it, uptimeMillis) },
-            )
-        pendingAnchor = other.savedAnchor()
-        val pendingReturn = other.returnFocus.pending
-        if (pendingReturn != null) {
-            returnFocus.returningFrom(
-                pendingReturn.rowKey,
-                pendingReturn.inputMode,
-                keyboardOnly = false,
-                previousIndex = pendingReturn.previousIndex,
-                rowOffset = pendingReturn.rowOffset,
-            )
-        } else {
-            returnFocus.cancel()
-        }
-        readFailureRound = null
-        position.requestScrollToItem(
-            other.position.firstVisibleItemIndex,
-            other.position.firstVisibleItemScrollOffset,
-        )
     }
 
     private fun resetPosition() {
@@ -1283,8 +1208,6 @@ internal class HubArtifactVisit(
 }
 
 internal sealed interface HubArtifactDetour {
-    data class ManageConnectors(val source: WorkspaceNavigation) : HubArtifactDetour
-
     data class WorkflowDraft(val artifactId: String) : HubArtifactDetour
 }
 
@@ -1294,12 +1217,6 @@ internal class HubArtifactNavigation(
     private val first: HubArtifactVisit,
     private val second: HubArtifactVisit,
 ) {
-    private val connectorSource: WorkspaceNavigation?
-        get() = (detour.value as? HubArtifactDetour.ManageConnectors)?.source
-
-    val hasConnectorSource: Boolean
-        get() = connectorSource != null
-
     // A detour keeps the source visit in its original slot while the other slot is active.
     val active: HubArtifactVisit
         get() = if (useSecondWorkspaceVisit.value != (detour.value != null)) second else first
@@ -1314,22 +1231,8 @@ internal class HubArtifactNavigation(
         val suspended = if (active === first) second else first
         if (visit !== suspended) return false
         return when (currentDetour) {
-            is HubArtifactDetour.ManageConnectors ->
-                (currentDetour.source.artifacts?.searchResultId ?: visit.page.selectedId) == id
             is HubArtifactDetour.WorkflowDraft -> currentDetour.artifactId == id
         }
-    }
-
-    fun suspendForConnectors(navigation: WorkspaceNavigation) {
-        detour.value = HubArtifactDetour.ManageConnectors(navigation)
-    }
-
-    fun takeConnectorSource(): WorkspaceNavigation? = connectorSource?.also { detour.value = null }
-
-    fun abandonConnectorSource(currentId: String?, keepCurrentVisit: Boolean): Boolean {
-        val source = connectorSource ?: return false
-        abandonSource(source.artifacts?.searchResultId, currentId, keepCurrentVisit)
-        return true
     }
 
     fun suspendForWorkflowDraft(artifactId: String) {
@@ -1342,20 +1245,11 @@ internal class HubArtifactNavigation(
             active.retire(currentId)
             detour.value = null
         } else {
-            abandonSource(source.artifactId, currentId, keepCurrentVisit = true)
+            detour.value = null
+            active.retire(source.artifactId)
+            useSecondWorkspaceVisit.value = !useSecondWorkspaceVisit.value
         }
         return true
-    }
-
-    private fun abandonSource(suspendedId: String?, currentId: String?, keepCurrentVisit: Boolean) {
-        val current = active
-        detour.value = null
-        active.retire(suspendedId ?: active.page.selectedId)
-        if (keepCurrentVisit) {
-            useSecondWorkspaceVisit.value = !useSecondWorkspaceVisit.value
-        } else {
-            current.retire(currentId)
-        }
     }
 }
 
@@ -1383,11 +1277,6 @@ internal fun rememberHubArtifactNavigation(
                 Saver<HubArtifactDetour?, Map<*, *>>(
                     save = {
                         when (it) {
-                            is HubArtifactDetour.ManageConnectors ->
-                                savedRecord(
-                                    "kind" to "connectors",
-                                    "navigation" to it.source.savedFields(),
-                                )
                             is HubArtifactDetour.WorkflowDraft ->
                                 savedRecord("kind" to "workflow", "artifactId" to it.artifactId)
                             null -> null
@@ -1395,10 +1284,6 @@ internal fun rememberHubArtifactNavigation(
                     },
                     restore = { fields ->
                         when (fields["kind"]) {
-                            "connectors" ->
-                                HubArtifactDetour.ManageConnectors(
-                                    restoreWorkspaceNavigation(fields["navigation"] as Map<*, *>),
-                                )
                             "workflow" ->
                                 HubArtifactDetour.WorkflowDraft(fields["artifactId"] as String)
                             else -> null
