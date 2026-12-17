@@ -63,6 +63,10 @@ export function isPresentationLiteRelease(release) {
   return release.packageKind === "presentation-lite";
 }
 
+export function isPresentationCmfRelease(release) {
+  return release.packageKind === "presentation-cmf";
+}
+
 export function resolveTemplateSourceDir(sourceDir, release) {
   return release.sourcePath
     ? path.resolve(sourceDir, release.sourcePath)
@@ -119,7 +123,9 @@ function validateRelease(release, outputFormat) {
         !path.isAbsolute(release.sourcePath) &&
         !release.sourcePath.includes("\0"))) &&
     (release.packageKind === undefined ||
-      (outputFormat === "html" && release.packageKind === "presentation-lite"));
+      (outputFormat === "html" &&
+        (release.packageKind === "presentation-lite" ||
+          release.packageKind === "presentation-cmf")));
   const valid =
     typeof release.slug === "string" &&
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(release.slug) &&

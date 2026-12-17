@@ -5,6 +5,7 @@ import path from "node:path";
 import * as tar from "tar";
 
 import {
+  isPresentationCmfRelease,
   isPresentationLiteRelease,
   isWebsiteRelease,
   listFiles,
@@ -83,6 +84,18 @@ function requiredTemplateFiles(release) {
   }
   if (isPresentationLiteRelease(release)) {
     return ["SKILL.md", "template.html", "build.py", "chalk.py", "qa.mjs"];
+  }
+  if (isPresentationCmfRelease(release)) {
+    return [
+      "SKILL.md",
+      "design-system.md",
+      "authoring-core.md",
+      "manifest.json",
+      "layouts/theme.css",
+      "layouts/player.js",
+      "tools/build.py",
+      `color-systems/${release.defaultColorSystem}.css`,
+    ];
   }
   if (release.resourceId.startsWith("template:pptx-")) {
     return [
@@ -168,6 +181,27 @@ export async function inspectTemplateDirectory(templateDir, release, label) {
 
   if (isPresentationLiteRelease(release)) {
     return { skillBytes: skill.length, colorSystemCount: 0 };
+  }
+
+  if (isPresentationCmfRelease(release)) {
+    const manifest = await readJson(path.join(templateDir, "manifest.json"));
+    if (
+      manifest === null ||
+      typeof manifest !== "object" ||
+      Array.isArray(manifest)
+    ) {
+      throw new Error(
+        `${release.slug} ${label}: manifest.json must be a JSON object`,
+      );
+    }
+    const relativePaths = await listFiles(templateDir);
+    const colorSystemCount = relativePaths.filter((relativePath) => {
+      return (
+        relativePath.startsWith("color-systems/") &&
+        relativePath.endsWith(".css")
+      );
+    }).length;
+    return { skillBytes: skill.length, colorSystemCount };
   }
 
   if (release.resourceId.startsWith("template:pptx-")) {
