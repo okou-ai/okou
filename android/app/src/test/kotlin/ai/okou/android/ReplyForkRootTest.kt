@@ -1,6 +1,8 @@
 package ai.okou.android
 
+import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.chat.encodeVoiceWav
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -20,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModelProvider
 import java.util.concurrent.CountDownLatch
 import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +102,29 @@ class ReplyForkRootTest {
         compose.onNode(model).assertIsDisplayed()
         compose.onNode(fork).assertIsDisplayed().performClick()
         compose.onNodeWithText("Forked from Personal chat").assertIsDisplayed()
+    }
+
+    @Test
+    fun forkVoiceDraftCanBePlayedInTheSheet() {
+        app.readDrafts.countDown()
+        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        compose.onNodeWithText("Personal chat").performClick()
+        val fork = hasContentDescription("Fork from here")
+        compose.waitUntilExactlyOneExists(fork, 10_000)
+        compose.onNode(fork).performClick()
+        compose.onNodeWithText("Fork chat").assertIsDisplayed()
+        compose.runOnIdle {
+            val session = ViewModelProvider(compose.activity)[SessionModel::class.java]
+            val composer = checkNotNull(session.uiState.value.ready).composer
+            val key = checkNotNull(composer.replyFork).key
+            checkNotNull(composer.addVoice(key, key, encodeVoiceWav(ShortArray(3200), 3200)))
+        }
+        val play =
+            hasContentDescription(app.getString(R.string.voice_play)) and
+                hasAnyAncestor(isDialog()) and
+                isEnabled()
+        compose.waitUntilExactlyOneExists(play, 10_000)
+        compose.onNode(play).assertIsDisplayed()
     }
 
     @Test
