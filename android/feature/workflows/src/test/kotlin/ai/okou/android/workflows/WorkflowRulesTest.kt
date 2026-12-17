@@ -178,6 +178,7 @@ class WorkflowRulesTest {
                 updatedAt = "2026-01-01T00:00:00Z",
                 instruction = "Run checks",
                 files = null,
+                recap = null,
                 fileContents = null,
                 automations = listOf(automation),
             )

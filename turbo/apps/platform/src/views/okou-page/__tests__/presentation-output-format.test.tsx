@@ -301,6 +301,7 @@ test("Returning from the slide count upgrade restores the unsent draft and previ
   });
   context.mocks.api(billingUsagePackCatalogContract.get, ({ respond }) => {
     return respond(200, {
+      teamBasePriceUsd: 160,
       usagePacks: [
         {
           usagePackUsd: 20,

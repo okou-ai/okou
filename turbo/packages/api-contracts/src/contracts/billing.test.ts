@@ -39,6 +39,7 @@ const billingStatus: BillingStatusResponse = {
       expiresAt: "2026-11-01T00:00:00Z",
     },
   ],
+  proPlanConcurrencyLimit: 3,
   concurrencyLimit: 1,
   concurrencySubscriptions: [],
 };

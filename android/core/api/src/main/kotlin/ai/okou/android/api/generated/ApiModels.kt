@@ -8584,7 +8584,7 @@ data class WorkflowDetail(
     val `official`: WorkflowDetailOfficial?,
     val `shadowedBy`: WorkflowDetailShadowedBy? = null,
     val `importSource`: WorkflowDetailImportSource?,
-    val `recap`: WorkflowDetailRecap? = null,
+    val `recap`: WorkflowDetailRecap?,
     val `createdByUserId`: String,
     val `updatedByUserId`: String,
     val `updatedAt`: String,
@@ -15982,7 +15982,7 @@ data class RecoveryBilling(
     val `creditExpiry`: RecoveryBillingCreditExpiry,
     val `creditBreakdown`: List<RecoveryBillingCreditBreakdownItem>,
     val `creditGrants`: List<RecoveryBillingCreditGrantsItem>,
-    val `proPlanConcurrencyLimit`: Long? = null,
+    val `proPlanConcurrencyLimit`: Long,
     val `concurrencyLimit`: Long,
     val `concurrencySubscriptions`: List<RecoveryBillingConcurrencySubscriptionsItem>,
 )

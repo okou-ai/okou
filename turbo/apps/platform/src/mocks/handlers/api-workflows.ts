@@ -157,6 +157,7 @@ export const apiWorkflowsHandlers = [
       createdAt: now,
       updatedAt: now,
       instruction: body.instruction ?? null,
+      recap: body.recap ?? null,
       files: (body.files ?? []).map((file) => {
         return {
           path: file.path,

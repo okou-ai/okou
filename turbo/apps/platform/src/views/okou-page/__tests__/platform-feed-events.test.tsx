@@ -112,6 +112,7 @@ function workflow(
     updatedAt: item.updatedAt,
     instruction: "Review shipments every hour",
     files: null,
+    recap: null,
     fileContents: null,
     automations: lifecycle === "retired" ? [] : [automation],
     canManage: !lifecycle,

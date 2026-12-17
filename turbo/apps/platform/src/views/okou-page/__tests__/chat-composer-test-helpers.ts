@@ -58,6 +58,7 @@ function billingStatus(
     },
     creditBreakdown: [],
     creditGrants: [],
+    proPlanConcurrencyLimit: 3,
     concurrencyLimit: 0,
     concurrencySubscriptions: [],
   };

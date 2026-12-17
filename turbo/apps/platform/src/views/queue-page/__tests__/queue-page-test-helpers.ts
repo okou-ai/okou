@@ -37,6 +37,7 @@ export function billingStatus(
     creditExpiry: { expiringNextCycle: 0, nextExpiryDate: null },
     creditBreakdown: [],
     creditGrants: [],
+    proPlanConcurrencyLimit: 3,
     concurrencyLimit: 10,
     concurrencySubscriptions: [],
     ...overrides,

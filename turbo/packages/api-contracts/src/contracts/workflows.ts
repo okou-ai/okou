@@ -1355,7 +1355,7 @@ export const workflowSummarySchema = object({
 });
 
 export const workflowDetailResponseSchema = workflowSummarySchema.extend({
-  recap: workflowRecapSchema.nullable().optional(),
+  recap: workflowRecapSchema.nullable(),
   createdByUserId: string(),
   updatedByUserId: string(),
   updatedAt: iso.datetime(),

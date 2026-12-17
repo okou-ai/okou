@@ -32,6 +32,7 @@ function detailResponse(overrides: Record<string, unknown> = {}) {
     canPublish: true,
     instruction: "Updated instruction",
     files: [],
+    recap: null,
     fileContents: [],
     automations: [],
     ...overrides,

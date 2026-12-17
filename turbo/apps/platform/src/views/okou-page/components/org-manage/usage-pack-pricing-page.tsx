@@ -142,20 +142,18 @@ type PlanSelectionAction =
 function useUsagePackPlans() {
   const billing = useLastResolved(billingStatusAsync$);
   const catalog = useLoadable(usagePackCatalogResponse$);
-  // Older API deployments do not expose the Team fee yet.
-  const teamBasePriceUsd =
-    catalog.state === "hasData" ? catalog.data.teamBasePriceUsd : undefined;
   return [
     {
       tier: "pro",
-      slots: billing?.proPlanConcurrencyLimit ?? 3,
+      slots: billing ? billing.proPlanConcurrencyLimit : 3,
       basePriceUsd: 0,
       image: planProImg,
     },
     {
       tier: "team",
       slots: 10,
-      basePriceUsd: teamBasePriceUsd ?? 160,
+      basePriceUsd:
+        catalog.state === "hasData" ? catalog.data.teamBasePriceUsd : 160,
       image: planTeamImg,
     },
   ] as const satisfies readonly UsagePackPlan[];
