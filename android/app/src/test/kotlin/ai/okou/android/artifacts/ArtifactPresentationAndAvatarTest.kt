@@ -226,6 +226,7 @@ class ArtifactPresentationAndAvatarTest {
             val loaded = checkNotNull(model.observePreview(slides.id).value)
             assertTrue(loaded.isHosted)
             assertFalse(loaded.isFullScreenMedia)
+            compose.waitUntil(5_000) { activeWebView() != null }
             assertTrue(activeWebView() is PresentationWebView)
 
             val previewBounds = compose.onNodeWithTag("artifact_preview").getUnclippedBoundsInRoot()
