@@ -6,6 +6,7 @@ import ai.okou.android.contentFade
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.retainLivePageContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -48,14 +50,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -85,10 +92,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 internal data class VoiceTargets(val text: Offset, val send: Offset, val radius: Float) {
     fun translated(offset: Offset) = copy(text = text + offset, send = send + offset)
@@ -140,6 +151,7 @@ internal fun ComposerActionButton(
     enabled: Boolean,
     onSend: () -> Unit,
     modifier: Modifier = Modifier,
+    composerSize: IntSize = IntSize.Zero,
 ) {
     val showMic = request != null
     val target = if (showMic) 1f else 0f
@@ -152,7 +164,7 @@ internal fun ComposerActionButton(
                 label = "Composer microphone",
             )
     var anchor by remember { mutableStateOf(Offset.Unspecified) }
-    VoiceOverlay(capture()?.takeIf { showMic && it.holding }, anchor)
+    VoiceOverlay(capture()?.takeIf { showMic && it.holding }, anchor, composerSize)
     val label = stringResource(if (showMic) R.string.voice_record else R.string.composer_send)
     val colors = MaterialTheme.colorScheme
     // Retire the old press and semantics immediately. Only the glyphs share the transition.
@@ -263,14 +275,49 @@ private object VoiceWindowPosition : PopupPositionProvider {
     ) = IntOffset.Zero
 }
 
+private val MicDiameter = 40.dp
+
+private fun Size.revealRadius(origin: Offset, start: Float, progress: Float): Float {
+    val end = hypot(maxOf(origin.x, width - origin.x), maxOf(origin.y, height - origin.y))
+    return start + (end - start) * progress
+}
+
+internal fun Modifier.voiceReveal(origin: Offset, colors: ColorScheme, progress: () -> Float) =
+    drawWithCache {
+        val circle = Path()
+        val start = MicDiameter.toPx() / 2
+        onDrawWithContent {
+            if (!origin.isSpecified) return@onDrawWithContent
+            val p = progress()
+            if (p >= 1f) {
+                drawRect(colors.surface)
+                drawContent()
+            } else {
+                circle.rewind()
+                circle.addOval(Rect(origin, size.revealRadius(origin, start, p)))
+                val from = lerp(colors.primary, colors.primaryContainer, p)
+                val to = lerp(colors.primaryContainer, colors.surface, p)
+                clipPath(circle) {
+                    drawRect(lerp(from, to, p))
+                    this@onDrawWithContent.drawContent()
+                }
+            }
+        }
+    }
+
 @Composable
-internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
+internal fun VoiceOverlay(
+    held: VoiceCapture?,
+    micOnScreen: Offset,
+    composerSize: IntSize = IntSize.Zero,
+) {
     val reduced = rememberReducedMotion()
     // Only an animated exit needs the previous recording.
     val capture = if (reduced) held else retainLivePageContent(held != null, held)
     if (capture == null) return
-    val opacity = remember { Animatable(0f) }
-    val visible by remember { derivedStateOf { opacity.value > 0f } }
+    val reveal = remember(capture) { Animatable(0f) }
+    val opacity = remember(capture) { Animatable(1f) }
+    val visible by remember(opacity) { derivedStateOf { opacity.value > 0f } }
     if (held == null && !visible) return
     val keyboard = LocalSoftwareKeyboardController.current
     // Keep input focus and the gesture stream on the original mic through the entire hold.
@@ -286,41 +333,57 @@ internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
         val colors = MaterialTheme.colorScheme
         // The platform can inset the popup below system bars independently of the activity.
         var popup by remember { mutableStateOf(Offset.Unspecified) }
+        val origin =
+            if (popup.isSpecified && micOnScreen.isSpecified) micOnScreen - popup
+            else Offset.Unspecified
         val surface =
             if (held != null) Modifier
-            else Modifier.clearAndSetSemantics { hideFromAccessibility() }
+            else
+                Modifier.graphicsLayer { alpha = opacity.value }
+                    .clearAndSetSemantics { hideFromAccessibility() }
         BoxWithConstraints(
             surface
                 .fillMaxSize()
-                .graphicsLayer { alpha = if (reduced) 1f else opacity.value }
-                .background(colors.surface)
+                .voiceReveal(origin, colors) { if (reduced) 1f else reveal.value }
                 .onGloballyPositioned {
                     popup = it.positionOnScreen()
                 },
         ) {
-            if (!popup.isSpecified || !micOnScreen.isSpecified) return@BoxWithConstraints
-            LaunchedEffect(held, reduced) {
-                val target = if (held == null) 0f else 1f
-                try {
-                    if (reduced) opacity.snapTo(target)
-                    else
-                        opacity.animateTo(
-                            target,
-                            tween(
-                                OkouMotion.Short3,
-                                easing = if (held == null) OkouMotion.Exit else OkouMotion.Enter,
-                            ),
-                        )
-                    // Let the opaque popup cover the composer before the IME moves it.
-                    if (held != null) withFrameNanos {}
-                } finally {
-                    // A quick release can cancel the entrance before the last frame.
-                    if (held != null) keyboard?.hide()
-                }
-            }
-            val origin = micOnScreen - popup
+            if (!origin.isSpecified) return@BoxWithConstraints
             val density = LocalDensity.current
             val size = IntSize(constraints.maxWidth, constraints.maxHeight)
+            val mic = with(density) { MicDiameter.toPx() / 2 }
+            LaunchedEffect(held, reduced) {
+                if (held == null) {
+                    opacity.animateTo(0f, tween(OkouMotion.Short3, easing = OkouMotion.Exit))
+                    return@LaunchedEffect
+                }
+                try {
+                    if (reduced) reveal.snapTo(1f)
+                    else {
+                        launch {
+                            reveal.animateTo(
+                                1f,
+                                tween(OkouMotion.Medium4, easing = FastOutSlowInEasing),
+                            )
+                        }
+                        // The card diagonal covers every possible mic position, including RTL.
+                        val cover =
+                            hypot(composerSize.width.toFloat(), composerSize.height.toFloat())
+                        val halfway = FastOutSlowInEasing.transform(.5f)
+                        snapshotFlow { reveal.value }
+                            .first { p ->
+                                p >= halfway &&
+                                    (p >= 1f || size.toSize().revealRadius(origin, mic, p) >= cover)
+                            }
+                    }
+                    // Give the covered frame a chance to draw before the IME moves the composer.
+                    withFrameNanos {}
+                } finally {
+                    // A quick release can interrupt the expansion before it covers the composer.
+                    keyboard?.hide()
+                }
+            }
             // The popup can resize and shift as the keyboard closes.
             val screenTargets =
                 remember(capture) {
@@ -403,10 +466,9 @@ internal fun VoiceOverlay(held: VoiceCapture?, micOnScreen: Offset) {
                 R.string.composer_send,
                 capture.action == VoiceAction.Send,
             )
-            val mic = with(density) { 24.dp.toPx() }
             Box(
                 Modifier.absoluteOffset { (origin - Offset(mic, mic)).round() }
-                    .size(48.dp)
+                    .size(MicDiameter)
                     .background(colors.primary, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {

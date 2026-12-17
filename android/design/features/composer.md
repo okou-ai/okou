@@ -108,10 +108,11 @@ with the error color in the final ten seconds. Use tabular digits and reserve
 the localized timer width in both modes so the waveform and controls stay
 in place as seconds change. Use actual microphone levels.
 
-When a system long press starts recording, open the full-window recording
-surface. Hide the keyboard once the surface covers the composer. Keep the
-mic at its original screen position and both targets still while the
-keyboard retracts. Leave the keyboard closed on draft or direct send.
+When a system long press starts recording, expand the microphone background
+into the full-window recording surface. Keep the 40dp circle and 24dp mic
+at their original screen position inside the 48dp touch target. Keep both
+slide targets still while the keyboard retracts. Leave the keyboard closed
+on draft or direct send.
 Place two large circular targets within a thumb sweep, To text towards the
 centre and Send above. When a landscape keyboard leaves too little space
 above the mic, place both targets towards the centre.
@@ -165,10 +166,20 @@ Insert the complete transcript in one edit and fade the result in place.
 Resize the text area with the closing voice rows when the transcript wraps.
 Ordinary text edits keep their normal layout behavior.
 
-Fade the hold surface in and out over 150ms. Interpolate the target
-colors over 150ms without moving the circles. Change the release action
-and provide haptic feedback immediately on crossing. Fade the new hint,
-playback icon and upload status in their existing bounds over 150ms.
+At 1×, expand one circle from the mic's 20dp radius to the farthest window
+corner over 400ms with fast-out-slow-in easing. Clip the recording surface
+and its contents to that circle, leaving the chat unchanged outside it.
+Use the same progress to blend the opaque fill from Primary to Surface
+along a quadratic curve with PrimaryContainer as the control color. Keep
+the mic and recording controls in place as the circle reaches them.
+Dismiss the keyboard halfway through the expansion or once the composer
+is covered, whichever comes later. On early release, dismiss the keyboard
+and stop expanding. Fade only the visible area out over 150ms.
+
+Interpolate the target colors over 150ms without moving the circles.
+Change the release action and provide haptic feedback immediately on
+crossing. Fade the new hint, playback icon and upload status in their
+existing bounds over 150ms.
 Keep elapsed seconds and microphone samples live.
 
 Crossfade the mic and Send glyphs over 200ms with standard easing. Scale
@@ -942,6 +953,10 @@ position throughout.
 - At normal and zero animation scale, record, stop, convert a recording,
   retry an upload and remove the last clip. Check the intermediate and
   final heights, editor focus, and that only current controls are available.
+  Hold with the keyboard open and closed. Check the mic size and center,
+  the chat outside the expanding circle and coverage of every corner.
+  Release before the circle reaches the targets and check for a draft
+  without a full-window flash.
   Reverse a slide across both targets and release during the color change.
   Verify the action at the release point runs once.
 - Fail a voice upload alone and in a draft with text, files and other

@@ -28,6 +28,7 @@ object OkouMotion {
     const val Short3 = 150
     const val Short4 = 200
     const val Medium1 = 250
+    const val Medium4 = 400
 
     val Standard = CubicBezierEasing(0.2f, 0f, 0f, 1f)
     val Enter = CubicBezierEasing(0f, 0f, 0f, 1f)

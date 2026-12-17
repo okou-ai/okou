@@ -5,10 +5,15 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -19,10 +24,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -34,6 +43,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -111,6 +121,87 @@ class VoiceGestureTest {
             assertEquals(if (accepted) 1 else 0, hides)
         }
         return mic
+    }
+
+    @Test
+    fun revealClipsRecordingAndOpaqueFillToTheSameGrowingCircle() {
+        var progress by mutableFloatStateOf(0f)
+        val colors =
+            lightColorScheme(
+                primary = Color.Black,
+                primaryContainer = Color.Gray,
+                surface = Color.White,
+            )
+        compose.setContent {
+            val center = with(LocalDensity.current) { 160.dp.toPx() }
+            Box(
+                Modifier.size(200.dp).testTag("surface").background(Color.Red).voiceReveal(
+                    Offset(center, center),
+                    colors,
+                ) {
+                    progress
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.fillMaxWidth().height(16.dp).background(Color.Blue))
+            }
+        }
+        fun frame(value: Float): PixelMap {
+            compose.runOnIdle { progress = value }
+            return compose.onNodeWithTag("surface").captureToImage().toPixelMap()
+        }
+        fun PixelMap.at(x: Int, y: Int) = this[x * width / 200, y * height / 200]
+
+        val start = frame(0f)
+        assertEquals(Color.Black, start.at(142, 160))
+        assertEquals(Color.Red, start.at(137, 160))
+        val midway = frame(.5f)
+        assertEquals(Color.Blue, midway.at(160, 100))
+        assertEquals(Color.Red, midway.at(20, 100))
+        assertEquals(Color.Red, midway.at(65, 65))
+        val fill = midway.at(160, 160)
+        assertTrue(fill.green in 0.1f..0.9f)
+        assertEquals(fill.green, fill.red, .01f)
+        assertTrue(frame(.9f).at(160, 160).green > fill.green)
+        val end = frame(1f)
+        assertEquals(Color.White, end.at(1, 1))
+        assertEquals(Color.Blue, end.at(20, 100))
+    }
+
+    @Test
+    fun releasingDuringRevealDismissesKeyboardOnceAndFinishesTheShortExit() {
+        compose.setContent {
+            OkouTheme(false) {
+                CompositionLocalProvider(
+                    LocalSoftwareKeyboardController provides keyboard,
+                    LocalPlatformAnimationScale provides scale,
+                ) {
+                    val density = LocalDensity.current.density
+                    VoiceOverlay(recording, Offset(280f * density, 480f * density))
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { recording = VoiceCapture(holding = true) }
+            val hint = compose.activity.getString(R.string.voice_release_draft)
+            compose.mainClock.advanceTimeUntil(500) {
+                compose.onAllNodesWithText(hint).fetchSemanticsNodes().isNotEmpty()
+            }
+            compose.mainClock.advanceTimeBy(128)
+            compose.runOnIdle {
+                assertEquals(0, hides)
+                recording = null
+            }
+            compose.mainClock.advanceTimeBy(64)
+            compose.onNode(isPopup()).assertExists()
+            compose.runOnIdle { assertEquals(1, hides) }
+            compose.mainClock.advanceTimeBy(160)
+            compose.onNode(isPopup()).assertDoesNotExist()
+            compose.runOnIdle { assertEquals(1, hides) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
     }
 
     @Test
