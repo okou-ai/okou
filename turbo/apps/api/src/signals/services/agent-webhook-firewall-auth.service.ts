@@ -1,3 +1,8 @@
+import {
+  isWorkspaceConnector,
+  permitsWorkspaceEndpoint,
+  workspaceMcpOnly,
+} from "./google-workspace-access";
 import { ANTIGRAVITY_FIREWALL_SECRET } from "../../lib/model-provider-firewalls";
 import {
   ANTIGRAVITY_TOKEN_REFRESH_BUFFER_SECS,
@@ -3935,6 +3940,34 @@ const readFirewallConnectorCatalog$ = command(
   },
 );
 
+async function rejectsFirewallSources(
+  admitted: boolean,
+  db: ReadonlyDb,
+  args: {
+    readonly body: FirewallAuthBody;
+    readonly auth: FirewallAuth;
+    readonly orgId: string;
+  },
+  sources: readonly string[],
+) {
+  if (!admitted) {
+    return true;
+  }
+  const blocked = sources.some((slug) => {
+    return (
+      isWorkspaceConnector(slug) &&
+      (slug !== args.body.matchedFirewall?.connectorSlug ||
+        !permitsWorkspaceEndpoint(slug, args.body.mcpRequest?.endpoint))
+    );
+  });
+  return (
+    blocked &&
+    workspaceMcpOnly(
+      await readFirewallFeatureSwitchContext(db, args.orgId, args.auth.userId),
+    )
+  );
+}
+
 /**
  * Every slug this request can resolve is the matched firewall or an access
  * source named by the secret map; only the matched slug needs firewall rules.
@@ -3973,7 +4006,7 @@ const prepareNonCustomFirewallAuth$ = command(
       }
       return runnerCredentialsAllowed(connectorCatalogSnapshot, slug, match);
     });
-    if (!admitted) {
+    if (await rejectsFirewallSources(admitted, db, args, sources)) {
       return { ok: false, response: connectorNotConfigured() };
     }
     const requestedAutomaticMcpAuth = requestedAutomaticMcpCatalogAuth({

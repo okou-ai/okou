@@ -1,3 +1,4 @@
+import { workspaceMcpOnly } from "./google-workspace-access";
 import type { AVAILABLE_PAID_TOOL_IDS } from "@okouai/api-contracts/contracts/paid-tools";
 import {
   isFeatureEnabled,
@@ -8,6 +9,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 export interface AgentToolsPromptInputs {
   readonly disabledPaidTools: readonly string[];
   readonly dataRouterEnabled: boolean;
+  readonly workspaceMcpOnly?: boolean;
   readonly bankingEnabled: boolean;
   readonly larkEnabled: boolean;
   readonly larkOfficialEnabled: boolean;
@@ -23,6 +25,7 @@ export function buildAgentToolsPromptInputs(args: {
 }): AgentToolsPromptInputs {
   const context = args.featureSwitchContext;
   return {
+    workspaceMcpOnly: workspaceMcpOnly(context),
     markdownHtmlPreviewEnabled: isFeatureEnabled(
       FeatureSwitchKey.MarkdownHtmlPreview,
       context,
@@ -80,6 +83,8 @@ export function buildAgentToolsPrompt(args: AgentToolsPromptInputs): string {
     args.dataRouterEnabled &&
       isManagedToolEnabled("web-search", args.disabledPaidTools) &&
       "Search: okou data tools --family web-search.",
+    args.workspaceMcpOnly &&
+      "Google Workspace: use the official MCP tools through okou mcp list --json and okou mcp --help. Never use direct REST, scripts or bearer tokens for Workspace data. Stop on refusal or policy blocks. Return the exact approval link and wait for the user. Missing tools: ask the user to complete the action in Google or attach the specific file in this chat, then continue with what they provide. Never infer approval. Web Gmail delivery stays draft-only. Use create_draft or update_draft, then okou mail link with the draft ID.",
     "Private: skill, okou connector search. Diagnose before requesting access. Explicit requests only: okou connector custom share --help.",
     "Workflows, schedules, monitoring, reminders: workflow-setup first. Triggers denote existing executions.",
     "Payments: okou wallet guide. Require separate approval per purchase.",
