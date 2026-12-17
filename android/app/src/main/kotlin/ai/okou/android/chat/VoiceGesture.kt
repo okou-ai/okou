@@ -328,6 +328,9 @@ internal fun VoiceOverlay(
                 focusable = false,
                 dismissOnClickOutside = false,
                 dismissOnBackPress = false,
+                // Measure the full window from the first frame. The IME-visible bounds can
+                // lag dismissal and expose a second mic below the popup for a frame.
+                clippingEnabled = false,
             ),
     ) {
         val colors = MaterialTheme.colorScheme

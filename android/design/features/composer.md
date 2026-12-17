@@ -173,8 +173,10 @@ Use the same progress to blend the opaque fill from Primary to Surface
 along a quadratic curve with PrimaryContainer as the control color. Keep
 the mic and recording controls in place as the circle reaches them.
 Dismiss the keyboard halfway through the expansion or once the composer
-is covered, whichever comes later. On early release, dismiss the keyboard
-and stop expanding. Fade only the visible area out over 150ms.
+is covered, whichever comes later. Size the surface to the full window
+from the start so the receding keyboard cannot expose the editor again.
+On early release, dismiss the keyboard and stop expanding. Fade only
+the visible area out over 150ms.
 
 Interpolate the target colors over 150ms without moving the circles.
 Change the release action and provide haptic feedback immediately on
@@ -955,6 +957,7 @@ position throughout.
   final heights, editor focus, and that only current controls are available.
   Hold with the keyboard open and closed. Check the mic size and center,
   the chat outside the expanding circle and coverage of every corner.
+  Watch the area behind the retracting keyboard for a second mic.
   Release before the circle reaches the targets and check for a draft
   without a full-window flash.
   Reverse a slide across both targets and release during the color change.
