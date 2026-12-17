@@ -218,17 +218,19 @@ internal fun ConnectorAccountAuthorizationHost(
     val state by authorization.uiState.collectAsStateWithLifecycle()
     val dismissible = state.action?.canDismissConversationPanel != false
     val verifyingReceipt = state.action?.reconciling == true
+    val activeAuthorization = verifyingReceipt || state.action?.authorization != null
     val account = connectionId?.let { id -> state.accountsFor(slug).find { it.id == id } }
     val feedback = remember(slug, connectionId) { SnackbarHostState() }
-    val accountsFailed = state.accounts.failure != null
+    val accountsFailed =
+        !activeAuthorization && state.accounts.data == null && state.accounts.failure != null
     val waitingForAccount =
-        !verifyingReceipt &&
+        !activeAuthorization &&
             connectionId != null &&
             account == null &&
             !accountsFailed &&
             state.accounts.data == null
     val accountUnavailable =
-        !verifyingReceipt &&
+        !activeAuthorization &&
             connectionId != null &&
             account == null &&
             !accountsFailed &&

@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CONNECTOR_CALENDAR
+import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
@@ -58,6 +59,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -114,6 +116,7 @@ class ChatCardSheetDesignConformanceTest {
                         googleSecurityWarning = false,
                         hasPermissions = false,
                     )
+                var detailRead by mutableStateOf(ConnectorRead(data = detail))
                 var action by mutableStateOf<ConnectorAction?>(null)
                 var canModify by mutableStateOf(true)
                 compose.setContent {
@@ -130,7 +133,7 @@ class ChatCardSheetDesignConformanceTest {
                         ConnectorAuthorizationSheet(
                             model = model,
                             service = "Sample",
-                            detail = ConnectorRead(data = detail),
+                            detail = detailRead,
                             account = null,
                             addingAccount = false,
                             canModify = canModify,
@@ -176,6 +179,15 @@ class ChatCardSheetDesignConformanceTest {
                         .onNode(hasText("Continue to provider") and inActions)
                         .getUnclippedBoundsInRoot(),
                 )
+
+                // A busy action without any loaded auth method must not render a Submitting button.
+                compose.runOnIdle {
+                    detailRead = ConnectorRead()
+                    canModify = false
+                    action = ConnectorAction(target, busy = true)
+                }
+                compose.onNode(hasText("Submitting…") and inActions).assertDoesNotExist()
+                compose.onNode(hasText("Cancel") and inActions).assertIsDisplayed()
             }
         }
 
@@ -371,6 +383,59 @@ class ChatCardSheetDesignConformanceTest {
             )
             compose.onNode(hasText("Cancel") and onSheet).assertIsDisplayed().assertIsEnabled()
             compose.onNode(hasText("Continue to provider") and onSheet).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun connectorAccountAuthorizationHostKeepsFormAndActiveStepOnBackgroundAccountReadFailure() {
+        ConnectorApiFixture().use { fixture ->
+            lateinit var model: ConnectorModel
+            compose.setContent {
+                model =
+                    viewModel(key = "host-bg-failure") {
+                        ConnectorModel(
+                                fixture.service,
+                                authorized = { true },
+                                sessionFailure = { throw it },
+                            )
+                            .apply {
+                                setOpen(true, loadBrowse = false)
+                                select(CONNECTOR_CALENDAR)
+                            }
+                    }
+                OkouTheme(dark = false) {
+                    ConnectorAccountAuthorizationHost(
+                        authorization = model,
+                        slug = CONNECTOR_CALENDAR,
+                        connectionId = CONNECTOR_CALENDAR_SECONDARY,
+                        close = {},
+                    )
+                }
+            }
+
+            compose.waitUntilAtLeastOneExists(
+                hasText("Continue to provider") and isEnabled() and onSheet,
+                10_000,
+            )
+
+            // Transient background accounts refresh failure while cached accounts exist keeps the
+            // form.
+            fixture.failAccountReads = true
+            fixture.accountRetryAfterSeconds = 0
+            compose.runOnIdle { model.resume() }
+            compose.waitUntil(10_000) {
+                compose.runOnIdle { model.uiState.value.accounts.failure != null }
+            }
+            compose.onNode(hasText("Continue to provider") and onSheet).assertIsDisplayed()
+            compose.onNode(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
+
+            // Active browser authorization step also remains intact even if accounts later fail.
+            compose.onNode(hasText("Continue to provider") and onSheet).performClick()
+            compose.waitUntilAtLeastOneExists(
+                hasText("Check authorization") and onSheet,
+                10_000,
+            )
+            compose.onNode(hasText("Couldn’t load connectors.") and onSheet).assertDoesNotExist()
         }
     }
 

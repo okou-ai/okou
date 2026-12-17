@@ -270,7 +270,7 @@ fun ConnectorAuthorizationSheet(
                 step is ConnectorAuthorization.DeviceVerification ||
                 step == null && directSubmission ||
                 step is ConnectorAuthorization.Receipt)
-    val startingAuthorization = !idle && !checkingAuthorization
+    val startingAuthorization = !idle && !checkingAuthorization && (step != null || method != null)
     val awaitingExternalReceipt = action?.awaitingExternalReceipt == true
     val submitLabel =
         when (step) {
