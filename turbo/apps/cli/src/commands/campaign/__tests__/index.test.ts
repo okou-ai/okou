@@ -12,7 +12,6 @@ import { campaignCommand } from "../index";
 const THREAD_ID = "550e8400-e29b-41d4-a716-446655440001";
 const FORM_ID = "550e8400-e29b-41d4-a716-446655440002";
 const CAMPAIGN_ID = "550e8400-e29b-41d4-a716-446655440003";
-const TARGET_CAMPAIGN_ID = "550e8400-e29b-41d4-a716-446655440004";
 const CONTACT_ID = "550e8400-e29b-41d4-a716-446655440005";
 const STRATEGY_ID = "550e8400-e29b-41d4-a716-446655440006";
 const CONNECTOR_ID = "550e8400-e29b-41d4-a716-446655440007";
@@ -84,7 +83,6 @@ describe("okou campaign", () => {
     expect(help).toContain("contacts");
     expect(help).toContain("strategy");
     expect(help).toContain("emails");
-    expect(help).toContain("merge");
     expect(help).toContain("senders");
   });
 
@@ -253,40 +251,6 @@ describe("okou campaign", () => {
     });
     expect(mockConsoleLog).toHaveBeenCalledWith(
       expect.stringContaining("+1 added"),
-    );
-  });
-
-  it("merges a source campaign into an existing target campaign", async () => {
-    let capturedBody: unknown = null;
-    server.use(
-      http.post(
-        `http://localhost:3000/api/campaigns/${CAMPAIGN_ID}/merge`,
-        async ({ request }) => {
-          capturedBody = await request.json();
-          return HttpResponse.json({
-            targetCampaignId: TARGET_CAMPAIGN_ID,
-            targetCampaignUrl: `https://app.okou.ai/campaigns?campaign=${TARGET_CAMPAIGN_ID}`,
-            mergedCount: 2,
-            skippedDuplicateCount: 1,
-            sourceDeleted: true,
-            campaign: sampleCampaignDetail(TARGET_CAMPAIGN_ID, "draft"),
-          });
-        },
-      ),
-    );
-
-    await campaignCommand.parseAsync([
-      "node",
-      "okou",
-      "merge",
-      CAMPAIGN_ID,
-      "--into",
-      TARGET_CAMPAIGN_ID,
-    ]);
-
-    expect(capturedBody).toEqual({ targetCampaignId: TARGET_CAMPAIGN_ID });
-    expect(mockConsoleLog).toHaveBeenCalledWith(
-      expect.stringContaining("Merged 2 contacts"),
     );
   });
 

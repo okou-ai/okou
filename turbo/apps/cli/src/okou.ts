@@ -70,7 +70,7 @@ const COMMAND_CAPABILITY_MAP: Record<
     "chat-thread:read",
     "chat-thread:write",
   ],
-  campaign: ["chat-thread:read", "chat-thread:write"],
+  campaign: ["campaign:read", "campaign:write"],
   resource: null,
   github: ["github:read", "github:write"],
   slack: ["slack:read", "slack:write"],

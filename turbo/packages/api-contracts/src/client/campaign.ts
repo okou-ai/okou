@@ -144,17 +144,6 @@ export const campaignContract: ClientDescriptor<
       404: true,
     },
   },
-  mergeCampaign: {
-    method: "POST",
-    path: "/api/campaigns/:campaignId/merge",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      403: true,
-      404: true,
-    },
-  },
   addContacts: {
     method: "POST",
     path: "/api/campaigns/:campaignId/contacts",

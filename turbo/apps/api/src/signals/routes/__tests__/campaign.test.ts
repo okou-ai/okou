@@ -1,5 +1,6 @@
 import { campaignContract } from "@okouai/api-contracts/contracts/campaign";
 import { chatThreadByIdContract } from "@okouai/api-contracts/contracts/chat-threads";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -7,6 +8,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { campaignRoutes } from "../campaign";
 import { chatThreadDeleteRoutes } from "../chat-threads-delete";
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { createGmailDraftFixture } from "./helpers/gmail-draft-fixture";
 import { createRunExecutionCredentials } from "./helpers/run-execution-credentials";
 
@@ -26,12 +28,56 @@ function bearerHeaders(token: string) {
   return { authorization: `Bearer ${token}` };
 }
 
+async function enablePeopleCampaign(actor: {
+  readonly userId: string;
+  readonly orgId: string | null;
+}) {
+  if (!actor.orgId) {
+    throw new Error("Expected actor to belong to an organization");
+  }
+  await updateFeatureSwitchesForUser(
+    context,
+    { userId: actor.userId, orgId: actor.orgId },
+    { [FeatureSwitchKey.PeopleCampaign]: true },
+  );
+}
+
 describe("campaign API routes", () => {
+  it(
+    "denies access when peopleCampaign switch is disabled",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const { actor } = await fixture.gmailMember();
+
+      // Human session without the switch gets 403
+      const sessionDenied = await accept(
+        campaignApi.listCampaigns({
+          headers: fixture.as(actor),
+          query: {},
+        }),
+        [403],
+      );
+      expect(sessionDenied.body.error.code).toBe("FORBIDDEN");
+
+      // Agent run token minted while disabled lacks campaign:read and gets 403
+      const agentHeaders = bearerHeaders(await runCredentials.okouToken(actor));
+      const agentDenied = await accept(
+        campaignApi.listCampaigns({
+          headers: agentHeaders,
+          query: {},
+        }),
+        [403],
+      );
+      expect(agentDenied.status).toBe(403);
+    },
+  );
+
   it(
     "supports standalone people_forms with agent create/read and human-only confirm",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, thread } = await fixture.gmailMember();
+      await enablePeopleCampaign(actor);
       const agentHeaders = bearerHeaders(await runCredentials.okouToken(actor));
 
       const created = await accept(
@@ -144,10 +190,11 @@ describe("campaign API routes", () => {
   );
 
   it(
-    "manages campaign lifecycle, N:M threads, merge deduplication, default sender connector, and emails",
+    "manages campaign lifecycle, N:M threads, contact deduplication, default sender connector, and emails",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const { actor, gmail, thread: thread1 } = await fixture.gmailMember();
+      await enablePeopleCampaign(actor);
       const thread2 = await fixture.chats.createThread(actor, { model: null });
       const agentHeaders = bearerHeaders(await runCredentials.okouToken(actor));
 
@@ -208,22 +255,20 @@ describe("campaign API routes", () => {
       expect(addedTarget.body.addedCount).toBe(1);
       const alexContactId = addedTarget.body.contacts[0]!.id;
 
-      // 2. Create a sourcing campaign in thread2 with 1 duplicate email + 1 new contact, then merge into target
-      const sourceCreated = await accept(
-        campaignApi.createCampaign({
+      // 2. Link a second chat thread (N:M) and add contacts with case-insensitive email deduplication
+      await accept(
+        campaignApi.linkCampaignThread({
           headers: agentHeaders,
-          body: {
-            title: "Wave 2 Sourcing",
-            threadId: thread2.id,
-          },
+          params: { campaignId: targetCreated.body.campaignId },
+          body: { threadId: thread2.id },
         }),
         [200],
       );
 
-      await accept(
+      const addedBatch = await accept(
         campaignApi.addContacts({
           headers: agentHeaders,
-          params: { campaignId: sourceCreated.body.campaignId },
+          params: { campaignId: targetCreated.body.campaignId },
           body: {
             contacts: [
               { name: "Alex Dup", email: "alex@acme.io" },
@@ -237,20 +282,18 @@ describe("campaign API routes", () => {
         }),
         [200],
       );
+      expect(addedBatch.body.addedCount).toBe(1);
+      expect(addedBatch.body.skippedDuplicateCount).toBe(1);
+      expect(addedBatch.body.contacts).toHaveLength(2);
 
-      const merged = await accept(
-        campaignApi.mergeCampaign({
+      const linkedCampaign = await accept(
+        campaignApi.getCampaign({
           headers: agentHeaders,
-          params: { campaignId: sourceCreated.body.campaignId },
-          body: { targetCampaignId: targetCreated.body.campaignId },
+          params: { campaignId: targetCreated.body.campaignId },
         }),
         [200],
       );
-      expect(merged.body.mergedCount).toBe(1);
-      expect(merged.body.skippedDuplicateCount).toBe(1);
-      expect(merged.body.sourceDeleted).toBeTruthy();
-      expect(merged.body.campaign.contacts).toHaveLength(2);
-      expect(merged.body.campaign.threadIds).toStrictEqual(
+      expect(linkedCampaign.body.campaign.threadIds).toStrictEqual(
         expect.arrayContaining([thread1.id, thread2.id]),
       );
 
@@ -347,6 +390,7 @@ describe("campaign API routes", () => {
 
       // Cross-user isolation
       const other = fixture.bdd.user();
+      await enablePeopleCampaign(other);
       await accept(
         campaignApi.getCampaign({
           headers: fixture.as(other),

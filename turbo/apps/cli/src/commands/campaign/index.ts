@@ -1,7 +1,6 @@
 import {
   createCampaignInputSchema,
   listCampaignsQuerySchema,
-  mergeCampaignInputSchema,
   updateCampaignInputSchema,
 } from "@okouai/api-contracts/contracts/campaign";
 import { Command } from "commander";
@@ -12,7 +11,6 @@ import {
   linkCampaignThread,
   listCampaignSenderConnectors,
   listCampaigns,
-  mergeCampaign,
   updateCampaign,
 } from "../../lib/api/domains/campaign";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
@@ -184,41 +182,6 @@ const linkThreadCommand = new Command()
     ),
   );
 
-const mergeCampaignCommand = new Command()
-  .name("merge")
-  .description(
-    "Merge contacts and thread links from a sourcing/source campaign into an existing target campaign",
-  )
-  .argument("<sourceCampaignId>", "Source campaign UUID")
-  .requiredOption("--into <targetCampaignId>", "Target campaign UUID")
-  .option("--keep-source", "Do not delete the source campaign after merging")
-  .option("--json", "Output full response as JSON")
-  .action(
-    withErrorHandler(
-      async (
-        sourceCampaignId: string,
-        opts: {
-          readonly into: string;
-          readonly keepSource?: boolean;
-          readonly json?: boolean;
-        },
-      ) => {
-        const payload = mergeCampaignInputSchema.parse({
-          targetCampaignId: opts.into,
-          ...(opts.keepSource ? { deleteSource: false } : {}),
-        });
-        const result = await mergeCampaign(sourceCampaignId, payload);
-        if (opts.json) {
-          console.log(JSON.stringify(result, null, 2));
-          return;
-        }
-        console.log(
-          `Merged ${result.mergedCount} contacts into campaign ${result.targetCampaignId} (${result.skippedDuplicateCount} duplicates skipped).\n\n${result.targetCampaignUrl}`,
-        );
-      },
-    ),
-  );
-
 const sendersCommand = new Command()
   .name("senders")
   .description("List connected Gmail/Outlook sender accounts for campaigns")
@@ -251,7 +214,6 @@ Workflow:
   .addCommand(getCampaignCommand)
   .addCommand(updateCampaignCommand)
   .addCommand(linkThreadCommand)
-  .addCommand(mergeCampaignCommand)
   .addCommand(sendersCommand)
   .addCommand(campaignContactsCommand)
   .addCommand(campaignStrategyCommand)

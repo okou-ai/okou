@@ -58,6 +58,8 @@ const CONDITIONAL_CAPABILITIES = [
   ["lark:read", FeatureSwitchKey.LarkOfficialBot],
   ["wechat:read", FeatureSwitchKey.WechatIntegration],
   ["wechat:write", FeatureSwitchKey.WechatIntegration],
+  ["campaign:read", FeatureSwitchKey.PeopleCampaign],
+  ["campaign:write", FeatureSwitchKey.PeopleCampaign],
 ] as const satisfies readonly (readonly [Capability, FeatureSwitchKey])[];
 
 const AGENT_EXCLUDED_CAPABILITIES = [

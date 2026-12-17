@@ -437,21 +437,6 @@ export const linkCampaignThreadResponseSchema = object({
   linked: literal(true),
 });
 
-export const mergeCampaignInputSchema = object({
-  targetCampaignId: uuid(),
-  contactIds: array(uuid()).min(1).max(200).optional(),
-  deleteSource: boolean().optional(),
-});
-
-export const mergeCampaignResponseSchema = object({
-  targetCampaignId: uuid(),
-  targetCampaignUrl: url(),
-  mergedCount: number().int().nonnegative(),
-  skippedDuplicateCount: number().int().nonnegative(),
-  sourceDeleted: boolean(),
-  campaign: campaignDetailSchema,
-});
-
 // ---------------------------------------------------------------------------
 // Router Contract
 // ---------------------------------------------------------------------------
@@ -642,22 +627,6 @@ export const campaignContract = c.router({
     },
     summary: "Link a campaign to a chat thread (N:M)",
   },
-  mergeCampaign: {
-    method: "POST",
-    path: "/api/campaigns/:campaignId/merge",
-    headers: authHeadersSchema,
-    pathParams: object({ campaignId: uuid() }),
-    body: mergeCampaignInputSchema,
-    responses: {
-      200: mergeCampaignResponseSchema,
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      403: apiErrorSchema,
-      404: apiErrorSchema,
-    },
-    summary:
-      "Merge contacts and thread links from a source campaign into a target campaign",
-  },
 
   // Contacts
   addContacts: {
@@ -844,5 +813,3 @@ export type LinkCampaignThreadInput = zInfer<
 export type LinkCampaignThreadResponse = zInfer<
   typeof linkCampaignThreadResponseSchema
 >;
-export type MergeCampaignInput = zInfer<typeof mergeCampaignInputSchema>;
-export type MergeCampaignResponse = zInfer<typeof mergeCampaignResponseSchema>;

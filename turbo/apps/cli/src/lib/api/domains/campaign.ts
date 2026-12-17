@@ -16,8 +16,6 @@ import {
   type ListCampaignSenderConnectorsResponse,
   type ListCampaignsQuery,
   type ListCampaignsResponse,
-  type MergeCampaignInput,
-  type MergeCampaignResponse,
   type PeopleFormResponse,
   type UpdateCampaignContactInput,
   type UpdateCampaignEmailInput,
@@ -162,21 +160,6 @@ export async function linkCampaignThread(
     return result.body;
   }
   handleError(result, "Failed to link campaign to chat thread");
-}
-
-export async function mergeCampaign(
-  campaignId: string,
-  body: MergeCampaignInput,
-): Promise<MergeCampaignResponse> {
-  const client = await campaignClient();
-  const result = await client.mergeCampaign({
-    params: { campaignId },
-    body,
-  });
-  if (result.status === 200) {
-    return result.body;
-  }
-  handleError(result, "Failed to merge campaign");
 }
 
 export async function addCampaignContacts(

@@ -1,4 +1,4 @@
-import { command } from "ccstate";
+import { command, type Command } from "ccstate";
 import {
   campaignContract,
   type CampaignDetail,
@@ -10,13 +10,21 @@ import {
   campaignRefUrl,
   peopleFormRefUrl,
 } from "@okouai/core/campaign-workspace";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 
-import { badRequestMessage, conflict, notFound } from "../../lib/error";
+import {
+  badRequestMessage,
+  conflict,
+  notFound,
+  resourceUnavailable,
+} from "../../lib/error";
 import { env } from "../../lib/env";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import type { RouteEntry } from "../route-entry";
+import { userFeatureSwitchOverrides } from "../services/feature-switches.service";
 import {
   addCampaignContacts$,
   confirmPeopleForm$,
@@ -32,7 +40,6 @@ import {
   listCampaignEmails$,
   listCampaignSenderConnectors$,
   listCampaigns$,
-  mergeCampaign$,
   updateCampaign$,
   updateCampaignContact$,
   updateCampaignEmail$,
@@ -348,44 +355,6 @@ const linkCampaignThreadInner$ = command(
   },
 );
 
-const mergeCampaignParams$ = pathParamsOf(campaignContract.mergeCampaign);
-const mergeCampaignBody$ = bodyResultOf(campaignContract.mergeCampaign);
-const mergeCampaignInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    const bodyResult = await get(mergeCampaignBody$);
-    signal.throwIfAborted();
-    if (!bodyResult.ok) {
-      return bodyResult.response;
-    }
-    const { campaignId } = get(mergeCampaignParams$);
-    const result = await set(mergeCampaign$, {
-      orgId: auth.orgId,
-      userId: auth.userId,
-      sourceCampaignId: campaignId,
-      ...bodyResult.data,
-    });
-    signal.throwIfAborted();
-    if (result.kind !== "ok") {
-      return mapMutationError(result);
-    }
-    return {
-      status: 200 as const,
-      body: {
-        targetCampaignId: result.data.targetCampaignId,
-        targetCampaignUrl: campaignRefUrl(
-          env("APP_URL"),
-          result.data.targetCampaignId,
-        ).href,
-        mergedCount: result.data.mergedCount,
-        skippedDuplicateCount: result.data.skippedDuplicateCount,
-        sourceDeleted: result.data.sourceDeleted,
-        campaign: result.data.campaign,
-      },
-    };
-  },
-);
-
 // ---------------------------------------------------------------------------
 // Contacts Handlers
 // ---------------------------------------------------------------------------
@@ -521,116 +490,143 @@ const updateEmailInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 // ---------------------------------------------------------------------------
-// Auth Policies & Route Registration
+// Feature Switch & Auth Policies
 // ---------------------------------------------------------------------------
+
+const peopleCampaignEnabled$ = command(async ({ get }) => {
+  const auth = get(organizationAuthContext$);
+  const overrides = await get(
+    userFeatureSwitchOverrides(auth.orgId, auth.userId),
+  );
+  return isFeatureEnabled(FeatureSwitchKey.PeopleCampaign, {
+    orgId: auth.orgId,
+    userId: auth.userId,
+    overrides,
+  });
+});
 
 const campaignReadAuth = Object.freeze({
   requireOrganization: true,
   missingOrganizationStatus: 401 as const,
-  requiredCapability: "chat-thread:read" as const,
+  requiredCapability: "campaign:read" as const,
   accept: Object.freeze(["session", "agent"] as const),
 });
 
 const campaignWriteAuth = Object.freeze({
   requireOrganization: true,
   missingOrganizationStatus: 401 as const,
-  requiredCapability: "chat-thread:write" as const,
+  requiredCapability: "campaign:write" as const,
   accept: Object.freeze(["session", "agent"] as const),
 });
 
 const campaignHumanWriteAuth = Object.freeze({
   requireOrganization: true,
   missingOrganizationStatus: 401 as const,
-  requiredCapability: "chat-thread:write" as const,
   accept: Object.freeze(["session"] as const),
 });
+
+function campaignRoute<T>(
+  policy:
+    | typeof campaignReadAuth
+    | typeof campaignWriteAuth
+    | typeof campaignHumanWriteAuth,
+  inner$: Command<Promise<T>, [AbortSignal]>,
+) {
+  return authRoute(
+    policy,
+    command(async ({ set }, signal: AbortSignal) => {
+      const enabled = await set(peopleCampaignEnabled$);
+      signal.throwIfAborted();
+      if (!enabled) {
+        return resourceUnavailable("People Campaign is not enabled");
+      }
+      return set(inner$, signal);
+    }),
+  );
+}
 
 export const campaignRoutes: readonly RouteEntry[] = [
   // Static paths before :campaignId
   {
     route: campaignContract.createForm,
-    handler: authRoute(campaignWriteAuth, createFormInner$),
+    handler: campaignRoute(campaignWriteAuth, createFormInner$),
   },
   {
     route: campaignContract.getForm,
-    handler: authRoute(campaignReadAuth, getFormInner$),
+    handler: campaignRoute(campaignReadAuth, getFormInner$),
   },
   {
     route: campaignContract.confirmForm,
-    handler: authRoute(campaignHumanWriteAuth, confirmFormInner$),
+    handler: campaignRoute(campaignHumanWriteAuth, confirmFormInner$),
   },
   {
     route: campaignContract.listSenderConnectors,
-    handler: authRoute(campaignReadAuth, listSenderConnectorsInner$),
+    handler: campaignRoute(campaignReadAuth, listSenderConnectorsInner$),
   },
   {
     route: campaignContract.createEmailStrategy,
-    handler: authRoute(campaignWriteAuth, createEmailStrategyInner$),
+    handler: campaignRoute(campaignWriteAuth, createEmailStrategyInner$),
   },
   {
     route: campaignContract.getEmailStrategy,
-    handler: authRoute(campaignReadAuth, getEmailStrategyInner$),
+    handler: campaignRoute(campaignReadAuth, getEmailStrategyInner$),
   },
   {
     route: campaignContract.updateEmailStrategy,
-    handler: authRoute(campaignWriteAuth, updateEmailStrategyInner$),
+    handler: campaignRoute(campaignWriteAuth, updateEmailStrategyInner$),
   },
 
   // Campaigns
   {
     route: campaignContract.listCampaigns,
-    handler: authRoute(campaignReadAuth, listCampaignsInner$),
+    handler: campaignRoute(campaignReadAuth, listCampaignsInner$),
   },
   {
     route: campaignContract.createCampaign,
-    handler: authRoute(campaignWriteAuth, createCampaignInner$),
+    handler: campaignRoute(campaignWriteAuth, createCampaignInner$),
   },
   {
     route: campaignContract.getCampaign,
-    handler: authRoute(campaignReadAuth, getCampaignInner$),
+    handler: campaignRoute(campaignReadAuth, getCampaignInner$),
   },
   {
     route: campaignContract.updateCampaign,
-    handler: authRoute(campaignWriteAuth, updateCampaignInner$),
+    handler: campaignRoute(campaignWriteAuth, updateCampaignInner$),
   },
   {
     route: campaignContract.deleteCampaign,
-    handler: authRoute(campaignHumanWriteAuth, deleteCampaignInner$),
+    handler: campaignRoute(campaignHumanWriteAuth, deleteCampaignInner$),
   },
   {
     route: campaignContract.linkCampaignThread,
-    handler: authRoute(campaignWriteAuth, linkCampaignThreadInner$),
-  },
-  {
-    route: campaignContract.mergeCampaign,
-    handler: authRoute(campaignWriteAuth, mergeCampaignInner$),
+    handler: campaignRoute(campaignWriteAuth, linkCampaignThreadInner$),
   },
 
   // Contacts
   {
     route: campaignContract.addContacts,
-    handler: authRoute(campaignWriteAuth, addContactsInner$),
+    handler: campaignRoute(campaignWriteAuth, addContactsInner$),
   },
   {
     route: campaignContract.updateContact,
-    handler: authRoute(campaignWriteAuth, updateContactInner$),
+    handler: campaignRoute(campaignWriteAuth, updateContactInner$),
   },
   {
     route: campaignContract.deleteContact,
-    handler: authRoute(campaignWriteAuth, deleteContactInner$),
+    handler: campaignRoute(campaignWriteAuth, deleteContactInner$),
   },
 
   // Emails
   {
     route: campaignContract.listEmails,
-    handler: authRoute(campaignReadAuth, listEmailsInner$),
+    handler: campaignRoute(campaignReadAuth, listEmailsInner$),
   },
   {
     route: campaignContract.upsertEmails,
-    handler: authRoute(campaignWriteAuth, upsertEmailsInner$),
+    handler: campaignRoute(campaignWriteAuth, upsertEmailsInner$),
   },
   {
     route: campaignContract.updateEmail,
-    handler: authRoute(campaignWriteAuth, updateEmailInner$),
+    handler: campaignRoute(campaignWriteAuth, updateEmailInner$),
   },
 ];
