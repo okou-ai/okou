@@ -1305,15 +1305,15 @@ async fn delegated_session_requires_its_own_pipe_and_exact_services() {
     let node = start_node().await;
     let relay = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let pipe_id = "x".repeat(43);
-    let mut seen = std::collections::HashSet::new();
-    okou_node::node::control::start_pipe(
-        &node.ctx,
-        &json!({
-           "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":now_unix()+300,
-           "hostSig":"h".repeat(43),"relayUrl":format!("ws://127.0.0.1:{}",relay.local_addr().unwrap().port()),
-        }),
-        &mut seen,
-    );
+    let wake = okou_node::pipe_host::parse_pipe_wake_payload(&json!({
+        "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":now_unix()+300,
+        "hostSig":"h".repeat(43),"relayUrl":format!("ws://127.0.0.1:{}",relay.local_addr().unwrap().port()),
+    })).unwrap();
+    let _host = tokio::spawn(okou_node::node::link_relay::run_woken_tunnel(
+        wake,
+        node.ctx.clone(),
+        node.ctx.session_token(),
+    ));
     let mut ws = accept_relay(&relay).await;
     ws.send(Message::Text(r#"{"type":"paired"}"#.into()))
         .await
@@ -1381,7 +1381,7 @@ async fn delegated_pipe_forwards_until_the_worker_revokes_the_host_link() {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let wake = json!({"type":"pipeWake","payload":{
+    let wake = json!({"type":"devPipeWake","payload":{
         "mode":"tunnel","pipeId":pipe_id,"sub":"org_1:user_1","port":16,"exp":exp,
         "hostSig":"h".repeat(43),"relayUrl":relay,
     }});

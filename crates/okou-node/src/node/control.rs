@@ -1,10 +1,8 @@
 //! `okou-node desktop`: the resident node process that Okou Desktop launches
-//! as its child. Desktop keeps registration, Ably, and macOS permission
+//! as its child. Desktop keeps registration and macOS permission
 //! prompts; it streams NDJSON control messages on stdin and the node reports
 //! readiness on stdout. stdin EOF means the parent exited.
 
-use futures_util::{StreamExt, stream::FuturesUnordered};
-use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -16,7 +14,7 @@ use crate::directories::DirectoryBrowser;
 use crate::node::context::{NodeContext, NodeContextOptions, NodeKind, Permissions, Workspace};
 use crate::node::session::PROTOCOL_VERSION;
 use crate::node::ticket::TicketKeys;
-use crate::node::wake::{self, WakeDispatcher};
+use crate::node::wake::WakeDispatcher;
 const SHUTDOWN_DRAIN: Duration = Duration::from_secs(1);
 /// Lets cancelled exec streams finish SIGTERM → SIGKILL before the process exits.
 const EXEC_TERMINATION_GRACE: Duration = Duration::from_millis(2500);
@@ -42,26 +40,23 @@ enum ControlMessage {
         #[serde(default)]
         native_screen: bool,
     },
-    PipeWake {
+    DevPipeWake {
         payload: serde_json::Value,
-    },
-    #[serde(rename_all = "camelCase")]
-    RtcSignal {
-        pipe_id: String,
-        data: serde_json::Value,
     },
     Rendezvous {
         credentials: super::rendezvous::Credentials,
     },
     PrepareUpdate,
     AccessRevoked,
-    AgentAccessRevoked,
+    DevAgentAccessRevoked,
     Goaway {
         reason: String,
     },
 }
 
 pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String> {
+    // Interop fixtures inject local events only when using an explicit dev identity.
+    let interop = options.dev_node_id.is_some() || options.dev_ticket_keys.is_some();
     let keys = match (&options.dev_ticket_keys, &options.api_url) {
         (Some(path), _) => TicketKeys::from_file(path)?,
         (None, Some(api_url)) => TicketKeys::from_api(api_url),
@@ -92,8 +87,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     stdout.flush().await.map_err(|err| err.to_string())?;
 
     let mut wakes = WakeDispatcher::new(ctx.clone(), false);
-    let mut signals = HashMap::new();
-    let mut completed = FuturesUnordered::new();
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut socket = None::<super::rendezvous::Connection>;
     let mut preparing = false;
@@ -119,13 +112,6 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 Ok(Some(line)) => line,
                 _ => break,
             },
-            Some((pipe_id, channel)) = completed.next(), if !completed.is_empty() => {
-                signals.remove(&pipe_id);
-                let done = serde_json::json!({"type": "rtcDone", "channel": channel});
-                stdout.write_all(format!("{done}\n").as_bytes()).await.map_err(|e| e.to_string())?;
-                stdout.flush().await.map_err(|e| e.to_string())?;
-                continue;
-            }
             _ = retry.tick(), if preparing => {
                 if wakes.idle() && !ctx.has_active_sessions()
                     && ctx.terminals.is_empty() && super::exec_job::idle() {
@@ -175,24 +161,15 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                 }
             }
             ControlMessage::PrepareUpdate => preparing = !update_ready,
-            ControlMessage::PipeWake { payload } => {
-                if !update_ready {
-                    wakes.dispatch(&payload, |pipe_id, channel, sender| {
-                        signals.insert(pipe_id.clone(), sender.clone());
-                        completed.push(async move {
-                            sender.closed().await;
-                            (pipe_id, channel)
-                        });
-                    });
+            ControlMessage::DevPipeWake { payload } => {
+                if interop && !update_ready {
+                    wakes.rendezvous(&payload, None);
                 }
             }
-            ControlMessage::RtcSignal { pipe_id, data } => {
-                if let Some(sender) = signals.get(&pipe_id) {
-                    let _ = sender.try_send(data);
+            ControlMessage::DevAgentAccessRevoked => {
+                if interop {
+                    ctx.revoke_agents();
                 }
-            }
-            ControlMessage::AgentAccessRevoked => {
-                ctx.revoke_agents();
             }
             ControlMessage::AccessRevoked => {
                 tracing::warn!("Access revoked; closing tunnel sessions and pipes");
@@ -210,9 +187,4 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     wakes.drain_and_abort(EXEC_TERMINATION_GRACE).await;
     tokio::time::sleep_until(grace_deadline).await;
     Ok(())
-}
-
-/// Starts a relay tunnel.
-pub fn start_pipe(ctx: &Arc<NodeContext>, payload: &serde_json::Value, seen: &mut HashSet<String>) {
-    wake::start_detached_pipe(ctx, payload, seen);
 }

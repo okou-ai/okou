@@ -20,7 +20,6 @@ export interface ComputerSignals {
   readonly sharing$: Computed<Promise<ComputerSharing | null>>;
   /** `null` while no mounted reader has loaded presence for this host. */
   readonly online$: Computed<Promise<boolean | null>>;
-  readonly latencyMs$: Computed<Promise<number | null>>;
 }
 
 export function computerSharing(
@@ -70,10 +69,6 @@ function createComputerSignals(connectionId: string): ComputerSignals {
     online$: computed(async (get) => {
       const host = await get(host$);
       return host ? host.status === "online" : null;
-    }),
-    latencyMs$: computed(async (get) => {
-      const host = await get(host$);
-      return host?.status === "online" ? (host.ablyLatencyMs ?? null) : null;
     }),
   };
 }

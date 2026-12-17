@@ -487,7 +487,7 @@ test("a device row lets the owner grant and revoke access from the same menu", a
   await expect(screen.findByText("Access off")).resolves.toBeInTheDocument();
 });
 
-test("Remote access shows the paired computer's Ably latency independently of its grant", async () => {
+test("Remote access shows the paired computer's online status independently of its grant", async () => {
   const id = "d0000000-0000-4000-8000-000000000002";
   const displayName = "Build Mac";
   const lastSeenAt = new Date(now()).toISOString();
@@ -523,29 +523,15 @@ test("Remote access shows the paired computer's Ably latency independently of it
     supportedCapabilities: [],
     permissions: { accessibility: true, screenRecording: true },
   });
-  let current: ComputerUseHost = { ...host, ablyLatencyMs: 37 };
+  let current: ComputerUseHost = host;
   context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
     return respond(200, { hosts: [current] });
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  await screen.findByText("37 ms");
-  expect(screen.getByText("Good")).toBeInTheDocument();
-  expect(screen.getByText("Online")).toBeInTheDocument();
+  await screen.findByText("Online");
   expect(
     screen.getByLabelText("Access for Build Mac, Off"),
   ).toBeInTheDocument();
-  current = { ...host, ablyLatencyMs: 120 };
-  context.mocks.ably.trigger("computerUseHostsChanged");
-  await screen.findByText("Fair");
-  current = { ...host, ablyLatencyMs: 214 };
-  context.mocks.ably.trigger("computerUseHostsChanged");
-  await screen.findByText("High latency");
-  current = host;
-  context.mocks.ably.trigger("computerUseHostsChanged");
-  await waitFor(() => {
-    expect(screen.queryByText("214 ms")).toBeNull();
-  });
-  expect(screen.getByText("Online")).toBeInTheDocument();
   current = { ...host, status: "offline" };
   context.mocks.ably.trigger("computerUseHostsChanged");
   await screen.findByText("Offline");
@@ -1522,7 +1508,7 @@ function mockResourceHost() {
     supportedCapabilities: [],
     permissions: { accessibility: true, screenRecording: true },
   });
-  let current: ComputerUseHost = { ...host, ablyLatencyMs: 37 };
+  let current: ComputerUseHost = host;
   context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
     return respond(200, { hosts: [current] });
   });
@@ -1540,10 +1526,7 @@ test("owners can inspect live resources with all agent permissions denied", asyn
     context,
     path: "/connectors?scope=remote-control",
   });
-  const preview = await findFastControl(
-    "button",
-    /Build Mac.*Resources.*37 ms/,
-  );
+  const preview = await findFastControl("button", /Build Mac.*Resources/);
   expect(screen.queryByText("↑ Upload")).not.toBeInTheDocument();
   await user.click(preview);
   const details = within(
@@ -1601,7 +1584,7 @@ test("a direct connection appears between the browser and the computer", async (
   mockResourceDevice(false, { transport: "WebRTC" });
   mockResourceHost();
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  click(await findFastControl("button", /Build Mac.*Resources.*37 ms/));
+  click(await findFastControl("button", /Build Mac.*Resources/));
   const direct = await screen.findByText("Direct");
   expect(screen.getByText("Browser")).toAppearBefore(direct);
   expect(direct).toAppearBefore(screen.getByText("Computer"));
@@ -1611,7 +1594,7 @@ test("a relay with an unmapped edge and no exit country still shows the edge cod
   mockResourceDevice(false, { transport: "Relay", colo: "ZZZ" });
   mockResourceHost();
   await setupPage({ context, path: "/connectors?scope=remote-control" });
-  click(await findFastControl("button", /Build Mac.*Resources.*37 ms/));
+  click(await findFastControl("button", /Build Mac.*Resources/));
   click(await findFastControl("button", "Relay"));
   const location = within(await screen.findByRole("dialog", { name: "Relay" }));
   expect(location.getByText("Unknown")).toBeInTheDocument();
@@ -1631,11 +1614,7 @@ test("a missing resource endpoint leaves the machine online and management acces
     context,
     path: "/connectors?scope=remote-control",
   });
-  const trigger = await findFastControl(
-    "button",
-    /Build Mac.*Resources.*37 ms/,
-  );
-  expect(trigger).toHaveTextContent("37 ms");
+  const trigger = await findFastControl("button", /Build Mac.*Resources/);
   expect(trigger).not.toHaveTextContent(/CPU usage|Memory usage|—/);
   expect(screen.getByText("Online")).toBeInTheDocument();
   await user.click(trigger);
@@ -1753,7 +1732,6 @@ test.each([false, true])(
         first_data_ms: expect.any(Number),
       }),
     ]);
-    expect(sidebar.getByText("37 ms")).toBeInTheDocument();
     expect(sidebar.getByRole("meter", { name: "CPU" })).toBeInTheDocument();
     await user.click(await findFastControl("button", "Disconnect"));
     await waitFor(() => {
@@ -1907,7 +1885,6 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   click(await findFastControl("button", /Build Mac.*Online/));
   const panel = await screen.findByRole("region", { name: "Build Mac" });
   await within(panel).findByTitle("macOS · office");
-  await within(panel).findByText("37 ms");
   expect(location.pathname).toBe(path);
   click(await findFastControl("button", "Disconnect", panel));
   await waitFor(() => {

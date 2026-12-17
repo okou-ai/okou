@@ -1,5 +1,3 @@
-import { prepareTrickle } from "@okouai/core/node-tunnel/trickle";
-import { rtcSignaling$ } from "./realtime.ts";
 import { nodeTunnelContract } from "@okouai/api-contracts/client/node-tunnel";
 import type { TunnelStage } from "@okouai/core/node-tunnel/index";
 import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
@@ -94,13 +92,11 @@ const readResources$ = command(
     const control = await set(acquireControl$, id, stageTime, signal);
     signal.throwIfAborted();
     async function legacy(connectionId: string) {
-      using rtc = prepareTrickle(get(rtcSignaling$), signal);
       const issued = await accept(
         get(apiClient$)(nodeTunnelContract).createTicket({
           query: {
             rtcSocket: globalThis.RTCPeerConnection ? "1" : undefined,
             wake: "resources",
-            rtcSession: rtc?.session,
           },
           body: { connectionId, services: ["svc:resources"] },
           fetchOptions: { signal },
@@ -120,7 +116,6 @@ const readResources$ = command(
         ticket,
         {
           services: ["svc:resources"],
-          rtc,
           onStage: stageTime,
         },
         signal,

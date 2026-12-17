@@ -29,42 +29,29 @@ interface Channel {
 
 export type WebRtcStage = "trickle" | "offer" | "answer" | "ice" | "channel";
 
-export interface RtcChannels {
-  readonly offer: string;
-  readonly answer: string;
-}
-
 export interface Exchange {
-  channels: RtcChannels;
-  token: string;
   signal: AbortSignal;
   onStage?: (stage: WebRtcStage) => void;
   failed: () => void;
 }
 
-export interface PreparedRtc extends Disposable {
-  readonly session: string;
-  take(): {
-    peer: Peer;
-    channel: Channel;
-    send(data: Uint8Array<ArrayBuffer>): void;
-    start(exchange: Exchange): Promise<void>;
-  };
-}
+export type AnswerNode = (url: string) => {
+  peer: Peer;
+  channel: Channel;
+  send(data: Uint8Array<ArrayBuffer>): void;
+  start(exchange: Exchange): Promise<void>;
+};
 
 export function openWebRtcLink(
-  transportOptions:
-    | { rtc: PreparedRtc; channels: RtcChannels; token: string }
-    | { socket: string; answerNode: AnswerNode },
+  transportOptions: { socket: string; answerNode: AnswerNode },
   signal: AbortSignal,
   onStage?: (stage: WebRtcStage) => void,
 ): Promise<TunnelLink> {
   signal.throwIfAborted();
   return new Promise((resolve, reject) => {
-    const { peer, channel, send, start } =
-      "socket" in transportOptions
-        ? transportOptions.answerNode(transportOptions.socket)
-        : legacyOffer(transportOptions);
+    const { peer, channel, send, start } = transportOptions.answerNode(
+      transportOptions.socket,
+    );
     const exchange = new AbortController();
     channel.binaryType = "arraybuffer";
     let finish!: (reason: string) => void;
@@ -143,24 +130,3 @@ export function openWebRtcLink(
     void start({ signal: exchange.signal, onStage, failed }).catch(failed);
   });
 }
-
-type Setup = Omit<Exchange, "channels" | "token">;
-function legacyOffer({
-  rtc,
-  channels,
-  token,
-}: {
-  rtc: PreparedRtc;
-  channels: RtcChannels;
-  token: string;
-}) {
-  const direct = rtc.take();
-  return {
-    ...direct,
-    start: (setup: Setup) => {
-      return direct.start({ ...setup, channels, token });
-    },
-  };
-}
-
-export type AnswerNode = (url: string) => ReturnType<typeof legacyOffer>;

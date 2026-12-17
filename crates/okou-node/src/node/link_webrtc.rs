@@ -1,9 +1,7 @@
-//! Optional remote carrier. Only signaling uses Ably. DTLS authenticates
+//! Optional remote carrier. Signaling uses the Node rendezvous socket. DTLS authenticates
 //! the SDP fingerprint and the existing tunnel handshake verifies the ticket.
 use std::{sync::Arc, time::Duration};
 
-use reqwest::Client;
-use serde::Deserialize;
 use tokio::{io, sync::mpsc, time};
 use tokio_util::sync::CancellationToken;
 use webrtc::{
@@ -23,37 +21,10 @@ use super::{
 };
 
 pub(crate) mod prepared;
-mod trickle;
 const CHANNEL: &str = "okou-node-v2";
+#[cfg(test)]
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 const SCTP_CHUNK_BYTES: usize = 16 * 1024;
-
-#[derive(Deserialize)]
-struct Message {
-    data: String,
-}
-
-async fn read_sdp(client: &Client, url: &str, token: &str) -> Option<String> {
-    let mut delay = Duration::from_millis(75);
-    loop {
-        let messages = client
-            .get(url)
-            .bearer_auth(token)
-            .send()
-            .await
-            .ok()?
-            .error_for_status()
-            .ok()?
-            .json::<Vec<Message>>()
-            .await
-            .ok()?;
-        if let Some(message) = messages.into_iter().next() {
-            return Some(message.data);
-        }
-        time::sleep(delay).await;
-        delay = (delay * 2).min(Duration::from_secs(1));
-    }
-}
 
 async fn peer(config: RTCConfiguration) -> webrtc::error::Result<RTCPeerConnection> {
     let mut settings = SettingEngine::default();
@@ -65,6 +36,7 @@ async fn peer(config: RTCConfiguration) -> webrtc::error::Result<RTCPeerConnecti
         .await
 }
 
+#[cfg(test)]
 fn listen(pc: &RTCPeerConnection, ready: mpsc::Sender<PollDataChannel>) {
     pc.on_data_channel(Box::new(move |dc| {
         let ready = ready.clone();
@@ -91,6 +63,7 @@ fn listen(pc: &RTCPeerConnection, ready: mpsc::Sender<PollDataChannel>) {
     }));
 }
 
+#[cfg(test)]
 async fn answer(
     pc: &RTCPeerConnection,
     offer: String,
@@ -109,83 +82,6 @@ async fn answer(
         .await
         .ok_or(webrtc::Error::new("Missing local SDP".to_owned()))?
         .sdp)
-}
-
-async fn connect(pc: &RTCPeerConnection, pipe_id: &str, token: &str) -> Option<PollDataChannel> {
-    let client = Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .ok()?;
-    let base = format!("https://rest.ably.io/channels/okou-rtc-{pipe_id}");
-    let offer = read_sdp(&client, &format!("{base}-offer/messages?limit=1"), token).await?;
-    let (tx, mut rx) = mpsc::channel(1);
-    let sdp = answer(pc, offer, tx).await.ok()?;
-    client
-        .post(format!("{base}-answer/messages"))
-        .bearer_auth(token)
-        .json(&serde_json::json!({"name": "answer", "data": sdp}))
-        .send()
-        .await
-        .ok()?
-        .error_for_status()
-        .ok()?;
-    rx.recv().await
-}
-
-pub(super) async fn run_on(
-    pipe_id: &str,
-    token: &str,
-    ctx: Arc<NodeContext>,
-    cancel: CancellationToken,
-    kind: LinkKind,
-    deadline: Option<u64>,
-    trickle: Option<(
-        crate::pipe_host::RtcChannels,
-        mpsc::Receiver<serde_json::Value>,
-    )>,
-) {
-    let Ok(pc) = remote_peer().await else { return };
-    let expiry = async {
-        if let Some(end) = deadline {
-            time::sleep(Duration::from_secs(
-                end.saturating_sub(super::ticket::now_unix()),
-            ))
-            .await;
-        } else {
-            std::future::pending::<()>().await;
-        }
-    };
-    tokio::pin!(expiry);
-    // Leave a little slack beyond the browser's three-second setup budget.
-    let setup_timeout = if trickle.is_some() {
-        Duration::from_secs(4)
-    } else {
-        SETUP_TIMEOUT
-    };
-    let negotiate = async {
-        match trickle {
-            Some((channels, inbox)) => trickle::connect(&pc, token, &channels.answer, inbox).await,
-            None => connect(&pc, pipe_id, token).await,
-        }
-    };
-    let channel = tokio::select! {
-        () = &mut expiry => None,
-        () = cancel.cancelled() => None,
-        result = time::timeout(setup_timeout, negotiate) => {
-            result.ok().flatten()
-        }
-    };
-    if let Some(channel) = channel {
-        bridge(channel, |io| async {
-            tokio::select! {
-                () = &mut expiry => {}
-                () = cancel.cancelled() => {}
-                _ = session::run(io, ctx, kind) => {}
-            }
-        })
-        .await;
-    }
-    let _ = pc.close().await;
 }
 
 async fn remote_peer() -> webrtc::error::Result<RTCPeerConnection> {

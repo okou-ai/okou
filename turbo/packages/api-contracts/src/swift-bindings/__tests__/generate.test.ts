@@ -365,14 +365,14 @@ describe("desktop bindings", () => {
     );
 
     const routes = renderSwiftRoutes(swiftRouteBindings);
-    expect(routes).toContain("public static func computerUseHostHeartbeat(");
+    expect(routes).toContain("public static func computerUseHostState(");
     expect(routes).toContain('path: "/api/desktop/compatibility"');
     expect(routes).toContain("public static func desktopProductDmgDownload(");
 
     const types = renderSwiftTypes(swiftTypeBindings);
     for (const name of [
       "ComputerUseHostRegistration",
-      "ComputerUseHostHeartbeat",
+      "ComputerUseHostState",
       "DesktopUpgradeRequired",
       "DesktopCompatibilityPolicy",
       "AuthenticatedUser",
@@ -384,9 +384,7 @@ describe("desktop bindings", () => {
         new RegExp(`^public (struct|enum) ${name}: `, "mu"),
       );
     }
-    expect(types).toContain(
-      "public let commandNotifications: CommandNotifications\n",
-    );
+    expect(types).toContain("public let rendezvous: Bool\n");
     expect(types).toContain("public let minimumSupportedVersion: String?");
     expect(generatedSwiftDirectory).toMatch(
       /desktop\/Okou\/Core\/Generated\/$/u,
