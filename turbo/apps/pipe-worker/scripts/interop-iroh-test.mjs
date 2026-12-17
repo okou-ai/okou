@@ -143,6 +143,29 @@ async function main() {
   let containerName = "";
   let tempCfgPath = "";
   try {
+    const cargoCompile = spawnSync(
+      "cargo",
+      [
+        "test",
+        "--locked",
+        "-p",
+        "okou-node",
+        "--features",
+        "dev-relay",
+        "--test",
+        "node_tunnel_v3",
+        "--no-run",
+      ],
+      {
+        cwd: join(repoRoot, "crates"),
+        stdio: "inherit",
+      },
+    );
+    if (cargoCompile.status !== 0) {
+      process.exitCode = cargoCompile.status ?? 1;
+      return;
+    }
+
     const authOrigin = (await mf.ready).origin;
 
     // Admit the legitimate server, client, and a second host that will be revoked
@@ -172,7 +195,7 @@ async function main() {
       throw new Error(`Expected /v1/iroh/admit 204, got ${admitRes.status}`);
     }
 
-    const revokeExp = String(Math.floor(Date.now() / 1000) + 120);
+    const revokeExp = String(Math.floor(Date.now() / 1000) + 240);
     const revokeBody = JSON.stringify({
       endpointId: revokedHostId.endpointIdHex,
     });
