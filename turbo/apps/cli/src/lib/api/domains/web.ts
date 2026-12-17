@@ -3,7 +3,8 @@ import {
   readArtifactDownload,
   resolveOwnedArtifactReference,
 } from "./artifact-references";
-import { openAsBlob, statSync } from "node:fs";
+import { createReadStream, statSync } from "node:fs";
+import { Readable } from "node:stream";
 import {
   MAX_SINGLE_PUT_UPLOAD_BYTES,
   MAX_SINGLE_PUT_UPLOAD_LABEL,
@@ -637,9 +638,9 @@ export async function getBuiltInGeneration(
   return result.body;
 }
 
-async function isUtf8Blob(blob: Blob): Promise<boolean> {
+async function isUtf8File(localPath: string): Promise<boolean> {
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  for await (const chunk of blob.stream()) {
+  for await (const chunk of createReadStream(localPath)) {
     try {
       decoder.decode(chunk, { stream: true });
     } catch (error) {
@@ -690,8 +691,7 @@ export async function uploadWebFile(
       400,
     );
   }
-  const body = await openAsBlob(localPath);
-  if (body.size > MAX_SINGLE_PUT_UPLOAD_BYTES) {
+  if (stats.size > MAX_SINGLE_PUT_UPLOAD_BYTES) {
     throw new ApiRequestError(
       `File too large for a single upload (max ${MAX_SINGLE_PUT_UPLOAD_LABEL})`,
       "BAD_REQUEST",
@@ -713,7 +713,7 @@ export async function uploadWebFile(
       ? textArtifactContentType(requestedContentType)
       : { contentType: requestedContentType, validateUtf8: false };
 
-  if (validateUtf8 && !(await isUtf8Blob(body))) {
+  if (validateUtf8 && !(await isUtf8File(localPath))) {
     throw new ApiRequestError(
       "Text artifacts must use UTF-8. Save the file as UTF-8 or specify its actual charset with --content-type.",
       "BAD_REQUEST",
@@ -738,7 +738,7 @@ export async function uploadWebFile(
     body: JSON.stringify({
       filename,
       contentType,
-      size: body.size,
+      size: stats.size,
       purpose: options?.purpose,
       requirePrivateArtifact: options?.requirePrivateArtifact,
     }),
@@ -761,9 +761,11 @@ export async function uploadWebFile(
     method: "PUT",
     headers: {
       "Content-Type": prepared.contentType,
+      "Content-Length": String(stats.size),
       ...prepared.uploadHeaders,
     },
-    body,
+    body: Readable.toWeb(createReadStream(localPath)),
+    duplex: "half",
   });
 
   if (!putRes.ok) {
