@@ -22,8 +22,8 @@ import {
   NodeShortcut,
   useComposerDevices,
 } from "./composer-remote-devices.tsx";
+import { connectionIcons } from "./computer-identity.tsx";
 import {
-  connectionIcons,
   connectionKindLabel,
   ComputerGroups,
   deviceLink,
