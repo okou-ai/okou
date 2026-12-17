@@ -20,9 +20,15 @@
     <string name="widget_action_files">फ़ाइलें</string>
     <string name="widget_action_search">खोजें</string>
     <string name="widget_nothing_running">कुछ भी चल नहीं रहा</string>
-    <string name="widget_summary_unread">%1$d अपठित</string>
-    <string name="widget_summary_working">%1$d चल रहे</string>
-    <string name="widget_summary_unread_working">%1$d अपठित · %2$d चल रहे</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="one">%d अपठित</item>
+        <item quantity="other">%d अपठित</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="one">%d चल रहा</item>
+        <item quantity="other">%d चल रहे</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">अपडेट: %1$s</string>
     <string name="widget_empty_chats">यहाँ अपडेट देखने के लिए चैट शुरू करें</string>
     <string name="widget_signed_out_title">Okou में साइन इन करें</string>

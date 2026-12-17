@@ -20,9 +20,17 @@
     <string name="widget_action_files">Arquivos</string>
     <string name="widget_action_search">Pesquisar</string>
     <string name="widget_nothing_running">Nada em andamento</string>
-    <string name="widget_summary_unread">%1$d não lidos</string>
-    <string name="widget_summary_working">%1$d em andamento</string>
-    <string name="widget_summary_unread_working">%1$d não lidos · %2$d em andamento</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="one">%d não lido</item>
+        <item quantity="many">%d não lidos</item>
+        <item quantity="other">%d não lidos</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="one">%d em andamento</item>
+        <item quantity="many">%d em andamento</item>
+        <item quantity="other">%d em andamento</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">Atualizado às %1$s</string>
     <string name="widget_empty_chats">Inicie um chat para ver atualizações aqui</string>
     <string name="widget_signed_out_title">Entrar no Okou</string>

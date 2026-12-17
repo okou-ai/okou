@@ -66,14 +66,34 @@ internal fun formatWidgetBusySummary(
     context: Context,
     unreadCount: Int,
     workingCount: Int,
-): String =
-    when {
+): String {
+    val resources = context.resources
+    return when {
         unreadCount > 0 && workingCount > 0 ->
-            context.getString(R.string.widget_summary_unread_working, unreadCount, workingCount)
-        unreadCount > 0 -> context.getString(R.string.widget_summary_unread, unreadCount)
-        workingCount > 0 -> context.getString(R.string.widget_summary_working, workingCount)
+            context.getString(
+                R.string.widget_summary_unread_working,
+                resources.getQuantityString(
+                    R.plurals.widget_summary_unread,
+                    unreadCount,
+                    unreadCount,
+                ),
+                resources.getQuantityString(
+                    R.plurals.widget_summary_working,
+                    workingCount,
+                    workingCount,
+                ),
+            )
+        unreadCount > 0 ->
+            resources.getQuantityString(R.plurals.widget_summary_unread, unreadCount, unreadCount)
+        workingCount > 0 ->
+            resources.getQuantityString(
+                R.plurals.widget_summary_working,
+                workingCount,
+                workingCount,
+            )
         else -> context.getString(R.string.widget_nothing_running)
     }
+}
 
 private fun styledRowTitle(row: WidgetChatRow): CharSequence =
     if (row.state == WidgetChatState.Unread) {
@@ -163,7 +183,7 @@ private fun buildSmallLayout(
                 widgetEntryPendingIntent(
                     context,
                     AppEntryAction.OpenChat(snapshot.userId, snapshot.workspaceId, lead.threadId),
-                    slotOffset = 0,
+                    slotOffset = 2,
                 ),
             )
         } else {

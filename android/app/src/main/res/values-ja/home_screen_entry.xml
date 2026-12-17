@@ -20,9 +20,13 @@
     <string name="widget_action_files">ファイル</string>
     <string name="widget_action_search">検索</string>
     <string name="widget_nothing_running">実行中のタスクはありません</string>
-    <string name="widget_summary_unread">未読 %1$d 件</string>
-    <string name="widget_summary_working">実行中 %1$d 件</string>
-    <string name="widget_summary_unread_working">未読 %1$d 件 · 実行中 %2$d 件</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="other">未読 %d 件</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="other">実行中 %d 件</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">%1$s に更新</string>
     <string name="widget_empty_chats">チャットを始めるとここに更新が表示されます</string>
     <string name="widget_signed_out_title">Okou にサインイン</string>

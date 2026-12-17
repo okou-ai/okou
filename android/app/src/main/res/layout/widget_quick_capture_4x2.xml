@@ -1,23 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_card"
-    android:orientation="vertical"
     android:padding="12dp">
 
     <LinearLayout
         android:id="@+id/widget_qc_new_chat"
         android:layout_width="match_parent"
         android:layout_height="48dp"
+        android:layout_alignParentTop="true"
         android:background="@drawable/bg_widget_pill_surface"
         android:contentDescription="@string/shortcut_new_chat_long"
         android:gravity="center_vertical"
         android:minHeight="48dp"
         android:orientation="horizontal"
         android:paddingStart="14dp"
-        android:paddingEnd="14dp">
+        android:paddingEnd="14dp"
+        tools:ignore="UseCompoundDrawables">
 
         <ImageView
             android:layout_width="20dp"
@@ -28,10 +29,9 @@
             tools:ignore="UseAppTint" />
 
         <TextView
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
-            android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/widget_prompt_placeholder"
@@ -41,9 +41,11 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="0dp"
+        android:layout_height="match_parent"
+        android:layout_below="@id/widget_qc_new_chat"
+        android:layout_alignParentBottom="true"
         android:layout_marginTop="10dp"
-        android:layout_weight="1"
+        android:baselineAligned="false"
         android:orientation="horizontal">
 
         <LinearLayout
@@ -57,7 +59,8 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="6dp">
+            android:padding="6dp"
+            tools:ignore="UseCompoundDrawables">
 
             <ImageView
                 android:layout_width="20dp"
@@ -90,7 +93,8 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="6dp">
+            android:padding="6dp"
+            tools:ignore="UseCompoundDrawables">
 
             <ImageView
                 android:layout_width="20dp"
@@ -123,7 +127,8 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="6dp">
+            android:padding="6dp"
+            tools:ignore="UseCompoundDrawables">
 
             <ImageView
                 android:layout_width="20dp"
@@ -156,7 +161,8 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:orientation="vertical"
-            android:padding="6dp">
+            android:padding="6dp"
+            tools:ignore="UseCompoundDrawables">
 
             <ImageView
                 android:layout_width="20dp"
@@ -177,4 +183,4 @@
                 android:textSize="12sp" />
         </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</RelativeLayout>

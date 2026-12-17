@@ -20,9 +20,13 @@
     <string name="widget_action_files">檔案</string>
     <string name="widget_action_search">搜尋</string>
     <string name="widget_nothing_running">沒有進行中的工作</string>
-    <string name="widget_summary_unread">%1$d 則未讀</string>
-    <string name="widget_summary_working">%1$d 項進行中</string>
-    <string name="widget_summary_unread_working">%1$d 則未讀 · %2$d 項進行中</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="other">%d 則未讀</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="other">%d 項進行中</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">更新於 %1$s</string>
     <string name="widget_empty_chats">開始對話即可在此檢視更新</string>
     <string name="widget_signed_out_title">登入 Okou</string>

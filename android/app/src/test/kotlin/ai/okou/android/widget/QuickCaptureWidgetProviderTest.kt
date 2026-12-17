@@ -186,9 +186,20 @@ class QuickCaptureWidgetProviderTest {
                     res.getString(id).isNotBlank(),
                 )
             }
-            assertTrue(tag, res.getString(R.string.widget_summary_unread, 2).contains("2"))
-            assertTrue(tag, res.getString(R.string.widget_summary_working, 3).contains("3"))
-            val combined = res.getString(R.string.widget_summary_unread_working, 2, 3)
+            val unreadTwo = res.getQuantityString(R.plurals.widget_summary_unread, 2, 2)
+            val workingThree = res.getQuantityString(R.plurals.widget_summary_working, 3, 3)
+            assertTrue(tag, unreadTwo.contains("2"))
+            assertTrue(tag, workingThree.contains("3"))
+            assertTrue(
+                tag,
+                res.getQuantityString(R.plurals.widget_summary_unread, 1, 1).contains("1"),
+            )
+            assertTrue(
+                tag,
+                res.getQuantityString(R.plurals.widget_summary_working, 1, 1).contains("1"),
+            )
+            val combined =
+                res.getString(R.string.widget_summary_unread_working, unreadTwo, workingThree)
             assertTrue(tag, combined.contains("2") && combined.contains("3"))
             assertTrue(tag, res.getString(R.string.widget_updated_at, "10:30").contains("10:30"))
             if (locale != UserPreferencesLocale.EN_US) {

@@ -135,7 +135,7 @@ class StatusChatsWidgetSnapshotTest {
             ChatListUiState(
                 threads = threads,
                 confirmedAt = 1_000L,
-                projectList = ProjectListUiState(projects = projects),
+                projectList = ProjectListUiState(rows = projects),
                 indicators = Indicators(threads = indicatorsMap, unreadAt = unreadAtMap),
             )
 

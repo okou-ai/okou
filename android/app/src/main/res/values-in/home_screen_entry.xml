@@ -20,9 +20,13 @@
     <string name="widget_action_files">File</string>
     <string name="widget_action_search">Cari</string>
     <string name="widget_nothing_running">Tidak ada yang berjalan</string>
-    <string name="widget_summary_unread">%1$d belum dibaca</string>
-    <string name="widget_summary_working">%1$d berjalan</string>
-    <string name="widget_summary_unread_working">%1$d belum dibaca · %2$d berjalan</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="other">%d belum dibaca</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="other">%d berjalan</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">Diperbarui %1$s</string>
     <string name="widget_empty_chats">Mulai obrolan untuk melihat pembaruan di sini</string>
     <string name="widget_signed_out_title">Masuk ke Okou</string>

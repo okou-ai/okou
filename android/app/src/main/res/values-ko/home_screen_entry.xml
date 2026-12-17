@@ -20,9 +20,13 @@
     <string name="widget_action_files">파일</string>
     <string name="widget_action_search">검색</string>
     <string name="widget_nothing_running">진행 중인 작업 없음</string>
-    <string name="widget_summary_unread">읽지 않음 %1$d</string>
-    <string name="widget_summary_working">진행 중 %1$d</string>
-    <string name="widget_summary_unread_working">읽지 않음 %1$d · 진행 중 %2$d</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="other">읽지 않음 %d</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="other">진행 중 %d</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">%1$s 업데이트됨</string>
     <string name="widget_empty_chats">새 채팅을 시작하면 업데이트가 여기에 표시됩니다</string>
     <string name="widget_signed_out_title">Okou에 로그인</string>

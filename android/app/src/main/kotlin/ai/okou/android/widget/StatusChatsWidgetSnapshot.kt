@@ -10,9 +10,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -102,13 +104,15 @@ internal constructor(private val preferences: DataStore<Preferences>) : WidgetSn
     }
 
     override suspend fun clear() {
-        access.withLock {
-            cached = null
-            cacheInitialized = true
-            try {
-                preferences.edit { prefs -> prefs.remove(SNAPSHOT_KEY) }
-            } catch (_: IOException) {
-                // Best-effort local clear; memory cache is already cleared.
+        withContext(NonCancellable) {
+            access.withLock {
+                cached = null
+                cacheInitialized = true
+                try {
+                    preferences.edit { prefs -> prefs.remove(SNAPSHOT_KEY) }
+                } catch (_: IOException) {
+                    // Best-effort local clear; memory cache is already cleared.
+                }
             }
         }
     }

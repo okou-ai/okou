@@ -10,17 +10,40 @@
     android:paddingEnd="8dp"
     android:paddingBottom="10dp">
 
-    <LinearLayout
+    <RelativeLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="wrap_content">
+
+        <FrameLayout
+            android:id="@+id/widget_sc_new_chat"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_alignParentEnd="true"
+            android:layout_centerVertical="true"
+            android:contentDescription="@string/shortcut_new_chat_long"
+            android:minWidth="48dp"
+            android:minHeight="48dp">
+
+            <ImageView
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_widget_primary_circle"
+                android:contentDescription="@null"
+                android:padding="8dp"
+                android:src="@drawable/ic_edit_square"
+                android:tint="@color/okou_widget_on_primary_container"
+                tools:ignore="UseAppTint" />
+        </FrameLayout>
 
         <LinearLayout
             android:id="@+id/widget_sc_header"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
+            android:layout_alignParentStart="true"
+            android:layout_centerVertical="true"
+            android:layout_toStartOf="@id/widget_sc_new_chat"
+            android:baselineAligned="false"
             android:gravity="center_vertical"
             android:minHeight="48dp"
             android:orientation="horizontal">
@@ -60,33 +83,12 @@
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
-
-        <FrameLayout
-            android:id="@+id/widget_sc_new_chat"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:contentDescription="@string/shortcut_new_chat_long"
-            android:minWidth="48dp"
-            android:minHeight="48dp">
-
-            <ImageView
-                android:layout_width="36dp"
-                android:layout_height="36dp"
-                android:layout_gravity="center"
-                android:background="@drawable/bg_widget_primary_circle"
-                android:contentDescription="@null"
-                android:padding="8dp"
-                android:src="@drawable/ic_edit_square"
-                android:tint="@color/okou_widget_on_primary_container"
-                tools:ignore="UseAppTint" />
-        </FrameLayout>
-    </LinearLayout>
+    </RelativeLayout>
 
     <LinearLayout
         android:id="@+id/widget_sc_row_0"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:minHeight="48dp"
         android:orientation="horizontal"
@@ -146,8 +148,7 @@
     <LinearLayout
         android:id="@+id/widget_sc_row_1"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:minHeight="48dp"
         android:orientation="horizontal"

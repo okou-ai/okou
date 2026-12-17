@@ -10,7 +10,7 @@ import ai.okou.android.entry.buildAppEntryIntent
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
+import androidx.core.app.PendingIntentCompat
 
 private const val REQUEST_CODE_OPEN_APP = 7500
 private const val REQUEST_CODE_NEW_CHAT = 7501
@@ -71,13 +71,15 @@ internal fun widgetOpenChatTemplatePendingIntent(context: Context): PendingInten
                     Intent.FLAG_ACTIVITY_SINGLE_TOP,
             )
         }
-    val flags =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
-    return PendingIntent.getActivity(context, REQUEST_CODE_OPEN_CHAT_TEMPLATE, template, flags)
+    return checkNotNull(
+        PendingIntentCompat.getActivity(
+            context,
+            REQUEST_CODE_OPEN_CHAT_TEMPLATE,
+            template,
+            PendingIntent.FLAG_UPDATE_CURRENT,
+            true,
+        ),
+    )
 }
 
 internal fun widgetOpenChatFillInIntent(

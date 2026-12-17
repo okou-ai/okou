@@ -20,9 +20,17 @@
     <string name="widget_action_files">Fichiers</string>
     <string name="widget_action_search">Rechercher</string>
     <string name="widget_nothing_running">Aucune tâche en cours</string>
-    <string name="widget_summary_unread">%1$d non lu(s)</string>
-    <string name="widget_summary_working">%1$d en cours</string>
-    <string name="widget_summary_unread_working">%1$d non lu(s) · %2$d en cours</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="one">%d non lu</item>
+        <item quantity="many">%d non lus</item>
+        <item quantity="other">%d non lus</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="one">%d en cours</item>
+        <item quantity="many">%d en cours</item>
+        <item quantity="other">%d en cours</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">Mis à jour à %1$s</string>
     <string name="widget_empty_chats">Démarrez un chat pour voir les mises à jour ici</string>
     <string name="widget_signed_out_title">Se connecter à Okou</string>

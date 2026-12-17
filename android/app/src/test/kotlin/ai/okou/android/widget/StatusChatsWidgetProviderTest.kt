@@ -169,9 +169,11 @@ class StatusChatsWidgetProviderTest {
                 )
                 .apply(app, FrameLayout(app))
         assertEquals(
-            app.getString(R.string.widget_summary_unread_working, 1, 1),
+            "1 unread · 1 working",
             mediumView.findViewById<TextView>(R.id.widget_sc_header_title).text.toString(),
         )
+        assertEquals("2 unread", formatWidgetBusySummary(app, unreadCount = 2, workingCount = 0))
+        assertEquals("3 working", formatWidgetBusySummary(app, unreadCount = 0, workingCount = 3))
         assertEquals(
             View.VISIBLE,
             mediumView.findViewById<View>(R.id.widget_sc_row_0_draft).visibility,

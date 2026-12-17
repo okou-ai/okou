@@ -20,9 +20,15 @@
     <string name="widget_action_files">Dateien</string>
     <string name="widget_action_search">Suche</string>
     <string name="widget_nothing_running">Nichts aktiv</string>
-    <string name="widget_summary_unread">%1$d ungelesen</string>
-    <string name="widget_summary_working">%1$d aktiv</string>
-    <string name="widget_summary_unread_working">%1$d ungelesen · %2$d aktiv</string>
+    <plurals name="widget_summary_unread">
+        <item quantity="one">%d ungelesen</item>
+        <item quantity="other">%d ungelesen</item>
+    </plurals>
+    <plurals name="widget_summary_working">
+        <item quantity="one">%d aktiv</item>
+        <item quantity="other">%d aktiv</item>
+    </plurals>
+    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">Aktualisiert %1$s</string>
     <string name="widget_empty_chats">Starte einen Chat, um Updates hier zu sehen</string>
     <string name="widget_signed_out_title">Bei Okou anmelden</string>

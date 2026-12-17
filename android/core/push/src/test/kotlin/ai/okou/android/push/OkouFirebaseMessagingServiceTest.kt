@@ -501,13 +501,10 @@ class OkouFirebaseMessagingServiceTest {
     fun handleRunNotificationInvokesHostHookForPostedAndBlockedButSkipsRejectedAndSuppressed() =
         runTest {
             val app = ApplicationProvider.getApplicationContext<TestPushHostApplication>()
-            val shadowApp = shadowOf(app)
-            val nm = app.getSystemService(NotificationManager::class.java)
+            val nm = grantNotifications(app)
             val received = mutableListOf<String>()
             app.onRunNotificationHook = { received += it.runId }
             try {
-                shadowApp.grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-                shadowOf(nm).setNotificationsEnabled(true)
                 app.fakeAuthentication.state.value =
                     testPushAuthState(user = "user-a", session = "sess-a", workspace = "org-a")
 
@@ -539,6 +536,7 @@ class OkouFirebaseMessagingServiceTest {
 
                 // Foreground suppressed -> does not invoke host hook.
                 val owner = Any()
+                app.pushForeground.setForeground(owner, true)
                 app.pushForeground.setActiveWorkspace(owner, "user-a", "org-a", true)
                 try {
                     assertFalse(
@@ -548,6 +546,7 @@ class OkouFirebaseMessagingServiceTest {
                         ),
                     )
                 } finally {
+                    app.pushForeground.setForeground(owner, false)
                     app.pushForeground.clearOwner(owner)
                 }
 
