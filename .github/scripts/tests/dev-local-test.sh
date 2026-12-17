@@ -12,17 +12,12 @@ touch .certs/dcu.pem .certs/dcu-key.pem
 export PATH="$root/bin:$PATH"
 unset RUNNER_DEFAULT_GROUP OFFICIAL_RUNNER_SECRET TUNNEL_HOSTNAME
 
-# Exercise the startup choices without opening ports or running public relays.
+# Record the startup commands without opening ports or running public relays.
 cat >bin/setsid <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >>"$START_LOG"
 STUB
 chmod +x bin/setsid
-export START_LOG="$root/started"
-bash turbo/scripts/dev-local.sh
-grep -Fqx "caddy run --config packages/proxy/Caddyfile.local --adapter caddyfile" "$START_LOG"
-grep -q '^pnpm -F api exec tsx watch ' "$START_LOG"
-grep -Fqx "pnpm -F @okouai/app dev" "$START_LOG"
 
 # Simulate template injection in a checkout with a fresh development identity.
 cat >bin/op <<'STUB'
@@ -73,14 +68,21 @@ bash scripts/sync-env.sh >/dev/null
 grep -Fxq 'OKOU_BROWSER_USE_EXTENSION_ID=48e605af-3376-47dd-8a8a-a05341902517' turbo/apps/api/.env.local
 
 export START_LOG="$root/full"
-bash turbo/scripts/dev-local.sh --full
+bash turbo/scripts/dev-local.sh
 grep -Fqx "caddy run --config packages/proxy/Caddyfile.full --adapter caddyfile" "$START_LOG"
 grep -Fqx "env TUNNEL_HOSTNAME=tunnel-test-vm0-www.vm7.ai pnpm -F api dev" "$START_LOG"
+grep -Fqx "pnpm -F @okouai/app dev" "$START_LOG"
+
+export START_LOG="$root/arguments"
+if bash turbo/scripts/dev-local.sh --full 2>/dev/null || [[ -e "$START_LOG" ]]; then
+  echo "pnpm dev must reject arguments before starting services" >&2
+  exit 1
+fi
 
 export START_LOG="$root/invalid-secret"
 cp turbo/apps/api/.env.local.tpl turbo/apps/api/.env.local
 echo "RUNNER_DEFAULT_GROUP=vm0/local-test-vm0" >>turbo/apps/api/.env.local
-if bash turbo/scripts/dev-local.sh --full 2>/dev/null || [[ -e "$START_LOG" ]]; then
+if bash turbo/scripts/dev-local.sh 2>/dev/null || [[ -e "$START_LOG" ]]; then
   echo "Mismatched Runner secrets must fail before opening the tunnel" >&2
   exit 1
 fi
@@ -88,7 +90,7 @@ fi
 export START_LOG="$root/mismatched"
 cp first-sync turbo/apps/api/.env.local
 sed -i 's/local-test-vm0/local-other-vm0/' turbo/apps/api/.env.local
-if bash turbo/scripts/dev-local.sh --full 2>/dev/null || [[ -e "$START_LOG" ]]; then
+if bash turbo/scripts/dev-local.sh 2>/dev/null || [[ -e "$START_LOG" ]]; then
   echo "Mismatched runner groups must fail before opening the tunnel" >&2
   exit 1
 fi
