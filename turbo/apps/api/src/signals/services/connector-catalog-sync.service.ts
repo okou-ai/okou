@@ -77,7 +77,7 @@ function rejectedAttempt(args: {
     sourceId: args.source.sourceId,
     schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
     failureCode: args.failureCode,
-    retainedServingHash: args.servingHash,
+    initialServingHash: args.servingHash,
     ...(args.pointer
       ? {
           catalogVersion: args.pointer.catalogVersion,
