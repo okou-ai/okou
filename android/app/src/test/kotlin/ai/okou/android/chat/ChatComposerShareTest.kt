@@ -70,7 +70,7 @@ internal class ChatComposerShareTest : ChatComposerModelTestFixture() {
             advanceUntilIdle()
             composer.selectDestination(ComposerTarget(), DraftSendDestination(projectId = "proj-1"))
             composer.edit(ComposerTarget(), "Existing note")
-            composer.addAttachments(DraftInput("new:"), listOf(first))
+            composer.addAttachments("new:", "new:", listOf(first))
             composer.uiState.first {
                 it.attachments(ComposerTarget()).singleOrNull()?.reference != null
             }

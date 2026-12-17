@@ -273,7 +273,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             assertTrue(model.startFork(thread, reply))
             val first = checkNotNull(model.replyFork)
             model.edit(first, "Cancelled")
-            model.addAttachments(DraftInput(first.key), listOf(uri))
+            model.addAttachments(first.key, first.key, listOf(uri))
             model.closeFork(first)
             advanceUntilIdle()
             assertTrue(service.firstInputs.isEmpty())
@@ -282,7 +282,7 @@ internal class ReplyForkModelTest : ChatComposerModelTestFixture() {
             val next = checkNotNull(model.replyFork)
             assertEquals("", model.uiState.value.entry(next).text)
             assertTrue(model.uiState.value.attachments(next).isEmpty())
-            model.addAttachments(DraftInput(next.key), listOf(uri))
+            model.addAttachments(next.key, next.key, listOf(uri))
             model.uiState.first { it.attachments(next).singleOrNull()?.reference != null }
             model.send(next)
             runCurrent()
