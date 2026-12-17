@@ -351,23 +351,33 @@ export function CapabilityHomeContent({
     />
   );
   const open = selected !== null;
+  const kindTabs = useGet(signals.taskChips.home.kindTabs$);
   const pageSwitch =
     useLastResolved(featureSwitches$)?.[
       FeatureSwitchKey.PresentationTemplatePage
     ] === true;
-  // On the home, Presentation can open as a page of its own in place of the
-  // greeting and the tray. The page's line sticks to the scroller's top edge,
-  // so the scroller drops its top padding: a sticky line stops at the padding,
-  // and covers would show above it.
+  // On the home, Presentation opened on its own can open as a page in place of
+  // the greeting and the tray; opened under Create's tabs it stays the tray's
+  // Presentation tab. The page's line sticks to the scroller's top edge, so
+  // the scroller drops its top padding: a sticky line stops at the padding,
+  // and covers would show above it. Scroll padding keeps a focused cover clear
+  // of the line.
   const page =
-    pageSwitch && heading !== undefined && selected === "presentation";
+    pageSwitch &&
+    !kindTabs &&
+    heading !== undefined &&
+    selected === "presentation";
   return (
     <main
       className={cn(
         "isolate flex min-h-0 flex-1 flex-col overflow-y-auto [scrollbar-gutter:stable] px-4 sm:px-6",
         // Reserve greeting space in empty chats, whose desktop thread header
         // already occupies 56px.
-        page ? "pt-0" : heading === undefined ? "pt-24 md:pt-14" : "pt-6",
+        page
+          ? "scroll-pt-20 pt-0"
+          : heading === undefined
+            ? "pt-24 md:pt-14"
+            : "pt-6",
         // The scroller runs 36px under the composer's footer, which paints
         // above it: through the footer's transparent 12px top padding and
         // past the composer's 24px corner radius. Content that overflows

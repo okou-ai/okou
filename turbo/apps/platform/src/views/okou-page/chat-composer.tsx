@@ -1774,6 +1774,7 @@ export function usePresentationTemplatePanels() {
     return {
       categorized,
       isLoading,
+      items: visible,
       panels: [{ value: "all", label: all, items: visible }],
     };
   }
@@ -1814,7 +1815,7 @@ export function usePresentationTemplatePanels() {
   ].filter((panel) => {
     return panel.value === "all" || panel.items.length > 0;
   });
-  return { categorized, isLoading, panels };
+  return { categorized, isLoading, items, panels };
 }
 
 export function ComposerPresentationRecommendations({
@@ -1826,12 +1827,12 @@ export function ComposerPresentationRecommendations({
 }) {
   const { t } = useTranslation();
   const custom = useCustomTemplateRecommendations(signals, "presentation");
-  const { categorized, isLoading, panels } = usePresentationTemplatePanels();
+  const { categorized, isLoading, items, panels } =
+    usePresentationTemplatePanels();
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
   });
   if (!categorized) {
-    const visible = panels[0]?.items ?? [];
     return (
       <CapabilityTrayBody under={under}>
         <div
@@ -1842,7 +1843,7 @@ export function ComposerPresentationRecommendations({
         >
           <PresentationRail
             signals={signals}
-            items={visible}
+            items={items}
             custom={custom}
             all
             isLoading={isLoading}
@@ -2021,7 +2022,9 @@ export function PresentationRail({
           return (
             <div
               key={`template-page-item-${String(index)}`}
-              className={cn("min-w-0", RAIL_ITEM_ENTER)}
+              // Each cover's corner control ranks above the cover inside its
+              // own frame, never against the page's sticky line.
+              className={cn("isolate min-w-0", RAIL_ITEM_ENTER)}
               style={{ animationDelay: railItemEnterDelay(index) }}
             >
               {card}

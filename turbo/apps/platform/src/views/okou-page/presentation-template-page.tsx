@@ -11,11 +11,12 @@ import {
 /**
  * The page's line: its name, the catalog's categories and the close control.
  * It sticks to the top of the home's scroller on the page's own ground, so
- * the covers pass under it rather than through it, and it bleeds 12px past
- * the column so a cover's hover and focus ring are covered too.
+ * the covers pass under it rather than through it, and it carries the 24px
+ * top clearance the scroller gives up for it. It bleeds 12px past the column
+ * so a cover's hover and focus ring are covered too.
  */
 const PAGE_HEADER =
-  "sticky top-0 z-10 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pt-3 pb-2";
+  "sticky top-0 z-10 -mx-3 flex min-w-0 items-center gap-4 bg-background px-3 pt-6 pb-2";
 
 /**
  * Presentation templates as a page of their own above the composer, in place
