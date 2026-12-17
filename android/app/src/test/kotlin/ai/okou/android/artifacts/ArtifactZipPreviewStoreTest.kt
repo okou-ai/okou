@@ -544,4 +544,99 @@ class ArtifactZipPreviewStoreTest {
             assertEquals("application/zip", chatInfo.resolvedAccess?.save?.contentType)
         }
     }
+
+    @Test
+    fun marksNonSaveableZipOverlayPreviewOnlyAndInvalidatesLocalZipOnRevocation() {
+        val directZipId = "10000000-2000-4000-8000-000000000010"
+        val localZipId = "10000000-2000-4000-8000-000000000011"
+        val zipBytes = buildZipBytes(listOf("readme.txt" to "hi".toByteArray()))
+        val localFile = temporary.newFile("sent-local.zip").apply { writeBytes(zipBytes) }
+        var revokeLocal = false
+        withZipCatalog(
+            routes = { path ->
+                when (path) {
+                    "/api/artifacts/catalog/$directZipId" ->
+                        jsonResponse(
+                            """{"id":"$directZipId","title":"Direct ZIP","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-direct","filename":"direct.zip","contentType":"application/zip","size":${zipBytes.size},"url":"${server.url("/artifact-bytes/direct-nosave.zip")}","previewImageUrl":null}}""",
+                        )
+                    "/artifact-bytes/direct-nosave.zip" -> zipResponse(zipBytes)
+                    "/api/artifacts/catalog/$localZipId" ->
+                        if (revokeLocal) MockResponse().setResponseCode(403)
+                        else
+                            jsonResponse(
+                                """{"id":"$localZipId","title":"Local ZIP","kind":"file","createdAt":"2026-12-10T10:00:00.000Z","updatedAt":"2026-12-10T10:00:00.000Z","sourceChatThreadId":"$CHAT_PERSONAL","thumbnail":null,"file":{"id":"file-zip-local","filename":"sent-local.zip","contentType":"application/zip","size":${zipBytes.size},"url":"${server.url("/artifact-bytes/local-remote.zip")}","previewImageUrl":null}}""",
+                            )
+                    "/artifact-bytes/local-remote.zip" -> zipResponse(zipBytes)
+                    else -> null
+                }
+            },
+        ) { _, _, model ->
+            // Direct URL without artifact reference has access.save == null -> overlay is
+            // previewOnly so entries cannot bypass export restrictions.
+            model.select(directZipId)
+            val direct =
+                checkNotNull(
+                    model.observePreview(directZipId).first { it?.content is ArtifactContent.Zip },
+                )
+            assertNull(direct.access?.save)
+            assertTrue(
+                model.previewStore.openRootZipEntry(
+                    directZipId,
+                    "Direct ZIP",
+                    (direct.content as ArtifactContent.Zip).index,
+                    0,
+                ),
+            )
+            assertTrue(model.previewStore.zipEntryStack.single().previewOnly)
+            model.previewStore.clearZipOverlays()
+
+            // Local ZIP renders immediately, then once revoked on 403 does not fall back to stale
+            // local bytes on retry.
+            val localItem = ArtifactItem(localZipId, "Local ZIP", ArtifactKind.Zip, null)
+            val visit =
+                ArtifactPreviewVisit(
+                    CHAT_PERSONAL,
+                    listOf(
+                        ArtifactPreviewEntry(
+                            localZipId,
+                            localItem.title,
+                            item = localItem,
+                            localFile = localFile,
+                        ),
+                    ),
+                    start = 0,
+                )
+            model.showArtifactVisit(visit)
+            model.select(localZipId, localItem)
+            val localState =
+                checkNotNull(
+                    model.observePreview(localZipId).first {
+                        it?.content is ArtifactContent.LocalZip
+                    },
+                )
+            assertTrue(localState.content is ArtifactContent.LocalZip)
+
+            revokeLocal = true
+            model.pause()
+            model.resume()
+            val denied =
+                checkNotNull(
+                    model.observePreview(localZipId).first {
+                        it?.problem == ArtifactProblem.Denied
+                    },
+                )
+            assertNull(denied.content)
+
+            // Even if remote info briefly returns again in the same visit, localZip was marked
+            // failed so it does not serve stale local bytes.
+            revokeLocal = false
+            model.pause()
+            model.resume()
+            val remoteAfterRevoke =
+                checkNotNull(
+                    model.observePreview(localZipId).first { it?.content is ArtifactContent.Zip },
+                )
+            assertTrue(remoteAfterRevoke.content is ArtifactContent.Zip)
+        }
+    }
 }

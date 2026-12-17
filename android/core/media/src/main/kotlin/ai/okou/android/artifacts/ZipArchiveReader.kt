@@ -757,7 +757,9 @@ object ZipArchiveReader {
             var cdOffset = tailBuf.getInt(eocdPosInTail + 16).toLong() and 0xFFFFFFFFL
 
             if (
-                totalEntries == UINT16_MAX.toLong() ||
+                diskNumber == UINT16_MAX ||
+                    cdDisk == UINT16_MAX ||
+                    totalEntries == UINT16_MAX.toLong() ||
                     cdSize == UINT32_MAX ||
                     cdOffset == UINT32_MAX
             ) {
@@ -777,6 +779,9 @@ object ZipArchiveReader {
                 raf.readFully(zip64Eocd)
                 val z64Buf = ByteBuffer.wrap(zip64Eocd).order(ByteOrder.LITTLE_ENDIAN)
                 if (z64Buf.getInt(0) != ZIP64_EOCD_SIGNATURE) return CentralDirScan.Corrupt
+                if (z64Buf.getInt(16) != 0 || z64Buf.getInt(20) != 0) {
+                    return CentralDirScan.Corrupt
+                }
                 totalEntries = z64Buf.getLong(32)
                 cdSize = z64Buf.getLong(40)
                 cdOffset = z64Buf.getLong(48)

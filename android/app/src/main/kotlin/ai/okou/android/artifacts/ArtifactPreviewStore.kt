@@ -535,7 +535,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         if (index.entries.isEmpty() || !isSelected(artifactId)) return false
         val state = activePreviews[artifactId]?.state ?: return false
         if (state.problem.isImageUnavailable) return false
-        val previewOnly = state.access?.previewOnly == true
+        val previewOnly = state.access?.previewOnly == true || state.access?.save == null
         val archiveFile: File
         val pin: Closeable?
         when (val content = state.content) {
@@ -1266,7 +1266,9 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             return
         }
         val mediaState =
-            (listOfNotNull(state) + allStatesFor(id)).firstOrNull { it.isFullScreenMedia }
+            (listOfNotNull(state) + allStatesFor(id)).firstOrNull {
+                it.isFullScreenMedia || it.isZip
+            }
         evictPreviewLinkEditors(id, state)
         previewJobs.remove(id)?.cancel()
         activePreviews.remove(id)
@@ -1329,7 +1331,11 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
 
     private fun forgetEvictedMedia(records: Collection<PreviewRecord>) {
         // Release image caches after iterating `previews` because `forgetImage` mutates `previews`.
-        records.filter { it.state.isFullScreenMedia }.forEach { forgetImage(it.state) }
+        records
+            .filter { it.state.isFullScreenMedia || it.state.isZip }
+            .forEach {
+                forgetImage(it.state)
+            }
     }
 
     private fun evictDocumentScopedPreviews(scopes: Set<String>) {
@@ -1469,6 +1475,7 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         previous.access?.version?.let { version -> inlineImages.forgetVersion(version) }
         catalog.evictThumbnailsFor(previous.id)
         if (previous.isPdf) failedLocalPdfs.add(previous.id)
+        if (previous.isZip) failedLocalZips.add(previous.id)
     }
 
     private fun withdrawExport(
@@ -1759,6 +1766,8 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                 previews.remove(id)
                 if (demotedZip) clearZipOverlays(setOf(id))
             } else if (zip && replaced) {
+                previews.remove(id)
+                forgetImage(this)
                 clearZipOverlays(setOf(id))
             }
             copy(
@@ -1976,8 +1985,9 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
         val uploadedVisual = revoked && isUploadedVisual(id, target)
         updatePreview(id) {
+            val failClosedFile = isFullScreenMedia || isZip
             if (revoked) {
-                if (isFullScreenMedia || uploadedVisual) forgetImage(this) else previews.remove(id)
+                if (failClosedFile || uploadedVisual) forgetImage(this) else previews.remove(id)
                 if (uploadedVisual) {
                     inlineImages.revoke(target.inlineRevokeSource ?: id)
                 } else if (stage == ReadStage.Unverified) {
@@ -2000,10 +2010,10 @@ internal class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                     },
                 access =
                     access.takeUnless {
-                        revoked && (stage != ReadStage.FileAccess || isFullScreenMedia)
+                        revoked && (stage != ReadStage.FileAccess || failClosedFile)
                     },
                 problem =
-                    if (revoked && stage == ReadStage.FileAccess && !isFullScreenMedia)
+                    if (revoked && stage == ReadStage.FileAccess && !failClosedFile)
                         ArtifactProblem.Unavailable
                     else errorType,
             )

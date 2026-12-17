@@ -194,24 +194,26 @@ internal fun ZipEntrySequenceScreen(
                         }
                     when (extracted) {
                         is ZipExtractResult.Ready -> {
+                            extractedFileRef.value = extracted.file
                             val inspected =
                                 withContext(Dispatchers.IO) {
                                     ZipArchiveReader.inspect(extracted.file)
                                 }
                             when (inspected) {
-                                is ZipInspectResult.Ready -> {
-                                    extractedFileRef.value = extracted.file
+                                is ZipInspectResult.Ready ->
                                     ZipEntryPrepared.NestedZipReady(extracted.file, inspected.index)
-                                }
                                 ZipInspectResult.Empty -> {
+                                    extractedFileRef.value = null
                                     withContext(Dispatchers.IO) { extracted.file.delete() }
                                     ZipEntryPrepared.NestedZipEmpty
                                 }
                                 ZipInspectResult.TooManyEntries -> {
+                                    extractedFileRef.value = null
                                     withContext(Dispatchers.IO) { extracted.file.delete() }
                                     ZipEntryPrepared.NestedZipTooManyEntries
                                 }
                                 ZipInspectResult.Corrupt -> {
+                                    extractedFileRef.value = null
                                     withContext(Dispatchers.IO) { extracted.file.delete() }
                                     ZipEntryPrepared.Failed
                                 }

@@ -24,7 +24,10 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -115,6 +118,7 @@ internal fun ArtifactZipArchiveBody(
     onReturnFocusConsumed: () -> Unit = {},
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
+    val currentOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
     val flatIndexByKey =
         remember(index) { index.entries.withIndex().associate { (i, entry) -> entry.key to i } }
     val colors = MaterialTheme.colorScheme
@@ -162,55 +166,57 @@ internal fun ArtifactZipArchiveBody(
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                     group.entries.forEachIndexed { indexInGroup, entry ->
-                        val flatIndex = flatIndexByKey[entry.key] ?: 0
-                        val focusRequester = remember(entry.key) { FocusRequester() }
-                        val bringIntoView = remember(entry.key) { BringIntoViewRequester() }
-                        LaunchedWhenInteractive(active, returnFocusKey) {
+                        key(entry.key) {
+                            val flatIndex = flatIndexByKey[entry.key] ?: 0
+                            val focusRequester = remember { FocusRequester() }
+                            val bringIntoView = remember { BringIntoViewRequester() }
                             if (active && returnFocusKey == entry.key) {
-                                bringIntoView.bringIntoView()
-                                focusRequester.requestFocus()
-                                onReturnFocusConsumed()
+                                LaunchedWhenInteractive(entry.key) {
+                                    bringIntoView.bringIntoView()
+                                    focusRequester.requestFocus()
+                                    currentOnReturnFocusConsumed()
+                                }
                             }
-                        }
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(indexInGroup, group.entries.size),
-                            onClick = { if (interactiveActive) onOpenEntry(flatIndex) },
-                            modifier =
-                                Modifier.bringIntoViewRequester(bringIntoView)
-                                    .focusRequester(focusRequester)
-                                    .testTag("artifact_zip_entry_${entry.index}"),
-                            applyRowPadding = false,
-                            leadingContent = {
-                                WorkspaceToolDirectoryMedia {
+                            OkouSegmentedItem(
+                                position = SegmentedRowPosition(indexInGroup, group.entries.size),
+                                onClick = { if (interactiveActive) onOpenEntry(flatIndex) },
+                                modifier =
+                                    Modifier.bringIntoViewRequester(bringIntoView)
+                                        .focusRequester(focusRequester)
+                                        .testTag("artifact_zip_entry_${entry.index}"),
+                                applyRowPadding = false,
+                                leadingContent = {
+                                    WorkspaceToolDirectoryMedia {
+                                        Icon(
+                                            painterResource(entry.iconRes()),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(20.dp),
+                                            tint = colors.onSurfaceVariant,
+                                        )
+                                    }
+                                },
+                                supportingContent = {
+                                    Text(
+                                        zipEntrySubtitle(entry),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                },
+                                trailingContent = {
                                     Icon(
-                                        painterResource(entry.iconRes()),
+                                        painterResource(UiR.drawable.okou_ic_chevron_right),
                                         contentDescription = null,
-                                        modifier = Modifier.size(20.dp),
+                                        modifier = Modifier.size(24.dp),
                                         tint = colors.onSurfaceVariant,
                                     )
-                                }
-                            },
-                            supportingContent = {
+                                },
+                            ) {
                                 Text(
-                                    zipEntrySubtitle(entry),
-                                    maxLines = 1,
+                                    entry.filename,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                            },
-                            trailingContent = {
-                                Icon(
-                                    painterResource(UiR.drawable.okou_ic_chevron_right),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp),
-                                    tint = colors.onSurfaceVariant,
-                                )
-                            },
-                        ) {
-                            Text(
-                                entry.filename,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            }
                         }
                     }
                 }

@@ -245,7 +245,10 @@ internal fun ArtifactDocumentHost(
                     }
                     .collectAsStateWithLifecycle()
             val latestPreview by rememberUpdatedState(preview)
-            val effectivePreviewOnly = entry.previewOnly || preview?.access?.previewOnly == true
+            val effectivePreviewOnly =
+                entry.previewOnly ||
+                    preview?.access?.previewOnly == true ||
+                    preview?.access?.save == null
             ZipEntrySequenceScreen(
                 overlay = entry,
                 wide = wide,
@@ -267,7 +270,8 @@ internal fun ArtifactDocumentHost(
                     val live = latestPreview
                     live != null &&
                         !live.problem.isImageUnavailable &&
-                        live.access?.previewOnly != true
+                        live.access?.previewOnly != true &&
+                        live.access?.save != null
                 },
             )
             return@OkouNavDisplay
