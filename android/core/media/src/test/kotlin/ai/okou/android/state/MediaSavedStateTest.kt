@@ -104,24 +104,27 @@ class MediaSavedStateTest {
         val initialRegistry = SaveableStateRegistry(restoredValues = null) { true }
         val registryState = mutableStateOf(initialRegistry)
         val mounted = mutableStateOf(true)
+        val initialViewpoint = ArtifactImageViewpoint(1.5f, 10f, 20f)
         lateinit var viewer: ArtifactImageViewerState
         compose.setContent {
             if (mounted.value) {
                 CompositionLocalProvider(LocalSaveableStateRegistry provides registryState.value) {
-                    viewer = rememberArtifactImageViewerState { null }
+                    viewer = rememberArtifactImageViewerState { initialViewpoint }
                 }
             }
         }
 
-        lateinit var savedKeys: Set<String>
+        lateinit var savedKey: String
         compose.runOnIdle {
-            savedKeys = initialRegistry.performSave().keys
-            assertEquals(1, savedKeys.size)
+            val saved = initialRegistry.performSave()
+            assertEquals(1, saved.size)
+            savedKey = saved.keys.single()
+            assertEquals(listOf(1.5f, 10f, 20f), saved.getValue(savedKey).single())
             mounted.value = false
         }
 
         compose.runOnIdle {
-            val legacyValues = mapOf(savedKeys.single() to listOf(listOf(true, 3.0f, 64f, 96f)))
+            val legacyValues = mapOf(savedKey to listOf(listOf(true, 3.0f, 64f, 96f)))
             registryState.value = SaveableStateRegistry(restoredValues = legacyValues) { true }
             mounted.value = true
         }
