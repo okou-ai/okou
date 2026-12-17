@@ -180,13 +180,13 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                 Speech { "new" },
                 null,
                 record = { VoiceResult(wave, VoiceAction.Text) },
-                onHoldToText = { error("Inline dictation must leave the keyboard alone") },
             ) {
                 error("Transcript must not send")
             }
         voice.start(holding = false)
         advanceUntilIdle()
         assertEquals("before new after", editor.text)
+        assertFalse(editor.keyboardRequested)
         assertEquals(TextRange(10), editor.selection)
         assertEquals(editor.text, model.uiState.value.entry(existing).text)
         assertTrue(model.uiState.value.attachments(existing).isEmpty())
@@ -202,7 +202,6 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
             val editor = JournalEditor(TextFieldState())
             val release = CompletableDeferred<VoiceResult>()
             val transcript = CompletableDeferred<String>()
-            var restores = 0
             val voice =
                 VoiceInput(
                     ComposerTextController(editor, model, existing),
@@ -210,20 +209,20 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                     Speech(transcript::await),
                     null,
                     record = { release.await() },
-                    onHoldToText = { restores++ },
                 ) {
                     error("Transcript must not send")
                 }
             voice.start(holding = true)
             runCurrent()
-            assertEquals(0, restores)
+            assertFalse(editor.keyboardRequested)
             release.complete(VoiceResult(wave, VoiceAction.Text))
             runCurrent()
             assertTrue(voice.converting)
-            assertEquals(1, restores)
+            assertTrue(editor.keyboardRequested)
+            editor.keyboardRequested = false
             transcript.complete("Hello")
             advanceUntilIdle()
-            assertEquals(1, restores)
+            assertFalse(editor.keyboardRequested)
             assertEquals("Hello", editor.text)
             assertEquals(TextRange(5), editor.selection)
             assertTrue(model.uiState.value.attachments(existing).isEmpty())
@@ -296,14 +295,14 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         model.open(existing)
         runCurrent()
         val sent = CompletableDeferred<Unit>()
+        val editor = JournalEditor(TextFieldState())
         val voice =
             VoiceInput(
-                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                ComposerTextController(editor, model, existing),
                 existing.key,
                 Speech(),
                 null,
                 record = { VoiceResult(wave, VoiceAction.Send) },
-                onHoldToText = { error("Direct send must leave the keyboard closed") },
             ) {
                 model.send(existing)
                 sent.complete(Unit)
@@ -312,6 +311,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         voice.start(true)
         sent.await()
         advanceUntilIdle()
+        assertFalse(editor.keyboardRequested)
         val request = service.requests.single()
         assertEquals(true, request.hasTextContent)
         val blocks =
@@ -460,7 +460,6 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
                 Speech(),
                 null,
                 record = { VoiceResult(wave, VoiceAction.Text) },
-                onHoldToText = { error("Inline conversion must leave keyboard visibility alone") },
             ) {
                 error("Nothing should be sent")
             }
@@ -468,6 +467,7 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         val ready =
             model.uiState.first { it.attachments(existing).singleOrNull()?.reference != null }
         val clip = ready.attachments(existing).single()
+        assertFalse(editor.keyboardRequested)
         assertEquals("Keep", editor.text)
         assertEquals(TextRange(0, 4), editor.selection)
         assertTrue(clip.voice)
@@ -902,9 +902,19 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
 
     @Test
     fun dictationStartedAfterConfirmationSurvivesAcknowledgementBeforeRebind() =
-        checkDictationHandoff(rebind = false, confirmedAtStart = true)
+        checkDictationHandoff(rebind = false, timing = Receipt.BeforeHold)
 
-    private fun checkDictationHandoff(rebind: Boolean, confirmedAtStart: Boolean = false) =
+    @Test
+    fun releasingToTextKeepsTheKeyboardRequestThroughFirstMessageConfirmation() =
+        checkDictationHandoff(rebind = true, timing = Receipt.AfterRelease)
+
+    private enum class Receipt {
+        BeforeHold,
+        DuringHold,
+        AfterRelease,
+    }
+
+    private fun checkDictationHandoff(rebind: Boolean, timing: Receipt = Receipt.DuringHold) =
         check { service, _, create ->
             service.enableAttachments { error("To text must not upload a voice draft") }
             val otherReceipt = service.gate()
@@ -933,7 +943,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             val editor = JournalEditor(TextFieldState())
             val release = service.gate()
             val transcript = service.gate()
-            if (confirmedAtStart) {
+            if (timing == Receipt.BeforeHold) {
                 receipt.complete(Unit)
                 runCurrent()
             }
@@ -956,7 +966,15 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 }
             voice.start(true)
             runCurrent()
-            if (!confirmedAtStart) {
+            assertFalse(editor.keyboardRequested)
+            fun releaseToText() {
+                release.complete(Unit)
+                runCurrent()
+                assertTrue(voice.converting)
+                assertTrue(editor.keyboardRequested)
+            }
+            if (timing == Receipt.AfterRelease) releaseToText()
+            if (timing != Receipt.BeforeHold) {
                 receipt.complete(Unit)
                 runCurrent()
             }
@@ -969,10 +987,10 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
                 )
                 voice.bind(ComposerTextController(editor, model, thread), accepted.draftKey(thread))
             }
-            release.complete(Unit)
-            runCurrent()
-            assertTrue(voice.converting)
+            if (timing != Receipt.AfterRelease) releaseToText()
             if (!rebind) model.acknowledge(threadId)
+            assertTrue(editor.keyboardRequested)
+            editor.keyboardRequested = false
             // A pending message in a different chat settles before the transcript arrives.
             otherReceipt.complete(Unit)
             runCurrent()
@@ -980,6 +998,7 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             transcript.complete(Unit)
             advanceUntilIdle()
             assertEquals("Next", editor.text)
+            assertFalse(editor.keyboardRequested)
             assertEquals("Next", model.uiState.value.entry(thread).text)
             assertTrue(model.uiState.value.entry(target).text.isEmpty())
             assertTrue(model.uiState.value.attachments(thread).isEmpty())

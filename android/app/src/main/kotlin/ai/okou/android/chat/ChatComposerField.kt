@@ -769,7 +769,6 @@ internal fun ChatComposerField(
         onBack = ::dismissSuggestions,
     )
     var returnImage by remember(target, draftKey) { mutableStateOf<String?>(null) }
-    var restoreKeyboard by remember(target, draftKey) { mutableStateOf(false) }
     var attachmentConfirmation by
         remember(model, target, draftKey) {
             mutableStateOf<AttachmentSendConfirmation?>(null)
@@ -783,7 +782,7 @@ internal fun ChatComposerField(
             uploadedAttachmentReturn = null
             model.consumeDraftPreviewReturn(target.key, draftKey)
             returnImage = null
-            restoreKeyboard = false
+            input.keyboardRequested = false
             restoreSendFocus = false
             attachmentConfirmation = null
             compactWorkflow = null
@@ -820,7 +819,6 @@ internal fun ChatComposerField(
             entry.voiceKey(draftKey),
             enabled = voiceAvailable,
             sendAvailable = sendAvailable,
-            onHoldToText = { restoreKeyboard = true },
             send = { send(null) },
         )
     val voiceBusy = voice?.input?.busy == true
@@ -836,7 +834,7 @@ internal fun ChatComposerField(
     fun dismissAttachmentConfirmation() {
         val request = attachmentConfirmation ?: return
         attachmentConfirmation = null
-        if (request.restoreKeyboard) restoreKeyboard = true else restoreSendFocus = true
+        if (request.restoreKeyboard) input.keyboardRequested = true else restoreSendFocus = true
     }
     val currentSkip =
         if (attachmentConfirmation != null) {
@@ -874,7 +872,8 @@ internal fun ChatComposerField(
         }
         val returning =
             model.consumeDraftPreviewReturn(target.key, draftKey) ?: return@LaunchedWhenInteractive
-        if (returning.restoreKeyboard) restoreKeyboard = true else returnImage = returning.returnKey
+        if (returning.restoreKeyboard) input.keyboardRequested = true
+        else returnImage = returning.returnKey
     }
     LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
         if (returnImage != null && attachments.isEmpty()) {
@@ -882,12 +881,12 @@ internal fun ChatComposerField(
             returnImage = null
         }
     }
-    LaunchedWhenInteractive(restoreKeyboard) {
-        if (restoreKeyboard) {
+    LaunchedWhenInteractive(input, input.keyboardRequested) {
+        if (input.keyboardRequested) {
             withFrameNanos {}
             editorFocus.requestFocus()
             keyboard?.show()
-            restoreKeyboard = false
+            input.keyboardRequested = false
         }
     }
     LaunchedWhenInteractive(target, followup, hasDraft) {
@@ -916,7 +915,7 @@ internal fun ChatComposerField(
                 uploadedAttachmentReturn == null &&
                 draftPreviewReturn == null &&
                 returnImage == null &&
-                !restoreKeyboard
+                !input.keyboardRequested
         ) {
             withFrameNanos {}
             editorFocus.requestFocus()

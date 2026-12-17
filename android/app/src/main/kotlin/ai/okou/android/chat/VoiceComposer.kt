@@ -81,7 +81,6 @@ internal fun rememberVoiceControls(
     voiceKey: String,
     enabled: Boolean,
     sendAvailable: Boolean,
-    onHoldToText: () -> Unit,
     send: () -> Boolean,
 ): VoiceControls? {
     val service = controller.model.voiceService ?: return null
@@ -89,19 +88,10 @@ internal fun rememberVoiceControls(
     val context = LocalContext.current
     val interactive = LocalDestinationInteractive.current && enabled
     val resumed = rememberDestinationResumed()
-    val latestHoldToText by rememberUpdatedState(onHoldToText)
     val latestSend by rememberUpdatedState(send)
     val input =
         remember(controller.editor, controller.model, voiceKey, playback) {
-            VoiceInput(
-                controller,
-                draftKey,
-                service,
-                playback,
-                onHoldToText = { latestHoldToText() },
-            ) {
-                latestSend()
-            }
+            VoiceInput(controller, draftKey, service, playback) { latestSend() }
         }
     SideEffect { input.bind(controller, draftKey) }
     var requestedHold by remember(input) { mutableStateOf<Boolean?>(null) }

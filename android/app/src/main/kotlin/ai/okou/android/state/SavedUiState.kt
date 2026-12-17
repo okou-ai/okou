@@ -1836,6 +1836,8 @@ private fun rememberRecentPageState(limit: Int, saveOnlyOpened: Boolean = false)
 internal class JournalEditor(
     val state: TextFieldState,
 ) {
+    // A first-send receipt can rename the draft while this editor is waiting for focus.
+    var keyboardRequested by mutableStateOf(false)
     internal var attached = false
     internal var hydrated = false
     internal var externalRevision = 0

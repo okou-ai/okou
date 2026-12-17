@@ -104,7 +104,9 @@ Allow recording and dictation wherever the next chat draft is editable,
 including a newly opened fork while its chat list row is still loading.
 If a hold begins while waiting for a receipt or for the chat to appear
 in the list, keep Send hidden for that entire gesture. Keep recording in
-the same editor when the first message establishes the new chat. A late
+the same editor when the first message establishes the new chat. If the
+receipt arrives as the user releases over To text, restore the keyboard
+for that editor even if the transcript is still pending. A late
 recording or transcript follows the local follow-up draft even if a second
 new chat is confirmed before recording finishes. After navigation releases
 the editor, keep any interrupted recording with that draft.

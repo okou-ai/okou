@@ -70,7 +70,6 @@ internal class VoiceInput(
     private val service: VoiceService,
     private val playback: VoicePlayback?,
     private val record: suspend (VoiceCapture) -> VoiceResult? = VoiceCapture::record,
-    private val onHoldToText: () -> Unit = {},
     private val send: () -> Boolean,
 ) {
     private val model = editor.model
@@ -176,7 +175,7 @@ internal class VoiceInput(
             when (action) {
                 VoiceAction.Draft -> save(draft, result.wav)
                 VoiceAction.Text -> {
-                    if (session.holding) onHoldToText()
+                    if (session.holding) editor.editor.keyboardRequested = true
                     dictate(input, draft, result.wav, null)
                 }
                 VoiceAction.Send -> {
