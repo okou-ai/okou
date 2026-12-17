@@ -109,14 +109,34 @@ class VoiceMessageTest {
     @Test
     fun keyboardRaisedMicKeepsReachableTargetsAndTimerSpace() {
         for (edge in listOf(32f, 288f)) {
-            val origin = Offset(edge, 268f)
-            val targets = voiceTargets(origin, IntSize(320, 568), 1f)
-            assertTrue(targets.send.y - targets.radius >= 115f)
-            assertTrue(targets.radius >= 40f)
-            assertTrue((origin - targets.text).getDistance() < 140f)
-            assertTrue((origin - targets.send).getDistance() < 140f)
-            assertEquals(VoiceAction.Draft, targets.hit(origin))
+            for (height in listOf(268f, 345f, 412f, 510f)) {
+                val origin = Offset(edge, height)
+                val targets = voiceTargets(origin, IntSize(320, 568), 1f)
+                val top = targets.send.y - targets.radius
+                assertTrue(top >= if (height < 300f) 160f else 244f)
+                assertTrue(targets.radius >= 40f)
+                assertTrue((origin - targets.text).getDistance() < 140f)
+                assertTrue((origin - targets.send).getDistance() < 140f)
+                assertTrue((targets.text - targets.send).getDistance() > 2 * targets.radius)
+                assertTrue(targets.send.y < origin.y)
+                if (height <= 345f) assertTrue(targets.text.y > origin.y)
+                if (height == 510f) assertTrue(targets.text.y < origin.y)
+                assertEquals(VoiceAction.Draft, targets.hit(origin))
+                assertEquals(VoiceAction.Draft, targets.hit(origin + Offset(24f, -24f)))
+                assertEquals(VoiceAction.Draft, targets.hit(origin + Offset(-24f, -24f)))
+            }
         }
+    }
+
+    @Test
+    fun limitedRoomBelowMicKeepsBothTargetsAboveNavigation() {
+        val origin = Offset(288f, 345f)
+        val tall = voiceTargets(origin, IntSize(320, 568), 1f)
+        val short = voiceTargets(origin, IntSize(320, 400), 1f)
+        assertTrue(short.text.y + short.radius <= 400f)
+        assertTrue(short.text.y < tall.text.y && short.send.y < tall.send.y)
+        assertTrue((short.text - short.send).getDistance() > 2 * short.radius)
+        assertEquals(VoiceAction.Draft, short.hit(origin))
     }
 
     @Test

@@ -1358,6 +1358,12 @@ internal fun ChatComposerField(
                         request = micRequest,
                         enabled = if (micRequest != null) micEnabled else sendEnabled,
                         modifier = Modifier.focusRequester(sendFocus),
+                        composerSize =
+                            IntSize(
+                                workflowAnchor.width,
+                                workflowAnchor.height +
+                                    with(LocalDensity.current) { headroom.roundToPx() },
+                            ),
                         onSend = {
                             controller.synchronize()
                             val current = model.uiState.value
