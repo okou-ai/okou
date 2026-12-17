@@ -740,3 +740,13 @@ describe("skeleton fills", () => {
     },
   );
 });
+
+describe("color-scheme", () => {
+  it.each(THEMES)(
+    "declares color-scheme: $name so embedded SVGs and native controls follow the active theme",
+    ({ name, selector }) => {
+      const theme = readRuleBody(globalCss, selector);
+      expect(theme).toMatch(new RegExp(`color-scheme:\\s*${name};`));
+    },
+  );
+});

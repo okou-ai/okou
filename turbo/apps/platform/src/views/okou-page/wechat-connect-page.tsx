@@ -11,7 +11,8 @@ import { connectWechat$, wechatFlow$ } from "../../signals/okou-page/wechat.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import {
   CenterText,
   ConnectCheckingState,
@@ -24,6 +25,8 @@ import {
   SettingsBackLink,
 } from "./connect-page-shell.tsx";
 import { WechatConnectForm } from "./wechat-connect-form.tsx";
+
+const wechatIcon = settingsIcon("wechat");
 
 export function WechatConnectPage() {
   return (
@@ -56,9 +59,7 @@ function PageContent() {
   const start = () => {
     detach(connect("start", signal), Reason.DomCallback);
   };
-  const mark = (
-    <img src={settingsIconAssetUrl("wechat")} alt="" className="size-10" />
-  );
+  const mark = <ConnectorIcon icon={wechatIcon} size={40} />;
   if (status.state === "hasError") {
     return (
       <ConnectErrorState
@@ -161,7 +162,7 @@ function ReconnectContent({
   const [restoring, restore] = useLoadableSet(reconnectWechat$);
   return (
     <>
-      <img src={settingsIconAssetUrl("wechat")} alt="" className="size-10" />
+      <ConnectorIcon icon={wechatIcon} size={40} />
       <CenterText
         title={t(($) => {
           return $.works.wechat.title;
