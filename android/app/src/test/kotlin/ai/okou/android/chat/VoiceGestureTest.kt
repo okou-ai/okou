@@ -19,7 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.ProvidedValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -112,16 +111,10 @@ class VoiceGestureTest {
 
     private fun absent(vararg ids: Int) = ids.forEach { text(it).assertDoesNotExist() }
 
-    private fun setThemedContent(
-        dark: Boolean = false,
-        vararg providers: ProvidedValue<*>,
-        content: @Composable () -> Unit,
-    ) = compose.setContent {
-        OkouTheme(dark) {
-            if (providers.isEmpty()) content()
-            else CompositionLocalProvider(*providers, content = content)
+    private fun setThemedContent(dark: Boolean = false, content: @Composable () -> Unit) =
+        compose.setContent {
+            OkouTheme(dark, content = content)
         }
-    }
 
     private fun withManualClock(block: () -> Unit) {
         compose.mainClock.autoAdvance = false
@@ -177,18 +170,19 @@ class VoiceGestureTest {
             requests += hold
             if (accepted) recording = VoiceCapture(hold, mode)
         }
-        setThemedContent(
-            false,
-            LocalSoftwareKeyboardController provides keyboard,
-            LocalPlatformAnimationScale provides scale,
-        ) {
-            Box(Modifier.fillMaxSize().padding(bottom = inset.dp), Alignment.BottomEnd) {
-                ComposerActionButton(
-                    capture = { recording },
-                    request = if (hasDraft) null else request,
-                    enabled = true,
-                    onSend = { error("Unexpected Send") },
-                )
+        setThemedContent {
+            CompositionLocalProvider(
+                LocalSoftwareKeyboardController provides keyboard,
+                LocalPlatformAnimationScale provides scale,
+            ) {
+                Box(Modifier.fillMaxSize().padding(bottom = inset.dp), Alignment.BottomEnd) {
+                    ComposerActionButton(
+                        capture = { recording },
+                        request = if (hasDraft) null else request,
+                        enabled = true,
+                        onSend = { error("Unexpected Send") },
+                    )
+                }
             }
         }
         return desc(R.string.voice_record)
@@ -486,8 +480,15 @@ class VoiceGestureTest {
         var empty by mutableStateOf(true)
         var sends = 0
         val request: (Boolean) -> Unit = { requests += it }
-        setThemedContent(false, LocalPlatformAnimationScale provides scale) {
-            ComposerActionButton({ null }, if (empty) request else null, true, onSend = { sends++ })
+        setThemedContent {
+            CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                ComposerActionButton(
+                    { null },
+                    if (empty) request else null,
+                    true,
+                    onSend = { sends++ },
+                )
+            }
         }
         val micLabel = str(R.string.voice_record)
         val sendLabel = str(R.string.composer_send)
@@ -569,8 +570,10 @@ class VoiceGestureTest {
         val capture = VoiceCapture(holding = true).apply { seconds = 8 }
         val density = compose.density.density
         val hold = VoiceHold(capture, keyboard) { Offset(280f * density, 480f * density) }
-        setThemedContent(true, LocalDensity provides Density(density, fontScale = 2f)) {
-            Box(Modifier.fillMaxSize()) { VoiceOverlay(hold) }
+        setThemedContent(dark = true) {
+            CompositionLocalProvider(LocalDensity provides Density(density, fontScale = 2f)) {
+                Box(Modifier.fillMaxSize()) { VoiceOverlay(hold) }
+            }
         }
         shown(R.string.voice_text, R.string.composer_send, R.string.voice_release_draft)
         compose.onNodeWithText("08 / 60 s").assertIsDisplayed()
@@ -625,12 +628,13 @@ class VoiceGestureTest {
                     Offset(280f * density, 480f * density)
                 },
             )
-        setThemedContent(
-            false,
-            LocalDestinationInteractive provides interactive,
-            LocalPlatformAnimationScale provides scale,
-        ) {
-            Box(Modifier.fillMaxSize()) { VoiceOverlay(hold) }
+        setThemedContent {
+            CompositionLocalProvider(
+                LocalDestinationInteractive provides interactive,
+                LocalPlatformAnimationScale provides scale,
+            ) {
+                Box(Modifier.fillMaxSize()) { VoiceOverlay(hold) }
+            }
         }
         val overlay = popup()
         overlay.assertIsDisplayed()

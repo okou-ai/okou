@@ -437,8 +437,12 @@ internal class WorkspaceSearchPredictiveBackTest {
     }
 
     private fun drag(progress: Float, start: Boolean = true) {
+        if (start) {
+            compose.runOnIdle {
+                input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
+            }
+        }
         compose.runOnIdle {
-            if (start) input.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT))
             input.backProgressed(
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress),
             )
