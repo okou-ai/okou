@@ -70,13 +70,40 @@ bit rate of 6 Mbps and a 180-second limit. Override these per clip with
 `ScreenCapture.recordVideo("open.mp4", bitRate = 4_000_000, timeLimitSeconds = 30) { … }`.
 Use bounded assertions to wait for the destination. Accessibility can report a match
 before the destination is drawn. When the block exits, the recorder allows the screen
-to settle with a one-second timeout, even if the action failed. This counts toward the
-clip limit. Exceeding the limit fails the capture, so split long flows into shorter clips.
+to settle for up to one second by default, even if the action failed. This counts toward
+the clip limit. Exceeding the limit fails the capture, so split long flows into shorter clips.
 
 The helper finalizes the clip even if an action throws and preserves the action failure.
 It checks the recording on the device and writes media and metadata into Test Storage
 before teardown. The adapter rejects stale, missing, ambiguous or damaged outputs.
 Restore fixture state and Activity resources on both success and failure.
+
+### Reviewing a short animation
+
+If the emulator skips most of a transition, slow down the animator for that clip.
+Declare only `open.mp4` in the recipe. The helper produces both versions automatically.
+
+```kotlin
+ScreenCapture.recordVideo("open.mp4", animationDurationScale = 10f) {
+    nav.await(chatRow).click()
+    nav.await(historyContent)
+}
+```
+
+Omitting `animationDurationScale` leaves the device setting alone. Values from `1f` to
+`20f` temporarily set Android's animator duration scale. The helper waits for WindowManager
+to apply the scale, even before the first Activity opens. Once recording stops, it restores
+the setting and active scale before checking or exporting either video. This also works
+when the setting was absent or the action failed. The settling timeout scales with the
+requested value. The recording limit and your action timeouts still measure real time.
+
+Above `1f`, the review page pairs the original (`videos/open.mp4`) with a separate
+MP4 (`playback/open-10x.mp4` in this example). The second file copies the encoded video
+frames and divides their timestamps by the requested scale. It speeds up the whole
+clip, including pauses, gestures and timers. Use the original to inspect interaction
+timing. Frame intervals can still vary, and playback FPS does not measure app performance.
+
+### Driving the UI
 
 Use `CaptureNavigation.reveal` with the owning scroll container selector to find a
 visible target. Pass `requireFullAction = true` for a clickable row. Use
@@ -110,8 +137,9 @@ Download and unzip the artifact, then open `index.html` locally to
 review stills from `images/` and play clips from `videos/`. The `captures.json`
 manifest lists `images` and `videos`. Each entry has a relative file path and
 device metadata including dimensions and the SHA-256 checksum of the exported bytes.
-Videos also include duration and frame count. See `run.json` for the target SHA,
-driver SHA and recipe identity.
+Videos also include duration and frame count. A scaled video's `playback` entry has its
+own file path, playback speed, device measurements and checksum. See `run.json` for the
+target SHA, driver SHA and recipe identity.
 The workflow keeps artifacts for one day. Links require GitHub access and expire with
 retention or deletion.
 

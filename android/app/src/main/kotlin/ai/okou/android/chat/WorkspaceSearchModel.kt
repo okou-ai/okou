@@ -4,7 +4,9 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.ArtifactQuery
@@ -385,24 +387,33 @@ internal constructor(
         publish: (SearchRead<T>, TimeMark?) -> Unit,
     ) {
         val context = currentCoroutineContext()
-        var failures = 0
         var startedAt: TimeMark? = null
-        while (true) {
-            visibleType.first { it != null && inScope(it) }
-            context.ensureActive()
-            if (!authorized()) return
-            if (startedAt == null) {
-                startedAt = markContentReadStart()
-                publish(SearchRead.Loading, startedAt)
-            }
-            val result =
+        val failure =
+            retryBoundedRead(
+                canRead = authorized,
+                retryDelay = { error, retries -> error.boundedApiRetryDelayMillis(retries) },
+                awaitRetry = { wait, _ ->
+                    if (authorized()) publish(SearchRead.Retrying, startedAt)
+                    delay(wait)
+                },
+            ) {
+                visibleType.first { it != null && inScope(it) }
+                context.ensureActive()
+                if (!authorized()) return@retryBoundedRead null
+                if (startedAt == null) {
+                    startedAt = markContentReadStart()
+                    publish(SearchRead.Loading, startedAt)
+                }
                 try {
-                    read()
+                    val result = read()
+                    context.ensureActive()
+                    if (authorized()) publish(result, null)
+                    null
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     context.ensureActive()
-                    if (!authorized()) return
+                    if (!authorized()) return@retryBoundedRead null
                     if (error.isWorkspaceSessionFailure()) {
                         onFailure(error)
                     } else if (
@@ -411,29 +422,20 @@ internal constructor(
                             artifactHttpProblem(error.status) == ArtifactProblem.Denied
                     ) {
                         onCatalogDenied?.invoke() ?: evictDeniedArtifacts()
-                        return
+                        return@retryBoundedRead null
                     }
-                    val retryDelay = error.boundedApiRetryDelayMillis(failures)
-                    if (authorized()) {
-                        publish(
-                            when {
-                                error.isWorkspaceSessionFailure() ||
-                                    error is ApiFailure.Http && error.status == 403 ->
-                                    SearchRead.AccessLost
-                                retryDelay == null -> SearchRead.Failed
-                                else -> SearchRead.Retrying
-                            },
-                            startedAt.takeIf { retryDelay != null },
-                        )
-                    }
-                    if (retryDelay == null) return
-                    delay(retryDelay)
-                    failures++
-                    continue
+                    error
                 }
-            context.ensureActive()
-            if (authorized()) publish(result, null)
-            return
+            }
+        if (failure != null && authorized()) {
+            publish(
+                if (failure.isWorkspaceSessionFailure() || failure.isAccessDeniedFailure()) {
+                    SearchRead.AccessLost
+                } else {
+                    SearchRead.Failed
+                },
+                null,
+            )
         }
     }
 }

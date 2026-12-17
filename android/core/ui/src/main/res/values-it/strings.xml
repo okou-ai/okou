@@ -28,4 +28,7 @@
     <string name="workflow_discard">Scarta</string>
     <string name="workflow_discard_detail">Le modifiche non salvate a «%1$s» su questo dispositivo verranno scartate.</string>
     <string name="workflow_discard_title">Scartare le modifiche non salvate?</string>
+    <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="settings_timezone_utc">Tempo coordinato universale</string>
+    <string name="workflow_keep_editing">Continua a modificare</string>
 </resources>

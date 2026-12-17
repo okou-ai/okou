@@ -8,7 +8,6 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.UserPreferencesColorTheme
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.chat.ChatArtifactActions
-import ai.okou.android.chat.ChatSkeletonBlock
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.ConversationMessage
@@ -892,7 +891,7 @@ class FormAndChoiceControlsTest {
                                     find = null,
                                 )
                             }
-                            ChatSkeletonBlock(
+                            OkouSkeletonBlock(
                                 Modifier.width(120.dp).height(16.dp).testTag("chat_skeleton"),
                             )
                             Box(Modifier.testTag("settings_skeleton")) {
@@ -1037,7 +1036,7 @@ class FormAndChoiceControlsTest {
                         )
                         SettingsPickerRow(
                             title = "Image model",
-                            leading = { SettingsIcon(R.drawable.ic_memory) },
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_memory) },
                             value = "Model",
                             enabled = enabled.value,
                             fallbackFocus = fallback,

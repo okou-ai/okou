@@ -126,7 +126,8 @@ internal fun ConversationReplySummary(
     val (icon, phaseLabelId) =
         when (summary.phase) {
             ReplyPhase.Unknown -> R.drawable.ic_chat_bubble to R.string.conversation_reply_summary
-            ReplyPhase.Continued -> R.drawable.ic_schedule to R.string.conversation_turn_continued
+            ReplyPhase.Continued ->
+                UiR.drawable.okou_ic_schedule to R.string.conversation_turn_continued
             ReplyPhase.Replying -> R.drawable.ic_manufacturing to R.string.conversation_replying
             ReplyPhase.Completed -> R.drawable.ic_check_circle to R.string.conversation_turn_done
             ReplyPhase.Failed -> R.drawable.ic_error to R.string.history_run_failed
@@ -258,7 +259,7 @@ internal fun ConversationCompletionRow(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     icon = {
                         Icon(
-                            painterResource(R.drawable.ic_lightbulb),
+                            painterResource(UiR.drawable.okou_ic_lightbulb),
                             contentDescription = null,
                             modifier = Modifier.size(SuggestionChipDefaults.IconSize),
                         )
@@ -301,7 +302,7 @@ private fun ConversationFinishMark(completedAtMillis: Long?) {
     ) {
         HorizontalDivider(Modifier.width(18.dp), color = colors.outlineVariant)
         Icon(
-            painterResource(R.drawable.okou_logomark),
+            painterResource(UiR.drawable.okou_logomark),
             contentDescription = null,
             modifier = Modifier.size(16.dp).testTag("conversation_finish_mark"),
             tint = colors.onSurfaceVariant,

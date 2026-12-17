@@ -23,7 +23,7 @@ check_port "App:      https://app.vm7.ai:8443"  "https://app.vm7.ai:8443/"
 check_port "API:      https://api.vm7.ai:8443"  "https://api.vm7.ai:8443/health"
 check_port "Onboard:  https://app.vm7.ai:8443"  "https://app.vm7.ai:8443/onboarding"
 
-# Only the full stack writes this file. It contains no CLI output or credentials.
+# The running stack writes this file. It contains no CLI output or credentials.
 cd "$PROJECT_ROOT/turbo" || exit 1
 if [[ -f .dev-services.json ]]; then
   node --input-type=module <<'JS' || exit 1
@@ -40,5 +40,5 @@ for (const [name, status] of Object.entries(services)) console.log(name, "|", st
 JS
   check_port "Pipe (Caddy)" "http://127.0.0.1:3043/healthz"
 else
-  echo "Pipe, webhook listeners and core cron jobs | start with pnpm dev --full"
+  echo "Pipe, webhook listeners and core cron jobs | not started"
 fi

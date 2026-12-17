@@ -1,15 +1,9 @@
-import { hasComputerUpdate } from "@okouai/api-contracts/validators/computer-version";
 import { remoteDevicesContract } from "@okouai/api-contracts/client/remote-devices";
 import { command, computed } from "ccstate";
 import { accept } from "../lib/accept.ts";
 import { pageVersion$ } from "./page-signal.ts";
-import { now } from "../lib/time.ts";
 import { apiClient$ } from "./api-client.ts";
-import {
-  invalidateRemoteDeviceDirectory$,
-  remoteHostStatus$,
-} from "./remote-devices.ts";
-import { waitLoopUntil } from "./utils.ts";
+import { invalidateRemoteDeviceDirectory$ } from "./remote-devices.ts";
 
 export const computerReleases$ = computed(async (get) => {
   get(pageVersion$);
@@ -27,7 +21,6 @@ export const updateComputer$ = command(
     { get, set },
     deviceId: string,
     currentVersion: string,
-    latest: string,
     signal: AbortSignal,
   ) => {
     const response = await accept(
@@ -45,27 +38,6 @@ export const updateComputer$ = command(
       set(invalidateRemoteDeviceDirectory$);
       return false;
     }
-    // Registration and presence notifications invalidate this shared read.
-    // Refresh once at the deadline in case a notification was missed.
-    const deadline = now() + 180_000;
-    let verified = false;
-    await waitLoopUntil(
-      async () => {
-        const expired = now() >= deadline;
-        if (expired) {
-          set(invalidateRemoteDeviceDirectory$);
-        }
-        const host = (await get(remoteHostStatus$))?.get(deviceId);
-        signal.throwIfAborted();
-        verified =
-          host?.status === "online" &&
-          (host.appVersion === latest ||
-            hasComputerUpdate(latest, host.appVersion));
-        return verified || expired;
-      },
-      2000,
-      signal,
-    );
-    return verified;
+    return true;
   },
 );

@@ -5,12 +5,12 @@ import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.PredictiveBackGesture
-import ai.okou.android.R
 import ai.okou.android.RecoveryApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chatEventWire
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.jsonResponse
 import ai.okou.android.openChatListSettings
 import android.content.Intent
@@ -326,9 +326,9 @@ class SettingsFeedbackRootTest {
         }
 
         val rejected =
-            compose.onNodeWithText(app.getString(R.string.settings_account_switch_failed))
+            compose.onNodeWithText(app.getString(SettingsR.string.settings_account_switch_failed))
         val refresh =
-            compose.onNodeWithText(app.getString(R.string.settings_accounts_update_failed))
+            compose.onNodeWithText(app.getString(SettingsR.string.settings_accounts_update_failed))
         rejected.assertIsDisplayed()
         refresh.assertDoesNotExist()
         compose.mainClock.advanceTimeBy(5_000)
@@ -337,7 +337,7 @@ class SettingsFeedbackRootTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Model accounts").performScrollTo().performClick()
         compose.waitUntilExactlyOneExists(
-            hasText(app.getString(R.string.settings_accounts_update_failed)),
+            hasText(app.getString(SettingsR.string.settings_accounts_update_failed)),
             10_000,
         )
         refresh.assertIsDisplayed()

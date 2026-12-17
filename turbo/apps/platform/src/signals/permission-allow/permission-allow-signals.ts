@@ -216,14 +216,16 @@ export const applyUserPermissionGrants$ = command(
       grants: readonly ApplyUserPermissionGrant[];
     },
     signal: AbortSignal,
-  ): Promise<readonly PlatformUserPermissionGrant[]> => {
+  ): Promise<readonly PlatformUserPermissionGrant[] | null> => {
     signal.throwIfAborted();
     if (
       params.grants.some((grant) => {
         return grant.action === "allow";
       })
     ) {
-      await set(reverify$, signal);
+      if (!(await set(reverify$, signal))) {
+        return null;
+      }
     }
     const options =
       params.owner?.kind === "member"
@@ -267,7 +269,7 @@ export const applyUserPermissionGrant$ = command(
     { set },
     params: ApplyUserPermissionGrantParams,
     signal: AbortSignal,
-  ): Promise<PlatformUserPermissionGrant> => {
+  ): Promise<PlatformUserPermissionGrant | null> => {
     const grants = await set(
       applyUserPermissionGrants$,
       {
@@ -288,6 +290,9 @@ export const applyUserPermissionGrant$ = command(
       },
       signal,
     );
+    if (!grants) {
+      return null;
+    }
     const grant = grants[0];
     if (
       !grant ||
@@ -321,6 +326,9 @@ export const applyPermissionAndResumeChat$ = command(
     }
     const grant = await set(applyUserPermissionGrant$, params, signal);
     signal.throwIfAborted();
+    if (!grant) {
+      return null;
+    }
     if (callback.receipt && get(callback.receipt.status$)) {
       return grant;
     }

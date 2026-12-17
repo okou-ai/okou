@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.MaxChatAttachmentBytes
@@ -457,7 +458,7 @@ private fun MailInlineImageLoading(cacheKey: String) {
         return
     }
     val loadingLabel = stringResource(R.string.inline_image_loading)
-    ChatSkeletonBlock(
+    OkouSkeletonBlock(
         Modifier.fillMaxWidth()
             .height(MailInlineImagePlaceholderHeight)
             .semantics {

@@ -243,7 +243,7 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
                 add(
                     WorkspaceMenuItem(
                         stringResource(R.string.artifact_share_link),
-                        R.drawable.ic_share,
+                        UiR.drawable.okou_ic_share,
                         onClick = openWebsiteLink ?: share,
                     ),
                 )
@@ -269,7 +269,7 @@ private fun ArtifactLinkActions.menuItems(): List<WorkspaceMenuItem> {
             add(
                 WorkspaceMenuItem(
                     stringResource(R.string.artifact_share_link),
-                    R.drawable.ic_share,
+                    UiR.drawable.okou_ic_share,
                     onClick = openWebsiteLink,
                 ),
             )

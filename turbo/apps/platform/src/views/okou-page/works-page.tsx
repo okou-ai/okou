@@ -77,7 +77,8 @@ import { WechatCard } from "./wechat-card.tsx";
 import { WhatsappCard } from "./whatsapp-card.tsx";
 import { AgentPhoneCard } from "./agentphone-card.tsx";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
-import { settingsIconAssetUrl } from "./components/settings/settings-icon-assets.ts";
+import { ConnectorIcon } from "./components/settings/connector-icons.tsx";
+import { settingsIcon } from "./components/settings/settings-icon-assets.ts";
 import { FeishuCard } from "./feishu-card.tsx";
 import type { DiscordOrgStatus } from "@okouai/api-contracts/contracts/integrations-discord";
 import { DiscordMark } from "./components/discord-mark.tsx";
@@ -95,10 +96,10 @@ import { connectDiscordFromWorks$ } from "../../signals/okou-page/discord-connec
 import { PageScrollArea } from "../components/page-scroll-area.tsx";
 import { ChannelAppDownloads } from "./channel-app-downloads.tsx";
 
-const slackIconImg = settingsIconAssetUrl("slack");
-const teamsIconImg = settingsIconAssetUrl("teams");
-const githubIconImg = settingsIconAssetUrl("github");
-const telegramIconImg = settingsIconAssetUrl("telegram");
+const slackIcon = settingsIcon("slack");
+const teamsIcon = settingsIcon("teams");
+const githubIcon = settingsIcon("github");
+const telegramIcon = settingsIcon("telegram");
 
 type ProviderCardActionsProps = {
   isConnected: boolean;
@@ -333,9 +334,7 @@ function SlackCard({ displayName }: SlackCardProps) {
         <WorksChannelCardContent
           loading={slackDataLoadable.state === "loading"}
           actionsPlacement={isConnected ? "footer" : "header"}
-          icon={
-            <img src={slackIconImg} alt="" className="size-5 scale-[2.2]" />
-          }
+          icon={<ConnectorIcon icon={slackIcon} size={20} />}
           title={t(($) => {
             return $.works.slack.title;
           })}
@@ -689,7 +688,7 @@ function TeamsCard({ displayName }: { displayName: string }) {
         <WorksChannelCardContent
           loading={teamsDataLoadable.state === "loading" && !teamsData}
           actionsPlacement={isConnected ? "footer" : "header"}
-          icon={<img src={teamsIconImg} alt="" className="size-5" />}
+          icon={<ConnectorIcon icon={teamsIcon} size={20} />}
           title={t(($) => {
             return $.works.teams.title;
           })}
@@ -759,7 +758,7 @@ function GithubCard() {
         loading={githubDataLoadable.state === "loading"}
         actionsPlacement={githubData?.isConnected ? "footer" : "header"}
         showDescription={!githubData?.isConnected || adminInstallRequired}
-        icon={<img src={githubIconImg} alt="" className="size-5" />}
+        icon={<ConnectorIcon icon={githubIcon} size={20} />}
         title={t(($) => {
           return $.works.github.title;
         })}
@@ -906,7 +905,7 @@ function TelegramCard() {
         loading={botsLoadable.state === "loading"}
         actionsPlacement={bot?.isConnected ? "footer" : "header"}
         showDescription={!bot?.isConnected || !configured}
-        icon={<img src={telegramIconImg} alt="" className="size-5" />}
+        icon={<ConnectorIcon icon={telegramIcon} size={20} />}
         title={t(($) => {
           return $.works.telegram.title;
         })}

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.PreviewTarget
@@ -16,7 +17,6 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -206,12 +206,7 @@ private suspend fun prepareHtmlPage(
 
 @Composable
 private fun HtmlPlaceholder(modifier: Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow, MaterialTheme.shapes.small)
-            .testTag("conversation_html_placeholder"),
-    )
+    OkouSkeletonBlock(modifier.fillMaxWidth().testTag("conversation_html_placeholder"))
 }
 
 @Composable

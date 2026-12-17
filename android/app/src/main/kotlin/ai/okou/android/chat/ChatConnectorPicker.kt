@@ -348,14 +348,14 @@ internal fun ChatConnectorOptionsButton(
             rememberShownPolicyFailures(it::dismissPolicyFailure)
         }
         key(page, slug.takeIf { showingAccounts }) {
-            readAnnouncements.RetireOnExit(listOfNotNull(readNotice?.round))
+            readAnnouncements.RetireOnExit(listOfNotNull(readNotice?.order))
         }
         PaneFeedback(
             listOf(
                 readNotice
                     ?.takeIf { hasReadContent }
                     ?.let {
-                        paneReadError(it.round, it.message, readAnnouncements, connectorSnackbar)
+                        paneReadError(it.order, it.message, readAnnouncements, connectorSnackbar)
                     },
                 shownPolicyFailures?.let {
                     connectorPolicyFailureError(policyFailure, connectorSnackbar, it)
@@ -735,7 +735,7 @@ internal fun ChatConnectorOptionsButton(
                                         if (catalogUnavailable) liveRegion = LiveRegionMode.Polite
                                     },
                             enabled = modelEnabled,
-                            icon = R.drawable.ic_memory,
+                            icon = UiR.drawable.okou_ic_memory,
                             // An empty string reserves the supporting line while reads are pending.
                             supportingText = listOfNotNull(label, status).joinToString(" · "),
                         )

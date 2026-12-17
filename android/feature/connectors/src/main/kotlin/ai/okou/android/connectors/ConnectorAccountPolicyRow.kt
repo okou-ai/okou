@@ -18,9 +18,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
@@ -28,15 +27,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
 import java.util.Locale
-import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
-import kotlinx.coroutines.delay
 
 @Composable
 fun ConnectorAccountPolicyRow(
@@ -153,18 +147,8 @@ fun ConnectorPolicyMenuRow(
 @Composable
 private fun policyRemaining(expiration: Instant): Duration =
     key(expiration) {
-        val lifecycle = LocalLifecycleOwner.current.lifecycle
-        val now by
-            produceState(Clock.System.now(), lifecycle) {
-                lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    value = Clock.System.now()
-                    while (value < expiration) {
-                        delay(minOf(1.minutes, expiration - value))
-                        value = Clock.System.now()
-                    }
-                }
-            }
-        expiration - now
+        val expiries = remember(expiration) { listOf(expiration) }
+        expiration - rememberConnectorExpiryClock(expiries)
     }
 
 fun formatConnectorPolicyDuration(locale: Locale, remaining: Duration): String {

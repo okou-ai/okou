@@ -7,6 +7,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentFilePreview
+import ai.okou.android.core.ui.R as UiR
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -600,7 +601,7 @@ class PreviewChromePrimitivesTest {
                     ArtifactReadingPreviewFrame(
                         header =
                             ArtifactReadingPreviewHeader(
-                                icon = R.drawable.ic_description,
+                                icon = UiR.drawable.okou_ic_description,
                                 title = "Release Notes",
                                 metadata = "Document",
                             ),

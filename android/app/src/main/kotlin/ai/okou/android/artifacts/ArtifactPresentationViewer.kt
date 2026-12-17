@@ -15,7 +15,9 @@ import ai.okou.android.state.rememberArtifactBrowserFocusReturn
 import ai.okou.android.state.rememberArtifactWebScroll
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -52,6 +54,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import kotlin.math.abs
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -357,6 +360,116 @@ private class HostedDocumentAttempt {
     }
 }
 
+internal enum class PresentationTouchOwner {
+    Undecided,
+    WebView,
+    Pager,
+}
+
+/**
+ * Coordinates horizontal touch gestures between a hosted presentation [WebView] and an ancestor
+ * `HorizontalPager`:
+ * - Multi-touch gestures (pinch zoom) and vertical drags stay owned by the [WebView].
+ * - Horizontal drags that start where the [WebView] can scroll in that direction stay owned by the
+ *   [WebView] for the entire gesture, even after hitting a horizontal boundary mid-drag.
+ * - Horizontal drags that start already at a horizontal scroll boundary (or when there is no
+ *   horizontal overflow) release interception so the ancestor pager can switch pages.
+ */
+internal class PresentationHorizontalTouchCoordinator(private val touchSlopPx: Float) {
+    var owner: PresentationTouchOwner = PresentationTouchOwner.Undecided
+        private set
+
+    private var downX = 0f
+    private var downY = 0f
+    private var initialCanScrollLeft = false
+    private var initialCanScrollRight = false
+
+    fun onActionDown(
+        x: Float,
+        y: Float,
+        canScrollLeft: Boolean,
+        canScrollRight: Boolean,
+    ): Boolean {
+        downX = x
+        downY = y
+        initialCanScrollLeft = canScrollLeft
+        initialCanScrollRight = canScrollRight
+        owner = PresentationTouchOwner.Undecided
+        return canScrollLeft || canScrollRight
+    }
+
+    fun onPointerDown(): Boolean {
+        owner = PresentationTouchOwner.WebView
+        return true
+    }
+
+    fun onActionMove(x: Float, y: Float, pointerCount: Int): Boolean {
+        if (pointerCount > 1) {
+            owner = PresentationTouchOwner.WebView
+            return true
+        }
+        if (owner == PresentationTouchOwner.Undecided) {
+            val dx = x - downX
+            val dy = y - downY
+            val absDx = abs(dx)
+            val absDy = abs(dy)
+            if (absDy > touchSlopPx && absDy > absDx) {
+                owner = PresentationTouchOwner.WebView
+            } else if (absDx > touchSlopPx && absDx >= absDy) {
+                val webCanScroll = if (dx > 0f) initialCanScrollLeft else initialCanScrollRight
+                owner =
+                    if (webCanScroll) PresentationTouchOwner.WebView
+                    else PresentationTouchOwner.Pager
+            }
+        }
+        return when (owner) {
+            PresentationTouchOwner.WebView -> true
+            PresentationTouchOwner.Pager -> false
+            PresentationTouchOwner.Undecided -> initialCanScrollLeft || initialCanScrollRight
+        }
+    }
+
+    fun onGestureEnd(): Boolean {
+        owner = PresentationTouchOwner.Undecided
+        initialCanScrollLeft = false
+        initialCanScrollRight = false
+        return false
+    }
+}
+
+internal open class PresentationWebView(context: Context) : WebView(context) {
+    private val touchCoordinator =
+        PresentationHorizontalTouchCoordinator(
+            ViewConfiguration.get(context).scaledTouchSlop.toFloat(),
+        )
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val disallowIntercept =
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN ->
+                    touchCoordinator.onActionDown(
+                        x = event.x,
+                        y = event.y,
+                        canScrollLeft = canScrollHorizontally(-1),
+                        canScrollRight = canScrollHorizontally(1),
+                    )
+                MotionEvent.ACTION_POINTER_DOWN -> touchCoordinator.onPointerDown()
+                MotionEvent.ACTION_MOVE ->
+                    touchCoordinator.onActionMove(
+                        x = event.x,
+                        y = event.y,
+                        pointerCount = event.pointerCount,
+                    )
+                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_CANCEL -> touchCoordinator.onGestureEnd()
+                else -> touchCoordinator.owner == PresentationTouchOwner.WebView
+            }
+        val handled = super.dispatchTouchEvent(event)
+        parent?.requestDisallowInterceptTouchEvent(disallowIntercept)
+        return handled
+    }
+}
+
 // Hosted content runs on its server-authorized HTTPS origin. It receives no app token,
 // local file access, native bridge, or cross-origin top-level navigation.
 @SuppressLint("SetJavaScriptEnabled")
@@ -367,7 +480,7 @@ private fun isolatedPreview(
     onVisible: (WebView) -> Unit,
     onLoaded: (WebView) -> Unit,
 ): WebView =
-    WebView(context).apply {
+    PresentationWebView(context).apply {
         // Leave the themed frame visible until WebView can draw its first document.
         alpha = 0f
         settings.allowFileAccess = false

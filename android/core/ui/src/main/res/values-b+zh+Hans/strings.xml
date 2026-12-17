@@ -28,4 +28,7 @@
     <string name="workflow_discard">放弃修改</string>
     <string name="workflow_discard_detail">你在这台设备上对「%1$s」尚未保存的修改将被丢弃。</string>
     <string name="workflow_discard_title">放弃修改？</string>
+    <string name="settings_timezone_format">%1$s（UTC%2$s）</string>
+    <string name="settings_timezone_utc">协调世界时</string>
+    <string name="workflow_keep_editing">继续编辑</string>
 </resources>

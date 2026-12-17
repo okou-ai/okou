@@ -4,6 +4,7 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouMotion
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
@@ -317,7 +318,7 @@ internal fun ConversationCodeCard(
                                 end = 12.dp,
                                 bottom = 12.dp,
                             )
-                            .markdownHorizontalScroll(horizontal),
+                            .pagerAwareHorizontalScroll(horizontal),
                         enabled = interactive,
                         onFocus = retainSource,
                     )
@@ -650,7 +651,7 @@ private fun FullCodeLoadingSkeleton() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         for (width in FullCodeSkeletonLineWidths) {
-            ChatSkeletonBlock(Modifier.fillMaxWidth(width).height(14.dp))
+            OkouSkeletonBlock(Modifier.fillMaxWidth(width).height(14.dp))
         }
     }
 }

@@ -967,6 +967,26 @@
       "downgradesOn": "Downgrades to {{plan}} on {{date}}",
       "downgradeTo": "Downgrade to {{plan}}",
       "endsOn": "Ends on {{date}}",
+      "enterprise": {
+        "billingSummary": "Volume & annual billing",
+        "compliance": "HIPAA · SOC 2 Type II · GDPR & CCPA/CPRA",
+        "contactSales": "Contact sales",
+        "description": "Advanced security, custom limits, and dedicated support.",
+        "everythingInTeam": "Everything in {{plan}}, plus",
+        "highlights": {
+          "auditLogsZdr": "Audit logs & Zero Data Retention (ZDR)",
+          "bringOwnLlm": "Bring your own LLM keys (BYOK)",
+          "customScale": "Custom credit volume & cloud computers",
+          "dedicatedSupport": "Dedicated support & SLA",
+          "frontierModelManagement": "Frontier AI model management (Claude, ChatGPT)",
+          "granularAccessControl": "Granular-level access control",
+          "privateHosting": "Private hosting (VPC & on-prem)",
+          "ssoRbacMfa": "Enterprise SSO, RBAC & Advanced MFA"
+        },
+        "name": "Enterprise",
+        "price": "Custom",
+        "priceSummary": "Tailored to your organization's volume, security, and billing needs."
+      },
       "free": {
         "name": "Free"
       },
@@ -981,7 +1001,6 @@
         "everythingInBuiltForTeams": "Everything in {{plan}}, built for teamwork",
         "exports": "PDF, Excel, Google Docs & Sheets",
         "memberManagement": "Member roles & usage packages",
-        "proDetails": "Voice: {{requests}} requests, {{minutes}} min/day · Email support",
         "projectContext": "Project context across chats",
         "research": "People search & research",
         "sharedWorkflows": "Reusable team workflows",
@@ -2997,6 +3016,12 @@
       "savingEllipsis": "Saving…",
       "uninstall": "Uninstall",
       "uninstalling": "Uninstalling..."
+    },
+    "authorizationWindow": {
+      "description": "You're verified. {{connector}} opens in a new window. Sign in and approve access to finish.",
+      "open": "Open {{connector}}",
+      "titleConnect": "Continue connecting {{connector}}",
+      "titleReconnect": "Continue reconnecting {{connector}}"
     },
     "callback": {
       "connected": "{{connector}} connected",
@@ -5242,7 +5267,7 @@
     "sharingHelp": "Members can view and control the desktop. Members can authorize their own agents to run commands, access files and forward any TCP port this computer can reach. Only you can manage sharing. Members can open a local shell and view, take over or end existing terminals. Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
     "specificMembers": "Specific members",
     "stopAndAsk": "Stop and ask next time",
-    "stopForwarding": "Revoke forwarding access",
+    "stopNetworkAccess": "Stop network access",
     "taskHint": "What should I do on this computer?",
     "title": "Remote devices",
     "unavailable": "This device is unavailable.",

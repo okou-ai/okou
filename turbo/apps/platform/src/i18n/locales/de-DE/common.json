@@ -967,6 +967,26 @@
       "downgradesOn": "Downgrade auf {{plan}} auf {{date}}",
       "downgradeTo": "Downgrade auf {{plan}}",
       "endsOn": "Endet am {{date}}",
+      "enterprise": {
+        "billingSummary": "Mengenrabatte & Jahresabrechnung",
+        "compliance": "HIPAA · SOC 2 Type II · DSGVO & CCPA/CPRA",
+        "contactSales": "Vertrieb kontaktieren",
+        "description": "Erweiterte Sicherheit, individuelle Limits und persönlicher Support.",
+        "everythingInTeam": "Alles aus {{plan}}, plus",
+        "highlights": {
+          "auditLogsZdr": "Audit-Logs & Zero Data Retention (ZDR)",
+          "bringOwnLlm": "Eigene LLM-Schlüssel nutzen (BYOK)",
+          "customScale": "Individuelles Credit-Volumen & Cloud-Computer",
+          "dedicatedSupport": "Persönlicher Support & SLA",
+          "frontierModelManagement": "Verwaltung führender KI-Modelle (Claude, ChatGPT)",
+          "granularAccessControl": "Granulare Zugriffskontrolle",
+          "privateHosting": "Privates Hosting (VPC & On-Premises)",
+          "ssoRbacMfa": "Enterprise-SSO, RBAC & erweitertes MFA"
+        },
+        "name": "Enterprise",
+        "price": "Individuell",
+        "priceSummary": "Abgestimmt auf Volumen, Sicherheit und Abrechnung Ihrer Organisation."
+      },
       "free": {
         "name": "Frei"
       },
@@ -981,7 +1001,6 @@
         "everythingInBuiltForTeams": "Alles aus {{plan}}, für die Zusammenarbeit im Team",
         "exports": "PDF, Excel, Google Docs & Sheets",
         "memberManagement": "Mitgliederrollen & Nutzungspakete",
-        "proDetails": "Sprache: {{requests}} Anfragen, {{minutes}} Min./Tag · E-Mail-Support",
         "projectContext": "Projektkontext über Chats hinweg",
         "research": "Personensuche & Recherche",
         "sharedWorkflows": "Wiederverwendbare Team-Workflows",
@@ -2999,6 +3018,12 @@
       "savingEllipsis": "Speichern…",
       "uninstall": "Deinstallieren",
       "uninstalling": "Deinstallation..."
+    },
+    "authorizationWindow": {
+      "description": "Deine Identität ist bestätigt. {{connector}} öffnet sich in einem neuen Fenster. Melde dich an und erlaube den Zugriff, um abzuschließen.",
+      "open": "{{connector}} öffnen",
+      "titleConnect": "Verbindung mit {{connector}} fortsetzen",
+      "titleReconnect": "Neuverbindung mit {{connector}} fortsetzen"
     },
     "callback": {
       "connected": "{{connector}} verbunden",
@@ -5244,7 +5269,7 @@
     "sharingHelp": "Mitglieder können den Desktop sehen und steuern. Mitglieder können ihren Agenten erlauben, Befehle auszuführen, auf Dateien zuzugreifen und alle von diesem Computer erreichbaren TCP-Ports weiterzuleiten. Nur du verwaltest die Freigabe. Mitglieder können eine lokale Shell öffnen und bestehende Terminals ansehen, übernehmen oder beenden. Der Widerruf sperrt neue Zugriffe in allen Chats. Bestehende WebRTC-Verbindungen können offen bleiben.",
     "specificMembers": "Bestimmte Mitglieder",
     "stopAndAsk": "Beenden und nächstes Mal fragen",
-    "stopForwarding": "Portweiterleitung widerrufen",
+    "stopNetworkAccess": "Netzwerkzugriff beenden",
     "taskHint": "Was soll ich auf diesem Computer tun?",
     "title": "Remote-Geräte",
     "unavailable": "Dieses Gerät ist nicht verfügbar.",

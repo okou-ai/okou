@@ -118,11 +118,12 @@ internal fun ConnectorPolicyApprovalCard(
                         request.prompt == null &&
                         entry?.needsPolicyChange == false
                 ) {
-                    ConversationActionText(
+                    ConversationActionNote(
                         stringResource(
                             if (action.allow) R.string.chat_connector_already_allowed
                             else R.string.chat_connector_already_denied,
                         ),
+                        announced = true,
                     )
                 }
             }

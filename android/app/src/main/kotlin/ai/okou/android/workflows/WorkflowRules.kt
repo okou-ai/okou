@@ -75,6 +75,7 @@ import ai.okou.android.api.generated.WorkflowAutomationVariant7
 import ai.okou.android.api.generated.WorkflowAutomationVariant8
 import ai.okou.android.api.generated.WorkflowAutomationVariant9
 import ai.okou.android.api.generated.WorkflowDetail
+import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import java.util.Locale
@@ -86,7 +87,7 @@ internal enum class RuleSource(
 ) {
     Schedule(R.string.workflow_schedule, R.drawable.ic_event),
     Chat(R.string.workflow_chat, R.drawable.ic_chat_bubble),
-    Gmail(R.string.workflow_gmail, R.drawable.ic_mail, "gmail"),
+    Gmail(R.string.workflow_gmail, UiR.drawable.okou_ic_mail, "gmail"),
     // The enable endpoint validates the workspace's GitHub App installation.
     Github(R.string.workflow_github, R.drawable.ic_bolt),
     Calendar(R.string.workflow_calendar, R.drawable.ic_event, "google-calendar"),

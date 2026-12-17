@@ -1,5 +1,6 @@
 package ai.okou.android.auth
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.ContentReadFailure
 import ai.okou.android.EntryBrand
 import ai.okou.android.EntryContentGutter
@@ -31,6 +32,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entryBrandNameStyle
 import ai.okou.android.entrySpacing
 import ai.okou.android.entryTopPadding
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.instructions.PersonalInstructionsSettings
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.preferences.MemberPreferencesSettings
@@ -654,6 +656,7 @@ private fun WorkspaceSettingsContent(
                 settings,
                 viewportHeight,
                 snackbar,
+                BuildConfig.WEB_ORIGIN,
                 actionsEnabled,
                 startupReadFailed,
             )
@@ -671,7 +674,7 @@ private fun WorkspaceSettingsContent(
             AccountSettings(
                 account,
                 state.entryFailure == SessionEntryFailure.SignOut,
-                settingsWebClick("preference", snackbar),
+                settingsWebClick(BuildConfig.WEB_ORIGIN, "preference", snackbar),
                 signOut,
             )
         SettingsDestination.DeveloperOptions -> {
@@ -682,7 +685,7 @@ private fun WorkspaceSettingsContent(
                     featureSwitches = {
                         SettingsGroup {
                             SettingsRow(
-                                stringResource(R.string.settings_feature_switches),
+                                stringResource(SettingsR.string.settings_feature_switches),
                                 leading = {},
                                 modifier = focusFor(SettingsDestination.FeatureSwitches),
                                 onClick = { openPage(SettingsDestination.FeatureSwitches) },
@@ -742,7 +745,7 @@ private fun WorkspaceSettingsContent(
                         refreshWorkspaceChooser,
                     ) {
                         SettingsRow(
-                            stringResource(R.string.settings_credit_balance),
+                            stringResource(SettingsR.string.settings_credit_balance),
                             leading = { SettingsIcon(R.drawable.ic_paid) },
                             modifier = focusFor(SettingsDestination.CreditBalance),
                             onClick = { openPage(SettingsDestination.CreditBalance) },
@@ -757,7 +760,7 @@ private fun WorkspaceSettingsContent(
                         fallbackFocus = rowFocus.getValue(SettingsDestination.ModelAccounts),
                     )
                     SettingsRow(
-                        stringResource(R.string.settings_model_accounts),
+                        stringResource(SettingsR.string.settings_model_accounts),
                         leading = { SettingsIcon(R.drawable.ic_account_circle) },
                         modifier = focusFor(SettingsDestination.ModelAccounts),
                         onClick = { openPage(SettingsDestination.ModelAccounts) },
@@ -765,8 +768,8 @@ private fun WorkspaceSettingsContent(
                     if (showModelUsage) {
                         HorizontalDivider()
                         SettingsRow(
-                            stringResource(R.string.settings_model_usage),
-                            leading = { SettingsIcon(R.drawable.ic_monitoring) },
+                            stringResource(SettingsR.string.settings_model_usage),
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_monitoring) },
                             modifier = focusFor(SettingsDestination.ModelUsage),
                             onClick = { openPage(SettingsDestination.ModelUsage) },
                         )
@@ -776,7 +779,7 @@ private fun WorkspaceSettingsContent(
                     if (showBuiltInTools) {
                         {
                             SettingsRow(
-                                stringResource(R.string.settings_built_in_tools),
+                                stringResource(SettingsR.string.settings_built_in_tools),
                                 leading = { SettingsIcon(R.drawable.ic_home_repair_service) },
                                 modifier = focusFor(SettingsDestination.BuiltInTools),
                                 onClick = { openPage(SettingsDestination.BuiltInTools) },
@@ -790,7 +793,7 @@ private fun WorkspaceSettingsContent(
                     if (settings == null || settings.proactive != null) {
                         HorizontalDivider()
                         SettingsRow(
-                            stringResource(R.string.settings_proactive_services),
+                            stringResource(SettingsR.string.settings_proactive_services),
                             leading = { SettingsIcon(R.drawable.ic_auto_awesome) },
                             modifier = focusFor(SettingsDestination.ProactiveServices),
                             onClick = { openPage(SettingsDestination.ProactiveServices) },
@@ -801,7 +804,7 @@ private fun WorkspaceSettingsContent(
                     SettingsSection(stringResource(R.string.settings_account)) {
                         SettingsGroup {
                             SettingsRow(
-                                stringResource(R.string.settings_account_security),
+                                stringResource(SettingsR.string.settings_account_security),
                                 leading = { SettingsIcon(R.drawable.ic_verified_user) },
                                 modifier = focusFor(SettingsDestination.Account),
                                 onClick = { openPage(SettingsDestination.Account) },
@@ -824,7 +827,7 @@ private fun WorkspaceSettingsContent(
                     if (showDeveloperOptions) {
                         {
                             SettingsRow(
-                                stringResource(R.string.settings_developer_options),
+                                stringResource(SettingsR.string.settings_developer_options),
                                 leading = { SettingsIcon(R.drawable.ic_code) },
                                 modifier = focusFor(SettingsDestination.DeveloperOptions),
                                 onClick = { openPage(SettingsDestination.DeveloperOptions) },
@@ -833,8 +836,8 @@ private fun WorkspaceSettingsContent(
                     } else null,
                 about = {
                     SettingsRow(
-                        stringResource(R.string.settings_open_source_licenses),
-                        leading = { SettingsIcon(R.drawable.ic_description) },
+                        stringResource(SettingsR.string.settings_open_source_licenses),
+                        leading = { SettingsIcon(UiR.drawable.okou_ic_description) },
                         modifier = focusFor(SettingsDestination.OpenSourceLicenses),
                         onClick = { openPage(SettingsDestination.OpenSourceLicenses) },
                     )
@@ -950,7 +953,7 @@ private fun InstructionsSetting(
         }
     }
     SettingsRow(
-        stringResource(R.string.instructions_title),
+        stringResource(SettingsR.string.instructions_title),
         leading = { SettingsIcon(R.drawable.ic_edit) },
         modifier =
             Modifier.focusRequester(instructionsFocus).onFocusChanged { focused = it.isFocused },
@@ -973,17 +976,17 @@ private fun AccountSettings(
         SettingsGroup {
             if (account != null) {
                 SettingsRow(
-                    stringResource(R.string.settings_account_email),
-                    leading = { SettingsIcon(R.drawable.ic_mail) },
+                    stringResource(SettingsR.string.settings_account_email),
+                    leading = { SettingsIcon(UiR.drawable.okou_ic_mail) },
                     value = account.email,
                     valueMaxWidth = 192.dp,
                 )
                 HorizontalDivider()
             }
             SettingsRow(
-                stringResource(R.string.settings_account_web),
+                stringResource(SettingsR.string.settings_account_web),
                 leading = { SettingsIcon(R.drawable.ic_verified_user) },
-                trailingIcon = R.drawable.ic_open_in_new,
+                trailingIcon = UiR.drawable.okou_ic_open_in_new,
                 onClick = openOnWeb,
             )
             HorizontalDivider()

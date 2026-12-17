@@ -575,7 +575,9 @@ components with `MotionScheme.standard()`. Update background results,
 progress values and same-size states in place. For a custom transition use
 the documented behavior at 1×. The design uses 150ms (Short3), 200ms
 (Short4) and 250ms (Medium1) from Material motion, as referenced by each
-custom case. Standard easing is `(0.2, 0, 0, 1)`, decelerating entry is
+custom case. The [voice hold reveal](../features/composer.md#voice-transitions)
+uses 400ms (Medium4) with fast-out-slow-in easing `(0.4, 0, 0.2, 1)`.
+Standard easing is `(0.2, 0, 0, 1)`, decelerating entry is
 `(0, 0, 0, 1)`, and accelerating exit is `(0.3, 0, 1, 1)`.
 
 Reverse from the current visible value. App-window resizing reflows directly.

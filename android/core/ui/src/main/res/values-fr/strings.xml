@@ -28,4 +28,7 @@
     <string name="workflow_discard">Ignorer</string>
     <string name="workflow_discard_detail">Les modifications non enregistrées de « %1$s » sur cet appareil seront ignorées.</string>
     <string name="workflow_discard_title">Ignorer les modifications non enregistrées\u202F?</string>
+    <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="settings_timezone_utc">Temps universel coordonné</string>
+    <string name="workflow_keep_editing">Continuer la modification</string>
 </resources>

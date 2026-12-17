@@ -1789,8 +1789,11 @@ internal class ChatComposerOwner(
         if (previous?.reset != null && previous.outcome == null && previous.selection != selected)
             return
         val phase =
-            if (reset && unconfirmed != null) RecoveryOperationPhase.CheckingReset
-            else RecoveryOperationPhase.Preparing
+            when {
+                reset && unconfirmed != null -> RecoveryOperationPhase.CheckingReset
+                reset -> RecoveryOperationPhase.Resetting
+                else -> RecoveryOperationPhase.Preparing
+            }
         val op = begin(connection, target.key, recovery = selected to phase) ?: return
         op.job =
             connection.scope.launch {

@@ -8,6 +8,7 @@ import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorOverviewItemAccountsItem
+import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.freshestMemorySnapshotMark
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.nextPaneFeedbackOrder
@@ -1051,9 +1052,7 @@ class ChatConnectorOptions(
     }
 
     private fun reportFailure(error: Exception, callerJob: Job? = null) {
-        if (
-            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
-        ) {
+        if (error.isUnauthenticatedFailure()) {
             evictCachedSnapshots(callerJob)
             onUnauthenticated(callerJob)
         }

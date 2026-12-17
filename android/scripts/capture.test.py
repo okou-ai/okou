@@ -112,6 +112,61 @@ PY
             if mixed:
                 self.assertLess(index.index("videos/flow.mp4"), index.index("images/shot.png"))
 
+    def test_scaled_clip_publishes_both_versions_alongside_an_ordinary_clip_and_still(self):
+        original = VIDEO.read_bytes()
+        # Test Storage supplies the timing. An MP4 "free" box distinguishes the two files.
+        playback = original + struct.pack(">I4s", 8, b"free")
+        scale = 2.500001
+        recipe = self.device_output("flow.mp4", original,
+                                    {**video_metadata(original), "animationDurationScale": scale})
+        recipe += self.device_output("flow.mp4.playback", playback,
+                                     {**video_metadata(playback), "playbackSpeed": scale,
+                                      "durationMs": 1200})
+        recipe += self.device_output(f"flow-{scale}x.mp4", original,
+                                     {**video_metadata(original), "animationDurationScale": 1})
+        recipe += self.capture_recipe(required=f"flow.mp4 shot.png flow-{scale}x.mp4")
+        result = self.invoke(self.commit(recipe))
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        output = self.root / "android/build/capture"
+        bundle = json.loads((output / "captures.json").read_text())
+        scaled, ordinary = bundle["videos"]
+        fast = scaled["playback"]
+        self.assertEqual(f"playback/flow-{scale}x.mp4", fast["file"])
+        self.assertEqual(playback, (output / fast["file"]).read_bytes())
+        self.assertEqual(1200, fast["device"]["durationMs"])
+        for clip in (scaled, ordinary):
+            self.assertEqual(original, (output / clip["file"]).read_bytes())
+        self.assertNotIn("playback", ordinary)
+        index = (output / "index.html").read_text()
+        self.assertIn(f"{scale}× animator duration", index)
+        self.assertIn(f"{scale}× playback", index)
+        self.assertIn(f'src="{fast["file"]}"', index)
+        self.assertLess(index.index(fast["file"]), index.index("images/shot.png"))
+
+    def test_scaled_clip_requires_matching_current_playback_through_final_verification(self):
+        video = VIDEO.read_bytes()
+        original = self.device_output("flow.mp4", video,
+                                      {**video_metadata(video), "animationDurationScale": 10})
+        timing = {**video_metadata(video), "playbackSpeed": 10, "durationMs": 300}
+        collect = "python3 android/scripts/capture.py collect flow.mp4\n"
+
+        def companion(**changes):
+            return self.device_output("flow.mp4.playback", video, {**timing, **changes})
+
+        for recipe, message in (
+            (collect, "flow.mp4.playback"),
+            (companion(runId="old") + collect, "device metadata"),
+            (companion(frames=29) + collect, "Playback differs"),
+            (companion(durationMs=3000) + collect, "Playback differs"),
+            (companion(playbackSpeed=5) + collect, "Playback differs"),
+            (companion() + collect + "echo changed >> android/build/capture/playback/flow-10x.mp4\n",
+             "device output"),
+        ):
+            with self.subTest(message=message):
+                result = self.invoke(self.commit(original + recipe))
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn(message, result.stdout + result.stderr)
+
     def test_rejects_stale_incomplete_and_modified_recordings(self):
         video = VIDEO.read_bytes()
         metadata = video_metadata(video)

@@ -28,4 +28,7 @@
     <string name="workflow_discard">Buang</string>
     <string name="workflow_discard_detail">Perubahan pada “%1$s” yang belum disimpan di perangkat ini akan dibuang.</string>
     <string name="workflow_discard_title">Buang perubahan yang belum disimpan?</string>
+    <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="settings_timezone_utc">Waktu Universal Terkoordinasi</string>
+    <string name="workflow_keep_editing">Lanjutkan pengeditan</string>
 </resources>

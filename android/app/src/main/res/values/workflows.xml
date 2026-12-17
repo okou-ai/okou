@@ -47,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">Instructions</string>
     <string name="workflow_instructions_heading">Workflow instructions</string>
-    <string name="workflow_keep_editing">Keep editing</string>
     <string name="workflow_rules_load_failed">Couldn’t load workflow trigger rules.</string>
     <string name="workflow_mail_from_contains">Sender contains %1$s</string>
     <string name="workflow_mail_field_body">Body</string>

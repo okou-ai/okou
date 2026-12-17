@@ -128,6 +128,28 @@ def verify_capture(path, device, run_id):
         raise ValueError(f"Capture differs from device output: {path.name}")
 
 
+def animation_scale(device):
+    scale = device.get("animationDurationScale", 1)
+    if type(scale) not in (int, float) or not 1 <= scale <= 20:
+        raise ValueError("Invalid animation duration scale")
+    return int(scale) if int(scale) == scale else scale
+
+
+def collect_file(path, relative, metadata, run_id):
+    verify_capture(path, metadata, run_id)
+    destination = OUTPUT / relative
+    destination.parent.mkdir(exist_ok=True)
+    shutil.copyfile(path, destination)
+    return {"file": relative, "device": metadata}
+
+
+def review_card(relative, label):
+    media = (f'<video controls preload="metadata" src="{relative}"></video>'
+             if relative.endswith(".mp4") else f'<a href="{relative}"><img src="{relative}"></a>')
+    return (f'<figure>{media}<figcaption><a href="{relative}">{html.escape(label)}</a>'
+            '</figcaption></figure>')
+
+
 def collect(names):
     names = capture_names(names)
     run_id = os.environ["OKOU_CAPTURE_RUN_ID"]
@@ -144,16 +166,19 @@ def collect(names):
         if len(matches) != 1:
             raise ValueError(f"Expected exactly one current capture: {name}; found {len(matches)}")
         path, metadata = matches[0]
-        verify_capture(path, metadata, run_id)
         group = "videos" if name.endswith(".mp4") else "images"
-        relative = f"{group}/{name}"
-        (OUTPUT / group).mkdir(exist_ok=True)
-        shutil.copyfile(path, OUTPUT / relative)
-        bundle[group].append({"file": relative, "device": metadata})
-        media = (f'<video controls preload="metadata" src="{relative}"></video>' if group == "videos"
-                 else f'<a href="{relative}"><img src="{relative}"></a>')
-        cards.append(f'<figure>{media}<figcaption><a href="{relative}">{html.escape(name)}</a>'
-                     '</figcaption></figure>')
+        capture = collect_file(path, f"{group}/{name}", metadata, run_id)
+        bundle[group].append(capture)
+        scale = animation_scale(metadata) if group == "videos" else 1
+        if scale == 1:
+            cards.append(review_card(capture["file"], name))
+            continue
+        companion = path.with_name(name + ".playback")
+        timing = json.loads(path.with_name(name + ".playback.json").read_text(encoding="utf-8"))
+        playback = collect_file(companion, f"playback/{path.stem}-{scale}x.mp4", timing, run_id)
+        capture["playback"] = playback
+        cards.append(review_card(capture["file"], f"{name} · Original ({scale}× animator duration)"))
+        cards.append(review_card(playback["file"], f"{name} · {scale}× playback"))
     write_json(OUTPUT / "captures.json", bundle)
     (OUTPUT / "index.html").write_text(
         '<!doctype html><meta charset="utf-8"><title>Android Capture</title>'
@@ -172,6 +197,28 @@ def verify_bundle(run_id):
             if path.suffix != suffix:
                 raise ValueError(f"Unexpected capture type in {group}: {path.name}")
             verify_capture(path, capture["device"], run_id)
+            if group == "videos":
+                verify_playback(capture, path, run_id)
+
+
+def verify_playback(capture, original, run_id):
+    device = capture["device"]
+    scale = animation_scale(device)
+    if (scale > 1) != ("playback" in capture):
+        raise ValueError(f"Unexpected or missing playback for {original.name}")
+    if scale == 1:
+        return
+    playback = capture["playback"]
+    path = confined(OUTPUT / playback["file"], OUTPUT / "playback")
+    if path.name != f"{original.stem}-{scale}x.mp4":
+        raise ValueError(f"Unexpected playback path for {original.name}")
+    timing = playback["device"]
+    verify_capture(path, timing, run_id)
+    # MediaMetadataRetriever rounds both durations to milliseconds.
+    if (timing.get("playbackSpeed") != scale or
+            any(timing[key] != device[key] for key in ("width", "height", "frames")) or
+            abs(timing["durationMs"] - device["durationMs"] / scale) > 1):
+        raise ValueError(f"Playback differs from recording: {original.name}")
 
 
 def execute(args):

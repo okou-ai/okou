@@ -24,9 +24,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image as ComposeImage
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -67,9 +65,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboard
@@ -91,7 +86,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
@@ -2036,25 +2030,6 @@ private fun TableCopyHeader(
     )
 }
 
-/** An overflowing block owns the entire drag, including motion past its horizontal limits. */
-@Composable
-internal fun Modifier.markdownHorizontalScroll(state: ScrollState): Modifier {
-    val boundary =
-        remember(state) {
-            object : NestedScrollConnection {
-                override fun onPostScroll(
-                    consumed: Offset,
-                    available: Offset,
-                    source: NestedScrollSource,
-                ) = if (state.maxValue > 0) Offset(available.x, 0f) else Offset.Zero
-
-                override suspend fun onPostFling(consumed: Velocity, available: Velocity) =
-                    if (state.maxValue > 0) Velocity(available.x, 0f) else Velocity.Zero
-            }
-        }
-    return nestedScroll(boundary).horizontalScroll(state)
-}
-
 @Composable
 private fun HistoryMarkdownTable(
     table: HistoryMarkdownBlock.Table,
@@ -2088,7 +2063,9 @@ private fun HistoryMarkdownTable(
                 LocalConversationCopy.current?.let { copy ->
                     TableCopyHeader(table.source, path, artifacts, copy, highlighted)
                 }
-                Column(Modifier.markdownHorizontalScroll(rememberScrollState()).width(gridWidth)) {
+                Column(
+                    Modifier.pagerAwareHorizontalScroll(rememberScrollState()).width(gridWidth),
+                ) {
                     for ((index, row) in rows.withIndex()) {
                         if (index != 0) HorizontalDivider(color = colors.outlineVariant)
                         Row(

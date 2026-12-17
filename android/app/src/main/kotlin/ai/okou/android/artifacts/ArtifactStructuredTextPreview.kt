@@ -5,7 +5,7 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ConversationBlockHeader
 import ai.okou.android.chat.codeHighlight
-import ai.okou.android.chat.markdownHorizontalScroll
+import ai.okou.android.chat.pagerAwareHorizontalScroll
 import ai.okou.android.chat.rememberConversationCopyJob
 import ai.okou.android.copyPlainTextWithFeedback
 import androidx.annotation.StringRes
@@ -116,7 +116,7 @@ private fun ArtifactTablePreview(
                     )
                 }
                 Column(
-                    Modifier.markdownHorizontalScroll(horizontalScroll)
+                    Modifier.pagerAwareHorizontalScroll(horizontalScroll)
                         .width(gridWidth)
                         .testTag("artifact_csv_table_grid"),
                 ) {
@@ -197,7 +197,7 @@ private fun ArtifactJsonPreview(
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 Box(
                     Modifier.fillMaxWidth()
-                        .markdownHorizontalScroll(horizontalScroll)
+                        .pagerAwareHorizontalScroll(horizontalScroll)
                         .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
                         .testTag("artifact_json_source"),
                 ) {

@@ -18,6 +18,7 @@ import ai.okou.android.chat.ProjectMovePicker
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.preferences.PaletteSelectionSheet
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateSheet
@@ -615,7 +616,7 @@ class AdaptivePanelAndIconBaselineTest {
                     Box(Modifier.testTag("connector-chevron")) { ConnectorChevron() }
                     SettingsRow(
                         title = "Appearance",
-                        leading = { SettingsIcon(R.drawable.ic_palette) },
+                        leading = { SettingsIcon(SettingsR.drawable.ic_palette) },
                         modifier = Modifier.testTag("settings-row"),
                         value = "System",
                         onClick = {},

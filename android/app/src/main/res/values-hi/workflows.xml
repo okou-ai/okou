@@ -47,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">निर्देश</string>
     <string name="workflow_instructions_heading">वर्कफ़्लो के निर्देश</string>
-    <string name="workflow_keep_editing">संपादन जारी रखें</string>
     <string name="workflow_rules_load_failed">ट्रिगर के नियम लोड नहीं हो सके।</string>
     <string name="workflow_mail_from_contains">भेजने वाले में %1$s है</string>
     <string name="workflow_mail_field_body">संदेश का मुख्य भाग</string>

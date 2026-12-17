@@ -3,6 +3,7 @@ package ai.okou.android
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.SystemClock
@@ -457,7 +458,7 @@ class NativeChatListTest {
             takeScreenshot().writeToTestStorage("android-list-loading")
             device.openChatListSettings(app)
             text(app.getString(R.string.settings))
-            revealText(app.getString(R.string.appearance), By.pkg(app.packageName))
+            revealText(app.getString(SettingsR.string.appearance), By.pkg(app.packageName))
             gate.countDown()
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
@@ -542,9 +543,9 @@ class NativeChatListTest {
             click(UiSelector().description(app.getString(UiR.string.back)))
             device.awaitChatList(app)
             device.openChatListSettings(app)
-            text(app.getString(R.string.appearance))
+            text(app.getString(SettingsR.string.appearance))
             scenario.recreate()
-            text(app.getString(R.string.appearance))
+            text(app.getString(SettingsR.string.appearance))
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)
             revealText("Research")
@@ -653,7 +654,7 @@ class NativeChatListTest {
                 assertTrue(device.pressDPadCenter())
                 revealText("Project chat")
                 device.openChatListSettings(app)
-                text(app.getString(R.string.appearance))
+                text(app.getString(SettingsR.string.appearance))
                 assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
                 device.awaitChatList(app)
                 text("Native history reply")

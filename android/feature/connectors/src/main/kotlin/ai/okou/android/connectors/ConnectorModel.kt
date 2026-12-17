@@ -6,6 +6,7 @@ import ai.okou.android.TimedMemorySnapshot
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConnectorAccountPolicyRequestPolicy
 import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemGrantKind
+import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryAfterDelayMillis
 import ai.okou.android.api.retryAfterSeconds
@@ -2242,9 +2243,7 @@ class ConnectorModel(
     }
 
     private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
-        if (
-            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
-        ) {
+        if (error.isUnauthenticatedFailure()) {
             evictConnectorSnapshots(callerJob)
         }
         notifySessionFailure(error)

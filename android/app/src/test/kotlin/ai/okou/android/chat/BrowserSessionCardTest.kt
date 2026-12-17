@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.LocalPlatformAnimationScale
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.SignedTransferClient
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -539,6 +541,138 @@ class BrowserSessionCardTest {
                         .getUnclippedBoundsInRoot()
                         .height
                 assertEquals(skeletonHeight, loadedHeight)
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun screenshotSnapsOnReducedMotionAndCacheHit() {
+        val png =
+            Base64.decode(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+                Base64.DEFAULT,
+            )
+        val recordedImages = CopyOnWriteArrayList<RecordedRequest>()
+        val downloadEntered = CountDownLatch(1)
+        val releaseDownload = CountDownLatch(1)
+        MockWebServer().use { imageServer ->
+            imageServer.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse {
+                        recordedImages.add(request)
+                        downloadEntered.countDown()
+                        assertTrue(releaseDownload.await(10, TimeUnit.SECONDS))
+                        return MockResponse()
+                            .setHeader("Content-Type", "image/png")
+                            .setBody(Buffer().write(png))
+                    }
+                }
+            imageServer.start()
+            val signedShot = imageServer.url("/snap-shot.png?X-Amz-Signature=sig1").toString()
+            ChatListApiFixture().use { api ->
+                api.commandResponse = { request ->
+                    if (request.path == "/api/chat-threads/$CHAT_PERSONAL/browser")
+                        jsonResponse(browserSessionWire(screenshotUrl = signedShot))
+                    else null
+                }
+                SignedTransferClient(allowLoopbackCleartext = true).use { transfers ->
+                    ArtifactImageFiles(::testImageContext, transfers).use { images ->
+                        val platformScale = mutableFloatStateOf(0f)
+                        val screenshotMatcher = hasTestTag("browser-session-screenshot")
+
+                        // Reduced motion snaps even when newly downloaded from the network.
+                        withBrowserCard(
+                            api,
+                            images = images,
+                            onCleanup = releaseDownload::countDown,
+                            content = { cards ->
+                                CompositionLocalProvider(
+                                    LocalConversationActionCards provides cards,
+                                    LocalPlatformAnimationScale provides platformScale,
+                                ) {
+                                    Box(Modifier.fillMaxWidth()) {
+                                        BrowserSessionCard(browserBlock())
+                                    }
+                                }
+                            },
+                        ) {
+                            compose.waitUntilAtLeastOneExists(hasText("Live"), 5_000)
+                            compose.waitUntil(
+                                "Expected screenshot download; recorded=${recordedImages.size}",
+                                5_000,
+                            ) {
+                                downloadEntered.count == 0L
+                            }
+                            compose.mainClock.autoAdvance = false
+                            try {
+                                releaseDownload.countDown()
+                                compose.waitUntil(5_000) {
+                                    compose.mainClock.advanceTimeByFrame()
+                                    compose
+                                        .onAllNodes(screenshotMatcher, useUnmergedTree = true)
+                                        .fetchSemanticsNodes()
+                                        .isNotEmpty()
+                                }
+                                val card = compose.onNodeWithTag("browser-session-card")
+                                val firstFrame = card.captureToImage().toPixelMap().buffer.copyOf()
+                                compose.mainClock.advanceTimeBy(300)
+                                compose.waitForIdle()
+                                val settledFrame = card.captureToImage().toPixelMap().buffer
+                                assertTrue(
+                                    "Expected reduced-motion screenshot to snap to full opacity on frame 1",
+                                    firstFrame.contentEquals(settledFrame),
+                                )
+                            } finally {
+                                compose.mainClock.autoAdvance = true
+                            }
+                        }
+
+                        // Disk cache hit snaps on frame 1 even with normal platform motion scale.
+                        compose.activityRule.scenario.recreate()
+                        platformScale.floatValue = 1f
+                        val mounted = mutableStateOf(false)
+                        withBrowserCard(
+                            api,
+                            images = images,
+                            content = { cards ->
+                                CompositionLocalProvider(
+                                    LocalConversationActionCards provides cards,
+                                    LocalPlatformAnimationScale provides platformScale,
+                                ) {
+                                    Box(Modifier.fillMaxWidth()) {
+                                        if (mounted.value) BrowserSessionCard(browserBlock())
+                                    }
+                                }
+                            },
+                        ) {
+                            compose.mainClock.autoAdvance = false
+                            try {
+                                compose.runOnUiThread { mounted.value = true }
+                                compose.waitUntil(5_000) {
+                                    compose.mainClock.advanceTimeByFrame()
+                                    compose
+                                        .onAllNodes(screenshotMatcher, useUnmergedTree = true)
+                                        .fetchSemanticsNodes()
+                                        .isNotEmpty()
+                                }
+                                val card = compose.onNodeWithTag("browser-session-card")
+                                val firstFrame = card.captureToImage().toPixelMap().buffer.copyOf()
+                                compose.mainClock.advanceTimeBy(300)
+                                compose.waitForIdle()
+                                val settledFrame = card.captureToImage().toPixelMap().buffer
+                                assertTrue(
+                                    "Expected cached screenshot to snap to full opacity on frame 1",
+                                    firstFrame.contentEquals(settledFrame),
+                                )
+                                assertEquals(1, recordedImages.size)
+                            } finally {
+                                compose.mainClock.autoAdvance = true
+                            }
+                        }
+                    }
+                }
             }
         }
     }

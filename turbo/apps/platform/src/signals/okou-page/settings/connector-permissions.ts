@@ -139,14 +139,14 @@ export function createConnectorPermissionsSignals(
       { get, set },
       args: PermissionDrawerChanges,
       signal: AbortSignal,
-    ): Promise<void> => {
+    ): Promise<boolean> => {
       const changes = connectorPermissionDraftChanges({
         ...args,
         connectorSlug: args.metadata.connectorSlug,
       });
       const requests = get(requests$);
       if (!requests) {
-        return;
+        return true;
       }
       if (
         changes.mode === "replace" ||
@@ -154,9 +154,11 @@ export function createConnectorPermissionsSignals(
           return grant.action === "allow";
         })
       ) {
-        await set(reverify$, signal);
+        if (!(await set(reverify$, signal))) {
+          return false;
+        }
         if (get(requests$) !== requests) {
-          return;
+          return true;
         }
       }
       await requests.save(
@@ -168,6 +170,7 @@ export function createConnectorPermissionsSignals(
         },
         signal,
       );
+      return true;
     },
   );
   const permissionDrawer: PermissionDrawerSession = {

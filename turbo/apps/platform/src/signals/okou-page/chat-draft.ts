@@ -1,6 +1,9 @@
 import type { SuggestionDirection } from "../../lib/posthog.ts";
 import { uploadResource } from "../../lib/resource-fetch.ts";
-import type { StorageUploadContext } from "../../lib/storage-upload-error.ts";
+import {
+  StorageUploadError,
+  type StorageUploadContext,
+} from "../../lib/storage-upload-error.ts";
 import {
   command,
   computed,
@@ -191,8 +194,8 @@ async function uploadPart(
       attemptSignal.throwIfAborted();
       if (
         result.status === "fulfilled" &&
-        result.value >= 200 &&
-        result.value < 300
+        result.value.response_status >= 200 &&
+        result.value.response_status < 300
       ) {
         context.onProgress?.(body.size);
         return true;
@@ -203,12 +206,12 @@ async function uploadPart(
         }
         return false;
       }
-      const status = result.value;
+      const status = result.value.response_status;
       if (
         attempts >= 5 ||
         !(status === 408 || status === 429 || status >= 500)
       ) {
-        throw new Error(`storage returned ${String(status)}`);
+        throw new StorageUploadError(result.value);
       }
       return false;
     },

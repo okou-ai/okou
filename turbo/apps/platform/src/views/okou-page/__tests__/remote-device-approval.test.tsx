@@ -1,5 +1,6 @@
 // @vitest-environment-options {"url":"https://app.okou.ai"}
 import cardStyles from "./remote-device-approval-fixture.css?inline";
+import { ClerkRuntimeError } from "@clerk/shared/error";
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
 import { verifySession } from "../../../test/mocks/clerk-react.ts";
@@ -160,7 +161,7 @@ test("a device request keeps its scope visible and reveals the full multiline re
     name: "Reason for access",
   });
   expect(within(card).getByText("Run commands")).toBeVisible();
-  expect(preview).not.toHaveTextContent("Run commands");
+  expect(preview).toHaveTextContent("Run commands");
   expect(preview.textContent).toContain(reason);
   await user.keyboard("{Escape}");
   expect(preview).not.toBeInTheDocument();
@@ -244,6 +245,70 @@ test("cancelling one device request leaves its policy alone and a later card app
       },
     ]);
   });
+  expect(approvals).toStrictEqual([
+    { threadId: context.resourceId, body: { deviceId } },
+  ]);
+});
+
+test("dismissing identity verification keeps the device request open without an error", async () => {
+  const device = {
+    id: deviceId,
+    displayName: "Build Mac",
+    accessAllowed: false,
+    accessExpiresAt: null as string | null,
+  };
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, { devices: [{ ...device, connections: [] }] });
+  });
+  const approvals: unknown[] = [];
+  context.mocks.api(
+    remoteDevicesContract.approveConnection,
+    ({ params, body, respond }) => {
+      approvals.push({ threadId: params.threadId, body });
+      device.accessAllowed = true;
+      device.accessExpiresAt = new Date(now() + 3_600_000).toISOString();
+      return respond(200, { ...device });
+    },
+  );
+  context.mocks.api(orgContract.reverification, ({ respond }) => {
+    return respond(200, { enabled: true, required: true });
+  });
+  installMessageExperienceChat({
+    threadId: context.resourceId,
+    chatEvents: [
+      {
+        id: "approval-message",
+        role: "assistant",
+        content: authorizationLink("a0000000-0000-4000-8000-000000000004"),
+        runId,
+        seqId: 1,
+        createdAt: "2026-11-26T06:00:00Z",
+      },
+    ],
+  });
+  verifySession.mockRejectedValueOnce(
+    new ClerkRuntimeError("User cancelled attempted verification", {
+      code: "reverification_cancelled",
+    }),
+  );
+  await setupPage({ context, path: `/chats/${context.resourceId}` });
+  const card = await screen.findByTestId("remote-device-approval-card");
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await waitFor(() => {
+    expect(verifySession).toHaveBeenCalledTimes(1);
+  });
+  await waitFor(() => {
+    expect(
+      queryFastControl("button", "Allow for 1 hour", card),
+    ).not.toBeDisabled();
+  });
+  expect(
+    within(card).queryByText("Could not save the device change."),
+  ).not.toBeInTheDocument();
+  expect(approvals).toStrictEqual([]);
+
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Device access granted");
   expect(approvals).toStrictEqual([
     { threadId: context.resourceId, body: { deviceId } },
   ]);
@@ -524,8 +589,12 @@ test("Remote access shows the paired computer's online status independently of i
     permissions: { accessibility: true, screenRecording: true },
   });
   let current: ComputerUseHost = host;
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, { hosts: [current] });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    return params.hostId === current.id
+      ? respond(200, current)
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+        });
   });
   await setupPage({ context, path: "/connectors?scope=remote-control" });
   await screen.findByText("Online");
@@ -535,6 +604,66 @@ test("Remote access shows the paired computer's online status independently of i
   current = { ...host, status: "offline" };
   context.mocks.ably.trigger("computerUseHostsChanged");
   await screen.findByText("Offline");
+});
+
+test("one computer's unavailable presence leaves other computers' presence visible", async () => {
+  const lastSeenAt = new Date(now()).toISOString();
+  const computers = [
+    { id: "d0000000-0000-4000-8000-000000000011", displayName: "Build Mac" },
+    { id: "d0000000-0000-4000-8000-000000000012", displayName: "Studio Mac" },
+  ];
+  const [reachable] = computers;
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: computers.map((computer) => {
+        return {
+          ...computer,
+          accessAllowed: false,
+          accessExpiresAt: null,
+          connections: [
+            {
+              ...computer,
+              kind: "desktop" as const,
+              lastSeenAt,
+              sshDependencyIds: [],
+            },
+          ],
+        };
+      }),
+    });
+  });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    if (params.hostId !== reachable?.id) {
+      return respond(503, {
+        error: {
+          code: "PROVIDER_UNAVAILABLE",
+          message: "Computer presence is temporarily unavailable",
+        },
+      });
+    }
+    return respond(
+      200,
+      computerUseHostSchema.parse({
+        ...reachable,
+        status: "online",
+        lastSeenAt,
+        createdAt: lastSeenAt,
+        appVersion: "1.9.1",
+        osVersion: "macOS 15",
+        supportedCapabilities: [],
+        permissions: { accessibility: true, screenRecording: true },
+      }),
+    );
+  });
+
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+
+  await screen.findByText("Online");
+  expect(screen.getByText("Studio Mac")).toBeInTheDocument();
+  expect(screen.queryByText("Offline")).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Computer presence is temporarily unavailable"),
+  ).not.toBeInTheDocument();
 });
 
 test("the visible directory refreshes when a Desktop installation pairs", async () => {
@@ -1279,6 +1408,58 @@ test.each([
   ]);
 });
 
+test("an always-allowed Mac can stop TCP forwarding from its permissions menu", async () => {
+  const user = userEvent.setup();
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: true,
+          accessExpiresAt: null,
+          batchAccess: true,
+          unifiedAccess: true,
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Build Mac",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+          services: [
+            { service: "exec", action: "allow", expiresAt: null },
+            { service: "fs", action: "allow", expiresAt: null },
+            {
+              service: "forward",
+              action: changes.length ? "ask" : "allow",
+              expiresAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      changes.push(body);
+      return respond(204);
+    },
+  );
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await user.click(
+    await screen.findByLabelText("Manage Build Mac permissions"),
+  );
+  await user.click(await findFastControl("menuitem", "Stop network access"));
+  await waitFor(() => {
+    expect(changes).toStrictEqual([{ service: "forward", action: "ask" }]);
+  });
+});
+
 test("the owner can select a workspace member without granting any service", async () => {
   const user = userEvent.setup();
   const device: RemoteDeviceWireItem = {
@@ -1509,8 +1690,12 @@ function mockResourceHost() {
     permissions: { accessibility: true, screenRecording: true },
   });
   let current: ComputerUseHost = host;
-  context.mocks.api(computerUseHostsContract.list, ({ respond }) => {
-    return respond(200, { hosts: [current] });
+  context.mocks.api(computerUseHostsContract.get, ({ params, respond }) => {
+    return params.hostId === current.id
+      ? respond(200, current)
+      : respond(404, {
+          error: { code: "NOT_FOUND", message: "Computer-use host not found" },
+        });
   });
   return () => {
     current = { ...host, status: "offline" };
@@ -1892,7 +2077,7 @@ test("opening a node from Computers keeps the current chat and opens its Dashboa
   });
 });
 
-test("a failed Control approval can be retried in the expanded dialog without granting Network", async () => {
+test("a failed Control approval can be retried from the card without granting Network", async () => {
   const link = new URL(authorizationLink(crypto.randomUUID()));
   link.searchParams.set("remoteService", "exec");
   const requests: unknown[] = [];
@@ -1945,12 +2130,10 @@ test("a failed Control approval can be retried in the expanded dialog without gr
   });
   await setupPage({ context, path: `/chats/${context.resourceId}` });
   const card = await screen.findByTestId("remote-device-approval-card");
-  click(await findFastControl("button", /Allow access to Build Mac\?/, card));
-  const dialog = await screen.findByRole("dialog", { name: /Control/ });
-  await within(dialog).findByText(/Run commands/);
-  click(await findFastControl("button", "Allow for 1 hour", dialog));
-  await within(dialog).findByText("Could not save the device change.");
-  click(await findFastControl("button", "Allow for 1 hour", dialog));
+  await within(card).findByText(/Run commands/);
+  click(await findFastControl("button", "Allow for 1 hour", card));
+  await within(card).findByText("Could not save the device change.");
+  click(await findFastControl("button", "Allow for 1 hour", card));
   await within(card).findByText("Device access granted");
   const approval = {
     service: "control",
@@ -1958,65 +2141,6 @@ test("a failed Control approval can be retried in the expanded dialog without gr
     threadId: context.resourceId,
   };
   expect(requests).toStrictEqual([approval, approval]);
-});
-
-test("an explicit link can stop persistent forwarding while the Mac is offline", async () => {
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [],
-  });
-  const disconnect = mockResourceHost();
-  disconnect();
-  const changes: unknown[] = [];
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id: deviceId,
-          displayName: "Build Mac",
-          accessAllowed: true,
-          accessExpiresAt: null,
-          connections: [
-            {
-              id: deviceId,
-              kind: "desktop",
-              displayName: "Build Mac",
-              lastSeenAt: null,
-              sshDependencyIds: [],
-            },
-          ],
-          services: [
-            { service: "exec", action: "allow", expiresAt: null },
-            {
-              service: "forward",
-              action: changes.length ? "ask" : "allow",
-              expiresAt: null,
-            },
-          ],
-        },
-      ],
-    });
-  });
-  context.mocks.api(
-    remoteDevicesContract.setServiceAccess,
-    ({ params, body, respond }) => {
-      changes.push({ deviceId: params.deviceId, body });
-      return respond(204);
-    },
-  );
-  const link = new URL(authorizationLink(crypto.randomUUID()));
-  link.searchParams.set("remoteService", "network");
-  await setupPage({
-    context,
-    path: link.pathname + link.search,
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
-  });
-  const dialog = await screen.findByRole("dialog");
-  click(await findFastControl("button", "Revoke forwarding access", dialog));
-  await within(dialog).findByText("This device is unavailable.");
-  expect(changes).toStrictEqual([
-    { deviceId, body: { service: "forward", action: "ask" } },
-  ]);
 });
 
 test.each(["offline", "denied"])(

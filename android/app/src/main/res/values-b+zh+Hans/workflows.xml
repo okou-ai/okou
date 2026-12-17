@@ -47,7 +47,6 @@
     <string name="workflow_gmail">Gmail</string>
     <string name="workflow_instructions">说明</string>
     <string name="workflow_instructions_heading">工作流说明</string>
-    <string name="workflow_keep_editing">继续编辑</string>
     <string name="workflow_rules_load_failed">暂时无法加载触发规则。</string>
     <string name="workflow_mail_from_contains">发件人包含%1$s</string>
     <string name="workflow_mail_field_body">正文</string>

@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.ProvideDetailsCardWidth
 import ai.okou.android.R
 import ai.okou.android.rememberPreparationSkeleton
@@ -183,7 +184,7 @@ internal fun ConversationActionSkeleton(
     ) {
         if (visible) {
             val label = stringResource(loadingLabel)
-            ChatSkeletonBlock(
+            OkouSkeletonBlock(
                 Modifier.fillMaxWidth(0.48f)
                     .height(14.dp)
                     .semantics {
