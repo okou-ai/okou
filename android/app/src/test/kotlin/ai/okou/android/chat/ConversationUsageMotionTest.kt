@@ -8,7 +8,9 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.generated.CanonicalInteger1
 import ai.okou.android.api.generated.SettledRunUsage
+import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.artifacts.artifactProblem
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -335,6 +337,102 @@ class ConversationUsageMotionTest {
             }
         } finally {
             releaseThumbnail.countDown()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun cachedInlineImageSnapsWithoutFadeAtNormalMotionScale() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        scale.floatValue = 1f
+        val platformScale = mutableFloatStateOf(1f)
+        try {
+            ChatListApiFixture().use { api ->
+                val fixture = InlineImageFixture(api)
+                fixture.install(earlier = false)
+                val readySource = "/artifacts/${fixture.readyReference}"
+                val deniedSource = "/artifacts/${fixture.deniedReference}"
+                val source = mutableStateOf(readySource)
+                val images =
+                    InlineArtifactImages(api.service.artifacts, scope) { error ->
+                        artifactProblem(error).also { problem ->
+                            if (problem != ArtifactProblem.Missing) throw error
+                        }
+                    }
+                val artifacts =
+                    ChatArtifactActions(
+                        threadId = "t-1",
+                        open = { _, _ -> },
+                        restoreKey = null,
+                        restored = {},
+                        images = images,
+                    )
+                compose.setContent {
+                    OkouTheme(dark = false) {
+                        CompositionLocalProvider(
+                            LocalPlatformAnimationScale provides platformScale,
+                            LocalDestinationInteractive provides true,
+                        ) {
+                            Box(Modifier.width(260.dp).testTag("inline_image_cache_motion")) {
+                                ConversationInlineImage(
+                                    alt = fixture.readyAlt,
+                                    source = source.value,
+                                    outerLink = null,
+                                    focusKey = "img-cache-motion",
+                                    artifacts = artifacts,
+                                    links = null,
+                                    find = null,
+                                )
+                            }
+                        }
+                    }
+                }
+                val loaded =
+                    hasContentDescription(fixture.readyAlt) and
+                        SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+                val unavailable =
+                    hasContentDescription(fixture.readyAlt) and
+                        SemanticsMatcher.expectValue(
+                            SemanticsProperties.StateDescription,
+                            "Image unavailable",
+                        )
+                compose.waitUntilExactlyOneExists(loaded, 8_000)
+                compose.mainClock.advanceTimeBy(300)
+                compose.waitForIdle()
+
+                // Keep the same composable mounted and visible while dropping bitmap opacity to 0f.
+                compose.runOnIdle { source.value = deniedSource }
+                compose.waitUntilExactlyOneExists(unavailable, 8_000)
+                compose.waitForIdle()
+
+                val container = compose.onNodeWithTag("inline_image_cache_motion")
+                compose.mainClock.autoAdvance = false
+                try {
+                    compose.runOnUiThread { source.value = readySource }
+                    compose.waitUntil(8_000) {
+                        compose.mainClock.advanceTimeByFrame()
+                        compose.onAllNodes(loaded).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    val firstFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                    compose.mainClock.advanceTimeBy(64)
+                    val midFrame = container.captureToImage().toPixelMap().buffer.copyOf()
+                    compose.mainClock.advanceTimeBy(300)
+                    compose.waitForIdle()
+                    val settledFrame = container.captureToImage().toPixelMap().buffer
+                    assertEquals(listOf(fixture.readyReference), fixture.thumbnails.toList())
+                    assertTrue(
+                        "Expected cached inline image to snap to full opacity on frame 1",
+                        firstFrame.contentEquals(settledFrame),
+                    )
+                    assertTrue(
+                        "Expected cached inline image to stay at full opacity without fading",
+                        midFrame.contentEquals(settledFrame),
+                    )
+                } finally {
+                    compose.mainClock.autoAdvance = true
+                }
+            }
+        } finally {
             scope.cancel()
         }
     }

@@ -141,7 +141,10 @@ internal fun ConnectorAuthorizationCard(
                 followup == FollowupState.Idle &&
                 (phase == Phase.Ready || phase == Phase.Reading)
         ) {
-            ConversationActionText(stringResource(ConnectorsR.string.connector_connected))
+            ConversationActionNote(
+                stringResource(ConnectorsR.string.connector_connected),
+                announced = true,
+            )
         }
         val button =
             if (reuseAccount)
