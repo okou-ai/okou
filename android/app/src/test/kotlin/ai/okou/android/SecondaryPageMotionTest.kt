@@ -109,7 +109,9 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
             )
             assertEquals(listBounds, chatList.getUnclippedBoundsInRoot())
 
-            compose.onNodeWithContentDescription("Back").performClick()
+            compose
+                .onNodeWithContentDescription("Back")
+                .performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeBy(250)
         } finally {
             compose.mainClock.autoAdvance = true
