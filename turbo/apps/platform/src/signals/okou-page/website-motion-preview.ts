@@ -1,6 +1,12 @@
 import { command } from "ccstate";
 import { animationFrame, timeout } from "signal-timers";
-import { detach, onRef, onDomEventFn, Reason, resetSignal } from "../utils.ts";
+import {
+  detach,
+  onRef,
+  onDomEventFn,
+  Reason,
+  resetSignalByOwner,
+} from "../utils.ts";
 
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const CLIPS = "video[data-preview-url]";
@@ -112,6 +118,8 @@ export const bindWebsitePreviews$ = onRef(
   }),
 );
 
+const resetPreview$ = resetSignalByOwner<HTMLVideoElement>();
+
 // A presentation clip is the bare scene. Only load it for deliberate hover or
 // keyboard focus, leaving the complete cover visible while browsing the grid.
 export const bindAmbientClip$ = onRef(
@@ -121,9 +129,8 @@ export const bindAmbientClip$ = onRef(
       return;
     }
     const reduced = window.matchMedia(REDUCED_MOTION);
-    const resetPreview$ = resetSignal();
     const stop = () => {
-      set(resetPreview$);
+      set(resetPreview$, video, signal);
       pause(video);
     };
     const start = () => {
@@ -135,7 +142,7 @@ export const bindAmbientClip$ = onRef(
           return playPreview(video, video.dataset.previewUrl);
         }),
         200,
-        { signal: set(resetPreview$, signal) },
+        { signal: set(resetPreview$, video, signal) },
       );
     };
     tile.addEventListener(
