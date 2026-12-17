@@ -11,6 +11,24 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.65.2](https://github.com/okou-ai/okou/compare/api-v3.65.1...api-v3.65.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **api:** align subscription usage requests with shipped clis and add bounded 429 backoff ([#57199](https://github.com/okou-ai/okou/issues/57199)) ([c920835](https://github.com/okou-ai/okou/commit/c92083529ee094456e6f7d93ca4db454bc6690a3))
+* apply org overdrafts directly to the grant that pays them off ([#57156](https://github.com/okou-ai/okou/issues/57156)) ([3f9ed3c](https://github.com/okou-ai/okou/commit/3f9ed3c5f07a32a0edf2490e14385b2561cce039))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.61.3
+    * @okouai/core bumped to 8.986.3
+    * @okouai/db bumped to 3.31.2
+    * @okouai/pi-agent-runtime bumped to 1.57.21
+
 ## [3.65.1](https://github.com/okou-ai/okou/compare/api-v3.65.0...api-v3.65.1) (2026-12-17)
 
 

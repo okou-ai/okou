@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.159.1](https://github.com/okou-ai/okou/compare/android-v0.159.0...android-v0.159.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* apply org overdrafts directly to the grant that pays them off ([#57156](https://github.com/okou-ai/okou/issues/57156)) ([3f9ed3c](https://github.com/okou-ai/okou/commit/3f9ed3c5f07a32a0edf2490e14385b2561cce039))
+
+
+### Refactoring
+
+* **android:** enforce reduced-motion content-size helper and unify alert dialogs ([#57227](https://github.com/okou-ai/okou/issues/57227)) ([c0d7a5e](https://github.com/okou-ai/okou/commit/c0d7a5e71a76bfa47045015891d5ac85b4bfcee5))
+* **android:** replace shared-axis page motion with opaque slide-over ([#57197](https://github.com/okou-ai/okou/issues/57197)) ([b084f59](https://github.com/okou-ai/okou/commit/b084f594aee6636390235a6ce0fb28aebd3f7079))
+
 ## [0.159.0](https://github.com/okou-ai/okou/compare/android-v0.158.0...android-v0.159.0) (2026-12-17)
 
 
