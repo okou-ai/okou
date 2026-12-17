@@ -48,7 +48,6 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.MailBounceStatus,
     FeatureSwitchKey.EnterprisePlanCard,
     FeatureSwitchKey.ToolsSettingsCards,
-    FeatureSwitchKey.WorkflowRecap,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.NewTemplate,
@@ -71,9 +70,11 @@ describe("isFeatureEnabled", () => {
     }
   });
 
-  it("enables three-point timing for everyone and honors personal overrides", () => {
-    const key = FeatureSwitchKey.ArtifactThreePointTiming;
-    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("internal");
+  it.each([
+    [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
+    [FeatureSwitchKey.WorkflowRecap, "released"],
+  ] as const)("enables %s for everyone and honors overrides", (key, stage) => {
+    expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe(stage);
     for (const identity of [
       {},
       { orgId: "external-org" },
