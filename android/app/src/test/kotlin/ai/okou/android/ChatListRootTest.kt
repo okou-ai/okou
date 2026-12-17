@@ -3280,6 +3280,10 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
                 jsonResponse("""{"threads":{},"unreadAt":{}}""")
             }
         }
+        app.fixture.historyDetail = {
+            if (unread.get()) jsonResponse("""{"lastReadAt":null}""")
+            else jsonResponse("""{"lastReadAt":"$CHAT_DATE"}""")
+        }
         app.fixture.commandResponse = { request ->
             if (request.method != "POST" || request.bodySize != 0L) null
             else
