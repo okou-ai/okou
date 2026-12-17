@@ -1554,6 +1554,21 @@ function authorizationWindowUnavailable() {
   );
 }
 
+// A refused window stops a desktop attempt; iOS standalone continues in-page.
+function handOffWithoutWindow(
+  authWindow: Window | null,
+  standalone: boolean,
+  authorizationUrl: string,
+) {
+  if (authWindow) {
+    return;
+  }
+  if (!standalone) {
+    throw authorizationWindowUnavailable();
+  }
+  window.location.href = authorizationUrl;
+}
+
 function openBuiltinAuthorizationWindow(
   redirect: Parameters<typeof connectorRedirectingPath>[0],
   standalone: boolean,
@@ -1621,7 +1636,7 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
         authWindow.location.href = body.authorizationUrl;
         handedOff = true;
       } else if (awaitClick) {
-        authWindow = await set(
+        const outcome = await set(
           requestAuthorizationWindow$,
           builtinAuthorizationWindowRequest(redirect, standalone, {
             reconnect: options.account.intent === "reconnect",
@@ -1630,19 +1645,18 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
           }),
           signal,
         );
-        if (!authWindow) {
-          if (!standalone) {
-            throw authorizationWindowUnavailable();
-          }
-          window.location.href = body.authorizationUrl;
+        if (outcome.kind === "dismissed") {
+          return null;
         }
+        authWindow = outcome.kind === "opened" ? outcome.window : null;
+        handOffWithoutWindow(authWindow, standalone, body.authorizationUrl);
         handedOff = true;
       } else {
         window.location.href = body.authorizationUrl;
       }
       return { options, body };
     };
-    const { options, body } = await launch().finally(() => {
+    const launched = await launch().finally(() => {
       if (authWindow && !handedOff) {
         if (signal.aborted) {
           closeWindow();
@@ -1656,6 +1670,10 @@ export const connectBuiltinConnectorOAuthAuthCode$ = command(
       }
     });
     signal.throwIfAborted();
+    if (!launched) {
+      return false;
+    }
+    const { options, body } = launched;
 
     const connectionId =
       "result" in body && body.result === "connected"

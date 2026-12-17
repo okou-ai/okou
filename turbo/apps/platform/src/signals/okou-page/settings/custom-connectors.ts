@@ -357,6 +357,7 @@ async function startCustomConnectorOAuth(
   return startCustomConnectorOAuth2ResponseSchema.parse(result.body);
 }
 
+/** Resolves null when the user dismisses the dialog. */
 const requestCustomConnectorAuthorizationWindow$ = command(
   async (
     { get, set },
@@ -367,7 +368,7 @@ const requestCustomConnectorAuthorizationWindow$ = command(
       readonly id: string;
     },
     signal: AbortSignal,
-  ): Promise<Window> => {
+  ): Promise<Window | null> => {
     const connector = (await get(customConnectors$)).find((candidate) => {
       return candidate.id === request.id;
     });
@@ -375,7 +376,7 @@ const requestCustomConnectorAuthorizationWindow$ = command(
     if (!connector) {
       throw new Error("This connector is no longer available.");
     }
-    const opened = await set(
+    const outcome = await set(
       requestAuthorizationWindow$,
       {
         connector: {
@@ -391,10 +392,10 @@ const requestCustomConnectorAuthorizationWindow$ = command(
       },
       signal,
     );
-    if (!opened) {
+    if (outcome.kind === "blocked") {
       throw new Error("Failed to open authorization window");
     }
-    return opened;
+    return outcome.kind === "opened" ? outcome.window : null;
   },
 );
 
@@ -462,6 +463,9 @@ const authorizeCustomConnector$ = command(
         },
         signal,
       );
+      if (!opened) {
+        return { kind: "dismissed" as const };
+      }
       authWindow = opened;
       navigated = true;
       return {
@@ -477,6 +481,9 @@ const authorizeCustomConnector$ = command(
       }
     });
     signal.throwIfAborted();
+    if (launched.kind === "dismissed") {
+      return false;
+    }
     const { account } = launched;
     let connector: CustomConnectorResponse | undefined;
     let connectionId: string | null;

@@ -29,9 +29,19 @@ export interface AuthorizationWindowRequest {
   readonly features: string | undefined;
 }
 
+/**
+ * `blocked` means the browser refused the window despite the click; `dismissed`
+ * means the user closed the dialog, which abandons the attempt like closing the
+ * provider window does.
+ */
+export type AuthorizationWindowOutcome =
+  | { readonly kind: "opened"; readonly window: Window }
+  | { readonly kind: "blocked" }
+  | { readonly kind: "dismissed" };
+
 const pending$ = state<{
   readonly request: AuthorizationWindowRequest;
-  readonly opened: DeferredPromise<Window | null>;
+  readonly outcome: DeferredPromise<AuthorizationWindowOutcome>;
 } | null>(null);
 
 export const authorizationWindowRequest$ = computed((get) => {
@@ -42,21 +52,20 @@ export const authorizationWindowRequest$ = computed((get) => {
  * Waits for the user to open the provider's authorization window. After an
  * identity prompt the flow is no longer inside the click that started it, so a
  * popup blocker would stop the window; the dialog's button supplies a new click.
- * Resolves with the opened window, or null when the browser still refused it.
  */
 export const requestAuthorizationWindow$ = command(
   async (
     { get, set },
     request: AuthorizationWindowRequest,
     signal: AbortSignal,
-  ): Promise<Window | null> => {
+  ): Promise<AuthorizationWindowOutcome> => {
     signal.throwIfAborted();
     const pending = {
       request,
-      opened: createDeferredPromise<Window | null>(signal),
+      outcome: createDeferredPromise<AuthorizationWindowOutcome>(signal),
     };
     set(pending$, pending);
-    return await pending.opened.promise.finally(() => {
+    return await pending.outcome.promise.finally(() => {
       if (get(pending$) === pending) {
         set(pending$, null);
       }
@@ -77,7 +86,9 @@ export const openRequestedAuthorizationWindow$ = command(({ get, set }) => {
     opened.opener = null;
     opened.location.href = url;
   }
-  pending.opened.resolve(opened);
+  pending.outcome.resolve(
+    opened ? { kind: "opened", window: opened } : { kind: "blocked" },
+  );
 });
 
 export const cancelAuthorizationWindowRequest$ = command(({ get, set }) => {
@@ -86,7 +97,5 @@ export const cancelAuthorizationWindowRequest$ = command(({ get, set }) => {
     return;
   }
   set(pending$, null);
-  pending.opened.reject(
-    new DOMException("Authorization window dismissed", "AbortError"),
-  );
+  pending.outcome.resolve({ kind: "dismissed" });
 });
