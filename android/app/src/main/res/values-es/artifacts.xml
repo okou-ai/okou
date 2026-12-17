@@ -94,4 +94,26 @@
     <string name="artifact_pdf_link_title">¿Abrir enlace?</string>
     <string name="artifact_pdf_link_open">Abrir</string>
     <string name="artifact_pdf_link_unsupported">No se pudo abrir este enlace.</string>
+    <string name="artifact_zip">Archivo ZIP</string>
+    <plurals name="artifact_zip_file_count">
+        <item quantity="one">%d archivo</item>
+        <item quantity="many">%d archivos</item>
+        <item quantity="other">%d archivos</item>
+    </plurals>
+    <plurals name="artifact_zip_encrypted_count">
+        <item quantity="one">%d cifrado</item>
+        <item quantity="many">%d cifrados</item>
+        <item quantity="other">%d cifrados</item>
+    </plurals>
+    <string name="artifact_zip_encrypted_label">Cifrado</string>
+    <string name="artifact_zip_all_encrypted_notice">Todos los archivos de este archivo ZIP están cifrados y no se pueden previsualizar.</string>
+    <string name="artifact_zip_entry_encrypted">Este archivo está cifrado y no se puede previsualizar</string>
+    <string name="artifact_zip_empty">Este archivo ZIP está vacío</string>
+    <string name="artifact_zip_too_large">Los archivos de más de 32 MB no se pueden previsualizar</string>
+    <string name="artifact_zip_invalid">No se pudo abrir este archivo ZIP</string>
+    <string name="artifact_zip_too_many_entries">Este archivo tiene demasiados elementos para previsualizarlo</string>
+    <string name="artifact_zip_entry_too_large">Este archivo es demasiado grande para previsualizarlo</string>
+    <string name="artifact_zip_entry_unsafe">Este archivo no se puede previsualizar de forma segura</string>
+    <string name="artifact_zip_entry_load_failed">No se pudo abrir este archivo</string>
+    <string name="artifact_zip_back">Volver al archivo ZIP</string>
 </resources>

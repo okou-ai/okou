@@ -224,7 +224,9 @@ media with an active outer link. Full Code, Mermaid diagrams, inline media
 galleries and linked artifacts open in a single terminal overlay level without
 nesting deeper or leaving for another conversation from inside the overlay;
 following another artifact link inside that overlay replaces the overlay in
-place rather than stacking deeper, while long code renders inline in full. Back
+place rather than stacking deeper, while long code renders inline in full.
+(ZIP archive previews follow their own recursive entry stack described in
+[ZIP archives](#zip-archives) below.) Back
 from a reader, viewer or linked destination restores the opening document page,
 scroll position and keyboard focus at the opener. When a paragraph or table
 cell contains several links, focus returns to the exact link that opened the
@@ -270,6 +272,66 @@ empty MIME types fall back to the filename extension.
   text selection, and per-gesture horizontal boundary handoff inside
   `HorizontalPager`. Fall back to raw selectable text when invalid or over
   budget.
+
+### ZIP archives
+
+Open ZIP archives (`application/zip`, `application/x-zip-compressed`,
+`application/x-zip`, and `.zip` files with generic `application/octet-stream`
+or empty MIME type) purely on Android from the catalog, workspace search, chat
+resources, message cards, linked document overlays, and local draft or mail
+attachments without server-side extraction.
+
+- **Size cap, caching, and safety**: Enforce a 32 MiB archive ceiling both
+  before remote download when file size metadata is available and during
+  streaming transfer. Remote ZIPs share a dedicated application-owned 128 MiB
+  Coil `DiskCache` LRU under `cacheDir/zip_cache` (separate from image, PDF,
+  and media caches) with pinned open snapshots, working files under
+  `cacheDir/zip_reads`, and corrupt-cache eviction. Adjacent ZIP pages in an
+  outer `HorizontalPager` use cache-only lookups (`cachedOnly = true`) so
+  swiping past an archive does not trigger unsolicited remote downloads. Decode
+  legacy non-UTF-8 entry names with strict UTF-8 first and `GB18030` fallback
+  when General Purpose Bit Flag bit 11 is unset; reject ZipSlip path traversal,
+  absolute paths, drive letters, and control characters; filter macOS metadata
+  (`__MACOSX/`, `.DS_Store`); detect encrypted entries (GPBF bit 0 or AES
+  method 99) without failing the listing; and cap entry count (2,000), per-entry
+  extracted size (256 KiB text, 16 MiB image, 32 MiB nested ZIP, 64 MiB
+  PDF/audio/video/export), and compression ratio (> 100x above 1 MiB) during
+  streaming extraction to synthetic per-layer filenames.
+- **Directory-grouped flat layout**: Render ZIP archives inside the shared
+  768dp `ArtifactReadingPreviewFrame` with the standard header (`folder_zip`
+  icon, filename title, type/timestamp/`Preview only` metadata, and authorized
+  source chat action) plus a single-line `bodyMedium` `OnSurfaceVariant`
+  summary (entry count, total uncompressed size, and encrypted count when
+  present; no tinted status chips). Display root-level files first in a
+  Material 3 `SegmentedListItem` rounded card group without a directory
+  heading, followed by subdirectories sorted alphabetically, each with a folder
+  heading (`folder` icon + relative path, `semantics { heading() }`) and a
+  `SegmentedListItem` group of alphabetically sorted files. Root-only archives
+  omit directory headings. Show the shared 250ms delayed loading skeleton while
+  cold-loading; show clear status states for oversized (`> 32 MiB`), empty, and
+  corrupt archives (preserving Save/Share original when permitted) and an
+  inline notice when all entries are encrypted while keeping every row
+  inspectable.
+- **Recursive entry preview sequence**: Every listed entry—including
+  unsupported binaries, encrypted entries, and nested `.zip` archives—is
+  clickable and participates in a nested `HorizontalPager` + `ImageViewerGroup`
+  + `ImageViewerToolbar` sequence in exact flattened group order. Reuse the
+  standard viewers (`ImageViewerPage`, `PdfViewerPage`, `VideoViewerPage`,
+  `AudioMediaPreview`, `ArtifactReadingPreviewFrame` + `ArtifactTextPreviewBody`
+  with per-gesture horizontal boundary handoff, and `PreviewStatus`) with
+  `scopeTitle` set to the current archive filename and full wide-pane
+  expand/collapse parity. Entry-level `more_vert` offers only `Share file` and
+  `Save file`, gated by `!previewOnly` and non-encrypted status, never exposing
+  parent link or source actions. Nested `.zip` entries render their own
+  directory-grouped flat list inline when settled and push unbounded additional
+  sequence layers onto a lightweight stack without an artificial depth cap.
+  Only the active settled entry is extracted on demand into its layer's
+  isolated temporary directory; superseded entry files are deleted on swipe
+  away (while retaining an active nested `.zip` beneath stacked child layers),
+  and popping a layer, switching the root preview, closing the viewer, or
+  revoking access immediately dismisses all recursive layers and deletes all
+  extracted temporary files. Returning via Back restores scroll position and
+  keyboard focus to the settled entry the user left on.
 
 ### Loading neighboring results
 
@@ -836,3 +898,17 @@ cancelling system UI restores item, zoom, scroll and focus.
   overflow menu and verify the preview Snackbar takes priority over a copy or
   save confirmation. Switch previews during a copy and check that no result
   appears on the new preview.
+- Open a ZIP archive containing root files, nested subdirectories, images,
+  PDFs, Markdown/CSV/JSON files, encrypted entries, unsupported binaries, and a
+  nested `.zip` (including multi-level nesting) from Artifacts, Workspace
+  Search, Chat Resources, message links, and local draft or mail attachments.
+  Verify the directory-grouped flat `SegmentedListItem` layout (no heading for
+  root or root-only archives), single-line `OnSurfaceVariant` summary, tapping
+  any entry to enter the nested `HorizontalPager` with archive filename
+  `scopeTitle`, swiping across every entry in flattened order, entry-level
+  Save/Share gating (`!previewOnly && !encrypted`, no parent link controls),
+  unbounded nested ZIP recursion, scroll and keyboard focus restoration to the
+  settled entry on Back, immediate temporary file cleanup on pop/close/access
+  revocation, pre-download and streaming `> 32 MiB` rejection, corrupt-cache
+  eviction with Save/Share original preserved, neighbor `cachedOnly` prefetch,
+  and ZipSlip/zip-bomb fail-closed handling.

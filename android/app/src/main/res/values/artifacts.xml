@@ -94,4 +94,24 @@
     <string name="artifact_pdf_link_title">Open link?</string>
     <string name="artifact_pdf_link_open">Open</string>
     <string name="artifact_pdf_link_unsupported">Couldn’t open this link.</string>
+    <string name="artifact_zip">ZIP archive</string>
+    <plurals name="artifact_zip_file_count">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="artifact_zip_encrypted_count">
+        <item quantity="one">%d encrypted</item>
+        <item quantity="other">%d encrypted</item>
+    </plurals>
+    <string name="artifact_zip_encrypted_label">Encrypted</string>
+    <string name="artifact_zip_all_encrypted_notice">All files in this archive are encrypted and can’t be previewed.</string>
+    <string name="artifact_zip_entry_encrypted">This file is encrypted and can’t be previewed</string>
+    <string name="artifact_zip_empty">This archive is empty</string>
+    <string name="artifact_zip_too_large">Archives over 32 MB can’t be previewed</string>
+    <string name="artifact_zip_invalid">Couldn’t open this ZIP archive</string>
+    <string name="artifact_zip_too_many_entries">This archive has too many files to preview</string>
+    <string name="artifact_zip_entry_too_large">This file is too large to preview</string>
+    <string name="artifact_zip_entry_unsafe">This file can’t be previewed safely</string>
+    <string name="artifact_zip_entry_load_failed">Couldn’t open this file</string>
+    <string name="artifact_zip_back">Back to archive</string>
 </resources>

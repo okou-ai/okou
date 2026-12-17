@@ -94,4 +94,22 @@
     <string name="artifact_pdf_link_title">打开链接？</string>
     <string name="artifact_pdf_link_open">打开</string>
     <string name="artifact_pdf_link_unsupported">无法打开此链接。</string>
+    <string name="artifact_zip">ZIP 压缩包</string>
+    <plurals name="artifact_zip_file_count">
+        <item quantity="other">%d 个文件</item>
+    </plurals>
+    <plurals name="artifact_zip_encrypted_count">
+        <item quantity="other">%d 个已加密</item>
+    </plurals>
+    <string name="artifact_zip_encrypted_label">已加密</string>
+    <string name="artifact_zip_all_encrypted_notice">此压缩包中的所有文件均已加密，无法预览。</string>
+    <string name="artifact_zip_entry_encrypted">此文件已加密，无法预览</string>
+    <string name="artifact_zip_empty">此压缩包为空</string>
+    <string name="artifact_zip_too_large">超过 32 MB 的压缩包无法预览</string>
+    <string name="artifact_zip_invalid">无法打开此 ZIP 压缩包</string>
+    <string name="artifact_zip_too_many_entries">此压缩包内文件过多，无法预览</string>
+    <string name="artifact_zip_entry_too_large">此文件过大，无法预览</string>
+    <string name="artifact_zip_entry_unsafe">无法安全预览此文件</string>
+    <string name="artifact_zip_entry_load_failed">无法打开此文件</string>
+    <string name="artifact_zip_back">返回压缩包</string>
 </resources>

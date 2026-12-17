@@ -94,4 +94,22 @@
     <string name="artifact_pdf_link_title">リンクを開きますか？</string>
     <string name="artifact_pdf_link_open">開く</string>
     <string name="artifact_pdf_link_unsupported">このリンクを開けませんでした。</string>
+    <string name="artifact_zip">ZIP アーカイブ</string>
+    <plurals name="artifact_zip_file_count">
+        <item quantity="other">%d 件のファイル</item>
+    </plurals>
+    <plurals name="artifact_zip_encrypted_count">
+        <item quantity="other">%d 件暗号化済み</item>
+    </plurals>
+    <string name="artifact_zip_encrypted_label">暗号化済み</string>
+    <string name="artifact_zip_all_encrypted_notice">このアーカイブ内のファイルはすべて暗号化されているため、プレビューできません。</string>
+    <string name="artifact_zip_entry_encrypted">このファイルは暗号化されているためプレビューできません</string>
+    <string name="artifact_zip_empty">このアーカイブは空です</string>
+    <string name="artifact_zip_too_large">32 MB を超えるアーカイブはプレビューできません</string>
+    <string name="artifact_zip_invalid">この ZIP アーカイブを開けませんでした</string>
+    <string name="artifact_zip_too_many_entries">ファイル数が多すぎるためプレビューできません</string>
+    <string name="artifact_zip_entry_too_large">サイズが大きすぎるためプレビューできません</string>
+    <string name="artifact_zip_entry_unsafe">このファイルは安全にプレビューできません</string>
+    <string name="artifact_zip_entry_load_failed">このファイルを開けませんでした</string>
+    <string name="artifact_zip_back">アーカイブに戻る</string>
 </resources>

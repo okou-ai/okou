@@ -96,6 +96,8 @@ internal class LocalFileViewerTest {
                 LocalFilePreviewKind.Audio to Triple("audio/mpeg", "voice.mp3", 4096L),
                 LocalFilePreviewKind.Audio to
                     Triple("application/octet-stream", "voice.m4a", 4096L),
+                LocalFilePreviewKind.Zip to Triple("application/zip", "archive.zip", 128L),
+                LocalFilePreviewKind.Zip to Triple("application/octet-stream", "archive.zip", 128L),
                 LocalFilePreviewKind.Document to
                     Triple("text/plain; charset=utf-8", "notes.txt", MAX_TEXT_BYTES),
                 LocalFilePreviewKind.Document to Triple("text/markdown", "README.md", 128L),
@@ -120,7 +122,6 @@ internal class LocalFileViewerTest {
             listOf(
                 Triple("text/plain", "huge.txt", MAX_TEXT_BYTES + 1L),
                 Triple("text/markdown", "huge.md", MAX_TEXT_BYTES + 1L),
-                Triple("application/zip", "archive.zip", 128L),
                 Triple("text/html", "index.html", 128L),
                 Triple("application/octet-stream", "blob.bin", 128L),
                 Triple(
@@ -384,9 +385,13 @@ internal class LocalFileViewerTest {
                 "text/plain",
                 MAX_TEXT_BYTES + 16L,
             )
-        val zipFile =
-            stagedDraft("20000000-1000-4000-8000-000000000007", "bundle.zip", "application/zip")
-        val attachmentsState = mutableStateOf(listOf(hugeText, zipFile))
+        val binaryFile =
+            stagedDraft(
+                "20000000-1000-4000-8000-000000000007",
+                "bundle.bin",
+                "application/octet-stream",
+            )
+        val attachmentsState = mutableStateOf(listOf(hugeText, binaryFile))
         withDraftHost(
             attachmentsState,
             prepareFiles = { model ->
@@ -394,7 +399,7 @@ internal class LocalFileViewerTest {
                     hugeText.key,
                     ByteArray((MAX_TEXT_BYTES + 16L).toInt()) { 'a'.code.toByte() },
                 )
-                model.writeStagedBytes(zipFile.key, byteArrayOf(0x50, 0x4B, 0x03, 0x04))
+                model.writeStagedBytes(binaryFile.key, byteArrayOf(0x7F, 0x45, 0x4C, 0x46))
             },
         ) { _, _ ->
             compose.onNodeWithContentDescription("huge.log").performClick()
@@ -404,7 +409,7 @@ internal class LocalFileViewerTest {
             compose.onNodeWithText("Close").performClick()
             compose.waitForIdle()
 
-            compose.onNodeWithContentDescription("bundle.zip").performClick()
+            compose.onNodeWithContentDescription("bundle.bin").performClick()
             waitText("Open with")
             compose.onNodeWithText("Save").assertIsDisplayed()
             compose.onNodeWithTag("artifact_preview_title").assertDoesNotExist()

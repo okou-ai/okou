@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.artifactFileType
+import ai.okou.android.artifacts.isZipMimeType
 import android.content.ContentResolver
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -81,6 +82,9 @@ internal val String.isAttachmentAudio: Boolean
 
 internal val String.isAttachmentPdf: Boolean
     get() = substringBefore(';').trim().equals("application/pdf", ignoreCase = true)
+
+internal val String.isAttachmentZip: Boolean
+    get() = isZipMimeType(this)
 
 private val ExportConcreteMediaType = Regex("^[a-z0-9!#\$&^_.+-]+/[a-z0-9!#\$&^_.+-]+$")
 

@@ -94,4 +94,26 @@
     <string name="artifact_pdf_link_title">Ouvrir le lien ?</string>
     <string name="artifact_pdf_link_open">Ouvrir</string>
     <string name="artifact_pdf_link_unsupported">Impossible d’ouvrir ce lien.</string>
+    <string name="artifact_zip">Archive ZIP</string>
+    <plurals name="artifact_zip_file_count">
+        <item quantity="one">%d fichier</item>
+        <item quantity="many">%d fichiers</item>
+        <item quantity="other">%d fichiers</item>
+    </plurals>
+    <plurals name="artifact_zip_encrypted_count">
+        <item quantity="one">%d chiffré</item>
+        <item quantity="many">%d chiffrés</item>
+        <item quantity="other">%d chiffrés</item>
+    </plurals>
+    <string name="artifact_zip_encrypted_label">Chiffré</string>
+    <string name="artifact_zip_all_encrypted_notice">Tous les fichiers de cette archive sont chiffrés et ne peuvent pas être prévisualisés.</string>
+    <string name="artifact_zip_entry_encrypted">Ce fichier est chiffré et ne peut pas être prévisualisé</string>
+    <string name="artifact_zip_empty">Cette archive est vide</string>
+    <string name="artifact_zip_too_large">Les archives de plus de 32 Mo ne peuvent pas être prévisualisées</string>
+    <string name="artifact_zip_invalid">Impossible d’ouvrir cette archive ZIP</string>
+    <string name="artifact_zip_too_many_entries">Cette archive contient trop de fichiers pour l’aperçu</string>
+    <string name="artifact_zip_entry_too_large">Ce fichier est trop volumineux pour l’aperçu</string>
+    <string name="artifact_zip_entry_unsafe">Ce fichier ne peut pas être prévisualisé en toute sécurité</string>
+    <string name="artifact_zip_entry_load_failed">Impossible d’ouvrir ce fichier</string>
+    <string name="artifact_zip_back">Retour à l’archive</string>
 </resources>

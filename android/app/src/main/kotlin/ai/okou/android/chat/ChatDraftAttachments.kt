@@ -633,6 +633,7 @@ internal fun attachmentSummary(type: String, size: Long?): String {
                 type.isAttachmentAudio -> R.string.artifact_audio
                 type.isAttachmentImage -> R.string.chat_attachment_type_image
                 type.isAttachmentPdf -> R.string.chat_attachment_type_pdf
+                type.isAttachmentZip -> R.string.artifact_zip
                 type.startsWith("text/", ignoreCase = true) -> R.string.chat_attachment_type_text
                 else -> R.string.chat_attachment_type_file
             },
@@ -652,6 +653,7 @@ internal fun attachmentIcon(type: String) =
         type.isAttachmentAudio -> R.drawable.ic_audio_file
         type.isAttachmentImage -> R.drawable.ic_image
         type.isAttachmentPdf -> UiR.drawable.okou_ic_description
+        type.isAttachmentZip -> R.drawable.ic_folder_zip
         else -> R.drawable.ic_folder
     }
 

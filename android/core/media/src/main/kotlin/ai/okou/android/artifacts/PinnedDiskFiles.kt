@@ -35,6 +35,8 @@ typealias ArtifactImageFile = PinnedDiskFile
 
 typealias ArtifactPdfFile = PinnedDiskFile
 
+typealias ArtifactZipFile = PinnedDiskFile
+
 fun retainDiskCacheFile(cache: DiskCache, key: String, file: File): DiskCache.Snapshot? =
     try {
         val editor = cache.openEditor(key)

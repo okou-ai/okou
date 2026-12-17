@@ -287,7 +287,7 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
 
     private fun checkSaveConfirmation(
         openAttachmentList: Boolean,
-        fileName: String = "archive.zip",
+        fileName: String = "archive.bin",
         previewText: String? = null,
     ) {
         val contents = previewText ?: "Archive bytes"
