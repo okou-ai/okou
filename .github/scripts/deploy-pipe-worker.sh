@@ -11,6 +11,9 @@
 # Optional environment:
 #   CF_PIPE_LOGS_DESTINATION   Preconfigured Cloudflare Workers Observability Logs
 #                              destination slug (e.g. okou-pipe-prod-logs for Axiom)
+#   IROH_RELAY_IMAGE_URI       Pre-pushed Cloudflare Container registry URI
+#                              (registry.cloudflare.com/<account>/<image>:<tag>)
+#   RELEASE_COMMIT_SHA         40-char lowercase SHA used as Wrangler --tag in production
 set -euo pipefail
 
 if (($# != 1)) || [[ "$1" != test && "$1" != preview && "$1" != production ]]; then
@@ -90,17 +93,36 @@ if [[ -n "$preview_name" ]]; then
   )
 fi
 
-logs_destination="${CF_PIPE_LOGS_DESTINATION:-}"
-if [[ -n "$logs_destination" ]]; then
-  if [[ ! "$logs_destination" =~ ^[A-Za-z0-9_-]{1,128}$ ]]; then
-    echo "CF_PIPE_LOGS_DESTINATION must match ^[A-Za-z0-9_-]{1,128}$" >&2
+release_sha="${RELEASE_COMMIT_SHA:-}"
+if [[ "$pipe_environment" == production && -n "$release_sha" ]]; then
+  if [[ ! "$release_sha" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "RELEASE_COMMIT_SHA must be a 40-character lowercase hex SHA" >&2
     exit 2
   fi
+  deploy_args+=(--tag "$release_sha")
+fi
+
+logs_destination="${CF_PIPE_LOGS_DESTINATION:-}"
+if [[ -n "$logs_destination" && ! "$logs_destination" =~ ^[A-Za-z0-9_-]{1,128}$ ]]; then
+  echo "CF_PIPE_LOGS_DESTINATION must match ^[A-Za-z0-9_-]{1,128}$" >&2
+  exit 2
+fi
+
+iroh_relay_image_uri="${IROH_RELAY_IMAGE_URI:-}"
+if [[ -n "$iroh_relay_image_uri" && ! "$iroh_relay_image_uri" =~ ^registry\.cloudflare\.com/[a-f0-9]{32}/[a-z0-9][a-z0-9._/-]*:[A-Za-z0-9._-]+$ ]]; then
+  echo "IROH_RELAY_IMAGE_URI must be a Cloudflare Container registry URI" >&2
+  exit 2
+fi
+
+if [[ -n "$preview_name" || -n "$logs_destination" || -n "$iroh_relay_image_uri" ]]; then
   pipe_worker_dir="$repo_root/turbo/apps/pipe-worker"
   pipe_config="$(mktemp "$pipe_worker_dir/.wrangler-deploy-XXXXXX.json")"
   PIPE_WRANGLER_SRC="$pipe_worker_dir/wrangler.jsonc" \
     PIPE_WRANGLER_OUT="$pipe_config" \
+    PIPE_WRANGLER_ENV="$pipe_environment" \
+    PIPE_PREVIEW_NAME="$preview_name" \
     PIPE_LOGS_DESTINATION="$logs_destination" \
+    PIPE_IROH_RELAY_IMAGE_URI="$iroh_relay_image_uri" \
     node --input-type=module <<'JS'
 import { readFileSync, writeFileSync } from "node:fs";
 
@@ -108,21 +130,50 @@ const raw = readFileSync(process.env.PIPE_WRANGLER_SRC, "utf8");
 // Strip trailing commas before closing brackets/braces for JSONC compatibility.
 const normalized = raw.replaceAll(/,\s*([\]}])/g, "$1");
 const config = JSON.parse(normalized);
-const observability = config.observability ?? {};
-const logs = observability.logs ?? {};
-config.observability = {
-  ...observability,
-  enabled: true,
-  redact_query_string: true,
-  logs: {
-    ...logs,
+
+const envName = process.env.PIPE_WRANGLER_ENV;
+const envConfig = config.env?.[envName];
+if (!envConfig || !Array.isArray(envConfig.containers) || envConfig.containers.length === 0) {
+  throw new Error(`Missing env.${envName}.containers in pipe-worker wrangler.jsonc`);
+}
+
+const previewName = process.env.PIPE_PREVIEW_NAME;
+if (previewName) {
+  // Cloudflare Containers binds one Container app per Durable Object namespace,
+  // so every PR / staging preview Worker must own a distinct Container app name.
+  envConfig.containers[0] = {
+    ...envConfig.containers[0],
+    name: `${previewName}-iroh-relay`,
+  };
+}
+
+const imageUri = process.env.PIPE_IROH_RELAY_IMAGE_URI;
+if (imageUri) {
+  envConfig.containers[0] = {
+    ...envConfig.containers[0],
+    image: imageUri,
+  };
+}
+
+const logsDestination = process.env.PIPE_LOGS_DESTINATION;
+if (logsDestination) {
+  const observability = config.observability ?? {};
+  const logs = observability.logs ?? {};
+  config.observability = {
+    ...observability,
     enabled: true,
-    invocation_logs: true,
-    persist: true,
-    head_sampling_rate: 1,
-    destinations: [process.env.PIPE_LOGS_DESTINATION],
-  },
-};
+    redact_query_string: true,
+    logs: {
+      ...logs,
+      enabled: true,
+      invocation_logs: true,
+      persist: true,
+      head_sampling_rate: 1,
+      destinations: [logsDestination],
+    },
+  };
+}
+
 writeFileSync(process.env.PIPE_WRANGLER_OUT, JSON.stringify(config, null, 2), {
   mode: 0o600,
 });
@@ -167,9 +218,44 @@ wait_for_preview_pipe() {
   return 1
 }
 
+verify_preview_iroh_relay() {
+  local base_url="$1"
+  local status
+  if ! status=$(curl -q -sS --max-time 10 --output "$health_body" --write-out '%{http_code}' \
+    "$base_url/ping"); then
+    echo "Preview iroh-relay /ping failed" >&2
+    return 1
+  fi
+  if [[ "$status" != 200 ]] || ! cmp -s "$health_body" <(printf ok); then
+    echo "Preview iroh-relay /ping unexpected response (HTTP $status)" >&2
+    return 1
+  fi
+
+  if ! status=$(curl -q -sS --max-time 10 -H 'X-Iroh-Challenge: preview-smoke' \
+    --output "$health_body" --write-out '%{http_code}' "$base_url/generate_204"); then
+    echo "Preview iroh-relay /generate_204 failed" >&2
+    return 1
+  fi
+  if [[ "$status" != 204 ]]; then
+    echo "Preview iroh-relay /generate_204 expected HTTP 204, got $status" >&2
+    return 1
+  fi
+
+  if ! status=$(curl -q -sS --max-time 10 --output "$health_body" --write-out '%{http_code}' \
+    "$base_url/relay"); then
+    echo "Preview iroh-relay /relay probe failed" >&2
+    return 1
+  fi
+  if [[ "$status" != 426 ]]; then
+    echo "Preview iroh-relay /relay expected HTTP 426 Upgrade Required on plain GET, got $status" >&2
+    return 1
+  fi
+}
+
 if [[ -n "$preview_name" ]]; then
   host="$preview_name.$CF_WORKERS_SUBDOMAIN.workers.dev"
   wait_for_preview_pipe "https://$host/healthz"
+  verify_preview_iroh_relay "https://$host"
   echo "OKOU_PIPE_RELAY_URL=wss://$host" >> "$API_ENV_FILE"
   if grep -q '^OKOU_IROH_RELAY_URLS=' "$API_ENV_FILE"; then
     tmp_api_env="$(mktemp)"

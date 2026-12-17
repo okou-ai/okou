@@ -1315,11 +1315,13 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
         .expect("OKOU_TEST_EXTERNAL_IROH_RELAY_URL must be set");
     let seed_hex = std::env::var("OKOU_TEST_ADMITTED_SERVER_SEED_HEX")
         .expect("OKOU_TEST_ADMITTED_SERVER_SEED_HEX must be set");
-    assert_eq!(seed_hex.len(), 64, "seed must be 64 hex chars");
-    let mut seed = [0u8; 32];
-    for (i, slot) in seed.iter_mut().enumerate() {
-        *slot = u8::from_str_radix(&seed_hex[i * 2..i * 2 + 2], 16).unwrap();
-    }
+    let server_id = IrohIdentity::from_seed_hex(&seed_hex)
+        .expect("OKOU_TEST_ADMITTED_SERVER_SEED_HEX must be 64 hex chars");
+    let client_id = match std::env::var("OKOU_TEST_ADMITTED_CLIENT_SEED_HEX") {
+        Ok(hex) if !hex.trim().is_empty() => IrohIdentity::from_seed_hex(hex.trim())
+            .expect("OKOU_TEST_ADMITTED_CLIENT_SEED_HEX must be 64 hex chars"),
+        _ => IrohIdentity::ephemeral(),
+    };
 
     let signer = TestSigner::new([77u8; 32], "k-cf-relay");
     let temp = tempfile::tempdir().unwrap();
@@ -1330,7 +1332,6 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
     let test_file = temp.path().join("interop.bin");
     std::fs::write(&test_file, &payload).unwrap();
 
-    let server_id = IrohIdentity::from_bytes(seed);
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Standalone,
         desktop_version: None,
@@ -1359,7 +1360,7 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
     let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
 
     let client_ep = build_endpoint(
-        &IrohIdentity::ephemeral(),
+        &client_id,
         &IrohEndpointConfig {
             relay_urls: vec![relay_url.clone()],
             relay_only: true,
@@ -1371,7 +1372,7 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
     .unwrap();
     assert!(
         wait_relay_online(&client_ep, Duration::from_secs(10)).await,
-        "ephemeral client endpoint should connect to pipe-worker /relay"
+        "admitted client endpoint should connect to pipe-worker /relay"
     );
 
     let ticket = signer.sign_node_ticket(
@@ -1468,7 +1469,12 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
         Some(&rogue_server_id.endpoint_id_hex()),
         &[SCOPE_META],
     );
-    let rogue_addr = build_endpoint_addr(rogue_server_id.endpoint_id(), &[relay_url], &[]).unwrap();
+    let rogue_addr = build_endpoint_addr(
+        rogue_server_id.endpoint_id(),
+        std::slice::from_ref(&relay_url),
+        &[],
+    )
+    .unwrap();
     let rogue_attempt = tokio::time::timeout(
         Duration::from_secs(3),
         IrohSession::connect(&rogue_client_ep, rogue_addr, &rogue_ticket, "cli"),
@@ -1478,6 +1484,24 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
         rogue_attempt.is_err() || rogue_attempt.unwrap().is_err(),
         "two non-admitted endpoints must NOT relay traffic through pipe-worker"
     );
+
+    // 4b. Negative check: an unadmitted client dialing the ADMITTED server must also be rejected
+    // when client admission is active (strict no-open-relay allowlist on both host and client).
+    if std::env::var("OKOU_TEST_ADMITTED_CLIENT_SEED_HEX")
+        .is_ok_and(|value| !value.trim().is_empty())
+    {
+        let admitted_addr =
+            build_endpoint_addr(server_id.endpoint_id(), &[relay_url], &[]).unwrap();
+        let unauth_client_attempt = tokio::time::timeout(
+            Duration::from_secs(3),
+            IrohSession::connect(&rogue_client_ep, admitted_addr, &ticket, "cli"),
+        )
+        .await;
+        assert!(
+            unauth_client_attempt.is_err() || unauth_client_attempt.unwrap().is_err(),
+            "unadmitted client endpoint must NOT relay traffic to an admitted host"
+        );
+    }
 
     rogue_shutdown.cancel();
     rogue_server.shutdown().await;
@@ -1491,17 +1515,15 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
     server_ep.close().await;
 }
 
-/// Proves two critical invariants of `BatchedRelayTransport` + `OkouPathSelector`:
+/// Proves two critical invariants of upstream `iroh` built-in `RelayTransport`:
 /// 1. Standard `iroh-relay-v3` wire interoperability: a vanilla upstream `iroh::Endpoint`
-///    (using `iroh`'s built-in `RelayTransport`, identical on the wire to browser `iroh-wasm`)
-///    exchanges `svc:meta` and a 2 MiB `svc:fs` download with an `okou-node` server whose
-///    `BatchedRelayTransport` emits `0x05`/`0x07` batched datagram frames.
+///    (identical on the wire to browser `iroh-wasm`) exchanges `svc:meta` and a 2 MiB
+///    `svc:fs` download with an `okou-node` server over a standard `iroh-relay`.
 /// 2. LAN direct priority: when both relay and direct loopback IP addresses are provided,
-///    `OkouPathSelector` selects the direct IP path (`is_direct == true`, `transport_path == "direct"`)
-///    instead of staying on `BatchedRelayTransport`.
+///    `iroh` selects the direct IP path (`is_direct == true`, `transport_path == "direct"`).
 #[cfg(feature = "dev-relay")]
 #[tokio::test]
-async fn batched_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priority() {
+async fn builtin_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priority() {
     use aws_lc_rs::digest::{SHA256, digest};
 
     ensure_crypto_provider();
@@ -1520,7 +1542,7 @@ async fn batched_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
     let big_file = temp.path().join("interop-2m.bin");
     std::fs::write(&big_file, &payload).unwrap();
 
-    // Part 1: Vanilla upstream iroh::Endpoint <-> okou-node BatchedRelayTransport (relay-only).
+    // Part 1: Vanilla upstream iroh::Endpoint <-> okou-node built-in RelayTransport (relay-only).
     let server_id = IrohIdentity::ephemeral();
     let ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Standalone,
@@ -1572,7 +1594,7 @@ async fn batched_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
     );
     let vanilla_session = IrohSession::connect(&vanilla_client_ep, vanilla_addr, &ticket, "web")
         .await
-        .expect("vanilla iroh client must interoperate with okou-node BatchedRelayTransport");
+        .expect("vanilla iroh client must interoperate with okou-node built-in RelayTransport");
     assert_eq!(vanilla_session.path_info().transport_path, "relay");
 
     let (meta_status, meta_body) = vanilla_session
@@ -1606,7 +1628,7 @@ async fn batched_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
     server.shutdown().await;
     server_ep.close().await;
 
-    // Part 2: Both relay and direct IP present -> OkouPathSelector must select direct IP.
+    // Part 2: Both relay and direct IP present -> iroh must select direct IP.
     let direct_server_id = IrohIdentity::ephemeral();
     let direct_ctx = NodeContext::new(NodeContextOptions {
         kind: NodeKind::Standalone,
@@ -1674,7 +1696,7 @@ async fn batched_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
     }
     assert!(
         selected.is_direct && selected.transport_path == "direct",
-        "OkouPathSelector must prefer direct IP over BatchedRelayTransport: {selected:?}"
+        "iroh must prefer direct IP over relay path: {selected:?}"
     );
 
     let (status, _) = direct_session
@@ -1696,7 +1718,7 @@ async fn batched_relay_interops_with_vanilla_iroh_and_preserves_direct_ip_priori
 /// `SSL_CERT_FILE` on Linux while always rejecting untrusted certificates.
 #[cfg(feature = "dev-relay")]
 #[tokio::test]
-async fn batched_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert() {
+async fn builtin_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert() {
     use aws_lc_rs::digest::{SHA256, digest};
     use iroh_relay::server::{CertConfig, RelayConfig, RelayUrls, Server, ServerConfig, TlsConfig};
 
@@ -1902,4 +1924,1328 @@ async fn batched_relay_verifies_https_with_system_ca_and_rejects_untrusted_cert(
     }
 
     let _ = https_relay.shutdown().await;
+}
+
+#[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+async fn spawn_udp_wan_proxy(
+    server_udp: SocketAddr,
+    one_way_delay: Duration,
+    c2s_loss_permille: u32,
+    s2c_loss_permille: u32,
+    shutdown: CancellationToken,
+) -> (SocketAddr, Arc<std::sync::atomic::AtomicU64>) {
+    use std::collections::VecDeque;
+    use tokio::net::UdpSocket;
+
+    let front = Arc::new(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap());
+    let back = Arc::new(
+        UdpSocket::bind((std::net::Ipv6Addr::LOCALHOST, 0))
+            .await
+            .unwrap(),
+    );
+    let front_addr = front.local_addr().unwrap();
+    let client_addr = Arc::new(tokio::sync::RwLock::new(None::<SocketAddr>));
+    let s2c_bytes = Arc::new(std::sync::atomic::AtomicU64::new(0));
+
+    let (c2s_tx, mut c2s_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(4096);
+    let (s2c_tx, mut s2c_rx) = tokio::sync::mpsc::channel::<Vec<u8>>(4096);
+
+    // Client -> Proxy -> Server
+    {
+        let front = front.clone();
+        let client_addr = client_addr.clone();
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 65536];
+            let mut rng: u64 = 0x9e37_79b9_7f4a_7c15;
+            loop {
+                tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    res = front.recv_from(&mut buf) => {
+                        let Ok((n, src)) = res else { break };
+                        {
+                            let mut guard = client_addr.write().await;
+                            if *guard != Some(src) {
+                                *guard = Some(src);
+                            }
+                        }
+                        if c2s_loss_permille > 0 {
+                            rng ^= rng << 13;
+                            rng ^= rng >> 7;
+                            rng ^= rng << 17;
+                            if (rng % 1000) < u64::from(c2s_loss_permille) {
+                                continue;
+                            }
+                        }
+                        let _ = c2s_tx.try_send(buf[..n].to_vec());
+                    }
+                }
+            }
+        });
+    }
+    {
+        let back = back.clone();
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            let mut queue: VecDeque<(tokio::time::Instant, Vec<u8>)> = VecDeque::new();
+            loop {
+                let next_deadline = queue.front().map(|(at, _)| *at);
+                tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    maybe = c2s_rx.recv() => {
+                        let Some(pkt) = maybe else { break };
+                        queue.push_back((tokio::time::Instant::now() + one_way_delay, pkt));
+                    }
+                    _ = async {
+                        if let Some(at) = next_deadline {
+                            tokio::time::sleep_until(at).await;
+                        } else {
+                            std::future::pending::<()>().await;
+                        }
+                    } => {
+                        let now = tokio::time::Instant::now();
+                        while queue.front().is_some_and(|(at, _)| *at <= now) {
+                            if let Some((_, pkt)) = queue.pop_front() {
+                                let _ = back.send_to(&pkt, server_udp).await;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // Server -> Proxy -> Client
+    {
+        let back = back.clone();
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            let mut buf = vec![0u8; 65536];
+            let mut rng: u64 = 0xd1b5_4a32_d192_ed03;
+            loop {
+                tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    res = back.recv_from(&mut buf) => {
+                        let Ok((n, _)) = res else { break };
+                        if s2c_loss_permille > 0 {
+                            rng ^= rng << 13;
+                            rng ^= rng >> 7;
+                            rng ^= rng << 17;
+                            if (rng % 1000) < u64::from(s2c_loss_permille) {
+                                continue;
+                            }
+                        }
+                        let _ = s2c_tx.try_send(buf[..n].to_vec());
+                    }
+                }
+            }
+        });
+    }
+    {
+        let front = front.clone();
+        let client_addr = client_addr.clone();
+        let s2c_bytes = s2c_bytes.clone();
+        let shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            let mut queue: VecDeque<(tokio::time::Instant, Vec<u8>)> = VecDeque::new();
+            loop {
+                let next_deadline = queue.front().map(|(at, _)| *at);
+                tokio::select! {
+                    _ = shutdown.cancelled() => break,
+                    maybe = s2c_rx.recv() => {
+                        let Some(pkt) = maybe else { break };
+                        queue.push_back((tokio::time::Instant::now() + one_way_delay, pkt));
+                    }
+                    _ = async {
+                        if let Some(at) = next_deadline {
+                            tokio::time::sleep_until(at).await;
+                        } else {
+                            std::future::pending::<()>().await;
+                        }
+                    } => {
+                        let now = tokio::time::Instant::now();
+                        let dst = *client_addr.read().await;
+                        while queue.front().is_some_and(|(at, _)| *at <= now) {
+                            if let Some((_, pkt)) = queue.pop_front()
+                                && let Some(dst) = dst
+                            {
+                                s2c_bytes.fetch_add(pkt.len() as u64, std::sync::atomic::Ordering::Relaxed);
+                                let _ = front.send_to(&pkt, dst).await;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    (front_addr, s2c_bytes)
+}
+
+/// Head-to-head benchmark:
+/// 1. Official upstream `/tmp/iroh-relay-1.7.0/iroh-relay` 64 MiB `svc:fs` download with
+///    upstream `iroh` built-in `RelayTransport` (CubicConfig vs Bbr3Config).
+/// 2. High-RTT (`240 ms`, `440 ms`, `530 ms`) + packet-loss (`0%`, `2%`, `3%`, `5%`)
+///    simulated WAN link comparing `CubicConfig` vs `Bbr3Config`.
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+#[ignore = "manual benchmark for CubicConfig vs Bbr3Config and upstream iroh-relay 64 MiB"]
+async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
+    use aws_lc_rs::digest::{SHA256, digest};
+    use iroh::endpoint::{AckFrequencyConfig, QuicTransportConfig, VarInt, presets};
+    use iroh::{Endpoint, RelayMap, RelayMode, RelayUrl};
+    use noq_proto::congestion::{Bbr3Config, CubicConfig};
+    use okou_node::node::iroh::TUNNEL_V3_ALPN;
+    use okou_node::node::iroh::endpoint::relay_ca_tls_config;
+
+    ensure_crypto_provider();
+
+    fn build_quic_cfg(use_bbr3: bool) -> QuicTransportConfig {
+        let mut ack_cfg = AckFrequencyConfig::default();
+        ack_cfg
+            .ack_eliciting_threshold(VarInt::from_u32(64))
+            .max_ack_delay(Some(Duration::from_millis(10)));
+        let mut builder = QuicTransportConfig::builder()
+            .stream_receive_window(VarInt::from_u32(16 * 1024 * 1024))
+            .receive_window(VarInt::from_u32(32 * 1024 * 1024))
+            .send_window(32 * 1024 * 1024)
+            .max_concurrent_bidi_streams(VarInt::from_u32(256))
+            .max_concurrent_uni_streams(VarInt::from_u32(64))
+            .datagram_receive_buffer_size(Some(2 * 1024 * 1024))
+            .datagram_send_buffer_size(2 * 1024 * 1024)
+            .keep_alive_interval(Duration::from_secs(5))
+            .max_idle_timeout(Some(VarInt::from_u32(30_000).into()))
+            .ack_frequency_config(Some(ack_cfg))
+            .enable_segmentation_offload(true);
+        if use_bbr3 {
+            let mut bbr = Bbr3Config::default();
+            bbr.initial_window(512 * 1024);
+            builder = builder.congestion_controller_factory(Arc::new(bbr));
+        } else {
+            let mut cubic = CubicConfig::default();
+            cubic.initial_window(512 * 1024);
+            builder = builder.congestion_controller_factory(Arc::new(cubic));
+        }
+        builder.build()
+    }
+
+    let signer = TestSigner::new([91u8; 32], "k-bench-cc");
+    let temp = tempfile::tempdir().unwrap();
+
+    // 1. Official upstream iroh-relay 1.7.0 binary 64 MiB download benchmark
+    let relay_bin = std::path::Path::new("/tmp/iroh-relay-1.7.0/iroh-relay");
+    if relay_bin.exists() {
+        let probe_listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let relay_port = probe_listener.local_addr().unwrap().port();
+        drop(probe_listener);
+
+        let relay_url_str = format!("http://127.0.0.1:{relay_port}");
+        let cfg_path = temp.path().join("relay.toml");
+        std::fs::write(
+            &cfg_path,
+            format!(
+                "enable_relay = true\nhttp_bind_addr = \"127.0.0.1:{relay_port}\"\nenable_quic_addr_discovery = false\nenable_metrics = false\naccess = \"everyone\"\nrelay_urls = [\"{relay_url_str}/\"]\n"
+            ),
+        )
+        .unwrap();
+
+        let mut relay_proc = tokio::process::Command::new(relay_bin)
+            .args(["--config-path", cfg_path.to_str().unwrap()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+
+        // Wait for relay TCP port to accept connections
+        for _ in 0..50 {
+            if tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, relay_port))
+                .await
+                .is_ok()
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        let size_64m = 64 * 1024 * 1024usize;
+        let payload_64m: Vec<u8> = (0..size_64m).map(|i| ((i * 29 + 13) % 251) as u8).collect();
+        let expected_sha_64m = digest(&SHA256, &payload_64m);
+        let file_64m = temp.path().join("bench-64m.bin");
+        std::fs::write(&file_64m, &payload_64m).unwrap();
+        drop(payload_64m);
+
+        let encoded_64m: String =
+            url::form_urlencoded::byte_serialize(file_64m.to_string_lossy().as_bytes()).collect();
+
+        for (label, use_bbr3) in [("CubicConfig", false), ("Bbr3Config", true)] {
+            let server_id = IrohIdentity::ephemeral();
+            let ctx = NodeContext::new(NodeContextOptions {
+                kind: NodeKind::Standalone,
+                desktop_version: None,
+                keys: signer.keys.clone(),
+                directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+                node_id: Some("node-bench-relay".into()),
+            });
+            ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
+
+            let relay_url: RelayUrl = relay_url_str.parse().unwrap();
+            let server_ep = Endpoint::builder(presets::Minimal)
+                .secret_key(server_id.secret_key())
+                .clear_address_lookup()
+                .clear_ip_transports()
+                .relay_mode(RelayMode::Custom(RelayMap::from_iter([relay_url.clone()])))
+                .ca_tls_config(relay_ca_tls_config())
+                .transport_config(build_quic_cfg(use_bbr3))
+                .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
+                .bind()
+                .await
+                .unwrap();
+            assert!(wait_relay_online(&server_ep, Duration::from_secs(10)).await);
+            let shutdown = CancellationToken::new();
+            let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
+
+            let client_ep = Endpoint::builder(presets::Minimal)
+                .secret_key(IrohIdentity::ephemeral().secret_key())
+                .clear_address_lookup()
+                .clear_ip_transports()
+                .relay_mode(RelayMode::Custom(RelayMap::from_iter([relay_url])))
+                .ca_tls_config(relay_ca_tls_config())
+                .transport_config(build_quic_cfg(use_bbr3))
+                .bind()
+                .await
+                .unwrap();
+            assert!(wait_relay_online(&client_ep, Duration::from_secs(10)).await);
+
+            let ticket = signer.sign_node_ticket(
+                "node-bench-relay",
+                Some(&server_id.endpoint_id_hex()),
+                &[SCOPE_FS],
+            );
+            let addr = build_endpoint_addr(
+                server_id.endpoint_id(),
+                std::slice::from_ref(&relay_url_str),
+                &[],
+            )
+            .unwrap();
+            let session = IrohSession::connect(&client_ep, addr, &ticket, "cli")
+                .await
+                .unwrap();
+            let path = session.path_info();
+            assert_eq!(path.transport_path, "relay");
+
+            let started = std::time::Instant::now();
+            let (status, body) = session
+                .http_request(
+                    SCOPE_FS,
+                    "GET",
+                    &format!("/v1/fs/read?path={encoded_64m}"),
+                    &ticket,
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            let elapsed = started.elapsed();
+            assert_eq!(status, 200);
+            assert_eq!(body.len(), size_64m);
+            assert_eq!(digest(&SHA256, &body).as_ref(), expected_sha_64m.as_ref());
+            let mbps = (size_64m as f64 * 8.0) / elapsed.as_secs_f64() / 1_000_000.0;
+            println!(
+                "[BENCH][upstream-iroh-relay-1.7.0][{label}] 64MiB path={} elapsed_ms={} throughput={mbps:.1} Mbps",
+                path.transport_path,
+                elapsed.as_millis()
+            );
+
+            session.close();
+            shutdown.cancel();
+            server.shutdown().await;
+            client_ep.close().await;
+            server_ep.close().await;
+        }
+
+        let _ = relay_proc.kill().await;
+        let _ = relay_proc.wait().await;
+    }
+
+    // 2. High-RTT + Loss WAN benchmark: CubicConfig vs Bbr3Config
+    let scenarios: &[(&str, u64, u32, usize)] = &[
+        ("240ms_0pct_8MiB", 120, 0, 8 * 1024 * 1024),
+        ("240ms_2pct_4MiB", 120, 20, 4 * 1024 * 1024),
+        ("240ms_5pct_2MiB", 120, 50, 2 * 1024 * 1024),
+        ("440ms_0pct_4MiB", 220, 0, 4 * 1024 * 1024),
+        ("440ms_2pct_2MiB", 220, 20, 2 * 1024 * 1024),
+        ("530ms_3pct_2MiB", 265, 30, 2 * 1024 * 1024),
+    ];
+
+    for &(name, one_way_ms, loss_permille, size_bytes) in scenarios {
+        let payload: Vec<u8> = (0..size_bytes)
+            .map(|i| ((i * 17 + 5) % 251) as u8)
+            .collect();
+        let expected_sha = digest(&SHA256, &payload);
+        let file_path = temp.path().join(format!("{name}.bin"));
+        std::fs::write(&file_path, &payload).unwrap();
+        let encoded_path: String =
+            url::form_urlencoded::byte_serialize(file_path.to_string_lossy().as_bytes()).collect();
+
+        for (label, use_bbr3) in [("CubicConfig", false), ("Bbr3Config", true)] {
+            let server_id = IrohIdentity::ephemeral();
+            let ctx = NodeContext::new(NodeContextOptions {
+                kind: NodeKind::Standalone,
+                desktop_version: None,
+                keys: signer.keys.clone(),
+                directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+                node_id: Some("node-bench-wan".into()),
+            });
+            ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
+
+            let server_ep = Endpoint::builder(presets::Minimal)
+                .secret_key(server_id.secret_key())
+                .clear_address_lookup()
+                .clear_ip_transports()
+                .bind_addr(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)))
+                .unwrap()
+                .relay_mode(RelayMode::Custom(RelayMap::empty()))
+                .transport_config(build_quic_cfg(use_bbr3))
+                .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
+                .bind()
+                .await
+                .unwrap();
+            let server_udp = server_ep.bound_sockets()[0];
+
+            let shutdown = CancellationToken::new();
+            let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
+            let (proxy_addr, s2c_bytes) = spawn_udp_wan_proxy(
+                server_udp,
+                Duration::from_millis(one_way_ms),
+                loss_permille,
+                loss_permille,
+                shutdown.clone(),
+            )
+            .await;
+
+            let client_ep = Endpoint::builder(presets::Minimal)
+                .secret_key(IrohIdentity::ephemeral().secret_key())
+                .clear_address_lookup()
+                .clear_ip_transports()
+                .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+                .unwrap()
+                .relay_mode(RelayMode::Custom(RelayMap::empty()))
+                .transport_config(build_quic_cfg(use_bbr3))
+                .bind()
+                .await
+                .unwrap();
+
+            let ticket = signer.sign_node_ticket(
+                "node-bench-wan",
+                Some(&server_id.endpoint_id_hex()),
+                &[SCOPE_FS],
+            );
+            let addr = build_endpoint_addr(server_id.endpoint_id(), &[], &[proxy_addr.to_string()])
+                .unwrap();
+            let session = IrohSession::connect(&client_ep, addr, &ticket, "cli")
+                .await
+                .unwrap();
+
+            let started = std::time::Instant::now();
+            let (status, body) = session
+                .http_request(
+                    SCOPE_FS,
+                    "GET",
+                    &format!("/v1/fs/read?path={encoded_path}"),
+                    &ticket,
+                    None,
+                    None,
+                )
+                .await
+                .unwrap();
+            let elapsed = started.elapsed();
+            assert_eq!(status, 200);
+            assert_eq!(body.len(), size_bytes);
+            assert_eq!(digest(&SHA256, &body).as_ref(), expected_sha.as_ref());
+            let forwarded = s2c_bytes.load(std::sync::atomic::Ordering::Relaxed);
+            assert!(
+                forwarded >= size_bytes as u64,
+                "WAN proxy was bypassed: forwarded={forwarded} < size={size_bytes}"
+            );
+            let mbps = (size_bytes as f64 * 8.0) / elapsed.as_secs_f64() / 1_000_000.0;
+            println!(
+                "[BENCH][WAN][{name}][{label}] rtt_ms={} loss={:.1}% size={}MiB elapsed_ms={} forwarded={}B throughput={mbps:.2} Mbps",
+                one_way_ms * 2,
+                f64::from(loss_permille) / 10.0,
+                size_bytes / (1024 * 1024),
+                elapsed.as_millis(),
+                forwarded
+            );
+
+            session.close();
+            shutdown.cancel();
+            server.shutdown().await;
+            client_ep.close().await;
+            server_ep.close().await;
+        }
+    }
+}
+
+/// Proves 1-RTT pipelined stream open:
+/// 1. Preserves all server error codes (`policy_denied`, `refused`, `draining`, `ticket_invalid`)
+///    even when request bytes are pipelined before `Control::Opened`.
+/// 2. Saves ~1 full RTT on high-latency WAN links (`240 ms` and `530 ms`) compared to 2-RTT open.
+#[tokio::test]
+async fn one_rtt_stream_open_preserves_error_codes_and_cuts_wan_latency() {
+    ensure_crypto_provider();
+    let signer = TestSigner::new([93u8; 32], "k-1rtt");
+    let temp = tempfile::tempdir().unwrap();
+
+    // Part A: Server error-code preservation under pipelined 1-RTT stream open.
+    let server_id = IrohIdentity::ephemeral();
+    let ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-1rtt-errors".into()),
+    });
+    ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
+    let server_ep = build_endpoint(
+        &server_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    let shutdown = CancellationToken::new();
+    let server = spawn_server(server_ep.clone(), ctx.clone(), shutdown.clone());
+    let client_ep = build_endpoint(
+        &IrohIdentity::ephemeral(),
+        &IrohEndpointConfig {
+            relay_urls: vec![],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: false,
+        },
+    )
+    .await
+    .unwrap();
+    let addr = build_endpoint_addr(
+        server_id.endpoint_id(),
+        &[],
+        &endpoint_direct_addrs(&server_ep),
+    )
+    .unwrap();
+    let ticket = signer.sign_node_ticket(
+        "node-1rtt-errors",
+        Some(&server_id.endpoint_id_hex()),
+        &[SCOPE_META, "tcp"],
+    );
+    let session = IrohSession::connect(&client_ep, addr.clone(), &ticket, "cli")
+        .await
+        .unwrap();
+
+    // 1. policy_denied: ticket has only svc:meta + tcp, pipelined request asks for svc:fs.
+    let denied = session
+        .http_request(SCOPE_FS, "GET", "/v1/fs/list", &ticket, None, None)
+        .await
+        .expect_err("unauthorized scope must be rejected");
+    assert!(denied.contains("policy_denied"), "{denied}");
+
+    // 2. refused: pipelined TCP stream to a guaranteed-closed loopback port.
+    let closed_listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let closed_port = closed_listener.local_addr().unwrap().port();
+    drop(closed_listener);
+    let mut pending_tcp = session
+        .open_target_pipelined(&OpenPayload {
+            target: format!("tcp://127.0.0.1:{closed_port}"),
+            pair_id: None,
+            operation: None,
+            address: None,
+            reason: None,
+            thread_id: None,
+            thread_title: None,
+        })
+        .await
+        .unwrap();
+    let _ = pending_tcp.write_all(b"pipelined-bytes").await;
+    let refused = pending_tcp
+        .finish_open()
+        .await
+        .err()
+        .expect("closed TCP port must return refused");
+    assert!(refused.contains("refused"), "{refused}");
+
+    // 3. draining: keep one active stream open so the session stays in draining mode
+    // after GOAWAY, then confirm a new pipelined stream open receives `draining`.
+    let hold_listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let hold_port = hold_listener.local_addr().unwrap().port();
+    let hold_accept = tokio::spawn(async move {
+        if let Ok((sock, _)) = hold_listener.accept().await {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            drop(sock);
+        }
+    });
+    let active_tcp = session
+        .open_target(&OpenPayload {
+            target: format!("tcp://127.0.0.1:{hold_port}"),
+            pair_id: None,
+            operation: None,
+            address: None,
+            reason: None,
+            thread_id: None,
+            thread_title: None,
+        })
+        .await
+        .unwrap();
+    ctx.send_goaway("upgrade");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let draining = session
+        .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
+        .await
+        .expect_err("draining session must reject new streams");
+    assert!(draining.contains("draining"), "{draining}");
+    drop(active_tcp);
+    hold_accept.abort();
+
+    session.close();
+    shutdown.cancel();
+    server.shutdown().await;
+    server_ep.close().await;
+
+    // 4. ticket_invalid: expired ticket rejected when opening new pipelined stream.
+    let exp_server_id = IrohIdentity::ephemeral();
+    let exp_ctx = NodeContext::new(NodeContextOptions {
+        kind: NodeKind::Standalone,
+        desktop_version: None,
+        keys: signer.keys.clone(),
+        directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+        node_id: Some("node-1rtt-exp".into()),
+    });
+    exp_ctx.update_state(|s| s.endpoint_id = Some(exp_server_id.endpoint_id_hex()));
+    let exp_server_ep = build_endpoint(
+        &exp_server_id,
+        &IrohEndpointConfig {
+            relay_urls: vec![],
+            relay_only: false,
+            bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+            accept_inbound: true,
+        },
+    )
+    .await
+    .unwrap();
+    let exp_shutdown = CancellationToken::new();
+    let exp_server = spawn_server(exp_server_ep.clone(), exp_ctx, exp_shutdown.clone());
+    let short_header = json!({ "alg": "EdDSA", "typ": TICKET_TYPE, "kid": signer.kid });
+    let short_payload = json!({
+        "iss": "okou-api",
+        "aud": "node-1rtt-exp",
+        "sub": "org_test:user_test",
+        "owner": false,
+        "scope": [SCOPE_META],
+        "exp": now_unix() + 1,
+        "jti": uuid::Uuid::new_v4().to_string(),
+        "eid": exp_server_id.endpoint_id_hex(),
+    });
+    let short_ticket = signer.sign_jws(&short_header, &short_payload);
+    let exp_addr = build_endpoint_addr(
+        exp_server_id.endpoint_id(),
+        &[],
+        &endpoint_direct_addrs(&exp_server_ep),
+    )
+    .unwrap();
+    let exp_session = IrohSession::connect(&client_ep, exp_addr, &short_ticket, "cli")
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    let expired = exp_session
+        .http_request(SCOPE_META, "GET", "/v1/meta", &short_ticket, None, None)
+        .await
+        .expect_err("expired ticket must reject new pipelined stream");
+    assert!(expired.contains("unauthorized"), "{expired}");
+
+    exp_session.close();
+    exp_shutdown.cancel();
+    exp_server.shutdown().await;
+    exp_server_ep.close().await;
+    client_ep.close().await;
+
+    // Part B: High-RTT WAN benchmark (240 ms and 530 ms) comparing 2-RTT vs 1-RTT svc:meta.
+    for rtt_ms in [240u64, 530u64] {
+        let one_way_ms = rtt_ms / 2;
+        let wan_server_id = IrohIdentity::ephemeral();
+        let wan_ctx = NodeContext::new(NodeContextOptions {
+            kind: NodeKind::Standalone,
+            desktop_version: None,
+            keys: signer.keys.clone(),
+            directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+            node_id: Some("node-1rtt-wan".into()),
+        });
+        wan_ctx.update_state(|s| s.endpoint_id = Some(wan_server_id.endpoint_id_hex()));
+        let wan_server_ep = build_endpoint(
+            &wan_server_id,
+            &IrohEndpointConfig {
+                relay_urls: vec![],
+                relay_only: false,
+                bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
+                accept_inbound: true,
+            },
+        )
+        .await
+        .unwrap();
+        let server_udp = wan_server_ep.bound_sockets()[0];
+        let wan_shutdown = CancellationToken::new();
+        let wan_server = spawn_server(wan_server_ep.clone(), wan_ctx, wan_shutdown.clone());
+        let (proxy_addr, _) = spawn_udp_wan_proxy(
+            server_udp,
+            Duration::from_millis(one_way_ms),
+            0,
+            0,
+            wan_shutdown.clone(),
+        )
+        .await;
+        let wan_client_ep = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: vec![],
+                relay_only: false,
+                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+                accept_inbound: false,
+            },
+        )
+        .await
+        .unwrap();
+        let wan_addr =
+            build_endpoint_addr(wan_server_id.endpoint_id(), &[], &[proxy_addr.to_string()])
+                .unwrap();
+        let wan_ticket = signer.sign_node_ticket(
+            "node-1rtt-wan",
+            Some(&wan_server_id.endpoint_id_hex()),
+            &[SCOPE_META],
+        );
+        let wan_session = IrohSession::connect(&wan_client_ep, wan_addr, &wan_ticket, "cli")
+            .await
+            .unwrap();
+
+        // Warm-up request.
+        let (status, _) = wan_session
+            .http_request(SCOPE_META, "GET", "/v1/meta", &wan_ticket, None, None)
+            .await
+            .unwrap();
+        assert_eq!(status, 200);
+
+        let open_meta = OpenPayload {
+            target: SCOPE_META.to_string(),
+            pair_id: None,
+            operation: None,
+            address: None,
+            reason: None,
+            thread_id: None,
+            thread_title: None,
+        };
+        let http_req = format!(
+            "GET /v1/meta HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {wan_ticket}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+        );
+
+        let rounds = 3u32;
+        let t2 = std::time::Instant::now();
+        for _ in 0..rounds {
+            let mut stream = wan_session.open_target(&open_meta).await.unwrap();
+            stream.write_all(http_req.as_bytes()).await.unwrap();
+            stream.shutdown().await.unwrap();
+            let mut resp = Vec::new();
+            stream.read_to_end(&mut resp).await.unwrap();
+            assert!(String::from_utf8_lossy(&resp).contains("200 OK"));
+        }
+        let two_rtt_avg_ms = t2.elapsed().as_millis() as u64 / u64::from(rounds);
+
+        let t1 = std::time::Instant::now();
+        for _ in 0..rounds {
+            let (st, _) = wan_session
+                .http_request(SCOPE_META, "GET", "/v1/meta", &wan_ticket, None, None)
+                .await
+                .unwrap();
+            assert_eq!(st, 200);
+        }
+        let one_rtt_avg_ms = t1.elapsed().as_millis() as u64 / u64::from(rounds);
+
+        let saved_ms = two_rtt_avg_ms.saturating_sub(one_rtt_avg_ms);
+        println!(
+            "[BENCH][1RTT][{rtt_ms}ms] 2-RTT={two_rtt_avg_ms}ms 1-RTT={one_rtt_avg_ms}ms saved={saved_ms}ms"
+        );
+        assert!(
+            saved_ms >= (rtt_ms * 6 / 10),
+            "1-RTT pipelining should save ~1 full RTT at {rtt_ms}ms: 2-RTT={two_rtt_avg_ms}ms 1-RTT={one_rtt_avg_ms}ms"
+        );
+
+        wan_session.close();
+        wan_shutdown.cancel();
+        wan_server.shutdown().await;
+        wan_client_ep.close().await;
+        wan_server_ep.close().await;
+    }
+}
+
+/// Proves V3 remote-screen video over QUIC Datagrams + Adaptive GF(2^8) Cauchy RS-FEC (zero WebRTC):
+/// 1. Direct QUIC path: datagram video active (`reply == 1`), reports first-frame latency & FPS.
+/// 2. Relayed (`iroh-relay`) path: datagram video ALSO active over relay (`reply == 1`), reports latency & FPS.
+/// 3. Lossy WAN (`5%` loss): Cauchy RS-FEC recovers frames + receiver sends `KIND_REPORT` feedback.
+/// 4. Severe loss (`45%` s2c drop): receiver emits `KIND_KEYFRAME` and helper receives `I\n`.
+/// 5. Browser stream mode (`mode_token == 0`) & tiny-MTU fallback (`max_datagram_size < 1024` -> `0u8`).
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallback() {
+    use iroh::endpoint::{QuicTransportConfig, presets};
+    use iroh::{Endpoint, RelayMap, RelayMode};
+    use okou_node::node::iroh::TUNNEL_V3_ALPN;
+    use okou_node::node::iroh::screen_dgram::{FRAME_DELTA, FRAME_KEY, ScreenDgramReceiver};
+    use okou_node::node::iroh::stream::IrohBiStream;
+    use okou_node::node::screen::serve_v3_with_helper;
+
+    ensure_crypto_provider();
+    let secret = [0xA5u8; 32];
+
+    fn make_frames(count: usize, key_size: usize, delta_size: usize) -> Vec<(u8, Vec<u8>)> {
+        (0..count)
+            .map(|idx| {
+                let kind = if idx == 0 { FRAME_KEY } else { FRAME_DELTA };
+                let size = if idx == 0 { key_size } else { delta_size };
+                let payload: Vec<u8> = (0..size)
+                    .map(|j| ((idx * 37 + j * 13 + 7) % 251) as u8)
+                    .collect();
+                (kind, payload)
+            })
+            .collect()
+    }
+
+    async fn spawn_screen_host(
+        server_ep: iroh::Endpoint,
+        frames: Vec<(u8, Vec<u8>)>,
+        frame_interval: Duration,
+        secret: [u8; 32],
+    ) -> (
+        tokio::sync::mpsc::UnboundedReceiver<String>,
+        tokio::task::JoinHandle<()>,
+    ) {
+        let (cmd_tx, cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+        let handle = tokio::spawn(async move {
+            let Some(incoming) = server_ep.accept().await else {
+                return;
+            };
+            let Ok(conn) = incoming.await else { return };
+            let Ok((send, recv)) = conn.accept_bi().await else {
+                return;
+            };
+            let mut stream = IrohBiStream::new(send, recv);
+            // QUIC bidi streams are materialized on the wire when the initiator writes
+            // its first bytes (OpenPayload in production); consume the 4-byte test preface.
+            let mut open_tag = [0u8; 4];
+            if stream.read_exact(&mut open_tag).await.is_err() || &open_tag != b"OPEN" {
+                return;
+            }
+            let (helper_in_w, helper_in_r) = tokio::io::duplex(4096);
+            let (mut helper_out_w, helper_out_r) = tokio::io::duplex(256 * 1024);
+
+            // Capture commands written by screen.rs to the mock helper's stdin (`1\n`, `D\n`, `I\n`).
+            let cmd_reader = tokio::spawn(async move {
+                let mut lines = tokio::io::BufReader::new(helper_in_r).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let _ = cmd_tx.send(line);
+                }
+            });
+
+            // Feed 5-byte OKS2 display header (1920x1080 AVC=1) then encoded frames.
+            let feeder = tokio::spawn(async move {
+                let mut hdr = [0u8; 5];
+                hdr[0..2].copy_from_slice(&1920u16.to_be_bytes());
+                hdr[2..4].copy_from_slice(&1080u16.to_be_bytes());
+                hdr[4] = 1; // AVC
+                if helper_out_w.write_all(&hdr).await.is_err() {
+                    return;
+                }
+                for (kind, payload) in frames {
+                    if !frame_interval.is_zero() {
+                        tokio::time::sleep(frame_interval).await;
+                    }
+                    if helper_out_w.write_u8(kind).await.is_err()
+                        || helper_out_w.write_u32(payload.len() as u32).await.is_err()
+                        || helper_out_w.write_all(&payload).await.is_err()
+                    {
+                        break;
+                    }
+                }
+                // Keep helper stdout open briefly so receiver feedback / I-frame requests can settle.
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            });
+
+            let _ = serve_v3_with_helper(stream, helper_in_w, helper_out_r, secret, conn).await;
+            feeder.abort();
+            cmd_reader.abort();
+        });
+        (cmd_rx, handle)
+    }
+
+    async fn negotiate_oks2_client(
+        conn: &iroh::endpoint::Connection,
+        mode_token: u32,
+    ) -> (IrohBiStream, Option<u8>) {
+        let (send, recv) = conn.open_bi().await.unwrap();
+        let mut bi = IrohBiStream::new(send, recv);
+        bi.write_all(b"OPEN").await.unwrap();
+        bi.flush().await.unwrap();
+        let mut magic = [0u8; 4];
+        bi.read_exact(&mut magic).await.unwrap();
+        assert_eq!(&magic, b"OKS2");
+        bi.write_u8(1).await.unwrap(); // AVC
+        let mut hdr = [0u8; 5];
+        bi.read_exact(&mut hdr).await.unwrap();
+        assert_eq!(u16::from_be_bytes([hdr[0], hdr[1]]), 1920);
+        assert_eq!(u16::from_be_bytes([hdr[2], hdr[3]]), 1080);
+        assert_eq!(hdr[4], 1);
+        let _local_cursor = bi.read_u8().await.unwrap();
+        bi.write_u32(mode_token).await.unwrap();
+        bi.flush().await.unwrap();
+        let reply = if mode_token != 0 {
+            Some(bi.read_u8().await.unwrap())
+        } else {
+            None
+        };
+        (bi, reply)
+    }
+
+    // ---- 1. Direct Path (QUIC Datagram + RS-FEC, Zero WebRTC) ----
+    {
+        let frames = make_frames(30, 24 * 1024, 8 * 1024);
+        let server_id = IrohIdentity::ephemeral();
+        let server_ep = build_endpoint(
+            &server_id,
+            &IrohEndpointConfig {
+                relay_urls: vec![],
+                relay_only: false,
+                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+                accept_inbound: true,
+            },
+        )
+        .await
+        .unwrap();
+        let addr = build_endpoint_addr(
+            server_id.endpoint_id(),
+            &[],
+            &endpoint_direct_addrs(&server_ep),
+        )
+        .unwrap();
+        let (mut cmd_rx, host_task) =
+            spawn_screen_host(server_ep.clone(), frames.clone(), Duration::ZERO, secret).await;
+
+        let client_ep = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: vec![],
+                relay_only: false,
+                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+                accept_inbound: false,
+            },
+        )
+        .await
+        .unwrap();
+        let started = std::time::Instant::now();
+        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
+        let token = 0x1020_3040;
+        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
+        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
+        assert_eq!(reply, Some(1), "direct V3 screen must use QUIC datagrams");
+
+        let mut first_frame_ms = 0u128;
+        let stream_start = std::time::Instant::now();
+        for (idx, (exp_kind, exp_payload)) in frames.iter().enumerate() {
+            let (kind, payload) = tokio::time::timeout(Duration::from_secs(5), rx.recv_frame())
+                .await
+                .expect("direct datagram frame timed out")
+                .unwrap();
+            if idx == 0 {
+                first_frame_ms = started.elapsed().as_millis();
+            }
+            assert_eq!(kind, *exp_kind);
+            assert_eq!(&payload, exp_payload);
+        }
+        let elapsed = stream_start.elapsed().as_secs_f64().max(0.001);
+        let fps = frames.len() as f64 / elapsed;
+        println!(
+            "[BENCH][V3-SCREEN][direct] frames={} first_frame_ms={} fps={fps:.1} stats={:?}",
+            frames.len(),
+            first_frame_ms,
+            rx.stats()
+        );
+        // Verify mock helper received mode "D" (direct/datagram).
+        let mut saw_d = false;
+        while let Ok(line) = cmd_rx.try_recv() {
+            if line == "D" {
+                saw_d = true;
+            }
+        }
+        assert!(saw_d, "helper must receive D command in datagram mode");
+
+        conn.close(0u32.into(), b"done");
+        host_task.abort();
+        client_ep.close().await;
+        server_ep.close().await;
+    }
+
+    // ---- 2. Relayed Path (QUIC Datagram + RS-FEC over iroh-relay, Zero WebRTC) ----
+    {
+        let relay = LocalIrohRelay::spawn(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), None)
+            .await
+            .unwrap();
+        let relay_url = relay.url();
+        let frames = make_frames(30, 24 * 1024, 8 * 1024);
+
+        let server_id = IrohIdentity::ephemeral();
+        let server_ep = build_endpoint(
+            &server_id,
+            &IrohEndpointConfig {
+                relay_urls: vec![relay_url.clone()],
+                relay_only: true,
+                bind_addr: None,
+                accept_inbound: true,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(wait_relay_online(&server_ep, Duration::from_secs(5)).await);
+        let addr = build_endpoint_addr(
+            server_id.endpoint_id(),
+            std::slice::from_ref(&relay_url),
+            &[],
+        )
+        .unwrap();
+        let (_cmd_rx, host_task) =
+            spawn_screen_host(server_ep.clone(), frames.clone(), Duration::ZERO, secret).await;
+
+        let client_ep = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: vec![relay_url],
+                relay_only: true,
+                bind_addr: None,
+                accept_inbound: false,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(wait_relay_online(&client_ep, Duration::from_secs(5)).await);
+
+        let started = std::time::Instant::now();
+        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
+        let token = 0x2030_4050;
+        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
+        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
+        assert_eq!(
+            reply,
+            Some(1),
+            "relayed V3 screen must ALSO use QUIC datagrams (not fall back to stream)"
+        );
+
+        let mut first_frame_ms = 0u128;
+        let stream_start = std::time::Instant::now();
+        for (idx, (exp_kind, exp_payload)) in frames.iter().enumerate() {
+            let (kind, payload) = tokio::time::timeout(Duration::from_secs(10), rx.recv_frame())
+                .await
+                .expect("relayed datagram frame timed out")
+                .unwrap();
+            if idx == 0 {
+                first_frame_ms = started.elapsed().as_millis();
+            }
+            assert_eq!(kind, *exp_kind);
+            assert_eq!(&payload, exp_payload);
+        }
+        let elapsed = stream_start.elapsed().as_secs_f64().max(0.001);
+        let fps = frames.len() as f64 / elapsed;
+        println!(
+            "[BENCH][V3-SCREEN][relay] frames={} first_frame_ms={} fps={fps:.1} stats={:?}",
+            frames.len(),
+            first_frame_ms,
+            rx.stats()
+        );
+
+        conn.close(0u32.into(), b"done");
+        host_task.abort();
+        client_ep.close().await;
+        server_ep.close().await;
+        let _ = relay.shutdown().await;
+    }
+
+    // ---- 3a. Packet-Loss Recovery (5% loss, 40ms RTT): RS-FEC recovery + KIND_REPORT ----
+    {
+        let frames = make_frames(40, 20 * 1024, 12 * 1024);
+        let server_id = IrohIdentity::ephemeral();
+        let server_ep = build_endpoint(
+            &server_id,
+            &IrohEndpointConfig {
+                relay_urls: vec![],
+                relay_only: false,
+                bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
+                accept_inbound: true,
+            },
+        )
+        .await
+        .unwrap();
+        let server_udp = server_ep.bound_sockets()[0];
+        let wan_shutdown = CancellationToken::new();
+        let (proxy_addr, _) = spawn_udp_wan_proxy(
+            server_udp,
+            Duration::from_millis(20),
+            0,
+            50, // 5% server->client packet drop
+            wan_shutdown.clone(),
+        )
+        .await;
+        let (_cmd_rx, host_task) = spawn_screen_host(
+            server_ep.clone(),
+            frames.clone(),
+            Duration::from_millis(16),
+            secret,
+        )
+        .await;
+
+        let client_ep = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: vec![],
+                relay_only: false,
+                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+                accept_inbound: false,
+            },
+        )
+        .await
+        .unwrap();
+        let addr =
+            build_endpoint_addr(server_id.endpoint_id(), &[], &[proxy_addr.to_string()]).unwrap();
+        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
+        let token = 0x3040_5060;
+        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
+        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
+        assert_eq!(reply, Some(1));
+
+        let mut received = 0usize;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
+        while received < frames.len() && tokio::time::Instant::now() < deadline {
+            match tokio::time::timeout(Duration::from_millis(400), rx.recv_frame()).await {
+                Ok(Ok((kind, payload))) => {
+                    assert!(matches!(kind, FRAME_KEY | FRAME_DELTA));
+                    assert!(
+                        frames.iter().any(|(k, p)| *k == kind && p == &payload),
+                        "decoded frame must match an authentic transmitted frame"
+                    );
+                    received += 1;
+                }
+                _ => break,
+            }
+        }
+        let stats = rx.stats();
+        println!(
+            "[BENCH][V3-SCREEN][loss-5pct] sent={} delivered={} fec_recovered={} given_up={} reports={} kf_requests={}",
+            frames.len(),
+            stats.frames_delivered,
+            stats.frames_recovered_fec,
+            stats.frames_given_up,
+            stats.reports_sent,
+            stats.keyframe_requests
+        );
+        assert!(
+            stats.frames_delivered >= 20,
+            "5% loss must still deliver smooth video via RS-FEC: {stats:?}"
+        );
+        assert!(
+            stats.frames_recovered_fec >= 1,
+            "Cauchy RS-FEC must recover dropped shards under 5% loss: {stats:?}"
+        );
+        assert!(
+            stats.reports_sent >= 1,
+            "receiver must emit KIND_REPORT loss feedback: {stats:?}"
+        );
+
+        conn.close(0u32.into(), b"done");
+        wan_shutdown.cancel();
+        host_task.abort();
+        client_ep.close().await;
+        server_ep.close().await;
+    }
+
+    // ---- 3b. Severe Loss (45% s2c drop): KIND_KEYFRAME -> helper stdin receives `I` ----
+    {
+        let frames = make_frames(18, 24 * 1024, 16 * 1024);
+        let server_id = IrohIdentity::ephemeral();
+        let server_ep = build_endpoint(
+            &server_id,
+            &IrohEndpointConfig {
+                relay_urls: vec![],
+                relay_only: false,
+                bind_addr: Some(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0))),
+                accept_inbound: true,
+            },
+        )
+        .await
+        .unwrap();
+        let server_udp = server_ep.bound_sockets()[0];
+        let wan_shutdown = CancellationToken::new();
+        let (proxy_addr, _) = spawn_udp_wan_proxy(
+            server_udp,
+            Duration::from_millis(10),
+            0,
+            450, // 45% s2c drop exceeds RS-FEC ceiling while reverse control path is clean
+            wan_shutdown.clone(),
+        )
+        .await;
+        let (mut cmd_rx, host_task) =
+            spawn_screen_host(server_ep.clone(), frames, Duration::from_millis(25), secret).await;
+
+        let client_ep = build_endpoint(
+            &IrohIdentity::ephemeral(),
+            &IrohEndpointConfig {
+                relay_urls: vec![],
+                relay_only: false,
+                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+                accept_inbound: false,
+            },
+        )
+        .await
+        .unwrap();
+        let addr =
+            build_endpoint_addr(server_id.endpoint_id(), &[], &[proxy_addr.to_string()]).unwrap();
+        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
+        let token = 0x4050_6070;
+        let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
+        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
+        assert_eq!(reply, Some(1));
+
+        let mut saw_i = false;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        while !saw_i && tokio::time::Instant::now() < deadline {
+            tokio::select! {
+                _ = tokio::time::timeout(Duration::from_millis(100), rx.recv_frame()) => {}
+                maybe_cmd = cmd_rx.recv() => {
+                    if maybe_cmd.as_deref() == Some("I") {
+                        saw_i = true;
+                    }
+                }
+            }
+        }
+        let stats = rx.stats();
+        println!(
+            "[BENCH][V3-SCREEN][loss-45pct-kf] delivered={} given_up={} kf_requests={} helper_received_I={saw_i}",
+            stats.frames_delivered, stats.frames_given_up, stats.keyframe_requests
+        );
+        assert!(
+            stats.keyframe_requests >= 1,
+            "unrecoverable loss must trigger KIND_KEYFRAME: {stats:?}"
+        );
+        assert!(
+            saw_i,
+            "host screen.rs must write I\\n to helper stdin upon authenticated KIND_KEYFRAME"
+        );
+
+        conn.close(0u32.into(), b"done");
+        wan_shutdown.cancel();
+        host_task.abort();
+        client_ep.close().await;
+        server_ep.close().await;
+    }
+
+    // ---- 4. Browser Stream Mode (mode_token == 0 -> OKS2 stream, Zero WebRTC) ----
+    // ---- 5. Tiny-MTU Fallback (datagrams disabled -> reply 0 -> OKS2 stream) ----
+    for (label, mode_token, disable_dgrams) in [
+        ("browser-stream-mode", 0u32, false),
+        ("tiny-mtu-fallback", 0x5566_7788u32, true),
+    ] {
+        let frames = make_frames(5, 8 * 1024, 4 * 1024);
+        let server_id = IrohIdentity::ephemeral();
+        let server_ep = build_endpoint(
+            &server_id,
+            &IrohEndpointConfig {
+                relay_urls: vec![],
+                relay_only: false,
+                bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+                accept_inbound: true,
+            },
+        )
+        .await
+        .unwrap();
+        let addr = build_endpoint_addr(
+            server_id.endpoint_id(),
+            &[],
+            &endpoint_direct_addrs(&server_ep),
+        )
+        .unwrap();
+        let (_cmd_rx, host_task) =
+            spawn_screen_host(server_ep.clone(), frames.clone(), Duration::ZERO, secret).await;
+
+        let client_ep = if disable_dgrams {
+            let cfg = QuicTransportConfig::builder()
+                .datagram_receive_buffer_size(None)
+                .build();
+            Endpoint::builder(presets::Minimal)
+                .secret_key(IrohIdentity::ephemeral().secret_key())
+                .clear_address_lookup()
+                .clear_ip_transports()
+                .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+                .unwrap()
+                .relay_mode(RelayMode::Custom(RelayMap::empty()))
+                .transport_config(cfg)
+                .bind()
+                .await
+                .unwrap()
+        } else {
+            build_endpoint(
+                &IrohIdentity::ephemeral(),
+                &IrohEndpointConfig {
+                    relay_urls: vec![],
+                    relay_only: false,
+                    bind_addr: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))),
+                    accept_inbound: false,
+                },
+            )
+            .await
+            .unwrap()
+        };
+
+        let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
+        let (mut bi, reply) = negotiate_oks2_client(&conn, mode_token).await;
+        if disable_dgrams {
+            assert_eq!(
+                reply,
+                Some(0),
+                "{label}: host must reply 0 when QUIC datagrams are unavailable / < 1024 B"
+            );
+        } else {
+            assert_eq!(reply, None, "{label}: mode_token == 0 has no reply byte");
+        }
+
+        // Stream mode begins with 5-byte RTT probe [0; 5]; ack with 0u8 then read frames.
+        let mut probe = [0u8; 5];
+        bi.read_exact(&mut probe).await.unwrap();
+        assert_eq!(probe, [0; 5], "{label}: expected OKS2 stream RTT probe");
+        bi.write_u8(0).await.unwrap();
+        bi.flush().await.unwrap();
+
+        for (exp_kind, exp_payload) in &frames {
+            let kind = bi.read_u8().await.unwrap();
+            let len = bi.read_u32().await.unwrap() as usize;
+            let mut payload = vec![0u8; len];
+            bi.read_exact(&mut payload).await.unwrap();
+            bi.write_u8(0).await.unwrap();
+            assert_eq!(kind, *exp_kind, "{label}");
+            assert_eq!(&payload, exp_payload, "{label}");
+        }
+        println!(
+            "[BENCH][V3-SCREEN][{label}] frames={} verified=ok",
+            frames.len()
+        );
+
+        conn.close(0u32.into(), b"done");
+        host_task.abort();
+        client_ep.close().await;
+        server_ep.close().await;
+    }
 }

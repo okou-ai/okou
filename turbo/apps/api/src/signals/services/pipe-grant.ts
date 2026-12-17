@@ -205,9 +205,10 @@ export async function nodeRequest(
 }
 
 /**
- * Returns the HTTP origin of `OKOU_PIPE_RELAY_URL` ONLY when `OKOU_IROH_RELAY_URLS`
- * / `OKOU_IROH_RELAY_URL` explicitly points at that same Worker origin (preview/test).
- * Always returns `null` in production (`pipe.okou.site` does not serve `/relay`).
+ * Returns the HTTP origin of `OKOU_PIPE_RELAY_URL` when `OKOU_IROH_RELAY_URLS`
+ * / `OKOU_IROH_RELAY_URL` targets the co-hosted `pipe-worker` Container relay
+ * (preview, staging, or production `pipe.okou.site`). Returns `null` when
+ * configured against a separate external `iroh-relay` host.
  */
 export function irohPipeRelayControlOrigin(): string | null {
   const pipeOrigin = safeUrlParse(pipeRelayUrl());
@@ -272,9 +273,10 @@ async function postIrohRelayControl(
 }
 
 /**
- * Admits verified `iroh` EndpointIds on the preview `pipe-worker` relay so
- * hosts, sandboxes, and local bridges can authenticate and relay datagrams.
- * No-op in production or when using an external standalone `iroh-relay`.
+ * Admits verified `iroh` EndpointIds on the co-hosted `pipe-worker` Container
+ * relay so hosts, sandboxes, local bridges, and authorized v3 dialers pass
+ * upstream `iroh-relay`'s `[access.http]` allowlist. No-op when using an
+ * external standalone `iroh-relay` or while `IROH_RELAY_ENABLED=false`.
  */
 export async function admitIrohRelayEndpoints(
   endpointIds: readonly (string | null | undefined)[],
@@ -307,8 +309,8 @@ export async function admitIrohRelayEndpoints(
 }
 
 /**
- * Immediately revokes an `iroh` EndpointId on the preview `pipe-worker` relay
- * and disconnects any active WebSocket for that endpoint.
+ * Immediately revokes an `iroh` EndpointId on the co-hosted `pipe-worker`
+ * Container relay and tears down the Container instance so active sockets drop.
  */
 export async function revokeIrohRelayEndpoint(
   endpointId: string,

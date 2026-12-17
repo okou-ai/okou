@@ -214,7 +214,7 @@ pub async fn run(io: DuplexStream, ctx: Arc<NodeContext>, kind: LinkKind) -> Str
     config.set_max_num_streams(MAX_STREAMS + 1);
     let mut connection = Connection::new(io.compat(), config, Mode::Server);
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
-    let session = serve_session(incoming, ctx, kind);
+    let session = serve_session(incoming, ctx, kind, None);
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -279,7 +279,7 @@ async fn run_iroh_connection(
 ) -> String {
     let (sender, incoming) = mpsc::channel(MAX_STREAMS);
     let session_token = ctx.session_token();
-    let session = serve_session(incoming, ctx.clone(), kind);
+    let session = serve_session(incoming, ctx.clone(), kind, Some(conn.clone()));
     tokio::pin!(session);
     loop {
         tokio::select! {
@@ -325,6 +325,7 @@ async fn serve_session(
     mut incoming: mpsc::Receiver<TunnelStream>,
     ctx: Arc<NodeContext>,
     kind: LinkKind,
+    iroh_conn: Option<iroh::endpoint::Connection>,
 ) -> String {
     let started = Instant::now();
     let deadline = started + HANDSHAKE_TIMEOUT;
@@ -477,6 +478,7 @@ async fn serve_session(
                             policy.clone(),
                             forwards.clone(),
                             interactive.clone(),
+                            iroh_conn.clone(),
                             draining,
                         ));
                     }
@@ -537,6 +539,7 @@ async fn serve_stream(
     policy: SessionPolicy,
     forwards: Arc<Mutex<ForwardActivity>>,
     interactive: Interactive,
+    iroh_conn: Option<iroh::endpoint::Connection>,
     draining: bool,
 ) -> io::Result<()> {
     let Ok(Ok(open)) = timeout(HANDSHAKE_TIMEOUT, read_json::<OpenPayload>(&mut stream)).await
@@ -639,7 +642,7 @@ async fn serve_stream(
                 if !*enabled.borrow_and_update() {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
-                let capture = super::desktop::serve(stream, secret, |sender| {
+                let capture = super::desktop::serve(stream, secret, iroh_conn, |sender| {
                     *interactive
                         .clipboard
                         .lock()

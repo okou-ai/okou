@@ -213,6 +213,7 @@ export const nodeTunnelContract = initContract().router({
     body: object({
       runId: uuid(),
       port: number().int().min(1).max(65535),
+      clientEndpointId: irohEndpointIdSchema.optional(),
     }).strict(),
     responses: {
       200: object({
@@ -228,7 +229,10 @@ export const nodeTunnelContract = initContract().router({
     method: "POST",
     path: "/api/node-tunnel/sandbox/context",
     headers: authHeadersSchema,
-    body: object({ runId: uuid() }).strict(),
+    body: object({
+      runId: uuid(),
+      clientEndpointId: irohEndpointIdSchema.optional(),
+    }).strict(),
     responses: {
       200: object({
         authorization: nodeTunnelTicketSchema,
@@ -431,6 +435,7 @@ export const nodeTunnelContract = initContract().router({
     body: object({
       connectionId: uuid(),
       services: nodeTunnelServicesSchema,
+      clientEndpointId: irohEndpointIdSchema.optional(),
     }).strict(),
     responses: {
       200: nodeTunnelV3ConnectResponseSchema,

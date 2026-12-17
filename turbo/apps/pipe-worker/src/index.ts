@@ -1,12 +1,14 @@
+import { ContainerProxy } from "@cloudflare/containers";
 import {
   IrohRelay,
+  IrohRelayContainer,
   irohRelayRequest,
   isIrohRelayRoute,
   type IrohRelayEnv,
 } from "./iroh/relay";
 import { NodeRendezvous, nodeRequest } from "./node";
 import { DurableObject } from "cloudflare:workers";
-export { IrohRelay, NodeRendezvous };
+export { ContainerProxy, IrohRelay, IrohRelayContainer, NodeRendezvous };
 
 // Rendezvous relay for `okou pipe`: a sandbox (client) and a user's computer
 // (host) each dial out to the same unguessable pipe ID, and this Worker pairs

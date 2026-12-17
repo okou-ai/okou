@@ -37,6 +37,55 @@ pub struct WelcomeInfo {
     pub connect_ms: u64,
 }
 
+/// An outbound QUIC target stream whose [`OpenPayload`] has been written so initial
+/// request bytes can be pipelined in the same 1-RTT flight before reading `Control::Opened`.
+pub struct PendingTargetStream {
+    stream: IrohBiStream,
+}
+
+impl PendingTargetStream {
+    /// Writes pipelined request bytes onto the QUIC stream immediately after `OpenPayload`.
+    pub async fn write_all(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.stream
+            .write_all(bytes)
+            .await
+            .map_err(|err| format!("Failed writing pipelined stream bytes: {err}"))
+    }
+
+    /// Flushes pipelined request bytes onto the QUIC stream.
+    pub async fn flush(&mut self) -> Result<(), String> {
+        self.stream
+            .flush()
+            .await
+            .map_err(|err| format!("Failed flushing pipelined stream: {err}"))
+    }
+
+    /// Half-closes the write side of the pipelined QUIC stream (FIN).
+    pub async fn shutdown(&mut self) -> Result<(), String> {
+        self.stream
+            .shutdown()
+            .await
+            .map_err(|err| format!("Failed half-closing pipelined stream: {err}"))
+    }
+
+    /// Reads the server's `Control::Opened` or `Control::Error` reply, returning the
+    /// ready bidirectional stream or the exact server rejection error code.
+    pub async fn finish_open(mut self) -> Result<IrohBiStream, String> {
+        let reply: Control = timeout(HANDSHAKE_TIMEOUT, read_json(&mut self.stream))
+            .await
+            .map_err(|_| "Timed out reading Opened".to_string())?
+            .map_err(|err| format!("Failed reading Opened: {err}"))?;
+
+        match reply {
+            Control::Opened => Ok(self.stream),
+            Control::Error { code, message } => {
+                Err(format!("Stream open rejected ({code}): {message}"))
+            }
+            other => Err(format!("Unexpected open reply: {other:?}")),
+        }
+    }
+}
+
 /// Active native `iroh` QUIC tunnel session.
 pub struct IrohSession {
     conn: Connection,
@@ -139,8 +188,16 @@ impl IrohSession {
         }
     }
 
-    /// Opens an authenticated service or TCP target stream on its own native QUIC bidi stream.
-    pub async fn open_target(&self, payload: &OpenPayload) -> Result<IrohBiStream, String> {
+    /// Opens a target QUIC bidi stream and writes [`OpenPayload`] without waiting 1 RTT
+    /// for `Control::Opened`, allowing initial request bytes to be pipelined in the same flight.
+    ///
+    /// Call [`PendingTargetStream::finish_open`] before reading response bytes so server
+    /// rejections (`policy_denied`, `ticket_invalid`, `refused`, `draining`, `timeout`,
+    /// `unauthorized`) are always validated and surfaced with their exact error codes.
+    pub async fn open_target_pipelined(
+        &self,
+        payload: &OpenPayload,
+    ) -> Result<PendingTargetStream, String> {
         let (send, recv) = self
             .conn
             .open_bi()
@@ -151,22 +208,20 @@ impl IrohSession {
             .await
             .map_err(|_| "Timed out writing OpenPayload".to_string())?
             .map_err(|err| format!("Failed writing OpenPayload: {err}"))?;
-
-        let reply: Control = timeout(HANDSHAKE_TIMEOUT, read_json(&mut stream))
-            .await
-            .map_err(|_| "Timed out reading Opened".to_string())?
-            .map_err(|err| format!("Failed reading Opened: {err}"))?;
-
-        match reply {
-            Control::Opened => Ok(stream),
-            Control::Error { code, message } => {
-                Err(format!("Stream open rejected ({code}): {message}"))
-            }
-            other => Err(format!("Unexpected open reply: {other:?}")),
-        }
+        Ok(PendingTargetStream { stream })
     }
 
-    /// Sends a single HTTP/1.1 request on a dedicated QUIC stream and reads the full response.
+    /// Opens an authenticated service or TCP target stream on its own native QUIC bidi stream
+    /// and waits for `Control::Opened` before returning (2-RTT open).
+    pub async fn open_target(&self, payload: &OpenPayload) -> Result<IrohBiStream, String> {
+        self.open_target_pipelined(payload)
+            .await?
+            .finish_open()
+            .await
+    }
+
+    /// Sends a single HTTP/1.1 request on a dedicated QUIC stream (1-RTT pipelined open)
+    /// and reads the full response.
     pub async fn http_request(
         &self,
         target: &str,
@@ -176,8 +231,8 @@ impl IrohSession {
         body: Option<&[u8]>,
         content_type: Option<&str>,
     ) -> Result<(u16, Vec<u8>), String> {
-        let mut stream = self
-            .open_target(&OpenPayload {
+        let mut pending = self
+            .open_target_pipelined(&OpenPayload {
                 target: target.to_string(),
                 pair_id: None,
                 operation: None,
@@ -198,20 +253,23 @@ impl IrohSession {
         }
         req.push_str("\r\n");
 
-        stream
-            .write_all(req.as_bytes())
-            .await
-            .map_err(|err| format!("Failed writing HTTP request headers: {err}"))?;
-        if !body_bytes.is_empty() {
-            stream
-                .write_all(body_bytes)
-                .await
-                .map_err(|err| format!("Failed writing HTTP request body: {err}"))?;
+        let write_result = async {
+            pending.write_all(req.as_bytes()).await?;
+            if !body_bytes.is_empty() {
+                pending.write_all(body_bytes).await?;
+            }
+            pending.shutdown().await
         }
-        stream
-            .shutdown()
-            .await
-            .map_err(|err| format!("Failed half-closing HTTP request stream: {err}"))?;
+        .await;
+
+        let mut stream = match write_result {
+            Ok(()) => pending.finish_open().await?,
+            Err(write_err) => {
+                // Always surface the server's exact Control::Error if it rejected OpenPayload.
+                let _ = pending.finish_open().await?;
+                return Err(write_err);
+            }
+        };
 
         let mut raw = Vec::new();
         stream
@@ -221,10 +279,11 @@ impl IrohSession {
         parse_http_response(&raw)
     }
 
-    /// Runs a shell script over `svc:exec` using `POST /v1/exec` + `Upgrade: okou-exec/1`.
+    /// Runs a shell script over `svc:exec` using `POST /v1/exec` + `Upgrade: okou-exec/1`
+    /// with 1-RTT pipelined stream open.
     pub async fn exec_script(&self, ticket: &str, script: &str) -> Result<ExecOutput, String> {
-        let mut stream = self
-            .open_target(&OpenPayload {
+        let mut pending = self
+            .open_target_pipelined(&OpenPayload {
                 target: "svc:exec".to_string(),
                 pair_id: None,
                 operation: None,
@@ -242,18 +301,20 @@ impl IrohSession {
             exec::UPGRADE_PROTOCOL,
             body_bytes.len()
         );
-        stream
-            .write_all(req.as_bytes())
-            .await
-            .map_err(|err| format!("Failed writing exec upgrade headers: {err}"))?;
-        stream
-            .write_all(&body_bytes)
-            .await
-            .map_err(|err| format!("Failed writing exec upgrade body: {err}"))?;
-        stream
-            .flush()
-            .await
-            .map_err(|err| format!("Failed flushing exec upgrade request: {err}"))?;
+        let write_result = async {
+            pending.write_all(req.as_bytes()).await?;
+            pending.write_all(&body_bytes).await?;
+            pending.flush().await
+        }
+        .await;
+
+        let mut stream = match write_result {
+            Ok(()) => pending.finish_open().await?,
+            Err(write_err) => {
+                let _ = pending.finish_open().await?;
+                return Err(write_err);
+            }
+        };
 
         let mut raw = Vec::new();
         let mut chunk = [0u8; 4096];

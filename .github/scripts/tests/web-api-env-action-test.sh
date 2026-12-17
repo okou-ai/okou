@@ -702,7 +702,11 @@ assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fix
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
 assert_env_value "$production_api_env_file" OKOU_PRICE_CREDIT_SINGLE "price_fixture_credit_single"
 assert_env_value "$production_api_env_file" OKOU_REWARD_CATALOG_PRODUCT_ID "prod_fixture_reward_catalog_v1"
+assert_env_value "$production_api_env_file" OKOU_IROH_RELAY_URLS "https://pipe.okou.site"
+assert_env_key_absent "$production_api_env_file" OKOU_TUNNEL_V3_ENABLED
+assert_env_key_absent "$success_env_file" OKOU_IROH_RELAY_URLS
 for web_file in "$preview_web_env_file" "$production_web_env_file"; do
+  assert_env_key_absent "$web_file" OKOU_IROH_RELAY_URLS
   for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
     assert_env_key_absent "$web_file" "$key"
   done

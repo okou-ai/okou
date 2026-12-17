@@ -569,6 +569,7 @@ const connectV3Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
   await admitIrohRelayEndpoints(
     [
       targetEndpointId,
+      body.data.clientEndpointId,
       ...bridgeHosts.map((candidate) => {
         return candidate.endpointId;
       }),

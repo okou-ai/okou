@@ -22,7 +22,8 @@ import {
   decodeMuxFrame,
   encodeMuxFrame,
 } from "../mux";
-import { NodeTunnelError } from "../../session";
+import { NodeTunnelError, startTunnelSession } from "../../session";
+import { nodeTunnelFetch } from "../../http";
 
 const encoder = new TextEncoder();
 
@@ -522,5 +523,165 @@ describe("Tunnel v3 WebTransport bridge & 2-path connector", () => {
         WebTransportImpl: WrongTargetWt,
       }),
     ).rejects.toMatchObject({ code: "endpoint_mismatch" });
+  });
+});
+
+describe("Tunnel v3 1-RTT pipelined stream open", () => {
+  function makePipelinedSession(
+    onDataStream: (opts: {
+      received: Uint8Array[];
+      enqueue: (chunk: Uint8Array) => void;
+      close: () => void;
+      error: (err: Error) => void;
+    }) => void,
+  ) {
+    const nodeId = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
+    const endpointId = makeEd25519Key().endpointId;
+    let streamIdx = 0;
+
+    return startTunnelSession(
+      {
+        closed: new Promise<string>(() => {}),
+        streamCount: 0,
+        close() {},
+        open() {
+          const idx = streamIdx;
+          streamIdx += 1;
+          let controller!: ReadableStreamDefaultController<Uint8Array>;
+          const readable = new ReadableStream<Uint8Array>({
+            start(c) {
+              controller = c;
+            },
+          });
+          const received: Uint8Array[] = [];
+          const writable = new WritableStream<Uint8Array>({
+            write(chunk) {
+              received.push(chunk);
+              if (idx === 0) {
+                controller.enqueue(
+                  frameJson({
+                    type: "welcome",
+                    version: 2,
+                    nodeId,
+                    kind: "standalone",
+                    nodeVersion: "1.27.0",
+                    services: ["svc:meta", "svc:fs"],
+                    limits: { maxStreams: 128 },
+                    sessionId: "sess-1rtt",
+                    ticketExp: Math.floor(Date.now() / 1000) + 300,
+                    endpointId,
+                    transportPath: "direct",
+                  }),
+                );
+              }
+            },
+            close() {
+              if (idx > 0) {
+                onDataStream({
+                  received,
+                  enqueue: (chunk) => {
+                    controller.enqueue(chunk);
+                  },
+                  close: () => {
+                    controller.close();
+                  },
+                  error: (err) => {
+                    controller.error(err);
+                  },
+                });
+              }
+            },
+          });
+          return Promise.resolve(
+            new ByteStreamChannel({
+              readable,
+              writable,
+              abort() {},
+              onClose() {},
+            }),
+          );
+        },
+      },
+      {
+        ticket: "signed-ticket",
+        client: { kind: "web", version: "test" },
+        expectedNodeId: nodeId,
+        signal: AbortSignal.timeout(5000),
+      },
+    );
+  }
+
+  it("writes HTTP request bytes BEFORE the server sends Control::Opened (1-RTT)", async () => {
+    let sawRequestBytesBeforeReply = false;
+    const session = await makePipelinedSession(
+      ({ received, enqueue, close }) => {
+        // Server receives BOTH OpenPayload and HTTP/1.1 request bytes before
+        // emitting a single byte back on the stream (proving true 1-RTT!).
+        const all = Buffer.concat(received);
+        const headerLen = all.readUInt32BE(0);
+        const openPayload = JSON.parse(
+          all.subarray(4, 4 + headerLen).toString("utf8"),
+        ) as { target: string };
+        const httpReq = all.subarray(4 + headerLen).toString("utf8");
+        sawRequestBytesBeforeReply =
+          openPayload.target === "svc:meta" &&
+          httpReq.startsWith("GET /v1/meta HTTP/1.1\r\n");
+
+        const body = JSON.stringify({ ok: true });
+        enqueue(frameJson({ type: "opened" }));
+        enqueue(
+          encoder.encode(
+            `HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`,
+          ),
+        );
+        close();
+      },
+    );
+
+    const response = await nodeTunnelFetch(session, "svc:meta", {
+      method: "GET",
+      path: "/v1/meta",
+      ticket: "signed-ticket",
+    });
+    expect(sawRequestBytesBeforeReply).toBe(true);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ ok: true });
+    session.close("done");
+  });
+
+  it("preserves exact NodeTunnelError codes when pipelined open is rejected", async () => {
+    const errorCodes = [
+      "policy_denied",
+      "ticket_invalid",
+      "refused",
+      "draining",
+      "unauthorized",
+    ] as const;
+
+    for (const code of errorCodes) {
+      const session = await makePipelinedSession(({ enqueue, close }) => {
+        enqueue(
+          frameJson({
+            type: "error",
+            code,
+            message: `rejected with ${code}`,
+          }),
+        );
+        close();
+      });
+
+      await expect(
+        nodeTunnelFetch(session, "svc:meta", {
+          method: "GET",
+          path: "/v1/meta",
+          ticket: "signed-ticket",
+        }),
+      ).rejects.toMatchObject({
+        name: "NodeTunnelError",
+        code,
+        message: `rejected with ${code}`,
+      });
+      session.close("done");
+    }
   });
 });

@@ -1,14 +1,17 @@
 import { Buffer } from "node:buffer";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import console from "node:console";
 import {
   createHmac,
   createPrivateKey,
   createPublicKey,
+  hkdfSync,
   randomBytes,
 } from "node:crypto";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, URL } from "node:url";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
@@ -17,12 +20,7 @@ const ED25519_PKCS8_PREFIX = Buffer.from(
   "hex",
 );
 
-async function main() {
-  const pkgDir = fileURLToPath(new URL("..", import.meta.url));
-  const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
-  const distPath = join(pkgDir, "dist", "index.js");
-
-  // Deterministic server Ed25519 seed for this run; derive raw 32-byte public key (EndpointId).
+function generateIdentity() {
   const seed = randomBytes(32);
   const privateKey = createPrivateKey({
     key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]),
@@ -33,34 +31,96 @@ async function main() {
     format: "der",
     type: "spki",
   });
-  const serverEndpointIdHex = publicKeyDer
+  const endpointIdHex = publicKeyDer
     .subarray(publicKeyDer.length - 32)
     .toString("hex");
+  return { seedHex: seed.toString("hex"), endpointIdHex };
+}
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const addr = server.address();
+      if (!addr || typeof addr === "string") {
+        server.close(() => {
+          reject(new Error("Failed to allocate free port"));
+        });
+        return;
+      }
+      const { port } = addr;
+      server.close(() => {
+        resolve(port);
+      });
+    });
+  });
+}
+
+async function waitForHttpOk(url, timeoutMs = 15_000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError = "timeout";
+  while (Date.now() < deadline) {
+    try {
+      const res = await globalThis.fetch(url);
+      if (res.ok) return;
+      lastError = `HTTP ${res.status}`;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : String(error);
+    }
+    await delay(150);
+  }
+  throw new Error(`Timed out waiting for ${url}: ${lastError}`);
+}
+
+function readArg(flag) {
+  const index = process.argv.indexOf(flag);
+  if (index === -1) return "";
+  return process.argv[index + 1] ?? "";
+}
+
+async function main() {
+  const pkgDir = fileURLToPath(new URL("..", import.meta.url));
+  const repoRoot = fileURLToPath(new URL("../../../..", import.meta.url));
+  const distPath = join(pkgDir, "dist", "index.js");
+
+  const dockerImage = readArg("--docker-image");
+  const relayBin = readArg("--relay-bin");
+  if (!dockerImage && !relayBin) {
+    throw new Error(
+      "Pass --docker-image <image> (CI container test) or --relay-bin <path> (local upstream binary)",
+    );
+  }
+
+  const serverId = generateIdentity();
+  const clientId = generateIdentity();
   const signingSecret = randomBytes(32).toString("hex");
+  const bearerToken = Buffer.from(
+    hkdfSync(
+      "sha256",
+      Buffer.from(signingSecret, "hex"),
+      Buffer.alloc(0),
+      "okou-iroh-relay-container-auth-v1",
+      32,
+    ),
+  ).toString("hex");
 
-  // Pick a fixed free local port so we can configure IROH_RELAY_CANONICAL_URLS
-  // up front (testing true URL-bound `iroh-relay-v3` negotiation!).
-  const probe = new Miniflare(
-    convertV4MiniflareOptions({
-      name: "pipe-worker-iroh-port-probe",
-      host: "127.0.0.1",
-      script: "export default { fetch() { return new Response('ok'); } }",
-      modules: true,
-      compatibilityDate: "2026-09-03",
-      telemetry: { enabled: false },
-    }),
-  );
-  const probeOrigin = await probe.ready;
-  const port = Number(probeOrigin.port);
-  await probe.dispose();
+  const authPort = await getFreePort();
+  const relayPort = await getFreePort();
+  const metricsPort = await getFreePort();
+  const relayOrigin = `http://127.0.0.1:${relayPort}`;
+  const canonicalUrl = `${relayOrigin}/`;
 
-  const canonicalUrl = `http://127.0.0.1:${port}/`;
+  // Run the real pipe-worker (IrohRelay DO) in Miniflare as the authoritative
+  // [access.http] server for upstream iroh-relay.
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      name: "pipe-worker-iroh-interop",
+      name: "pipe-worker-iroh-auth-interop",
       host: "127.0.0.1",
-      port,
+      port: authPort,
       scriptPath: distPath,
+      modulesRoot: join(pkgDir, "dist"),
       modules: true,
       compatibilityDate: "2026-09-03",
       telemetry: { enabled: false },
@@ -78,15 +138,92 @@ async function main() {
     }),
   );
 
+  let relayProc = null;
+  let containerName = "";
+  let tempCfgPath = "";
   try {
-    const origin = await mf.ready;
-    const relayOrigin = origin.origin;
+    const authOrigin = (await mf.ready).origin;
 
-    // Verify /ping and /generate_204 before starting Rust endpoints.
-    const pingRes = await globalThis.fetch(`${relayOrigin}/ping`);
-    if (pingRes.status !== 200) {
-      throw new Error(`Expected /ping 200, got ${pingRes.status}`);
+    // Admit ONLY the legitimate server + client EndpointIds via signed POST /v1/iroh/admit.
+    const exp = String(Math.floor(Date.now() / 1000) + 60);
+    const body = JSON.stringify({
+      endpointIds: [serverId.endpointIdHex, clientId.endpointIdHex],
+      exp: Math.floor(Date.now() / 1000) + 600,
+    });
+    const sig = createHmac("sha256", Buffer.from(signingSecret, "hex"))
+      .update(`iroh-admit-v1:/v1/iroh/admit:${exp}:${body}`)
+      .digest("base64url");
+    const admitRes = await globalThis.fetch(
+      `${authOrigin}/v1/iroh/admit?exp=${exp}&sig=${sig}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      },
+    );
+    if (admitRes.status !== 204) {
+      throw new Error(`Expected /v1/iroh/admit 204, got ${admitRes.status}`);
     }
+
+    const relayEnv = {
+      IROH_RELAY_PORT: String(relayPort),
+      IROH_RELAY_METRICS_PORT: String(metricsPort),
+      IROH_RELAY_AUTH_URL: `${authOrigin}/v1/iroh/authorize`,
+      IROH_RELAY_HTTP_BEARER_TOKEN: bearerToken,
+      IROH_RELAY_CANONICAL_URLS: canonicalUrl,
+      IROH_RELAY_RATE_LIMIT_BPS: String(64 * 1024 * 1024),
+      IROH_RELAY_RATE_LIMIT_BURST: String(16 * 1024 * 1024),
+    };
+
+    if (dockerImage) {
+      containerName = `okou-iroh-relay-interop-${randomBytes(4).toString("hex")}`;
+      const args = [
+        "run",
+        "--rm",
+        "--name",
+        containerName,
+        "--network",
+        "host",
+      ];
+      for (const [key, value] of Object.entries(relayEnv)) {
+        args.push("-e", `${key}=${value}`);
+      }
+      args.push(dockerImage);
+      relayProc = spawn("docker", args, { stdio: "inherit" });
+    } else {
+      const entrypointPath = join(pkgDir, "relay-entrypoint.sh");
+      // Point relay-entrypoint.sh's binary path or run iroh-relay with generated config.
+      const cfgPath = `/tmp/okou-iroh-relay-interop-${relayPort}.toml`;
+      tempCfgPath = cfgPath;
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(
+        cfgPath,
+        [
+          "enable_relay = true",
+          `http_bind_addr = "127.0.0.1:${relayPort}"`,
+          "enable_quic_addr_discovery = false",
+          "enable_metrics = true",
+          `metrics_bind_addr = "127.0.0.1:${metricsPort}"`,
+          `relay_urls = ["${canonicalUrl}"]`,
+          "",
+          "[access.http]",
+          `url = "${relayEnv.IROH_RELAY_AUTH_URL}"`,
+          "",
+          "[limits.client.rx]",
+          `bytes_per_second = ${relayEnv.IROH_RELAY_RATE_LIMIT_BPS}`,
+          `max_burst_bytes = ${relayEnv.IROH_RELAY_RATE_LIMIT_BURST}`,
+          "",
+        ].join("\n"),
+      );
+      void entrypointPath;
+      relayProc = spawn(relayBin, ["--config-path", cfgPath], {
+        stdio: "inherit",
+        env: { ...process.env, ...relayEnv },
+      });
+    }
+
+    await waitForHttpOk(`${relayOrigin}/ping`);
+
     const chalRes = await globalThis.fetch(`${relayOrigin}/generate_204`, {
       headers: { "X-Iroh-Challenge": "interop_probe-1" },
     });
@@ -99,35 +236,15 @@ async function main() {
       );
     }
 
-    // Admit ONLY the server EndpointId via signed POST /v1/iroh/admit.
-    const exp = String(Math.floor(Date.now() / 1000) + 60);
-    const body = JSON.stringify({
-      endpointIds: [serverEndpointIdHex],
-      exp: Math.floor(Date.now() / 1000) + 600,
-    });
-    const sig = createHmac("sha256", Buffer.from(signingSecret, "hex"))
-      .update(`iroh-admit-v1:/v1/iroh/admit:${exp}:${body}`)
-      .digest("base64url");
-    const admitRes = await globalThis.fetch(
-      `${relayOrigin}/v1/iroh/admit?exp=${exp}&sig=${sig}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body,
-      },
-    );
-    if (admitRes.status !== 204) {
-      throw new Error(`Expected /v1/iroh/admit 204, got ${admitRes.status}`);
-    }
-
     console.log(
-      `[interop] Miniflare pipe-worker iroh-relay-v3 ready at ${relayOrigin} (admitted server ${serverEndpointIdHex.slice(0, 12)}...)`,
+      `[interop] Upstream iroh-relay 1.7.0 ready at ${relayOrigin} (auth=${authOrigin}/v1/iroh/authorize, admitted server=${serverId.endpointIdHex.slice(0, 12)}... client=${clientId.endpointIdHex.slice(0, 12)}...)`,
     );
 
     const cargo = spawnSync(
       "cargo",
       [
         "test",
+        "--locked",
         "-p",
         "okou-node",
         "--features",
@@ -145,7 +262,8 @@ async function main() {
         env: {
           ...process.env,
           OKOU_TEST_EXTERNAL_IROH_RELAY_URL: relayOrigin,
-          OKOU_TEST_ADMITTED_SERVER_SEED_HEX: seed.toString("hex"),
+          OKOU_TEST_ADMITTED_SERVER_SEED_HEX: serverId.seedHex,
+          OKOU_TEST_ADMITTED_CLIENT_SEED_HEX: clientId.seedHex,
         },
       },
     );
@@ -153,6 +271,20 @@ async function main() {
       process.exitCode = cargo.status ?? 1;
     }
   } finally {
+    if (containerName) {
+      spawnSync("docker", ["rm", "-f", containerName], { stdio: "ignore" });
+    }
+    if (relayProc && !relayProc.killed) {
+      relayProc.kill("SIGTERM");
+    }
+    if (tempCfgPath) {
+      try {
+        const { unlinkSync } = await import("node:fs");
+        unlinkSync(tempCfgPath);
+      } catch {
+        // Ignore best-effort temp config cleanup failures.
+      }
+    }
     await mf.dispose();
   }
 }

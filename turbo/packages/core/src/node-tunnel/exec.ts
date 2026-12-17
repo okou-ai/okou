@@ -205,6 +205,7 @@ export async function openNodeExec(
   const stream = await session.openStream("svc:exec", {
     reason: request.reason,
     signal: request.signal,
+    pipelined: true,
   });
   const body = encoder.encode(
     JSON.stringify({

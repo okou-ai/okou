@@ -91,6 +91,37 @@ pub fn validate_relay_url(raw: &str) -> Result<url::Url, String> {
     Ok(url)
 }
 
+/// Decodes a 64-character hex string into a raw 32-byte Ed25519 secret seed.
+pub fn decode_seed_hex(raw: &str) -> Result<[u8; 32], String> {
+    let trimmed = raw.trim();
+    if trimmed.len() != 64 {
+        return Err("iroh client seed must be exactly 64 hex characters".to_string());
+    }
+    let bytes = trimmed.as_bytes();
+    let mut out = [0u8; 32];
+    for (idx, slot) in out.iter_mut().enumerate() {
+        let hi = bytes
+            .get(idx * 2)
+            .and_then(|b| hex_nibble(*b))
+            .ok_or_else(|| "Invalid hex in iroh client seed".to_string())?;
+        let lo = bytes
+            .get(idx * 2 + 1)
+            .and_then(|b| hex_nibble(*b))
+            .ok_or_else(|| "Invalid hex in iroh client seed".to_string())?;
+        *slot = (hi << 4) | lo;
+    }
+    Ok(out)
+}
+
+fn hex_nibble(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm_client {
     use std::str::FromStr;
@@ -98,11 +129,13 @@ mod wasm_client {
 
     use futures_util::lock::Mutex;
     use iroh::endpoint::{Connection, RecvStream, SendStream, VarInt, presets};
-    use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, TransportAddr};
+    use iroh::{
+        Endpoint, EndpointAddr, EndpointId, RelayMap, RelayMode, RelayUrl, SecretKey, TransportAddr,
+    };
     use js_sys::Uint8Array;
     use wasm_bindgen::prelude::*;
 
-    use super::{TUNNEL_V3_ALPN, validate_relay_url};
+    use super::{TUNNEL_V3_ALPN, decode_seed_hex, validate_relay_url};
 
     fn js_err(message: impl std::fmt::Display) -> JsValue {
         JsValue::from_str(&message.to_string())
@@ -236,10 +269,15 @@ mod wasm_client {
 
     /// Dials a target Okou node over pure-browser `iroh` QUIC using ONLY validated
     /// Okou self-hosted `iroh-relay` URLs (zero n0 public relays, zero PKARR/DHT).
+    ///
+    /// When `client_seed_hex` is provided, binds the browser `iroh::Endpoint` with
+    /// that exact 32-byte Ed25519 seed so its public `EndpointId` matches the
+    /// `clientEndpointId` admitted by the Okou API on the relay allowlist.
     #[wasm_bindgen(js_name = connectIrohTunnel)]
     pub async fn connect_iroh_tunnel(
         endpoint_id_hex: String,
         relay_urls: Vec<String>,
+        client_seed_hex: Option<String>,
     ) -> Result<WasmIrohConnection, JsValue> {
         let target_id = EndpointId::from_str(&endpoint_id_hex).map_err(|err| {
             js_err(format!(
@@ -259,9 +297,15 @@ mod wasm_client {
         }
         let relay_map = RelayMap::from_iter(parsed_relays.iter().cloned());
 
-        let endpoint = Endpoint::builder(presets::Minimal)
+        let mut builder = Endpoint::builder(presets::Minimal)
             .clear_address_lookup()
-            .relay_mode(RelayMode::Custom(relay_map))
+            .relay_mode(RelayMode::Custom(relay_map));
+        if let Some(seed_hex) = client_seed_hex.filter(|s| !s.trim().is_empty()) {
+            let seed = decode_seed_hex(&seed_hex).map_err(js_err)?;
+            builder = builder.secret_key(SecretKey::from_bytes(&seed));
+        }
+
+        let endpoint = builder
             .bind()
             .await
             .map_err(|err| js_err(format!("iroh-wasm endpoint bind failed: {err}")))?;
@@ -328,5 +372,13 @@ mod tests {
             assert!(validate_relay_url("http://127.0.0.1").is_err());
             assert!(validate_relay_url("http://relay.okou.ai:3340").is_err());
         }
+    }
+
+    #[test]
+    fn decodes_valid_client_seed_hex_and_rejects_malformed_inputs() {
+        let seed = decode_seed_hex(&"ab".repeat(32)).unwrap();
+        assert_eq!(seed, [0xAB; 32]);
+        assert!(decode_seed_hex("abcd").is_err());
+        assert!(decode_seed_hex(&"zz".repeat(32)).is_err());
     }
 }

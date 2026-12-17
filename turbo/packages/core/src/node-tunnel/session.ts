@@ -71,6 +71,12 @@ export interface NodeTunnelSession {
     options?: NodeActivityLabels & {
       readonly signal?: AbortSignal;
       readonly pairId?: string;
+      /**
+       * When true on a native stream transport (Tunnel v3 QUIC), return the
+       * stream immediately after sending the Open header without waiting 1 RTT
+       * for `opened`. Any server `error` reply still surfaces on read/write.
+       */
+      readonly pipelined?: boolean;
     },
   ): Promise<NodeTunnelStream>;
   /** Round trip to the node, including both legs of a relay connection. */
@@ -171,6 +177,11 @@ export interface StreamChannel extends Pick<
 > {
   abort(error: Error): void;
   onClose(callback: () => void): void;
+  /**
+   * Optional write-only body handle safe to use immediately after `sendHeader`
+   * while `readHeader` is still awaiting the server's `opened` / `error` reply.
+   */
+  pipelinedWritable?(): WritableStream<Uint8Array>;
 }
 
 export interface NativeTunnelLink extends Pick<TunnelLink, "closed" | "close"> {
@@ -273,6 +284,7 @@ class TunnelSessionImpl implements NodeTunnelSession {
     options: NodeActivityLabels & {
       readonly signal?: AbortSignal;
       readonly pairId?: string;
+      readonly pipelined?: boolean;
     } = {},
   ): Promise<NodeTunnelStream> {
     options.signal?.throwIfAborted();
@@ -308,6 +320,104 @@ class TunnelSessionImpl implements NodeTunnelSession {
         pairId: options.pairId,
         ...definedLabels(options),
       });
+      if (
+        options.pipelined &&
+        "open" in this.link &&
+        channel.pipelinedWritable
+      ) {
+        const openAck = channel
+          .readHeader()
+          .then((reply) => {
+            if (reply.type === "error") throw controlError(reply);
+            if (reply.type !== "opened") {
+              throw new NodeTunnelError("protocol_error", "Expected opened");
+            }
+          })
+          .catch((error: unknown) => {
+            cleanup();
+            channel.abort(new Error("Open failed"));
+            throw error;
+          });
+        // Avoid unhandled rejection warnings when the caller cancels early.
+        openAck.catch(() => {
+          return undefined;
+        });
+
+        const rawWriter = channel.pipelinedWritable().getWriter();
+        let bodyReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+        let failed: unknown = null;
+
+        const rethrowOpenOrFallback = async (
+          fallback: unknown,
+        ): Promise<never> => {
+          await openAck;
+          throw fallback;
+        };
+
+        const readable = new ReadableStream<Uint8Array>({
+          async pull(controller) {
+            try {
+              if (!bodyReader) {
+                await openAck;
+                bodyReader = channel.body().readable.getReader();
+              }
+              const next = await bodyReader.read();
+              if (next.done) {
+                controller.close();
+              } else {
+                controller.enqueue(next.value);
+              }
+            } catch (error) {
+              failed = error;
+              controller.error(error);
+            }
+          },
+          async cancel(reason) {
+            if (bodyReader) {
+              await bodyReader.cancel(reason).catch(() => {
+                return undefined;
+              });
+            } else {
+              channel.abort(
+                new NodeTunnelError("cancelled", "Stream cancelled"),
+              );
+            }
+          },
+        });
+
+        const writable = new WritableStream<Uint8Array>({
+          async write(chunk) {
+            if (failed !== null) throw failed;
+            try {
+              await rawWriter.write(chunk);
+            } catch (writeError) {
+              await rethrowOpenOrFallback(writeError);
+            }
+          },
+          async close() {
+            if (failed !== null) throw failed;
+            try {
+              await rawWriter.close();
+            } catch (closeError) {
+              await rethrowOpenOrFallback(closeError);
+            }
+          },
+          async abort(reason) {
+            await rawWriter.abort(reason).catch(() => {
+              return undefined;
+            });
+            channel.abort(new NodeTunnelError("cancelled", "Stream aborted"));
+          },
+        });
+
+        return {
+          readable,
+          writable,
+          reset(code: string, message: string) {
+            channel.abort(new NodeTunnelError(code, message));
+          },
+        };
+      }
       const reply = await channel.readHeader();
       if (reply.type === "error") throw controlError(reply);
       if (reply.type !== "opened")

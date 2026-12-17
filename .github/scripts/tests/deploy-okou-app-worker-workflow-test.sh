@@ -81,9 +81,9 @@ rollback_verification_job = rollback_jobs["verify-production-domains"]
 # their normal dependencies, so a skipped resolver cannot reach SSH/mutations.
 inputs = rollback[True]["workflow_dispatch"]["inputs"]
 assert inputs["component"]["default"] == "api-runner"
-assert inputs["component"]["options"] == ["api-runner", "app"]
+assert inputs["component"]["options"] == ["api-runner", "app", "pipe-worker"]
 assert inputs["confirmed_compatible"]["default"] == "no"
-assert rollback_jobs["resolve-target"]["if"] == "inputs.component != 'app'"
+assert rollback_jobs["resolve-target"]["if"] == "inputs.component == 'api-runner'"
 assert rollback_jobs["rollback-app"]["if"] == "inputs.component == 'app'"
 for job_id in ("rollback-app", "resolve-target"):
     assert rollback_jobs[job_id]["needs"] == "queue-production-deploy"

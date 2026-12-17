@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use clap::Subcommand;
 use iroh::EndpointId;
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
 use super::TUNNEL_V3_ALPN;
@@ -74,6 +74,10 @@ pub enum IrohCommand {
     },
     /// Dial a target node over native `iroh` QUIC and optionally run meta/exec/throughput checks.
     Dial {
+        /// Optional path to load or create the client Ed25519 identity key (falls back to
+        /// `OKOU_IROH_IDENTITY_SEED_HEX` env var, then ephemeral).
+        #[arg(long)]
+        identity: Option<PathBuf>,
         /// Target 64-hex `EndpointId`.
         #[arg(long)]
         endpoint_id: String,
@@ -105,6 +109,10 @@ pub enum IrohCommand {
     /// Dial a target node over native `iroh` QUIC and expose each QUIC bidi stream on a private Unix socket.
     #[cfg(unix)]
     Mux {
+        /// Optional path to load or create the client Ed25519 identity key (falls back to
+        /// `OKOU_IROH_IDENTITY_SEED_HEX` env var, then ephemeral).
+        #[arg(long)]
+        identity: Option<PathBuf>,
         /// Target 64-hex `EndpointId`.
         #[arg(long)]
         endpoint_id: String,
@@ -149,6 +157,7 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             .await
         }
         IrohCommand::Dial {
+            identity,
             endpoint_id,
             ticket,
             direct_addrs,
@@ -160,6 +169,7 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
             read_file,
         } => {
             run_dial(
+                identity,
                 endpoint_id,
                 ticket,
                 direct_addrs,
@@ -174,11 +184,12 @@ pub async fn run(command: IrohCommand) -> Result<(), String> {
         }
         #[cfg(unix)]
         IrohCommand::Mux {
+            identity,
             endpoint_id,
             direct_addrs,
             relay_urls,
             relay_only,
-        } => run_mux(endpoint_id, direct_addrs, relay_urls, relay_only).await,
+        } => run_mux(identity, endpoint_id, direct_addrs, relay_urls, relay_only).await,
     }
 }
 
@@ -297,8 +308,21 @@ async fn run_serve(
     Ok(())
 }
 
+fn load_client_identity(identity_path: Option<PathBuf>) -> Result<IrohIdentity, String> {
+    if let Some(path) = identity_path {
+        return IrohIdentity::load_or_create(&path);
+    }
+    if let Ok(seed_hex) = std::env::var("OKOU_IROH_IDENTITY_SEED_HEX")
+        && !seed_hex.trim().is_empty()
+    {
+        return IrohIdentity::from_seed_hex(&seed_hex);
+    }
+    Ok(IrohIdentity::ephemeral())
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_dial(
+    identity_path: Option<PathBuf>,
     endpoint_id_hex: String,
     ticket: String,
     direct_addrs: Vec<String>,
@@ -311,7 +335,7 @@ async fn run_dial(
 ) -> Result<(), String> {
     let target_id = EndpointId::from_str(&endpoint_id_hex)
         .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
-    let identity = IrohIdentity::ephemeral();
+    let identity = load_client_identity(identity_path)?;
     let endpoint = build_endpoint(
         &identity,
         &IrohEndpointConfig {
@@ -364,8 +388,8 @@ async fn run_dial(
         let encoded_path: String =
             url::form_urlencoded::byte_serialize(path_arg.as_bytes()).collect();
         let uri = format!("/v1/fs/read?path={encoded_path}");
-        let mut stream = session
-            .open_target(&crate::node::frame::OpenPayload {
+        let mut pending = session
+            .open_target_pipelined(&crate::node::frame::OpenPayload {
                 target: "svc:fs".to_string(),
                 pair_id: None,
                 operation: None,
@@ -378,14 +402,18 @@ async fn run_dial(
         let req = format!(
             "GET {uri} HTTP/1.1\r\nHost: node\r\nAuthorization: Bearer {ticket}\r\nConnection: close\r\n\r\n"
         );
-        stream
-            .write_all(req.as_bytes())
-            .await
-            .map_err(|err| format!("Failed writing fs request: {err}"))?;
-        stream
-            .shutdown()
-            .await
-            .map_err(|err| format!("Failed half-closing fs stream: {err}"))?;
+        let write_result = async {
+            pending.write_all(req.as_bytes()).await?;
+            pending.shutdown().await
+        }
+        .await;
+        let mut stream = match write_result {
+            Ok(()) => pending.finish_open().await?,
+            Err(write_err) => {
+                let _ = pending.finish_open().await?;
+                return Err(write_err);
+            }
+        };
         let mut raw = Vec::new();
         stream
             .read_to_end(&mut raw)
@@ -434,6 +462,7 @@ async fn run_dial(
 
 #[cfg(unix)]
 async fn run_mux(
+    identity_path: Option<PathBuf>,
     endpoint_id_hex: String,
     direct_addrs: Vec<String>,
     relay_urls: Vec<String>,
@@ -441,7 +470,7 @@ async fn run_mux(
 ) -> Result<(), String> {
     let target_id = EndpointId::from_str(&endpoint_id_hex)
         .map_err(|err| format!("Invalid target endpoint ID '{endpoint_id_hex}': {err}"))?;
-    let identity = IrohIdentity::ephemeral();
+    let identity = load_client_identity(identity_path)?;
     let endpoint = build_endpoint(
         &identity,
         &IrohEndpointConfig {

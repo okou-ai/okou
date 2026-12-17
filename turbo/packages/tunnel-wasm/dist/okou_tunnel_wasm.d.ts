@@ -93,8 +93,12 @@ export class WasmIrohConnection {
 /**
  * Dials a target Okou node over pure-browser `iroh` QUIC using ONLY validated
  * Okou self-hosted `iroh-relay` URLs (zero n0 public relays, zero PKARR/DHT).
+ *
+ * When `client_seed_hex` is provided, binds the browser `iroh::Endpoint` with
+ * that exact 32-byte Ed25519 seed so its public `EndpointId` matches the
+ * `clientEndpointId` admitted by the Okou API on the relay allowlist.
  */
-export function connectIrohTunnel(endpoint_id_hex: string, relay_urls: string[]): Promise<WasmIrohConnection>;
+export function connectIrohTunnel(endpoint_id_hex: string, relay_urls: string[], client_seed_hex?: string | null): Promise<WasmIrohConnection>;
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
@@ -105,7 +109,7 @@ export interface InitOutput {
     readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void;
     readonly __wbg_wasmirohbistream_free: (a: number, b: number) => void;
     readonly __wbg_wasmirohconnection_free: (a: number, b: number) => void;
-    readonly connectIrohTunnel: (a: number, b: number, c: number, d: number) => any;
+    readonly connectIrohTunnel: (a: number, b: number, c: number, d: number, e: number, f: number) => any;
     readonly intounderlyingbytesource_autoAllocateChunkSize: (a: number) => number;
     readonly intounderlyingbytesource_cancel: (a: number) => void;
     readonly intounderlyingbytesource_pull: (a: number, b: any) => any;
@@ -126,15 +130,15 @@ export interface InitOutput {
     readonly wasmirohconnection_sendDatagram: (a: number, b: number, c: any) => void;
     readonly wasmirohconnection_waitClosed: (a: number) => any;
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly __wasm_bindgen_func_elem_12915: (a: number, b: number, c: number, d: any) => void;
-    readonly __wasm_bindgen_func_elem_12917: (a: number, b: number, c: any, d: any) => void;
-    readonly __wasm_bindgen_func_elem_2254: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_4654: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_5752: (a: number, b: number, c: any) => void;
-    readonly __wasm_bindgen_func_elem_12758: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_4434: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_4927: (a: number, b: number) => void;
-    readonly __wasm_bindgen_func_elem_5001: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_12919: (a: number, b: number, c: number, d: any) => void;
+    readonly __wasm_bindgen_func_elem_12921: (a: number, b: number, c: any, d: any) => void;
+    readonly __wasm_bindgen_func_elem_2257: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_4658: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_5756: (a: number, b: number, c: any) => void;
+    readonly __wasm_bindgen_func_elem_12762: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_4438: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_4931: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_5005: (a: number, b: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;
     readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_export3: (a: number, b: number, c: number) => void;

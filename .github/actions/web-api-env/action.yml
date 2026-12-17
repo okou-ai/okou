@@ -265,6 +265,10 @@ runs:
           add_env FEISHU_CALLBACK_BASE_URL "$api_backend_url"
           add_env FINICITY_WEBHOOK_BASE_URL "$api_backend_url"
           add_env ENV "$deploy_env"
+          if [[ "$INPUT_ENVIRONMENT" == "production" ]]; then
+            # Co-hosted Containerized upstream iroh-relay (v3 feature flag stays default OFF).
+            add_env OKOU_IROH_RELAY_URLS "https://pipe.okou.site"
+          fi
           if [[ "$INPUT_ENVIRONMENT" == "preview" && -n "$INPUT_JOB_REF" ]]; then
             add_env OKOU_PREVIEW_JOB_REF "$INPUT_JOB_REF"
           fi

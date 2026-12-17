@@ -62,6 +62,7 @@ export async function connectNodeTunnelV3(
   body: {
     readonly connectionId: string;
     readonly services: NodeTunnelService[];
+    readonly clientEndpointId?: string;
   },
   service?: "control" | "network",
 ): Promise<NodeTunnelV3ConnectResponse> {
@@ -89,6 +90,7 @@ export async function tryConnectNodeTunnelV3(
   body: {
     readonly connectionId: string;
     readonly services: NodeTunnelService[];
+    readonly clientEndpointId?: string;
   },
   service?: "control" | "network",
 ): Promise<TryConnectNodeTunnelV3Result> {

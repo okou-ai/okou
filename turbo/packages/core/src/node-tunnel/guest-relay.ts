@@ -63,6 +63,24 @@ export function localChannel(socket: Socket): StreamChannel {
     abort(error) {
       socket.destroy(error);
     },
+    pipelinedWritable() {
+      return new WritableStream<Uint8Array>({
+        write(chunk) {
+          return new Promise<void>((resolve, reject) => {
+            socket.write(chunk, (error) => {
+              if (error) reject(error);
+              else resolve();
+            });
+          });
+        },
+        close() {
+          socket.end();
+        },
+        abort() {
+          socket.destroy();
+        },
+      });
+    },
     body() {
       const reader = socket.iterator({ destroyOnReturn: false });
       return {
@@ -165,6 +183,8 @@ export interface IrohV3DialOptions {
   readonly expectedNodeId: string;
   readonly client: NodeTunnelClientInfo;
   readonly signal: AbortSignal;
+  /** Optional 32-byte hex Ed25519 seed whose EndpointId was admitted on the relay. */
+  readonly identitySeedHex?: string;
 }
 
 export type IrohV3Dial = (
@@ -267,6 +287,12 @@ export function dialProcessIrohV3(binaryPath?: string): IrohV3Dial {
     }
     const child = spawn(command, args, {
       stdio: ["pipe", "pipe", "pipe"],
+      env: options.identitySeedHex
+        ? {
+            ...process.env,
+            OKOU_IROH_IDENTITY_SEED_HEX: options.identitySeedHex,
+          }
+        : process.env,
     });
     const channels = new Set<Socket>();
     let closing = false;

@@ -1,214 +1,136 @@
+import { Container } from "@cloudflare/containers";
 import { DurableObject } from "cloudflare:workers";
 
-import {
-  bytesToHex,
-  bytesToHexSlice,
-  CHALLENGE_BYTES,
-  decodeClientAuth,
-  encodeEndpointGone,
-  encodeHealthOrStatus,
-  encodePong,
-  encodeRelayToClientDatagrams,
-  encodeServerChallenge,
-  encodeServerConfirmsAuth,
-  encodeServerDeniesAuth,
-  ENDPOINT_ID_BYTES,
-  FrameType,
-  hexToBytes,
-  IROH_PROTOCOL_V1,
-  IrohStatus,
-  isIrohProtocolVersion,
-  MAX_PACKET_SIZE,
-  NO_CONTENT_CHALLENGE_HEADER,
-  NO_CONTENT_CHALLENGE_PATTERN,
-  NO_CONTENT_RESPONSE_HEADER,
-  offeredProtocolVersions,
-  parseCanonicalRelayUrls,
-  parseSubprotocolHeader,
-  PING_PAYLOAD_BYTES,
-  selectProtocolVersion,
-  verifyClientAuthSignature,
-  type IrohProtocolVersion,
-} from "./protocol";
-
-// Preview/test-only standards-compliant `iroh-relay 1.7.0` server running on
-// Cloudflare Durable Objects.
+// Cloudflare Worker edge + Container host for the official upstream
+// `iroh-relay 1.7.0` binary (zero fork, zero TypeScript relay protocol layer).
 //
-// Access control (no open relay):
-// - Preview API signs `POST /v1/iroh/admit` and `POST /v1/iroh/revoke` using
-//   `PIPE_SIGNING_SECRET` (`iroh-admit-v1:${pathname}:${exp}:${body}`) whenever
-//   a v3 host registers, a sandbox offers, or a v3 connect/bridge session is issued.
-// - The DO fails closed when zero endpoints are admitted.
-// - Admitted hosts/sandboxes/bridges authenticate and connect as `registered`.
-// - Ephemeral dialers (CLI `okou-node`, browser `okou-tunnel-wasm`) may connect
-//   only while at least one admitted endpoint exists, are capped in count and
-//   idle lifetime, AND datagrams are forwarded strictly when `src` OR `dst` is
-//   currently admitted. Two non-admitted endpoints can never exchange a byte.
+// Architecture:
+// - `IrohRelay` (SQLite Durable Object): authoritative allowlist of admitted
+//   Okou Ed25519 EndpointIds (hosts, sandboxes, local bridges, and authorized
+//   v3 dialers) plus per-IP connection rate limiting and fail-closed gating
+//   before waking the Container.
+// - `IrohRelayContainer` (Cloudflare Container DO): runs official upstream
+//   `iroh-relay 1.7.0` on internal HTTP port 8080 with QAD disabled and
+//   `enableInternet = false`. Every incoming Ed25519-authenticated client is
+//   verified by upstream `iroh-relay`'s `[access.http]` callback via
+//   `outboundByHost["okou-auth.internal"]` against `IrohRelay` DO.
+// - `POST /v1/iroh/revoke` deletes the endpoint from `IrohRelay` DO and
+//   immediately destroys the Container instance so active sockets for the
+//   revoked endpoint drop at once (authorized peers reconnect automatically).
 
 export interface IrohRelayEnv {
   readonly IROH_RELAY?: DurableObjectNamespace<IrohRelay>;
+  readonly IROH_RELAY_CONTAINER?: DurableObjectNamespace<IrohRelayContainer>;
   readonly IROH_RELAY_ENABLED?: string;
   readonly IROH_RELAY_CANONICAL_URLS?: string;
+  readonly PIPE_SIGNING_SECRET?: string;
   /** Test-only static admitted EndpointIds (comma-separated 64-hex). Never set in wrangler.jsonc. */
   readonly IROH_RELAY_STATIC_EIDS?: string;
-  /** Test-only overrides for rate-limit / abuse unit tests. */
+  /** Optional overrides for rate-limit / abuse controls. */
   readonly IROH_RELAY_RATE_LIMIT_BPS?: string;
   readonly IROH_RELAY_RATE_LIMIT_BURST?: string;
   readonly IROH_RELAY_MAX_CONN_PER_IP?: string;
 }
 
 const SINGLETON_RELAY_NAME = "default";
+const SINGLETON_CONTAINER_NAME = "primary";
 const ADMITTED_STORAGE_KEY = "admittedEndpoints";
 const ENDPOINT_ID_HEX_PATTERN = /^[0-9a-f]{64}$/u;
 const EXP_PATTERN = /^[1-9]\d{0,11}$/u;
+const NO_CONTENT_CHALLENGE_HEADER = "X-Iroh-Challenge";
+const NO_CONTENT_RESPONSE_HEADER = "X-Iroh-Response";
+const NO_CONTENT_CHALLENGE_PATTERN = /^[A-Za-z0-9._-]{1,64}$/u;
+
 const MAX_CONTROL_BODY_BYTES = 16_384;
 const MAX_CONTROL_CLOCK_SKEW_SECONDS = 5 * 60;
 const MAX_ADMIT_TTL_SECONDS = 24 * 60 * 60 + MAX_CONTROL_CLOCK_SKEW_SECONDS;
 const MAX_ADMIT_BATCH_SIZE = 32;
 const MAX_STORED_ADMITTED_ENDPOINTS = 1024;
 
-const HANDSHAKE_TIMEOUT_MS = 15_000;
-const EPHEMERAL_IDLE_TIMEOUT_MS = 30_000;
-const MAX_TOTAL_CONNECTIONS = 256;
-const MAX_EPHEMERAL_CONNECTIONS = 128;
-const MAX_CONNS_PER_ENDPOINT = 4;
-const MAX_SENT_TO_PER_SENDER = 64;
-const MAX_UNAUTHORIZED_ATTEMPTS = 5;
-
-// Generous defaults so real-device throughput benchmarks are never throttled
-// while still bounding runaway floods inside a single Durable Object.
-const DEFAULT_CLIENT_RX_BYTES_PER_SEC = 32 * 1024 * 1024;
-const DEFAULT_CLIENT_RX_BURST_BYTES = 4 * 1024 * 1024;
+const DEFAULT_CLIENT_RX_BYTES_PER_SEC = 64 * 1024 * 1024;
+const DEFAULT_CLIENT_RX_BURST_BYTES = 16 * 1024 * 1024;
 const DEFAULT_MAX_CONN_PER_IP_PER_MINUTE = 60;
 const IP_WINDOW_MS = 60_000;
 const MAX_TRACKED_IPS = 1024;
 
-const INTERNAL_VERSION_HEADER = "X-Okou-Iroh-Version";
+const INTERNAL_AUTH_HOST = "okou-auth.internal";
+const INTERNAL_AUTH_URL = `http://${INTERNAL_AUTH_HOST}/v1/iroh/authorize`;
+const INTERNAL_AUTH_INFO = "okou-iroh-relay-container-auth-v1";
+const INTERNAL_CANONICAL_ORIGIN_HEADER = "X-Okou-Canonical-Origin";
 const INTERNAL_CLIENT_IP_HEADER = "X-Okou-Client-Ip";
+const INTERNAL_REVOKE_RESET_PATH = "/internal/revoke-reset";
 
 const UTF8_ENCODER = new TextEncoder();
 
-interface SocketAttachment {
-  readonly connId: string;
-  readonly seq: number;
-  readonly version: IrohProtocolVersion;
-  readonly state: "challenge" | "ready";
-  readonly challengeHex: string | null;
-  readonly endpointId: string | null;
-  readonly registered: boolean;
-  readonly connectedAt: number;
-  readonly lastPeerTrafficAt: number;
-  readonly invalidAttempts: number;
-  readonly rateLimitNotified: boolean;
-}
-
-interface SocketState {
-  connId: string;
-  seq: number;
-  version: IrohProtocolVersion;
-  state: "challenge" | "ready";
-  challengeHex: string | null;
-  endpointId: string | null;
-  endpointIdBytes: Uint8Array<ArrayBuffer> | null;
-  registered: boolean;
-  connectedAt: number;
-  lastPeerTrafficAt: number;
-  lastAttachmentPersistAt: number;
-  invalidAttempts: number;
-  rateLimitNotified: boolean;
-  // Single-entry hot-path peer cache invalidated whenever `routingGeneration` changes.
-  lastPeerBytes: Uint8Array<ArrayBuffer> | null;
-  lastPeerHex: string | null;
-  lastPeerWs: WebSocket | null;
-  lastPeerState: SocketState | null;
-  lastPeerGen: number;
-}
-
-const ATTACHMENT_PERSIST_INTERVAL_MS = 5_000;
-
-function toSocketState(attachment: SocketAttachment): SocketState {
-  return {
-    connId: attachment.connId,
-    seq: attachment.seq,
-    version: attachment.version,
-    state: attachment.state,
-    challengeHex: attachment.challengeHex,
-    endpointId: attachment.endpointId,
-    endpointIdBytes: attachment.endpointId
-      ? hexToBytes(attachment.endpointId)
-      : null,
-    registered: attachment.registered,
-    connectedAt: attachment.connectedAt,
-    lastPeerTrafficAt: attachment.lastPeerTrafficAt,
-    lastAttachmentPersistAt: attachment.lastPeerTrafficAt,
-    invalidAttempts: attachment.invalidAttempts,
-    rateLimitNotified: attachment.rateLimitNotified,
-    lastPeerBytes: null,
-    lastPeerHex: null,
-    lastPeerWs: null,
-    lastPeerState: null,
-    lastPeerGen: 0,
-  };
-}
-
-function toSocketAttachment(state: SocketState): SocketAttachment {
-  return {
-    connId: state.connId,
-    seq: state.seq,
-    version: state.version,
-    state: state.state,
-    challengeHex: state.challengeHex,
-    endpointId: state.endpointId,
-    registered: state.registered,
-    connectedAt: state.connectedAt,
-    lastPeerTrafficAt: state.lastPeerTrafficAt,
-    invalidAttempts: state.invalidAttempts,
-    rateLimitNotified: state.rateLimitNotified,
-  };
-}
-
-function matchesEndpointIdAtFrameOffset(
-  frame: Uint8Array,
-  cached: Uint8Array,
-): boolean {
-  for (let i = 0; i < ENDPOINT_ID_BYTES; i += 1) {
-    if (frame[1 + i] !== cached[i]) {
-      return false;
-    }
+function hexToBytes(hex: string): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array(new ArrayBuffer(hex.length / 2));
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
   }
-  return true;
+  return out;
 }
 
-interface TokenBucket {
-  tokens: number;
-  lastRefillMs: number;
-}
-
-interface IpWindow {
-  count: number;
-  windowStartMs: number;
-}
-
-function parsePositiveInt(raw: string | undefined, fallback: number): number {
-  if (!raw || !/^[1-9]\d{0,9}$/u.test(raw)) {
-    return fallback;
+function bytesToHex(bytes: Uint8Array): string {
+  let out = "";
+  for (const byte of bytes) {
+    out += byte.toString(16).padStart(2, "0");
   }
-  const value = Number(raw);
-  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+  return out;
 }
 
-function singleSearchParam(url: URL, name: string): string | null {
-  const values = url.searchParams.getAll(name);
-  return values.length === 1 ? (values[0] ?? null) : null;
+function timingSafeEqualString(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
-function parseStaticEndpointIds(raw: string | undefined): Set<string> {
+/**
+ * Derives the internal bearer token shared between the Worker and the
+ * `iroh-relay` Container's `[access.http]` callback via HKDF-SHA256 from
+ * `PIPE_SIGNING_SECRET` so no additional secret provisioning is required.
+ */
+export async function deriveContainerAuthToken(
+  signingSecretHex: string,
+): Promise<string> {
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    hexToBytes(signingSecretHex),
+    "HKDF",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: "HKDF",
+      hash: "SHA-256",
+      salt: new Uint8Array(0),
+      info: UTF8_ENCODER.encode(INTERNAL_AUTH_INFO),
+    },
+    keyMaterial,
+    256,
+  );
+  return bytesToHex(new Uint8Array(bits));
+}
+
+function parsePositiveInt(
+  raw: string | undefined,
+  fallback: number,
+  min = 1,
+): number {
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < min) return fallback;
+  return parsed;
+}
+
+function parseStaticAdmittedEndpoints(raw: string | undefined): Set<string> {
   const set = new Set<string>();
-  if (!raw) {
-    return set;
-  }
-  for (const part of raw.split(",")) {
-    const normalized = part.trim().toLowerCase();
+  if (!raw) return set;
+  for (const entry of raw.split(",")) {
+    const normalized = entry.trim().toLowerCase();
     if (ENDPOINT_ID_HEX_PATTERN.test(normalized)) {
       set.add(normalized);
     }
@@ -216,103 +138,154 @@ function parseStaticEndpointIds(raw: string | undefined): Set<string> {
   return set;
 }
 
-function handlePing(request: Request): Response {
-  if (request.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-      },
-    });
+function normalizeCanonicalRelayUrls(
+  raw: string | undefined,
+  fallbackOrigin: string,
+): string {
+  const urls: string[] = [];
+  if (raw) {
+    for (const part of raw.split(",")) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+          urls.push(`${parsed.origin}/`);
+        }
+      } catch {
+        // Ignore malformed entries.
+      }
+    }
   }
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    return new Response("Method Not Allowed", { status: 405 });
+  if (urls.length === 0 && fallbackOrigin) {
+    try {
+      const parsed = new URL(fallbackOrigin);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+        urls.push(`${parsed.origin}/`);
+      }
+    } catch {
+      // Ignore invalid fallback origin.
+    }
   }
-  return new Response(null, {
-    status: 200,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Cache-Control": "no-store",
-    },
-  });
+  return [...new Set(urls)].join(",");
 }
 
-function handleGenerate204(request: Request): Response {
-  if (request.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        "Access-Control-Allow-Origin": "*",
-        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-        "Access-Control-Allow-Headers": NO_CONTENT_CHALLENGE_HEADER,
-      },
-    });
-  }
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    return new Response("Method Not Allowed", { status: 405 });
-  }
-  const headers = new Headers({
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Expose-Headers": NO_CONTENT_RESPONSE_HEADER,
-    "Cache-Control": "no-store",
-  });
-  const challenge = request.headers.get(NO_CONTENT_CHALLENGE_HEADER);
-  if (challenge && NO_CONTENT_CHALLENGE_PATTERN.test(challenge)) {
-    headers.set(NO_CONTENT_RESPONSE_HEADER, `response ${challenge}`);
-  }
-  return new Response(null, { status: 204, headers });
+function singleSearchParam(url: URL, name: string): string | null {
+  const values = url.searchParams.getAll(name);
+  return values.length === 1 ? (values[0] ?? null) : null;
 }
 
-async function handleControlRequest(
+async function verifyControlRequest(
   request: Request,
   url: URL,
-  namespace: DurableObjectNamespace<IrohRelay>,
   signingKey: CryptoKey | null,
-  decodeBase64Url: (value: string) => Uint8Array<ArrayBuffer> | null,
-): Promise<Response> {
-  if (request.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405 });
+  bytesFromBase64Url: (value: string) => Uint8Array<ArrayBuffer> | null,
+): Promise<{ ok: true; body: string } | { ok: false; response: Response }> {
+  if (!signingKey) {
+    return {
+      ok: false,
+      response: new Response("Pipe signing secret is not configured", {
+        status: 503,
+      }),
+    };
   }
-  const expRaw = singleSearchParam(url, "exp");
-  const sigRaw = singleSearchParam(url, "sig");
-  const signature = sigRaw ? decodeBase64Url(sigRaw) : null;
+  const rawExp = singleSearchParam(url, "exp");
+  const rawSig = singleSearchParam(url, "sig");
+  if (!rawExp || !EXP_PATTERN.test(rawExp) || !rawSig) {
+    return {
+      ok: false,
+      response: new Response("Unauthorized", { status: 401 }),
+    };
+  }
+  const exp = Number(rawExp);
   const nowSec = Math.floor(Date.now() / 1000);
-  const exp = expRaw && EXP_PATTERN.test(expRaw) ? Number(expRaw) : null;
   if (
-    !signingKey ||
-    !signature ||
-    exp === null ||
+    !Number.isSafeInteger(exp) ||
     exp <= nowSec ||
     exp > nowSec + MAX_CONTROL_CLOCK_SKEW_SECONDS
   ) {
-    return new Response("Unauthorized", { status: 401 });
+    return {
+      ok: false,
+      response: new Response("Unauthorized", { status: 401 }),
+    };
   }
-  const contentLength = Number(request.headers.get("Content-Length") ?? "0");
-  if (
-    !Number.isFinite(contentLength) ||
-    contentLength > MAX_CONTROL_BODY_BYTES
-  ) {
-    return new Response("Payload Too Large", { status: 413 });
+  const signature = bytesFromBase64Url(rawSig);
+  if (!signature) {
+    return {
+      ok: false,
+      response: new Response("Unauthorized", { status: 401 }),
+    };
   }
   const body = await request.text();
   if (UTF8_ENCODER.encode(body).byteLength > MAX_CONTROL_BODY_BYTES) {
-    return new Response("Payload Too Large", { status: 413 });
+    return {
+      ok: false,
+      response: new Response("Payload too large", { status: 413 }),
+    };
   }
-  const signedPayload = UTF8_ENCODER.encode(
-    `iroh-admit-v1:${url.pathname}:${expRaw}:${body}`,
+  const payload = `iroh-admit-v1:${url.pathname}:${rawExp}:${body}`;
+  const valid = await crypto.subtle.verify(
+    "HMAC",
+    signingKey,
+    signature,
+    UTF8_ENCODER.encode(payload),
   );
-  if (
-    !(await crypto.subtle.verify("HMAC", signingKey, signature, signedPayload))
-  ) {
-    return new Response("Unauthorized", { status: 401 });
+  if (!valid) {
+    return {
+      ok: false,
+      response: new Response("Unauthorized", { status: 401 }),
+    };
   }
-  const stub = namespace.get(namespace.idFromName(SINGLETON_RELAY_NAME));
+  return { ok: true, body };
+}
+
+/**
+ * Handles the upstream `iroh-relay` `[access.http]` callback (invoked both via
+ * `IrohRelayContainer.outboundByHost["okou-auth.internal"]` inside Cloudflare
+ * Containers and directly on `/v1/iroh/authorize` in local/unit tests).
+ */
+export async function handleContainerAuthorizeRequest(
+  request: Request,
+  env: IrohRelayEnv,
+): Promise<Response> {
+  if (env.IROH_RELAY_ENABLED !== "true" || !env.IROH_RELAY) {
+    return new Response("false", { status: 404 });
+  }
+  if (request.method !== "POST") {
+    return new Response("Method not allowed", { status: 405 });
+  }
+  if (!env.PIPE_SIGNING_SECRET) {
+    return new Response("false", { status: 503 });
+  }
+  const authHeader = request.headers.get("Authorization") ?? "";
+  if (!authHeader.startsWith("Bearer ")) {
+    return new Response("false", { status: 401 });
+  }
+  const presentedToken = authHeader.slice("Bearer ".length).trim();
+  const expectedToken = await deriveContainerAuthToken(env.PIPE_SIGNING_SECRET);
+  if (!timingSafeEqualString(presentedToken, expectedToken)) {
+    return new Response("false", { status: 401 });
+  }
+
+  const rawEndpointId = (
+    request.headers.get("X-Iroh-Endpoint-Id") ??
+    request.headers.get("X-Iroh-NodeId") ??
+    ""
+  )
+    .trim()
+    .toLowerCase();
+  if (!ENDPOINT_ID_HEX_PATTERN.test(rawEndpointId)) {
+    return new Response("false", { status: 403 });
+  }
+
+  const stub = env.IROH_RELAY.get(
+    env.IROH_RELAY.idFromName(SINGLETON_RELAY_NAME),
+  );
   return stub.fetch(
-    new Request(request.url, {
+    new Request("https://internal/internal/authorize", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body,
+      body: JSON.stringify({ endpointId: rawEndpointId }),
     }),
   );
 }
@@ -323,284 +296,222 @@ export function isIrohRelayRoute(pathname: string): boolean {
     pathname === "/ping" ||
     pathname === "/generate_204" ||
     pathname === "/v1/iroh/admit" ||
-    pathname === "/v1/iroh/revoke"
+    pathname === "/v1/iroh/revoke" ||
+    pathname === "/v1/iroh/authorize"
+  );
+}
+
+function handleEdgeProbe(request: Request, pathname: string): Response {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("Method not allowed", { status: 405 });
+  }
+  if (pathname === "/ping") {
+    return new Response(request.method === "HEAD" ? null : "ok", {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    });
+  }
+  const headers = new Headers({ "Cache-Control": "no-store" });
+  const challenge = request.headers.get(NO_CONTENT_CHALLENGE_HEADER);
+  if (challenge) {
+    if (!NO_CONTENT_CHALLENGE_PATTERN.test(challenge)) {
+      return new Response("Invalid challenge", { status: 400 });
+    }
+    headers.set(NO_CONTENT_RESPONSE_HEADER, `response ${challenge}`);
+  }
+  return new Response(null, { status: 204, headers });
+}
+
+async function handleControlRoute(
+  request: Request,
+  url: URL,
+  env: IrohRelayEnv,
+  admissionNamespace: DurableObjectNamespace<IrohRelay>,
+  signingKey: CryptoKey | null,
+  bytesFromBase64Url: (value: string) => Uint8Array<ArrayBuffer> | null,
+): Promise<Response> {
+  if (request.method !== "POST") {
+    return new Response("Method not allowed", { status: 405 });
+  }
+  const verified = await verifyControlRequest(
+    request,
+    url,
+    signingKey,
+    bytesFromBase64Url,
+  );
+  if (!verified.ok) {
+    return verified.response;
+  }
+  const stub = admissionNamespace.get(
+    admissionNamespace.idFromName(SINGLETON_RELAY_NAME),
+  );
+  const controlResponse = await stub.fetch(
+    new Request(`https://internal${url.pathname}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: verified.body,
+    }),
+  );
+  if (
+    url.pathname === "/v1/iroh/revoke" &&
+    controlResponse.ok &&
+    env.IROH_RELAY_CONTAINER
+  ) {
+    // Immediately terminate active sockets on the Container so a revoked
+    // endpoint cannot keep relaying through an already-established WebSocket.
+    // Authorized peers automatically reconnect and pass [access.http].
+    const containerStub = env.IROH_RELAY_CONTAINER.get(
+      env.IROH_RELAY_CONTAINER.idFromName(SINGLETON_CONTAINER_NAME),
+    );
+    await containerStub.fetch(
+      new Request(`https://internal${INTERNAL_REVOKE_RESET_PATH}`, {
+        method: "POST",
+      }),
+    );
+  }
+  return controlResponse;
+}
+
+async function handleRelayUpgrade(
+  request: Request,
+  url: URL,
+  env: IrohRelayEnv,
+  admissionNamespace: DurableObjectNamespace<IrohRelay>,
+): Promise<Response> {
+  if (
+    request.method !== "GET" ||
+    request.headers.get("Upgrade")?.toLowerCase() !== "websocket"
+  ) {
+    return new Response("WebSocket upgrade required", { status: 426 });
+  }
+  if (!env.IROH_RELAY_CONTAINER) {
+    return new Response("Iroh relay container is not configured", {
+      status: 503,
+    });
+  }
+
+  const clientIp =
+    request.headers.get("CF-Connecting-IP") ??
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ??
+    "unknown";
+
+  // Fail closed & enforce per-IP connection budget at the edge BEFORE waking
+  // or proxying to the Container.
+  const admissionStub = admissionNamespace.get(
+    admissionNamespace.idFromName(SINGLETON_RELAY_NAME),
+  );
+  const gateResponse = await admissionStub.fetch(
+    new Request("https://internal/internal/check-connect", {
+      method: "POST",
+      headers: { [INTERNAL_CLIENT_IP_HEADER]: clientIp },
+    }),
+  );
+  if (!gateResponse.ok) {
+    return gateResponse;
+  }
+
+  // Forward only the WebSocket handshake headers upstream `iroh-relay` needs.
+  const forwardHeaders = new Headers();
+  forwardHeaders.set("Upgrade", "websocket");
+  forwardHeaders.set("Connection", "Upgrade");
+  const subprotocol = request.headers.get("Sec-WebSocket-Protocol");
+  if (subprotocol) {
+    forwardHeaders.set("Sec-WebSocket-Protocol", subprotocol);
+  }
+  forwardHeaders.set(INTERNAL_CANONICAL_ORIGIN_HEADER, url.origin);
+
+  const containerStub = env.IROH_RELAY_CONTAINER.get(
+    env.IROH_RELAY_CONTAINER.idFromName(SINGLETON_CONTAINER_NAME),
+  );
+  return containerStub.fetch(
+    new Request("http://relay/relay", {
+      method: "GET",
+      headers: forwardHeaders,
+    }),
   );
 }
 
 /**
- * Handles preview/test-only `iroh-relay 1.7.0` HTTP/WebSocket routes and
- * signed API admission control endpoints.
+ * Worker-edge entry point for the Okou `iroh-relay` endpoints.
+ *
+ * Production deployments set `IROH_RELAY_ENABLED = "false"` by default so
+ * every relay route returns 404 without touching Durable Objects or booting
+ * any Container.
  */
 export async function irohRelayRequest(
   request: Request,
   env: IrohRelayEnv,
   signingKey: CryptoKey | null,
-  decodeBase64Url: (value: string) => Uint8Array<ArrayBuffer> | null,
+  bytesFromBase64Url: (value: string) => Uint8Array<ArrayBuffer> | null,
 ): Promise<Response> {
   if (env.IROH_RELAY_ENABLED !== "true" || !env.IROH_RELAY) {
     return new Response("Not found", { status: 404 });
   }
   const url = new URL(request.url);
-  if (url.pathname === "/ping") {
-    return handlePing(request);
+  if (url.pathname === "/ping" || url.pathname === "/generate_204") {
+    return handleEdgeProbe(request, url.pathname);
   }
-  if (url.pathname === "/generate_204") {
-    return handleGenerate204(request);
+  if (url.pathname === "/v1/iroh/authorize") {
+    return handleContainerAuthorizeRequest(request, env);
   }
   if (url.pathname === "/v1/iroh/admit" || url.pathname === "/v1/iroh/revoke") {
-    return handleControlRequest(
+    return handleControlRoute(
       request,
       url,
+      env,
       env.IROH_RELAY,
       signingKey,
-      decodeBase64Url,
+      bytesFromBase64Url,
     );
   }
-  if (url.pathname !== "/relay") {
-    return new Response("Not found", { status: 404 });
-  }
-  if (request.method !== "GET") {
-    return new Response("Method Not Allowed", { status: 405 });
-  }
-  if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-    return new Response("WebSocket upgrade required", {
-      status: 426,
-      headers: { Upgrade: "websocket" },
-    });
-  }
-  const canonicalUrls = parseCanonicalRelayUrls(env.IROH_RELAY_CANONICAL_URLS);
-  const offered = offeredProtocolVersions(canonicalUrls);
-  const rawProtocolHeader = request.headers.get("Sec-WebSocket-Protocol");
-  if (!rawProtocolHeader) {
-    return new Response("Missing Sec-WebSocket-Protocol header", {
-      status: 400,
-    });
-  }
-  const requestedProtocols = parseSubprotocolHeader(rawProtocolHeader);
-  if (requestedProtocols.length === 0) {
-    return new Response("Invalid Sec-WebSocket-Protocol header", {
-      status: 400,
-    });
-  }
-  const selected = selectProtocolVersion(requestedProtocols, offered);
-  if (!selected) {
-    return new Response(
-      `Unsupported relay protocol version; supported: ${offered.join(", ")}`,
-      {
-        status: 426,
-        headers: {
-          Upgrade: "websocket",
-          "Sec-WebSocket-Protocol": offered.join(", "),
-        },
-      },
-    );
-  }
-
-  const forwardedHeaders = new Headers(request.headers);
-  forwardedHeaders.set(INTERNAL_VERSION_HEADER, selected);
-  forwardedHeaders.set(
-    INTERNAL_CLIENT_IP_HEADER,
-    request.headers.get("CF-Connecting-IP") ?? "unknown",
-  );
-  const stub = env.IROH_RELAY.get(
-    env.IROH_RELAY.idFromName(SINGLETON_RELAY_NAME),
-  );
-  return stub.fetch(new Request(request, { headers: forwardedHeaders }));
+  return handleRelayUpgrade(request, url, env, env.IROH_RELAY);
 }
 
-function readAttachment(ws: WebSocket): SocketAttachment | null {
-  const raw: unknown = ws.deserializeAttachment();
-  if (typeof raw !== "object" || raw === null) {
-    return null;
-  }
-  const record = raw as Record<string, unknown>;
-  const version =
-    typeof record.version === "string" && isIrohProtocolVersion(record.version)
-      ? record.version
-      : null;
-  if (
-    typeof record.connId !== "string" ||
-    typeof record.seq !== "number" ||
-    !version ||
-    (record.state !== "challenge" && record.state !== "ready") ||
-    (record.challengeHex !== null && typeof record.challengeHex !== "string") ||
-    (record.endpointId !== null && typeof record.endpointId !== "string") ||
-    typeof record.registered !== "boolean" ||
-    typeof record.connectedAt !== "number" ||
-    typeof record.lastPeerTrafficAt !== "number" ||
-    typeof record.invalidAttempts !== "number" ||
-    typeof record.rateLimitNotified !== "boolean"
-  ) {
-    return null;
-  }
-  return {
-    connId: record.connId,
-    seq: record.seq,
-    version,
-    state: record.state,
-    challengeHex: record.challengeHex,
-    endpointId: record.endpointId,
-    registered: record.registered,
-    connectedAt: record.connectedAt,
-    lastPeerTrafficAt: record.lastPeerTrafficAt,
-    invalidAttempts: record.invalidAttempts,
-    rateLimitNotified: record.rateLimitNotified,
-  };
-}
-
-function writeAttachment(ws: WebSocket, attachment: SocketAttachment): void {
-  try {
-    ws.serializeAttachment(attachment);
-  } catch {
-    // Socket already closing.
-  }
-}
-
-function sendFrameQuietly(ws: WebSocket, frame: Uint8Array): boolean {
-  if (ws.readyState !== WebSocket.OPEN) {
-    return false;
-  }
-  try {
-    ws.send(frame);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function closeQuietly(ws: WebSocket, code: number, reason: string): void {
-  try {
-    ws.close(code, reason);
-  } catch {
-    // Already closing.
-  }
-}
-
+/**
+ * Authoritative admission allowlist & edge rate-limit Durable Object for
+ * Okou's `iroh-relay` Container. Holds zero relay protocol or forwarding code.
+ */
 export class IrohRelay extends DurableObject<IrohRelayEnv> {
-  private readonly admitted = new Map<string, number>();
-  private readonly staticEids: ReadonlySet<string>;
-  private readonly canonicalUrls: readonly string[];
-  private readonly rxRateBps: number;
-  private readonly rxBurstBytes: number;
-  private readonly maxConnPerIp: number;
-  private readonly clientsByEndpoint = new Map<string, WebSocket[]>();
-  private readonly sockets = new Map<WebSocket, SocketState>();
-  private readonly sentTo = new Map<string, Set<string>>();
-  private readonly buckets = new Map<string, TokenBucket>();
-  private readonly ipWindows = new Map<string, IpWindow>();
-  private nextSeq = 1;
-  private routingGeneration = 1;
+  private admitted = new Map<string, number>();
+  private admittedLoaded = false;
+  private readonly staticAdmitted: Set<string>;
+  private readonly ipConnections = new Map<string, number[]>();
 
   constructor(ctx: DurableObjectState, env: IrohRelayEnv) {
     super(ctx, env);
-    this.staticEids = parseStaticEndpointIds(env.IROH_RELAY_STATIC_EIDS);
-    this.canonicalUrls = parseCanonicalRelayUrls(env.IROH_RELAY_CANONICAL_URLS);
-    this.rxRateBps = parsePositiveInt(
-      env.IROH_RELAY_RATE_LIMIT_BPS,
-      DEFAULT_CLIENT_RX_BYTES_PER_SEC,
+    this.staticAdmitted = parseStaticAdmittedEndpoints(
+      env.IROH_RELAY_STATIC_EIDS,
     );
-    this.rxBurstBytes = parsePositiveInt(
-      env.IROH_RELAY_RATE_LIMIT_BURST,
-      DEFAULT_CLIENT_RX_BURST_BYTES,
-    );
-    this.maxConnPerIp = parsePositiveInt(
-      env.IROH_RELAY_MAX_CONN_PER_IP,
-      DEFAULT_MAX_CONN_PER_IP_PER_MINUTE,
-    );
-    this.hydrateFromStorage();
-    this.rebuildSocketIndex();
   }
 
-  private hydrateFromStorage(): void {
+  private async loadAdmitted(): Promise<void> {
+    if (this.admittedLoaded) return;
     const stored =
-      this.ctx.storage.kv.get<Record<string, number>>(ADMITTED_STORAGE_KEY);
+      await this.ctx.storage.get<Record<string, number>>(ADMITTED_STORAGE_KEY);
     const now = Date.now();
-    if (!stored || typeof stored !== "object") {
-      return;
-    }
-    for (const [eid, expMs] of Object.entries(stored)) {
-      if (
-        ENDPOINT_ID_HEX_PATTERN.test(eid) &&
-        typeof expMs === "number" &&
-        expMs > now
-      ) {
-        this.admitted.set(eid, expMs);
+    if (stored && typeof stored === "object") {
+      for (const [eid, expMs] of Object.entries(stored)) {
+        if (
+          ENDPOINT_ID_HEX_PATTERN.test(eid) &&
+          typeof expMs === "number" &&
+          expMs > now
+        ) {
+          this.admitted.set(eid, expMs);
+        }
       }
     }
+    this.admittedLoaded = true;
   }
 
-  private persistAdmitted(): void {
-    if (this.admitted.size === 0) {
-      this.ctx.storage.kv.delete(ADMITTED_STORAGE_KEY);
-      return;
-    }
-    const record: Record<string, number> = {};
+  private async persistAdmitted(): Promise<void> {
+    const obj: Record<string, number> = {};
     for (const [eid, expMs] of this.admitted.entries()) {
-      record[eid] = expMs;
+      obj[eid] = expMs;
     }
-    this.ctx.storage.kv.put(ADMITTED_STORAGE_KEY, record);
+    await this.ctx.storage.put(ADMITTED_STORAGE_KEY, obj);
   }
 
-  private getSocketState(ws: WebSocket): SocketState | null {
-    const cached = this.sockets.get(ws);
-    if (cached) {
-      return cached;
-    }
-    const attachment = readAttachment(ws);
-    if (!attachment) {
-      return null;
-    }
-    const hydrated = toSocketState(attachment);
-    this.sockets.set(ws, hydrated);
-    return hydrated;
-  }
-
-  private persistSocketState(
-    ws: WebSocket,
-    state: SocketState,
-    now: number,
-  ): void {
-    state.lastAttachmentPersistAt = now;
-    writeAttachment(ws, toSocketAttachment(state));
-  }
-
-  private rebuildSocketIndex(): void {
-    const grouped = new Map<string, { seq: number; ws: WebSocket }[]>();
-    for (const ws of this.ctx.getWebSockets()) {
-      const attachment = readAttachment(ws);
-      if (!attachment) {
-        continue;
-      }
-      const state = toSocketState(attachment);
-      this.sockets.set(ws, state);
-      if (state.seq >= this.nextSeq) {
-        this.nextSeq = state.seq + 1;
-      }
-      if (
-        state.state === "ready" &&
-        state.endpointId &&
-        ws.readyState === WebSocket.OPEN
-      ) {
-        const list = grouped.get(state.endpointId) ?? [];
-        list.push({ seq: state.seq, ws });
-        grouped.set(state.endpointId, list);
-      }
-    }
-    for (const [eid, entries] of grouped.entries()) {
-      entries.sort((a, b) => {
-        return a.seq - b.seq;
-      });
-      this.clientsByEndpoint.set(
-        eid,
-        entries.map((entry) => {
-          return entry.ws;
-        }),
-      );
-    }
-    this.routingGeneration += 1;
-  }
-
-  private pruneExpiredAdmissions(now: number): boolean {
+  private pruneExpiredAdmitted(now: number): boolean {
     let changed = false;
     for (const [eid, expMs] of this.admitted.entries()) {
       if (expMs <= now) {
@@ -608,150 +519,75 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
         changed = true;
       }
     }
-    if (changed) {
-      this.persistAdmitted();
-    }
     return changed;
   }
 
-  private isAdmitted(eidHex: string, now: number): boolean {
-    if (this.staticEids.has(eidHex)) {
-      return true;
-    }
-    const expMs = this.admitted.get(eidHex);
-    if (expMs === undefined) {
-      return false;
-    }
+  private isAdmitted(endpointId: string, now: number): boolean {
+    if (this.staticAdmitted.has(endpointId)) return true;
+    const expMs = this.admitted.get(endpointId);
+    if (expMs === undefined) return false;
     if (expMs <= now) {
-      this.admitted.delete(eidHex);
-      this.persistAdmitted();
+      this.admitted.delete(endpointId);
       return false;
     }
     return true;
   }
 
   private hasAnyAdmitted(now: number): boolean {
-    if (this.staticEids.size > 0) {
-      return true;
-    }
-    this.pruneExpiredAdmissions(now);
+    if (this.staticAdmitted.size > 0) return true;
+    this.pruneExpiredAdmitted(now);
     return this.admitted.size > 0;
   }
 
-  private checkIpRateLimit(clientIp: string, now: number): boolean {
-    if (this.ipWindows.size >= MAX_TRACKED_IPS) {
-      for (const [ip, entry] of this.ipWindows.entries()) {
-        if (now - entry.windowStartMs >= IP_WINDOW_MS) {
-          this.ipWindows.delete(ip);
-        }
-      }
-      if (this.ipWindows.size >= MAX_TRACKED_IPS) {
-        const oldestKey = this.ipWindows.keys().next().value;
-        if (oldestKey !== undefined) {
-          this.ipWindows.delete(oldestKey);
-        }
-      }
-    }
-    const existing = this.ipWindows.get(clientIp);
-    if (!existing || now - existing.windowStartMs >= IP_WINDOW_MS) {
-      this.ipWindows.set(clientIp, { count: 1, windowStartMs: now });
-      return true;
-    }
-    if (existing.count >= this.maxConnPerIp) {
+  private allowIpConnection(ip: string, now: number): boolean {
+    const limit = parsePositiveInt(
+      this.env.IROH_RELAY_MAX_CONN_PER_IP,
+      DEFAULT_MAX_CONN_PER_IP_PER_MINUTE,
+      1,
+    );
+    const cutoff = now - IP_WINDOW_MS;
+    const recent = (this.ipConnections.get(ip) ?? []).filter((ts) => {
+      return ts > cutoff;
+    });
+    if (recent.length >= limit) {
+      this.ipConnections.set(ip, recent);
       return false;
     }
-    existing.count += 1;
+    recent.push(now);
+    if (
+      !this.ipConnections.has(ip) &&
+      this.ipConnections.size >= MAX_TRACKED_IPS
+    ) {
+      const oldestKey = this.ipConnections.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.ipConnections.delete(oldestKey);
+      }
+    }
+    this.ipConnections.set(ip, recent);
     return true;
-  }
-
-  private consumeRateLimit(
-    connId: string,
-    bytes: number,
-    now: number,
-  ): boolean {
-    let bucket = this.buckets.get(connId);
-    if (!bucket) {
-      bucket = { tokens: this.rxBurstBytes, lastRefillMs: now };
-      this.buckets.set(connId, bucket);
-    }
-    const elapsedSec = Math.max(0, (now - bucket.lastRefillMs) / 1000);
-    if (elapsedSec > 0) {
-      bucket.tokens = Math.min(
-        this.rxBurstBytes,
-        bucket.tokens + elapsedSec * this.rxRateBps,
-      );
-      bucket.lastRefillMs = now;
-    }
-    if (bucket.tokens < bytes) {
-      return false;
-    }
-    bucket.tokens -= bytes;
-    return true;
-  }
-
-  private countEphemeralConnections(now: number): number {
-    let count = 0;
-    for (const ws of this.ctx.getWebSockets()) {
-      if (ws.readyState !== WebSocket.OPEN) {
-        continue;
-      }
-      const state = this.getSocketState(ws);
-      if (
-        state?.state === "ready" &&
-        state.endpointId &&
-        !this.isAdmitted(state.endpointId, now)
-      ) {
-        count += 1;
-      }
-    }
-    return count;
-  }
-
-  private async scheduleAlarm(): Promise<void> {
-    const now = Date.now();
-    let earliest = Infinity;
-    for (const ws of this.ctx.getWebSockets()) {
-      if (ws.readyState !== WebSocket.OPEN) {
-        continue;
-      }
-      const state = this.getSocketState(ws);
-      if (!state) {
-        continue;
-      }
-      if (state.state === "challenge") {
-        earliest = Math.min(earliest, state.connectedAt + HANDSHAKE_TIMEOUT_MS);
-      } else if (state.endpointId && !this.isAdmitted(state.endpointId, now)) {
-        earliest = Math.min(
-          earliest,
-          state.lastPeerTrafficAt + EPHEMERAL_IDLE_TIMEOUT_MS,
-        );
-      }
-    }
-    for (const expMs of this.admitted.values()) {
-      earliest = Math.min(earliest, expMs);
-    }
-    if (Number.isFinite(earliest)) {
-      await this.ctx.storage.setAlarm(Math.max(now + 1000, earliest));
-    } else {
-      await this.ctx.storage.deleteAlarm();
-    }
   }
 
   override async fetch(request: Request): Promise<Response> {
+    await this.loadAdmitted();
     const url = new URL(request.url);
-    if (url.pathname === "/v1/iroh/admit" && request.method === "POST") {
-      return this.handleAdmit(request);
+    const now = Date.now();
+
+    if (url.pathname === "/v1/iroh/admit") {
+      return this.handleAdmit(request, now);
     }
-    if (url.pathname === "/v1/iroh/revoke" && request.method === "POST") {
-      return this.handleRevoke(request);
+    if (url.pathname === "/v1/iroh/revoke") {
+      return this.handleRevoke(request, now);
     }
-    if (url.pathname === "/relay" && request.method === "GET") {
-      return this.handleRelayUpgrade(request);
+    if (url.pathname === "/internal/authorize") {
+      return this.handleAuthorize(request, now);
+    }
+    if (url.pathname === "/internal/check-connect") {
+      return this.handleCheckConnect(request, now);
     }
     return new Response("Not found", { status: 404 });
   }
 
-  private async handleAdmit(request: Request): Promise<Response> {
+  private async handleAdmit(request: Request, now: number): Promise<Response> {
     let parsed: unknown;
     try {
       parsed = await request.json();
@@ -759,58 +595,58 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
       return new Response("Invalid JSON", { status: 400 });
     }
     if (typeof parsed !== "object" || parsed === null) {
-      return new Response("Invalid payload", { status: 400 });
+      return new Response("Invalid admit payload", { status: 400 });
     }
     const record = parsed as Record<string, unknown>;
     const rawIds = record.endpointIds;
     const rawExp = record.exp;
-    const now = Date.now();
-    const nowSec = Math.floor(now / 1000);
     if (
       !Array.isArray(rawIds) ||
       rawIds.length === 0 ||
-      rawIds.length > MAX_ADMIT_BATCH_SIZE ||
-      typeof rawExp !== "number" ||
-      !Number.isInteger(rawExp) ||
-      rawExp <= nowSec ||
-      rawExp > nowSec + MAX_ADMIT_TTL_SECONDS
+      rawIds.length > MAX_ADMIT_BATCH_SIZE
     ) {
-      return new Response("Invalid admission request", { status: 400 });
+      return new Response("Invalid endpointIds", { status: 400 });
     }
-    const validIds: string[] = [];
+    if (typeof rawExp !== "number" || !Number.isSafeInteger(rawExp)) {
+      return new Response("Invalid exp", { status: 400 });
+    }
+    const nowSec = Math.floor(now / 1000);
+    if (rawExp <= nowSec || rawExp > nowSec + MAX_ADMIT_TTL_SECONDS) {
+      return new Response("Invalid exp window", { status: 400 });
+    }
+    const expMs = rawExp * 1000;
+    const normalizedIds: string[] = [];
     for (const item of rawIds) {
-      if (typeof item !== "string" || !ENDPOINT_ID_HEX_PATTERN.test(item)) {
+      if (typeof item !== "string") {
         return new Response("Invalid endpointId", { status: 400 });
       }
-      validIds.push(item);
+      const lower = item.trim().toLowerCase();
+      if (!ENDPOINT_ID_HEX_PATTERN.test(lower)) {
+        return new Response("Invalid endpointId format", { status: 400 });
+      }
+      normalizedIds.push(lower);
     }
 
-    this.pruneExpiredAdmissions(now);
-    const expMs = rawExp * 1000;
-    for (const eid of validIds) {
+    this.pruneExpiredAdmitted(now);
+    for (const eid of normalizedIds) {
       const existing = this.admitted.get(eid) ?? 0;
       this.admitted.set(eid, Math.max(existing, expMs));
     }
-    while (this.admitted.size > MAX_STORED_ADMITTED_ENDPOINTS) {
-      let oldestEid: string | null = null;
-      let oldestExp = Infinity;
-      for (const [eid, until] of this.admitted.entries()) {
-        if (until < oldestExp) {
-          oldestExp = until;
-          oldestEid = eid;
-        }
+    if (this.admitted.size > MAX_STORED_ADMITTED_ENDPOINTS) {
+      const sorted = [...this.admitted.entries()].sort((a, b) => {
+        return a[1] - b[1];
+      });
+      const excess = this.admitted.size - MAX_STORED_ADMITTED_ENDPOINTS;
+      for (let i = 0; i < excess; i += 1) {
+        const entry = sorted[i];
+        if (entry) this.admitted.delete(entry[0]);
       }
-      if (!oldestEid) {
-        break;
-      }
-      this.admitted.delete(oldestEid);
     }
-    this.persistAdmitted();
-    await this.scheduleAlarm();
+    await this.persistAdmitted();
     return new Response(null, { status: 204 });
   }
 
-  private async handleRevoke(request: Request): Promise<Response> {
+  private async handleRevoke(request: Request, now: number): Promise<Response> {
     let parsed: unknown;
     try {
       parsed = await request.json();
@@ -818,534 +654,160 @@ export class IrohRelay extends DurableObject<IrohRelayEnv> {
       return new Response("Invalid JSON", { status: 400 });
     }
     if (typeof parsed !== "object" || parsed === null) {
-      return new Response("Invalid payload", { status: 400 });
+      return new Response("Invalid revoke payload", { status: 400 });
     }
-    const endpointId = (parsed as Record<string, unknown>).endpointId;
-    if (
-      typeof endpointId !== "string" ||
-      !ENDPOINT_ID_HEX_PATTERN.test(endpointId)
-    ) {
+    const rawId = (parsed as Record<string, unknown>).endpointId;
+    if (typeof rawId !== "string") {
       return new Response("Invalid endpointId", { status: 400 });
     }
+    const endpointId = rawId.trim().toLowerCase();
+    if (!ENDPOINT_ID_HEX_PATTERN.test(endpointId)) {
+      return new Response("Invalid endpointId format", { status: 400 });
+    }
 
-    const removed = this.admitted.delete(endpointId);
-    if (removed) {
-      this.persistAdmitted();
-    }
-    this.routingGeneration += 1;
-    const sockets = [...(this.clientsByEndpoint.get(endpointId) ?? [])];
-    for (const ws of sockets) {
-      closeQuietly(ws, 1008, "Access revoked");
-      this.unregisterSocket(ws);
-    }
-    await this.scheduleAlarm();
+    this.pruneExpiredAdmitted(now);
+    this.admitted.delete(endpointId);
+    await this.persistAdmitted();
     return new Response(null, { status: 204 });
   }
 
-  private async handleRelayUpgrade(request: Request): Promise<Response> {
-    const versionHeader = request.headers.get(INTERNAL_VERSION_HEADER);
-    if (!isIrohProtocolVersion(versionHeader)) {
-      return new Response("Invalid relay version", { status: 400 });
+  private async handleAuthorize(
+    request: Request,
+    now: number,
+  ): Promise<Response> {
+    let parsed: unknown;
+    try {
+      parsed = await request.json();
+    } catch {
+      return new Response("false", { status: 400 });
     }
-    const now = Date.now();
-    const clientIp =
-      request.headers.get(INTERNAL_CLIENT_IP_HEADER) ?? "unknown";
-    if (!this.checkIpRateLimit(clientIp, now)) {
-      return new Response("Too Many Requests", {
-        status: 429,
-        headers: { "Retry-After": "60" },
-      });
+    const rawId =
+      typeof parsed === "object" && parsed !== null
+        ? (parsed as Record<string, unknown>).endpointId
+        : undefined;
+    if (typeof rawId !== "string") {
+      return new Response("false", { status: 403 });
     }
-    if (this.ctx.getWebSockets().length >= MAX_TOTAL_CONNECTIONS) {
-      return new Response("Relay at capacity", { status: 503 });
+    const endpointId = rawId.trim().toLowerCase();
+    if (!ENDPOINT_ID_HEX_PATTERN.test(endpointId)) {
+      return new Response("false", { status: 403 });
     }
-
-    const pair = new WebSocketPair();
-    const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-    const connId = crypto.randomUUID();
-    const seq = this.nextSeq;
-    this.nextSeq += 1;
-
-    const challenge = new Uint8Array(CHALLENGE_BYTES);
-    crypto.getRandomValues(challenge);
-
-    this.ctx.acceptWebSocket(server, [connId]);
-    const initialAttachment: SocketAttachment = {
-      connId,
-      seq,
-      version: versionHeader,
-      state: "challenge",
-      challengeHex: bytesToHex(challenge),
-      endpointId: null,
-      registered: false,
-      connectedAt: now,
-      lastPeerTrafficAt: now,
-      invalidAttempts: 0,
-      rateLimitNotified: false,
-    };
-    this.sockets.set(server, toSocketState(initialAttachment));
-    writeAttachment(server, initialAttachment);
-
-    // Immediately send ServerChallenge (no TLS exported keying material in CF Workers).
-    sendFrameQuietly(server, encodeServerChallenge(challenge));
-    await this.scheduleAlarm();
-
-    return new Response(null, {
-      status: 101,
-      webSocket: client,
-      headers: {
-        "Sec-WebSocket-Protocol": versionHeader,
-      },
+    if (this.pruneExpiredAdmitted(now)) {
+      await this.persistAdmitted();
+    }
+    if (!this.isAdmitted(endpointId, now)) {
+      return new Response("false", { status: 403 });
+    }
+    return new Response("true", {
+      status: 200,
+      headers: { "Content-Type": "text/plain; charset=utf-8" },
     });
   }
 
-  override async webSocketMessage(
-    ws: WebSocket,
-    message: string | ArrayBuffer,
-  ): Promise<void> {
-    const state = this.getSocketState(ws);
-    if (!state) {
-      closeQuietly(ws, 1011, "Invalid socket state");
-      return;
-    }
-    if (typeof message === "string") {
-      closeQuietly(ws, 1003, "Binary frames required");
-      this.unregisterSocket(ws);
-      return;
-    }
-    const bytes = new Uint8Array(message);
-    if (state.state === "challenge") {
-      await this.handleHandshakeMessage(ws, state, bytes);
-      return;
-    }
-    this.handleRelayMessage(ws, state, bytes);
-  }
-
-  private async handleHandshakeMessage(
-    ws: WebSocket,
-    state: SocketState,
-    bytes: Uint8Array,
-  ): Promise<void> {
-    const decoded = decodeClientAuth(bytes);
-    const challenge = state.challengeHex
-      ? hexToBytes(state.challengeHex)
-      : null;
-    if (!decoded || !challenge || challenge.byteLength !== CHALLENGE_BYTES) {
-      sendFrameQuietly(ws, encodeServerDeniesAuth("invalid handshake frame"));
-      closeQuietly(ws, 1002, "Invalid handshake frame");
-      this.sockets.delete(ws);
-      return;
-    }
-
-    const signatureOk = await verifyClientAuthSignature(
-      decoded,
-      challenge,
-      state.version,
-      this.canonicalUrls,
-    );
-    if (!signatureOk) {
-      sendFrameQuietly(ws, encodeServerDeniesAuth("signature invalid"));
-      closeQuietly(ws, 1008, "Signature invalid");
-      this.sockets.delete(ws);
-      return;
-    }
-
-    const now = Date.now();
-    if (!this.hasAnyAdmitted(now)) {
-      sendFrameQuietly(ws, encodeServerDeniesAuth("not authorized"));
-      closeQuietly(ws, 1008, "Not authorized");
-      this.sockets.delete(ws);
-      return;
-    }
-
-    const endpointIdHex = bytesToHex(decoded.publicKey);
-    const admitted = this.isAdmitted(endpointIdHex, now);
-    if (
-      !admitted &&
-      this.countEphemeralConnections(now) >= MAX_EPHEMERAL_CONNECTIONS
-    ) {
-      sendFrameQuietly(ws, encodeServerDeniesAuth("not authorized"));
-      closeQuietly(ws, 1008, "Ephemeral capacity reached");
-      this.sockets.delete(ws);
-      return;
-    }
-
-    state.state = "ready";
-    state.challengeHex = null;
-    state.endpointId = endpointIdHex;
-    state.endpointIdBytes = decoded.publicKey;
-    state.registered = admitted;
-    state.lastPeerTrafficAt = now;
-    this.persistSocketState(ws, state, now);
-
-    // Register as active for this EndpointId; demote any previous active socket.
-    const existing = this.clientsByEndpoint.get(endpointIdHex) ?? [];
-    const activePrev = existing.at(-1);
-    if (activePrev && activePrev !== ws) {
-      const prevState = this.getSocketState(activePrev);
-      if (prevState) {
-        sendFrameQuietly(
-          activePrev,
-          encodeHealthOrStatus(
-            prevState.version,
-            IrohStatus.SameEndpointIdConnected,
-          ),
-        );
-      }
-    }
-    const updated = [
-      ...existing.filter((item) => {
-        return item !== ws && item.readyState === WebSocket.OPEN;
-      }),
-      ws,
-    ];
-    while (updated.length > MAX_CONNS_PER_ENDPOINT) {
-      const oldest = updated.shift();
-      if (oldest) {
-        const oldestState = this.getSocketState(oldest);
-        this.buckets.delete(oldestState?.connId ?? "");
-        this.sockets.delete(oldest);
-        closeQuietly(oldest, 1000, "Superseded connection");
-      }
-    }
-    this.clientsByEndpoint.set(endpointIdHex, updated);
-    this.routingGeneration += 1;
-
-    sendFrameQuietly(ws, encodeServerConfirmsAuth());
-    await this.scheduleAlarm();
-  }
-
-  private handleRelayMessage(
-    ws: WebSocket,
-    state: SocketState,
-    bytes: Uint8Array,
-  ): void {
-    const srcEidHex = state.endpointId;
-    const srcBytes = state.endpointIdBytes;
-    if (!srcEidHex || !srcBytes) {
-      closeQuietly(ws, 1011, "Missing endpointId");
-      this.unregisterSocket(ws);
-      return;
-    }
-    const frameByteLength = bytes.byteLength;
-    if (frameByteLength === 0) {
-      closeQuietly(ws, 1002, "Invalid frame");
-      this.unregisterSocket(ws);
-      return;
-    }
-    if (frameByteLength > MAX_PACKET_SIZE) {
-      closeQuietly(ws, 1009, "Frame too large");
-      this.unregisterSocket(ws);
-      return;
-    }
-
-    const tag = bytes[0];
-    if (
-      tag === FrameType.ClientToRelayDatagram ||
-      tag === FrameType.ClientToRelayDatagramBatch
-    ) {
-      const isBatch = tag === FrameType.ClientToRelayDatagramBatch;
-      const minLen = 1 + ENDPOINT_ID_BYTES + 1 + (isBatch ? 2 : 0);
-      if (frameByteLength < minLen) {
-        closeQuietly(ws, 1002, "Invalid frame");
-        this.unregisterSocket(ws);
-        return;
-      }
-      this.forwardDatagramFrameInPlace(
-        ws,
-        state,
-        srcEidHex,
-        srcBytes,
-        bytes,
-        isBatch,
-      );
-      return;
-    }
-    if (tag === FrameType.Ping || tag === FrameType.Pong) {
-      if (frameByteLength !== 1 + PING_PAYLOAD_BYTES) {
-        closeQuietly(ws, 1002, "Invalid frame");
-        this.unregisterSocket(ws);
-        return;
-      }
-      if (tag === FrameType.Ping) {
-        sendFrameQuietly(
-          ws,
-          encodePong(bytes.subarray(1, 1 + PING_PAYLOAD_BYTES)),
-        );
-      }
-      return;
-    }
-    closeQuietly(ws, 1002, "Invalid frame");
-    this.unregisterSocket(ws);
-  }
-
-  private resolveCachedPeer(
-    state: SocketState,
-    bytes: Uint8Array,
-  ): {
-    dstEidHex: string;
-    dstWs: WebSocket;
-    dstState: SocketState | null;
-  } | null {
-    if (
-      state.lastPeerGen === this.routingGeneration &&
-      state.lastPeerBytes !== null &&
-      state.lastPeerHex !== null &&
-      state.lastPeerWs !== null &&
-      state.lastPeerWs.readyState === WebSocket.OPEN &&
-      matchesEndpointIdAtFrameOffset(bytes, state.lastPeerBytes)
-    ) {
-      return {
-        dstEidHex: state.lastPeerHex,
-        dstWs: state.lastPeerWs,
-        dstState: state.lastPeerState,
-      };
-    }
-    return null;
-  }
-
-  private lookupAndCachePeer(
-    state: SocketState,
-    dstEidHex: string,
-  ): { dstWs: WebSocket; dstState: SocketState | null } | null {
-    const dstWs = this.clientsByEndpoint.get(dstEidHex)?.at(-1);
-    if (!dstWs || dstWs.readyState !== WebSocket.OPEN) {
-      return null;
-    }
-    const dstState = this.getSocketState(dstWs);
-    if (dstState?.endpointIdBytes) {
-      state.lastPeerBytes = dstState.endpointIdBytes;
-      state.lastPeerHex = dstEidHex;
-      state.lastPeerWs = dstWs;
-      state.lastPeerState = dstState;
-      state.lastPeerGen = this.routingGeneration;
-    }
-    return { dstWs, dstState };
-  }
-
-  private rewriteFrameForClient(
-    bytes: Uint8Array,
-    srcBytes: Uint8Array<ArrayBuffer>,
-    isBatch: boolean,
-  ): Uint8Array {
-    // In-place zero-copy wire rewrite:
-    //   ClientToRelayDatagram (0x04)      -> RelayToClientDatagram (0x06)
-    //   ClientToRelayDatagramBatch (0x05) -> RelayToClientDatagramBatch (0x07)
-    // Both pairs share identical header lengths and byte layouts; only tag,
-    // 32-byte EndpointId, and masked ECN byte change.
-    const ecnOffset = 1 + ENDPOINT_ID_BYTES;
-    const ecnByte = (bytes[ecnOffset] ?? 0) & 0x03;
-    if (isBatch) {
-      const segSize =
-        ((bytes[ecnOffset + 1] ?? 0) << 8) | (bytes[ecnOffset + 2] ?? 0);
-      if (segSize === 0) {
-        // Degenerate zero-segment batch converts to single datagram (0x06).
-        return encodeRelayToClientDatagrams(
-          srcBytes,
-          ecnByte,
-          null,
-          bytes.subarray(ecnOffset + 3),
-        );
-      }
-      bytes[0] = FrameType.RelayToClientDatagramBatch;
-    } else {
-      bytes[0] = FrameType.RelayToClientDatagram;
-    }
-    bytes.set(srcBytes, 1);
-    bytes[ecnOffset] = ecnByte;
-    return bytes;
-  }
-
-  private touchPeerTraffic(
-    ws: WebSocket,
-    state: SocketState,
+  private async handleCheckConnect(
+    request: Request,
     now: number,
-  ): void {
-    state.lastPeerTrafficAt = now;
-    if (now - state.lastAttachmentPersistAt >= ATTACHMENT_PERSIST_INTERVAL_MS) {
-      this.persistSocketState(ws, state, now);
+  ): Promise<Response> {
+    if (this.pruneExpiredAdmitted(now)) {
+      await this.persistAdmitted();
     }
+    if (!this.hasAnyAdmitted(now)) {
+      return new Response("No admitted endpoints", { status: 403 });
+    }
+    const clientIp =
+      request.headers.get(INTERNAL_CLIENT_IP_HEADER) ?? "unknown";
+    if (!this.allowIpConnection(clientIp, now)) {
+      return new Response("Rate limit exceeded", { status: 429 });
+    }
+    return new Response("ok", { status: 200 });
   }
+}
 
-  private forwardDatagramFrameInPlace(
-    ws: WebSocket,
-    state: SocketState,
-    srcEidHex: string,
-    srcBytes: Uint8Array<ArrayBuffer>,
-    bytes: Uint8Array,
-    isBatch: boolean,
-  ): void {
-    const now = Date.now();
-    const cachedPeer = this.resolveCachedPeer(state, bytes);
-    const dstEidHex =
-      cachedPeer?.dstEidHex ?? bytesToHexSlice(bytes, 1, 1 + ENDPOINT_ID_BYTES);
+/**
+ * Cloudflare Container Durable Object hosting the official upstream
+ * `iroh-relay 1.7.0` binary (zero fork).
+ *
+ * Outbound internet is disabled (`enableInternet = false`). Upstream
+ * `iroh-relay`'s `[access.http]` callback posts to
+ * `http://okou-auth.internal/v1/iroh/authorize`, which Cloudflare intercepts
+ * in-process via `ContainerProxy` -> `outboundByHost` -> `IrohRelay` DO.
+ */
+export class IrohRelayContainer extends Container<IrohRelayEnv> {
+  override defaultPort = 8080;
+  override sleepAfter = "10m";
+  override enableInternet = false;
+  override pingEndpoint = "relay/ping";
 
-    // Asymmetric routing gate: at least one endpoint MUST be admitted by the API.
-    if (!this.isAdmitted(srcEidHex, now) && !this.isAdmitted(dstEidHex, now)) {
-      state.invalidAttempts += 1;
-      this.persistSocketState(ws, state, now);
-      if (state.invalidAttempts >= MAX_UNAUTHORIZED_ATTEMPTS) {
-        closeQuietly(ws, 1008, "Unauthorized peer");
-        this.unregisterSocket(ws);
+  static override outboundByHost = {
+    [INTERNAL_AUTH_HOST]: async (
+      request: Request,
+      env: IrohRelayEnv,
+    ): Promise<Response> => {
+      return handleContainerAuthorizeRequest(request, env);
+    },
+  };
+
+  override async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (
+      request.method === "POST" &&
+      url.pathname === INTERNAL_REVOKE_RESET_PATH
+    ) {
+      try {
+        await this.destroy();
+      } catch {
+        // Container may already be stopped; ignore destroy error.
       }
-      return;
+      return new Response(null, { status: 204 });
     }
 
-    // Per-client ingress byte rate limit.
-    if (!this.consumeRateLimit(state.connId, bytes.byteLength, now)) {
-      if (!state.rateLimitNotified) {
-        state.rateLimitNotified = true;
-        this.persistSocketState(ws, state, now);
-        if (state.version !== IROH_PROTOCOL_V1) {
-          sendFrameQuietly(
-            ws,
-            encodeHealthOrStatus(state.version, IrohStatus.RateLimited),
-          );
-        }
-      }
-      return;
+    if (!this.env.PIPE_SIGNING_SECRET) {
+      return new Response("Pipe signing secret is not configured", {
+        status: 503,
+      });
     }
 
-    this.touchPeerTraffic(ws, state, now);
-
-    const target = cachedPeer ?? this.lookupAndCachePeer(state, dstEidHex);
-    if (!target) {
-      return;
-    }
-
-    const outFrame = this.rewriteFrameForClient(bytes, srcBytes, isBatch);
-    if (!sendFrameQuietly(target.dstWs, outFrame)) {
-      this.unregisterSocket(target.dstWs);
-      return;
-    }
-
-    if (target.dstState) {
-      this.touchPeerTraffic(target.dstWs, target.dstState, now);
-    }
-    this.recordSentTo(srcEidHex, dstEidHex);
-  }
-
-  private recordSentTo(srcEidHex: string, dstEidHex: string): void {
-    let peers = this.sentTo.get(srcEidHex);
-    if (!peers) {
-      peers = new Set<string>();
-      this.sentTo.set(srcEidHex, peers);
-    }
-    if (peers.has(dstEidHex)) {
-      return;
-    }
-    if (peers.size >= MAX_SENT_TO_PER_SENDER) {
-      const oldestPeer = peers.values().next().value;
-      if (oldestPeer !== undefined) {
-        peers.delete(oldestPeer);
-      }
-    }
-    peers.add(dstEidHex);
-  }
-
-  private unregisterSocket(ws: WebSocket): void {
-    const state = this.getSocketState(ws);
-    this.sockets.delete(ws);
-    if (!state) {
-      return;
-    }
-    this.buckets.delete(state.connId);
-    const eidHex = state.endpointId;
-    if (!eidHex) {
-      return;
-    }
-    const list = this.clientsByEndpoint.get(eidHex);
-    if (!list) {
-      return;
-    }
-    const index = list.indexOf(ws);
-    if (index === -1) {
-      return;
-    }
-    const wasActive = index === list.length - 1;
-    list.splice(index, 1);
-    this.routingGeneration += 1;
-
-    if (list.length === 0) {
-      this.clientsByEndpoint.delete(eidHex);
-      const notifyPeers = this.sentTo.get(eidHex);
-      this.sentTo.delete(eidHex);
-      if (notifyPeers) {
-        const eidBytes = state.endpointIdBytes ?? hexToBytes(eidHex);
-        if (eidBytes) {
-          const goneFrame = encodeEndpointGone(eidBytes);
-          for (const peerHex of notifyPeers) {
-            const peerWs = this.clientsByEndpoint.get(peerHex)?.at(-1);
-            if (peerWs && peerWs.readyState === WebSocket.OPEN) {
-              sendFrameQuietly(peerWs, goneFrame);
-            }
-          }
-        }
-      }
-    } else if (wasActive) {
-      const promoted = list.at(-1);
-      if (promoted && promoted.readyState === WebSocket.OPEN) {
-        const promotedState = this.getSocketState(promoted);
-        if (promotedState) {
-          sendFrameQuietly(
-            promoted,
-            encodeHealthOrStatus(promotedState.version, IrohStatus.Healthy),
-          );
-        }
-      }
-    }
-  }
-
-  override async webSocketClose(
-    ws: WebSocket,
-    code: number,
-    reason: string,
-  ): Promise<void> {
-    closeQuietly(
-      ws,
-      code === 1000 || (code >= 3000 && code <= 4999) ? code : 1000,
-      reason,
+    const canonicalOrigin =
+      request.headers.get(INTERNAL_CANONICAL_ORIGIN_HEADER) ?? "";
+    const canonicalUrls = normalizeCanonicalRelayUrls(
+      this.env.IROH_RELAY_CANONICAL_URLS,
+      canonicalOrigin,
     );
-    this.unregisterSocket(ws);
-    await this.scheduleAlarm();
-  }
+    const bearerToken = await deriveContainerAuthToken(
+      this.env.PIPE_SIGNING_SECRET,
+    );
+    const rateBps = String(
+      parsePositiveInt(
+        this.env.IROH_RELAY_RATE_LIMIT_BPS,
+        DEFAULT_CLIENT_RX_BYTES_PER_SEC,
+        1024,
+      ),
+    );
+    const rateBurst = String(
+      parsePositiveInt(
+        this.env.IROH_RELAY_RATE_LIMIT_BURST,
+        DEFAULT_CLIENT_RX_BURST_BYTES,
+        1024,
+      ),
+    );
 
-  override async webSocketError(ws: WebSocket): Promise<void> {
-    closeQuietly(ws, 1006, "WebSocket error");
-    this.unregisterSocket(ws);
-    await this.scheduleAlarm();
-  }
+    this.envVars = {
+      IROH_RELAY_PORT: "8080",
+      IROH_RELAY_METRICS_PORT: "9090",
+      IROH_RELAY_AUTH_URL: INTERNAL_AUTH_URL,
+      IROH_RELAY_HTTP_BEARER_TOKEN: bearerToken,
+      IROH_RELAY_RATE_LIMIT_BPS: rateBps,
+      IROH_RELAY_RATE_LIMIT_BURST: rateBurst,
+      ...(canonicalUrls ? { IROH_RELAY_CANONICAL_URLS: canonicalUrls } : {}),
+    };
 
-  override async alarm(): Promise<void> {
-    const now = Date.now();
-    this.pruneExpiredAdmissions(now);
-    for (const ws of this.ctx.getWebSockets()) {
-      if (ws.readyState !== WebSocket.OPEN) {
-        continue;
-      }
-      const state = this.getSocketState(ws);
-      if (!state) {
-        closeQuietly(ws, 1011, "Invalid socket state");
-        continue;
-      }
-      if (
-        state.state === "challenge" &&
-        now - state.connectedAt >= HANDSHAKE_TIMEOUT_MS
-      ) {
-        closeQuietly(ws, 1008, "Handshake timeout");
-        this.unregisterSocket(ws);
-        continue;
-      }
-      if (
-        state.state === "ready" &&
-        state.endpointId &&
-        !this.isAdmitted(state.endpointId, now) &&
-        now - state.lastPeerTrafficAt >= EPHEMERAL_IDLE_TIMEOUT_MS
-      ) {
-        closeQuietly(ws, 1000, "Idle timeout");
-        this.unregisterSocket(ws);
-      }
-    }
-    await this.scheduleAlarm();
+    const forwardHeaders = new Headers(request.headers);
+    forwardHeaders.delete(INTERNAL_CANONICAL_ORIGIN_HEADER);
+    return super.fetch(
+      new Request("http://relay/relay", {
+        method: request.method,
+        headers: forwardHeaders,
+      }),
+    );
   }
 }

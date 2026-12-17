@@ -164,9 +164,11 @@ describe("createIrohWasmDialer", () => {
       signal: new AbortController().signal,
     });
 
-    expect(connectFn).toHaveBeenCalledWith(ENDPOINT_ID, [
-      "https://relay.okou.ai",
-    ]);
+    expect(connectFn).toHaveBeenCalledWith(
+      ENDPOINT_ID,
+      ["https://relay.okou.ai"],
+      undefined,
+    );
 
     const channel = await result.link.open();
     expect(result.link.streamCount).toBe(1);
@@ -260,6 +262,7 @@ describe("createIrohWasmDialer", () => {
       connectFn,
     });
 
+    const clientSeedHex = "c".repeat(64);
     const result = await dialer({
       target: {
         nodeId: "node-1",
@@ -270,11 +273,14 @@ describe("createIrohWasmDialer", () => {
       ticket: "ticket-1",
       client: CLIENT,
       signal: new AbortController().signal,
+      clientIdentitySeedHex: clientSeedHex,
     });
 
-    expect(connectFn).toHaveBeenCalledWith(ENDPOINT_ID, [
-      "https://relay.enterprise.example",
-    ]);
+    expect(connectFn).toHaveBeenCalledWith(
+      ENDPOINT_ID,
+      ["https://relay.enterprise.example"],
+      clientSeedHex,
+    );
     result.link.close("done");
   });
 });

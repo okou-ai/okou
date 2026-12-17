@@ -10,12 +10,13 @@ on:
   workflow_dispatch:
     inputs:
       component:
-        description: "Rollback scope (App never changes API or Runner)"
+        description: "Rollback scope (App and Pipe Worker never change API or Runner)"
         required: true
         type: choice
         options:
           - api-runner
           - app
+          - pipe-worker
         default: api-runner
       app_version_id:
         description: "App only: exact Cloudflare version UUID (must match target_commit artifact)"
@@ -59,7 +60,7 @@ jobs:
         run: bash .github/scripts/wait-production-deploy-queue.sh
 
   resolve-target:
-    if: inputs.component != 'app'
+    if: inputs.component == 'api-runner'
     needs: queue-production-deploy
     runs-on: ubuntu-latest
     permissions:
@@ -408,3 +409,57 @@ jobs:
           VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID_API }}
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: bash .github/scripts/release/rollback-app-production.sh
+
+  rollback-pipe-worker:
+    name: Roll back Pipe Worker only
+    if: inputs.component == 'pipe-worker'
+    needs: queue-production-deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Notify Slack - Starting
+        id: slack-start
+        if: ${{ vars.SLACK_RELEASE_CHANNEL_ID != '' }}
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.postMessage
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            text: "*Production* ⏪ rolling Pipe Worker back to `${{ inputs.target_commit }}`..."
+      - name: Roll back Pipe Worker and verify health
+        id: pipe-worker-rollback
+        env:
+          TARGET_COMMIT: ${{ inputs.target_commit }}
+          CONFIRMED_COMPATIBLE: ${{ inputs.confirmed_compatible }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
+        run: bash .github/scripts/release/rollback-pipe-worker-production.sh
+      - name: Notify Slack - Success
+        if: ${{ success() && steps.slack-start.outputs.ts }}
+        continue-on-error: true
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.update
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            ts: "${{ steps.slack-start.outputs.ts }}"
+            text: "*Production* ✅ Pipe Worker rolled back to `${{ inputs.target_commit }}`\nVersion: `${{ steps.pipe-worker-rollback.outputs.version-id }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+      - name: Notify Slack - Failure
+        if: ${{ failure() && steps.slack-start.outputs.ts }}
+        continue-on-error: true
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.update
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            ts: "${{ steps.slack-start.outputs.ts }}"
+            text: "*Production* ❌ Pipe Worker rollback failed for `${{ inputs.target_commit }}`\nDetail: ${{ steps.pipe-worker-rollback.outputs.detail }}\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"

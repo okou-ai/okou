@@ -292,6 +292,21 @@ export class ByteStreamChannel implements StreamChannel {
     await this.writer.write(frame);
   }
 
+  pipelinedWritable(): WritableStream<Uint8Array> {
+    const { writer, duplex } = this;
+    return new WritableStream<Uint8Array>({
+      write: async (chunk) => {
+        await writer.write(chunk);
+      },
+      close: async () => {
+        await writer.close();
+      },
+      abort: () => {
+        duplex.abort(new Error("cancelled: Writer cancelled"));
+      },
+    });
+  }
+
   body(): NodeTunnelStream {
     if (this.bodyClaimed) {
       throw new Error("Stream body already claimed");

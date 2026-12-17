@@ -170,6 +170,7 @@ async fn handshake(
 pub(super) async fn serve(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     secret: [u8; 32],
+    iroh_conn: Option<iroh::endpoint::Connection>,
     opened: impl FnOnce(tokio::sync::mpsc::Sender<super::session::TunnelStream>),
 ) -> io::Result<()> {
     let (rx, tx) = timeout(
@@ -182,7 +183,7 @@ pub(super) async fn serve(
     opened(sender);
     tokio::select! {
         result = bridge(stream, rx, tx, client) => result,
-        result = super::screen::serve(host, streams, secret) => result,
+        result = super::screen::serve(host, streams, secret, iroh_conn) => result,
     }
 }
 

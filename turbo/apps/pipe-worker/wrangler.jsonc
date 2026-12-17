@@ -30,25 +30,63 @@
         { "tag": "v1", "new_sqlite_classes": ["PipeRendezvous"] },
         { "tag": "v2", "new_sqlite_classes": ["NodeRendezvous"] },
         { "tag": "v3", "new_sqlite_classes": ["IrohRelay"] },
+        { "tag": "v4", "new_sqlite_classes": ["IrohRelayContainer"] },
       ],
       "durable_objects": {
         "bindings": [
           { "name": "IROH_RELAY", "class_name": "IrohRelay" },
+          {
+            "name": "IROH_RELAY_CONTAINER",
+            "class_name": "IrohRelayContainer",
+          },
           { "name": "NODE_RENDEZVOUS", "class_name": "NodeRendezvous" },
           { "name": "PIPE_RENDEZVOUS", "class_name": "PipeRendezvous" },
         ],
       },
+      "containers": [
+        {
+          "name": "okou-pipe-test-iroh-relay",
+          "class_name": "IrohRelayContainer",
+          "image": "./Dockerfile",
+          "instance_type": "standard-1",
+          "max_instances": 1,
+        },
+      ],
     },
     "production": {
       "name": "okou-pipe-production",
       "workers_dev": false,
       "routes": [{ "pattern": "pipe.okou.site", "custom_domain": true }],
+      "vars": {
+        "IROH_RELAY_ENABLED": "false",
+        "IROH_RELAY_CANONICAL_URLS": "https://pipe.okou.site/",
+      },
+      "migrations": [
+        { "tag": "v1", "new_sqlite_classes": ["PipeRendezvous"] },
+        { "tag": "v2", "new_sqlite_classes": ["NodeRendezvous"] },
+        { "tag": "v3", "new_sqlite_classes": ["IrohRelay"] },
+        { "tag": "v4", "new_sqlite_classes": ["IrohRelayContainer"] },
+      ],
       "durable_objects": {
         "bindings": [
+          { "name": "IROH_RELAY", "class_name": "IrohRelay" },
+          {
+            "name": "IROH_RELAY_CONTAINER",
+            "class_name": "IrohRelayContainer",
+          },
           { "name": "NODE_RENDEZVOUS", "class_name": "NodeRendezvous" },
           { "name": "PIPE_RENDEZVOUS", "class_name": "PipeRendezvous" },
         ],
       },
+      "containers": [
+        {
+          "name": "okou-pipe-production-iroh-relay",
+          "class_name": "IrohRelayContainer",
+          "image": "./Dockerfile",
+          "instance_type": "standard-1",
+          "max_instances": 1,
+        },
+      ],
     },
   },
 }

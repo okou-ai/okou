@@ -95,18 +95,17 @@ function observe(socket: WebSocket) {
 // Miniflare runs workerd in a separate process. In this case only, move
 // its wall clock to a specified instant when the platform receives an alarm
 // for that instant. workerd still owns delivery, cancellation and storage.
-function workerSource(advanceTo?: number) {
+function workerSource(advanceTo?: number, mockContainer = false) {
   const dist = fileURLToPath(new URL("../../dist/", import.meta.url).href);
   const path = join(dist, "index.js");
-  if (advanceTo === undefined) return { scriptPath: path, modules: true };
-  return {
-    modules: [
-      {
-        type: "ESModule" as const,
-        path: join(dist, "clock.mjs"),
-        contents: `
+  if (advanceTo === undefined && !mockContainer) {
+    return { scriptPath: path, modules: true };
+  }
+  const clockOverride =
+    advanceTo === undefined
+      ? `export { PipeRendezvous } from "./index.js";`
+      : `
           import { PipeRendezvous as Relay } from "./index.js";
-          export { default, IrohRelay, NodeRendezvous } from "./index.js";
           const realNow = Date.now.bind(Date);
           export class PipeRendezvous extends Relay {
             constructor(state, env) {
@@ -128,6 +127,65 @@ function workerSource(advanceTo?: number) {
               }
             }
           }
+      `;
+  const containerOverride = mockContainer
+    ? `
+          import { DurableObject } from "cloudflare:workers";
+          export class IrohRelayContainer extends DurableObject {
+            constructor(state, env) {
+              super(state, env);
+              this.activeSockets = new Set();
+              this.revokeResets = 0;
+              this.lastHeaders = {};
+            }
+            async fetch(request) {
+              const url = new URL(request.url);
+              if (request.method === "POST" && url.pathname === "/internal/revoke-reset") {
+                this.revokeResets += 1;
+                for (const ws of this.activeSockets) {
+                  try { ws.close(1012, "revoked"); } catch {}
+                }
+                this.activeSockets.clear();
+                return new Response(null, { status: 204 });
+              }
+              if (url.pathname === "/internal/mock-state") {
+                return Response.json({
+                  revokeResets: this.revokeResets,
+                  activeSockets: this.activeSockets.size,
+                  lastHeaders: this.lastHeaders,
+                });
+              }
+              if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+                this.lastHeaders = Object.fromEntries(request.headers.entries());
+                const pair = new WebSocketPair();
+                const [client, server] = Object.values(pair);
+                server.accept();
+                this.activeSockets.add(server);
+                server.addEventListener("message", (event) => {
+                  server.send(event.data);
+                });
+                server.addEventListener("close", () => {
+                  this.activeSockets.delete(server);
+                });
+                const protocol = request.headers.get("Sec-WebSocket-Protocol")?.split(",")[0]?.trim();
+                const headers = new Headers();
+                if (protocol) headers.set("Sec-WebSocket-Protocol", protocol);
+                return new Response(null, { status: 101, webSocket: client, headers });
+              }
+              return new Response("Not found", { status: 404 });
+            }
+          }
+      `
+    : `export { IrohRelayContainer } from "./index.js";`;
+  return {
+    modules: [
+      {
+        type: "ESModule" as const,
+        path: join(dist, "test-harness.mjs"),
+        contents: `
+          export { default, ContainerProxy, IrohRelay, NodeRendezvous } from "./index.js";
+          ${clockOverride}
+          ${containerOverride}
         `,
       },
       { type: "ESModule" as const, path },
@@ -146,6 +204,7 @@ export function useRelay(
       rateLimitBps?: number;
       rateLimitBurst?: number;
       maxConnPerIp?: number;
+      mockContainer?: boolean;
     };
   } = {},
 ) {
@@ -199,12 +258,24 @@ export function useRelay(
     };
     if (options.irohRelay?.enabled) {
       durableObjects.IROH_RELAY = { className: "IrohRelay", useSQLite: true };
+      if (options.irohRelay.mockContainer !== false) {
+        durableObjects.IROH_RELAY_CONTAINER = {
+          className: "IrohRelayContainer",
+          useSQLite: true,
+        };
+      }
     }
     const instance = new Miniflare(
       convertV4MiniflareOptions({
         name: "pipe-relay-test",
         host: "127.0.0.1",
-        ...workerSource(options.advanceTo),
+        ...workerSource(
+          options.advanceTo,
+          Boolean(
+            options.irohRelay?.enabled &&
+            options.irohRelay.mockContainer !== false,
+          ),
+        ),
         compatibilityDate: "2026-09-03",
         telemetry: { enabled: false },
         cf: false,

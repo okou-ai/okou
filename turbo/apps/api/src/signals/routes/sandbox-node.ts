@@ -130,10 +130,12 @@ const buildSandboxV3Connect$ = command(
       readonly nodeId: string;
       readonly includeLocalBridges: boolean;
       readonly transport: StoredSandboxIroh | null;
+      readonly clientEndpointId?: string;
     },
     signal: AbortSignal,
   ): Promise<SandboxV3Connect | undefined> => {
-    const { auth, nodeId, includeLocalBridges, transport } = params;
+    const { auth, nodeId, includeLocalBridges, transport, clientEndpointId } =
+      params;
     if (!transport) {
       return undefined;
     }
@@ -182,6 +184,7 @@ const buildSandboxV3Connect$ = command(
     await admitIrohRelayEndpoints(
       [
         transport.endpointId,
+        clientEndpointId,
         ...bridgeHosts.map((candidate) => {
           return candidate.endpointId;
         }),
@@ -424,6 +427,7 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
       nodeId,
       includeLocalBridges: false,
       transport: offer.irohTransport,
+      clientEndpointId: body.data.clientEndpointId,
     },
     signal,
   );
@@ -552,6 +556,7 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
       nodeId,
       includeLocalBridges: true,
       transport: offer.irohTransport,
+      clientEndpointId: body.data.clientEndpointId,
     },
     signal,
   );

@@ -1478,12 +1478,14 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
+    const dialerEndpointId = randomBytes(32).toString("hex");
     const connected = await accept(
       nodeTunnelApi.connectV3({
         headers,
         body: {
           connectionId: previewHost.hostId,
           services: ["svc:meta", "svc:fs"],
+          clientEndpointId: dialerEndpointId,
         },
       }),
       [200],
@@ -1518,6 +1520,14 @@ describe("node tunnel routes", () => {
           readonly endpointIds?: readonly string[];
         };
         return parsed.endpointIds?.includes(previewIdentity.endpointId);
+      }),
+    ).toBeTruthy();
+    expect(
+      admits.some((entry) => {
+        const parsed = JSON.parse(entry.body) as {
+          readonly endpointIds?: readonly string[];
+        };
+        return parsed.endpointIds?.includes(dialerEndpointId);
       }),
     ).toBeTruthy();
     expect(JSON.parse(revokes[0]!.body)).toStrictEqual({

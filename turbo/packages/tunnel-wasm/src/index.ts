@@ -48,6 +48,7 @@ export interface CreateIrohWasmDialerOptions {
   readonly connectFn?: (
     endpointIdHex: string,
     relayUrls: string[],
+    clientSeedHex?: string,
   ) => Promise<WasmConnectionLike>;
 }
 
@@ -373,8 +374,9 @@ export function createIrohWasmDialer(
     ((
       endpointIdHex: string,
       relayUrls: string[],
+      clientSeedHex?: string,
     ): Promise<WasmIrohConnection> => {
-      return connectIrohTunnel(endpointIdHex, relayUrls);
+      return connectIrohTunnel(endpointIdHex, relayUrls, clientSeedHex);
     });
 
   return async (params: PureBrowserIrohDialParams) => {
@@ -397,7 +399,7 @@ export function createIrohWasmDialer(
     params.signal.throwIfAborted();
 
     const conn = await raceWithAbort(
-      dial(params.target.endpointId, relayUrls),
+      dial(params.target.endpointId, relayUrls, params.clientIdentitySeedHex),
       params.signal,
     );
     if (params.signal.aborted) {

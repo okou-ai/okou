@@ -165,13 +165,22 @@ function desktopTraffic(
   secure: Channel,
   video: Awaited<ReturnType<typeof desktopVideo>>,
   direct: boolean,
+  v3TransportPath: string | undefined,
   { width, height, codec }: { width: number; height: number; codec: number },
 ) {
   return {
     width,
     height,
     codec: codec === 1 ? "H.264" : "HEVC",
-    transport: video ? "RTP" : direct ? "DataChannel" : "relay",
+    transport: video
+      ? "RTP"
+      : v3TransportPath !== undefined
+        ? v3TransportPath === "direct"
+          ? "QUIC"
+          : "QUIC-relay"
+        : direct
+          ? "DataChannel"
+          : "relay",
     get bufferMs() {
       return video?.bufferMs;
     },
@@ -260,12 +269,13 @@ export async function runDesktopClient(
       options.pairingKey,
       "okou-screen-v2",
     );
+    const isV3 = Boolean(session.welcome.endpointId);
     const { resolution } = options;
     const { flags, codec, width, height, localCursor } = await negotiate(
       secure,
-      // Grouped sessions carry encoded frames in their encrypted stream.
-      // A dedicated RTP negotiation would create a second peer connection.
-      direct && !("paired" in options),
+      // Grouped sessions and Tunnel v3 carry encoded frames in their encrypted
+      // stream (WebCodecs) without creating an RTCPeerConnection.
+      direct && !("paired" in options) && !isV3,
       resolution,
     );
     lifetime.throwIfAborted();
@@ -284,11 +294,17 @@ export async function runDesktopClient(
       // Linux uses X11 wheel buttons. Only macOS accepts pixel deltas.
       session.welcome.screenFeatures?.includes("pixelScroll") ?? false,
     );
-    const traffic = desktopTraffic(secure, video, direct, {
-      width,
-      height,
-      codec,
-    });
+    const traffic = desktopTraffic(
+      secure,
+      video,
+      direct,
+      isV3 ? (session.welcome.transportPath ?? "relay") : undefined,
+      {
+        width,
+        height,
+        codec,
+      },
+    );
     const client: DesktopClient = {
       resolution,
       clipboard(owner, events) {
