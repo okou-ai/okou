@@ -996,6 +996,24 @@ audience deletion bypass through these hooks. Old runners keep their previous
 behavior until deployed; permission catalogs that rely on this boundary must
 wait for the runner rollout.
 
+## MCP tool permissions
+
+For a protected MCP endpoint the Firewall buffers the JSON-RPC request and
+checks its exact URL, method, tool name and applicable argument restrictions
+before looking up or injecting credentials. Run startup and connector runtime
+sync deliver `networkPolicies[slug].mcpTools[endpoint]`. The list contains
+the server's allowed defaults after applying the member's shared permission
+overrides. An empty list allows protocol operations such as `tools/list` and
+denies every tool call. A missing or malformed entry blocks the protected
+endpoint. Servers declared without permissions use ordinary transport rules.
+
+Credential cache hits undergo the same checks. On a miss, the host identifies
+the endpoint to the API, which verifies the selected account and scopes.
+Only a provider continuation also sends the exact call and saved answer for
+one-time consumption. The host strips `X-Okou-Mcp-Confirmation` and skips
+credential caching and concurrent request sharing for that continuation.
+Deploy the matching API and Runner before publishing protected endpoints.
+
 ## Ordinary query-auth work boundary
 
 Ordinary connector authentication with a nonempty resolved query accepts at most

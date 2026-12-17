@@ -565,6 +565,7 @@ fn catalog(name: &str) -> BuiltinFirewallCatalog {
                 name: name.to_string(),
                 placeholders: None,
                 apis: vec![FirewallApi {
+                    mcp_endpoint: None,
                     network_intent: None,
                     id: String::new(),
                     base: "https://api.example.com".to_string(),

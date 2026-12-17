@@ -44,6 +44,7 @@ extension ChatElicitation {
 
   /// Only explicit submission includes content, even if a provider's selected value is "deny".
   public func response(_ action: Action, values: [String: Input]) throws -> String {
+    guard memberConfirmationURL == nil else { throw Issue.invalid }
     let subject = (title ?? source ?? "form request").formSummary
     var wire: [String: Value] = [
       "elicitationId": .string(requestID), "action": .string(action.rawValue)

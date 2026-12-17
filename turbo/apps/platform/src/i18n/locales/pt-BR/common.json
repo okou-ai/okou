@@ -1875,6 +1875,8 @@
       "declineAnswer": "Recusar responder",
       "defaultTitle": "Ação necessária",
       "loadFailed": "Não foi possível carregar esta solicitação.",
+      "notifyApproval": "Enviar a aprovação salva ao chat",
+      "notifyRefusal": "Enviar a recusa salva ao chat",
       "openConversation": "Abrir conversa",
       "selectPlaceholder": "Selecione uma opção",
       "submit": "Enviar",

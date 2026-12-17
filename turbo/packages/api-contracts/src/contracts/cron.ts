@@ -12,6 +12,7 @@ import {
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
+import { connectorCatalogReleaseSchema } from "./connector-catalog";
 import { connectorCatalogSyncAttemptReportSchema } from "./connector-catalog-sync";
 import { apiErrorSchema } from "./errors";
 
@@ -586,6 +587,12 @@ export const cronSyncSkillsContract = c.router({
   },
 });
 
+const catalogPromotion = object({
+  catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
+  baselineHash: connectorCatalogReleaseSchema.shape.catalogDigest,
+}).strict();
+export type CatalogPromotion = zInfer<typeof catalogPromotion>;
+
 export const cronConnectorCatalogContract = c.router({
   prune: {
     method: "GET",
@@ -596,6 +603,19 @@ export const cronConnectorCatalogContract = c.router({
       401: apiErrorSchema,
     },
     summary: "Remove retired connector catalog versions",
+  },
+  promote: {
+    method: "POST",
+    path: "/api/cron/connector-catalog-promote",
+    headers: authHeadersSchema,
+    body: catalogPromotion,
+    responses: {
+      200: object({ success: literal(true) }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      409: apiErrorSchema,
+    },
+    summary: "Validate and promote a pinned v5 connector catalog",
   },
   sync: {
     method: "GET",

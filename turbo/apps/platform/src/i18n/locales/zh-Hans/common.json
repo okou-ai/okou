@@ -1848,6 +1848,8 @@
       "declineAnswer": "拒绝回答",
       "defaultTitle": "需要操作",
       "loadFailed": "无法加载此请求。",
+      "notifyApproval": "将已保存的同意决定发送到对话",
+      "notifyRefusal": "将已保存的拒绝决定发送到对话",
       "openConversation": "打开对话",
       "selectPlaceholder": "请选择一项",
       "submit": "提交",

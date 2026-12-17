@@ -13,7 +13,11 @@ import {
   networkPolicyForFirewallPolicy,
 } from "./firewall-network-policy.service";
 import type { ConnectorRuntimeLookup } from "./connector-catalog-runtime.service";
-import type { ConnectorServerFirewallMetadataCatalog } from "./connector-server-firewall-catalog.service";
+import type {
+  ConnectorServerFirewallMetadataCatalog,
+  ConnectorServerFirewallPermissionIndex,
+} from "./connector-server-firewall-catalog.service";
+import { allowedMcpTools } from "./connector-tool-policy";
 
 export type ResolvedPermissionGrant = Pick<
   typeof connectorPermissionGrants.$inferSelect,
@@ -27,6 +31,7 @@ interface ActiveNetworkPolicyRefresh {
 }
 
 interface ConnectorPermissionPolicyBaseline {
+  readonly services: ConnectorServerFirewallPermissionIndex["services"];
   readonly connectorSlug: string;
   readonly permissionNames: readonly string[];
   readonly defaultPolicy: FirewallPolicy;
@@ -123,6 +128,7 @@ export async function prepareNetworkPolicyRefreshInputs(args: {
             {
               connectorSlug,
               permissionNames: [...index.permissionNames],
+              services: index.services,
               defaultPolicy: defaultFirewallPolicyForPermissionIndex(index),
             },
           ]
@@ -159,12 +165,24 @@ export function activeNetworkPolicyRefreshesAt(
       grants,
       connectorSlug,
     );
+    const networkPolicy = networkPolicyForFirewallPolicy(
+      baseline.permissionNames,
+      policy,
+    );
+    for (const { endpoint, toolPermissions } of baseline.services) {
+      if (!toolPermissions) {
+        continue;
+      }
+      networkPolicy.mcpTools ??= {};
+      networkPolicy.mcpTools[endpoint] = allowedMcpTools(
+        connectorSlug,
+        toolPermissions,
+        overlay?.policies,
+      );
+    }
     return {
       connectorSlug,
-      networkPolicy: networkPolicyForFirewallPolicy(
-        baseline.permissionNames,
-        policy,
-      ),
+      networkPolicy,
       nextRefreshAt: nextRefreshAt?.toISOString() ?? null,
     };
   });

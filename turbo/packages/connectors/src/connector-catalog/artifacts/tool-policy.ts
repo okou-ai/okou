@@ -1,0 +1,72 @@
+import { object, string, enum as zEnum, type infer as Infer } from "zod";
+import type { httpFirewallSchema } from "./artifacts";
+import type { firewallAuthSchema } from "./firewall";
+import type { connectorMcpSchema } from "./source";
+
+export const toolNameSchema = string()
+  .regex(/^[A-Za-z0-9_.-]{1,128}$/u)
+  .refine((name) => {
+    return (
+      name !== "all" &&
+      name !== "__unknown__" &&
+      !Object.hasOwn(Object.prototype, name)
+    );
+  });
+
+export const toolPresetSchema = object({
+  defaultPolicy: zEnum(["allow", "deny"]),
+  description: string().min(1).max(2048).optional(),
+  category: string().min(1).max(128).optional(),
+}).strict();
+
+// Validate the selected OAuth access-token binding without resolving credentials.
+export function toolAccessTokenName(auth: Infer<typeof firewallAuthSchema>) {
+  // Tool-scoped requests must use only the selected account access token.
+  if (
+    !auth.headers?.Authorization ||
+    Object.keys(auth).length !== 1 ||
+    Object.keys(auth.headers).length !== 1
+  ) {
+    return null;
+  }
+  const match =
+    /^[A-Za-z][A-Za-z0-9._~-]* \$\{\{ *secrets\.([A-Z][A-Z0-9_]*) *\}\}$/u.exec(
+      auth.headers.Authorization,
+    );
+  return match?.[1] ?? null;
+}
+
+// Only prepared entries contain lookup tables. The published catalog has
+// exactly one declaration for each server, credential binding and tool.
+export interface ToolPolicy {
+  kind: "mcp";
+  servers: Record<string, Infer<typeof connectorMcpSchema>>;
+  http?: Infer<typeof httpFirewallSchema>;
+  // One permission per name, with independent MCP routes.
+  permissions: Record<
+    string,
+    Infer<typeof toolPresetSchema> & { servers?: string[] }
+  >;
+}
+
+// Do not let an unclassified Gmail mutation bypass draft review by asking
+// for a tool grant. Existing trusted mail flows have their own authorization.
+export function productAllowsTool(slug: string, name: string) {
+  if (slug !== "gmail" || name === "get_send_as" || name === "list_send_as") {
+    return true;
+  }
+  return (
+    /^(?:get|list|search|read|create|update|delete|trash|untrash|modify|batch_modify|archive|mark|unmark|label|unlabel|add|remove|move|apply|download|restore)_/u.test(
+      name,
+    ) &&
+    !/(?:send|forward|reply|dispatch|deliver|redirect|execute|batch_request)/iu.test(
+      name,
+    )
+  );
+}
+
+export function eligiblePresets(slug: string, policy: ToolPolicy) {
+  return Object.entries(policy.permissions).filter(([name, permission]) => {
+    return !permission.servers || productAllowsTool(slug, name);
+  });
+}

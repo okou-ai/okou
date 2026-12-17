@@ -66,6 +66,7 @@ fn firewall(rule: String) -> BuiltinFirewall {
         name: "contract-test".to_string(),
         placeholders: None,
         apis: vec![FirewallApi {
+            mcp_endpoint: None,
             network_intent: None,
             id: String::new(),
             base: "https://ec2.us-east-1.amazonaws.com".to_string(),

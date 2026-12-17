@@ -1,20 +1,25 @@
-import { listRunMcpConnectors as listRunMcpConnectorsApi } from "../../lib/api/domains/connectors";
+import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
 import { findConnectorBySelector } from "../connector/connector-selector";
 
-type RunMcpConnector = Awaited<
-  ReturnType<typeof listRunMcpConnectorsApi>
->[number];
+type RunMcpConnector = Awaited<ReturnType<typeof listRunMcpConnectors>>[number];
 
-export function listRunMcpConnectors(): Promise<RunMcpConnector[]> {
-  return listRunMcpConnectorsApi();
-}
-
-export async function resolveRunMcpConnector(
+export async function resolveRunMcpConnectors(
   connectorSlug: string,
-): Promise<RunMcpConnector> {
-  const connectors = await listRunMcpConnectors();
+  server?: string,
+  signal?: AbortSignal,
+): Promise<RunMcpConnector[]> {
+  const connectors = await listRunMcpConnectors(signal);
+  // Resolve the account before selecting a transport. A selector may match
+  // multiple routes on one account but never two distinct connectors.
+  const accounts = new Map<string, RunMcpConnector>();
+  for (const item of connectors) {
+    accounts.set(
+      item.target.kind + "/" + item.connectionId + "/" + item.slug,
+      item,
+    );
+  }
   const connector = findConnectorBySelector(
-    connectors,
+    [...accounts.values()],
     connectorSlug,
     (candidate) => {
       return candidate.target.kind === "builtin"
@@ -36,5 +41,17 @@ export async function resolveRunMcpConnector(
       `MCP connector "${connectorSlug}" has no available account in this Chat`,
     );
   }
-  return connector;
+  const routes = connectors.filter((item) => {
+    return (
+      item.target.kind === connector.target.kind &&
+      item.connectionId === connector.connectionId &&
+      item.slug === connector.slug
+    );
+  });
+  if (server === undefined) return routes;
+  const selected = routes.find((route) => {
+    return route.server === server;
+  });
+  if (!selected) throw new Error("Unknown MCP server for this connector");
+  return [selected];
 }

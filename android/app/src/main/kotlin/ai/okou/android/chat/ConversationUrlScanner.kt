@@ -459,6 +459,12 @@ internal fun classifyConversationActionUrl(
     val invalid = ConversationActionBlock.Unavailable(value)
     if (path.startsWith(ElicitationPath)) {
         val request = parseElicitationRequest(value, url, context.threadId) ?: return invalid
+        if (request.payload.requiresMemberConfirmation) {
+            return ConversationActionBlock.Handoff(
+                value,
+                ConversationHandoff.MemberConfirmation(url.toString()),
+            )
+        }
         return ConversationActionBlock.Elicitation(value, request)
     }
     fun connector(action: ConnectorConversationAction) =

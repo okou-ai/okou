@@ -8,7 +8,7 @@ import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/conne
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
-import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
+import { connectorAccountTargetFromRow } from "../services/connector-account-resolution.service";
 import { and, eq } from "drizzle-orm";
 import { command, computed } from "ccstate";
 
@@ -99,22 +99,10 @@ const inventory$ = computed(async (get) => {
       activeMemberConnectorPermissionCondition(await get(identity$), nowDate()),
     );
   const permissionGrants = rules.flatMap((rule) => {
-    const target =
-      rule.connectorSlug !== null
-        ? {
-            kind: "builtin" as const,
-            connectorSlug: connectorSlugSchema.parse(rule.connectorSlug),
-          }
-        : rule.customConnectorId !== null
-          ? {
-              kind: "custom" as const,
-              customConnectorId: rule.customConnectorId,
-            }
-          : null;
-    if (!target) {
-      throw new Error("Member connector permission has no target");
-    }
-    return ownedTargets.has(connectorAccountTargetKey(target))
+    const target = ownedTargets.get(
+      connectorAccountTargetKey(connectorAccountTargetFromRow(rule)),
+    );
+    return target
       ? [
           {
             target,

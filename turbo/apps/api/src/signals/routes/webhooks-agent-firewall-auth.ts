@@ -122,6 +122,7 @@ const firewallAuthRoute$ = command(
       admitPreparedFirewallAuthResponse$,
       {
         auth,
+        body: bodyResult.data,
         response: prepared,
       },
       signal,

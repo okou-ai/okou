@@ -47,8 +47,10 @@ interface SeenMcpRequest {
 
 interface McpServerOptions {
   readonly era: ProtocolEra;
+  readonly endpoint?: string;
   readonly pages?: readonly (readonly Tool[])[];
   readonly callResult?: CallToolResult;
+  readonly observe?: (request: Request, method: string) => void;
   readonly callResponse?: (requestId: RequestId) => Response;
   readonly listResponse?: (requestId: RequestId) => Response;
   readonly deleteResponse?: (request: Request) => Response | Promise<Response>;
@@ -90,7 +92,7 @@ function stubMcpServer(options: McpServerOptions): SeenMcpRequest[] {
   };
 
   server.use(
-    http.all(MCP_ENDPOINT, async ({ request }) => {
+    http.all(options.endpoint ?? MCP_ENDPOINT, async ({ request }) => {
       const intent = request.headers.get("x-okou-connector-intent");
       if (request.method === "DELETE") {
         seen.push({ url: request.url, httpMethod: request.method, intent });
@@ -130,6 +132,7 @@ function stubMcpServer(options: McpServerOptions): SeenMcpRequest[] {
         intent,
       });
 
+      options.observe?.(request, message.method);
       if (message.method === "server/discover") {
         if (options.era === "legacy") {
           return HttpResponse.json({
@@ -265,6 +268,471 @@ describe("okou mcp command", () => {
 
   afterAll(async () => {
     await rm(inputDirectory, { recursive: true, force: true });
+  });
+
+  function stubAccountTool(
+    response: (request: Request) => Response | Promise<Response>,
+    allowed: string[] = [],
+  ) {
+    const account = { slug: "gmail", connectionId: CONNECTOR_ID };
+    const bodies: unknown[] = [];
+    server.use(
+      stubRunMcpConnectors([
+        runMcpConnector({
+          ...account,
+          server: "mail",
+          toolPermissions: { allowed, presets: [] },
+          target: { kind: "builtin", connectorSlug: account.slug },
+        }),
+      ]),
+      http.post(
+        "http://localhost:3000/api/mcp-connectors/tools",
+        async ({ request }) => {
+          bodies.push(await request.json());
+          return response(request);
+        },
+      ),
+    );
+    return { account, bodies };
+  }
+
+  it.each(["disconnect", "deadline", "gateway timeout"])(
+    "stops before calling the provider when the permission check fails with a %s",
+    async (reason) => {
+      const { account, bodies } = stubAccountTool(async (request) => {
+        if (reason === "gateway timeout")
+          return new HttpResponse(null, { status: 504 });
+        if (reason === "deadline") await waitForRequestAbort(request);
+        return HttpResponse.error();
+      });
+      await mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "call",
+        "gmail",
+        "trash_message",
+        "--input",
+        '{"id":"123"}',
+        "--timeout",
+        "1s",
+        "--json",
+      ]);
+      expect(process.exitCode).toBe(1);
+      expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+        status: "error",
+        error: {
+          kind: "transport",
+          code: "permission_check_failed",
+          retryable: false,
+          message: expect.stringContaining("No tool was called"),
+        },
+      });
+      expect(bodies).toStrictEqual([
+        {
+          ...account,
+          action: "call",
+          server: "mail",
+          toolName: "trash_message",
+          arguments: { id: "123" },
+        },
+      ]);
+    },
+  );
+
+  it("scopes server IDs to the selected connector when tool names overlap", async () => {
+    const { account, bodies } = stubAccountTool(() => {
+      return HttpResponse.json({
+        kind: "ready",
+        server: "mail",
+        arguments: {},
+      });
+    });
+    const target = { kind: "builtin" as const, connectorSlug: account.slug };
+    const documents = "https://mcp.example.test/documents";
+    const mail = "https://mcp.example.test/mail";
+    const direct = runMcpConnector({
+      ...account,
+      target,
+      server: "documents",
+      endpoint: documents,
+    });
+    server.use(
+      stubRunMcpConnectors([
+        runMcpConnector({
+          slug: "google-drive",
+          target: { kind: "builtin", connectorSlug: "google-drive" },
+          server: "documents",
+          endpoint: "https://mcp.example.test/drive",
+        }),
+        direct,
+        {
+          ...direct,
+          server: "notes",
+          endpoint: "https://mcp.example.test/notes",
+        },
+        {
+          ...direct,
+          server: "mail",
+          endpoint: mail,
+          toolPermissions: {
+            allowed: ["search_threads"],
+            presets: ["search_threads"],
+          },
+        },
+      ]),
+    );
+    const pages = [
+      [{ name: "search_threads", inputSchema: { type: "object" as const } }],
+    ];
+    const documentRequests = stubMcpServer({
+      era: "modern",
+      endpoint: documents,
+      pages,
+    });
+    const mailRequests = stubMcpServer({
+      era: "modern",
+      endpoint: mail,
+      pages,
+    });
+    const call = [
+      "node",
+      "okou",
+      "call",
+      "gmail",
+      "search_threads",
+      "--input",
+      "{}",
+      "--json",
+    ];
+    await mcpCommand.parseAsync(call);
+    expect(outputText(consoleLog)).toContain("--server");
+    expect(documentRequests).toHaveLength(0);
+    expect(mailRequests).toHaveLength(0);
+    expect(bodies).toHaveLength(0);
+    await mcpCommand.parseAsync([...call, "--server", "documents"]);
+    const isCall = ({ method }: SeenMcpRequest) => {
+      return method === "tools/call";
+    };
+    expect(documentRequests.filter(isCall)).toMatchObject([
+      { url: documents, intent: "gmail" },
+    ]);
+    expect(mailRequests).toHaveLength(0);
+    expect(bodies).toHaveLength(0);
+    await mcpCommand.parseAsync([...call, "--server", "mail"]);
+    expect(documentRequests.filter(isCall)).toHaveLength(1);
+    expect(mailRequests.filter(isCall)).toMatchObject([
+      { url: mail, intent: "gmail" },
+    ]);
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("uses server-specific hints to list tools and select a unique preset without sending input to the API", async () => {
+    const { account, bodies } = stubAccountTool(() => {
+      return HttpResponse.error();
+    });
+    const ids = ["messages", "drafts"];
+    server.use(
+      stubRunMcpConnectors(
+        ids.map((id) => {
+          return runMcpConnector({
+            ...account,
+            server: id,
+            toolPermissions: {
+              allowed: ["search_threads", "create_filter"],
+              presets:
+                id === "messages"
+                  ? ["search_threads", "create_filter"]
+                  : ["search_threads"],
+            },
+            target: { kind: "builtin", connectorSlug: "gmail" },
+          });
+        }),
+      ),
+    );
+    const inputSchema = { type: "object" as const };
+    const seen = stubMcpServer({
+      era: "modern",
+      pages: [
+        [
+          "search_threads",
+          "create_filter",
+          "trash_message",
+          "send_message",
+        ].map((name) => {
+          return { name, inputSchema };
+        }),
+      ],
+    });
+    const list = ["node", "okou", "list-tools", "gmail", "--json"];
+    const tools = ids.flatMap((server) => {
+      return [
+        { name: "search_threads", server, permission: "allowed", inputSchema },
+        { name: "create_filter", server, permission: "allowed", inputSchema },
+        {
+          name: "trash_message",
+          server,
+          permission: "requestable",
+          inputSchema,
+        },
+      ];
+    });
+    await mcpCommand.parseAsync(list);
+    expect(JSON.parse(outputText(consoleLog))).toStrictEqual({
+      connectorSlug: "gmail",
+      tools,
+    });
+    consoleLog.mockClear();
+    await mcpCommand.parseAsync([...list, "--server", "drafts"]);
+    expect(JSON.parse(outputText(consoleLog))).toStrictEqual({
+      connectorSlug: "gmail",
+      tools: tools.filter((tool) => {
+        return tool.server === "drafts";
+      }),
+    });
+    const call = ["node", "okou", "call", "gmail"];
+    await mcpCommand.parseAsync([...call, "search_threads", "--json"]);
+    expect(outputText(consoleLog)).toContain("--server");
+    await mcpCommand.parseAsync([
+      ...call,
+      "create_filter",
+      "--input",
+      '{"id":"local"}',
+      "--json",
+    ]);
+    expect(
+      seen.filter(({ method }) => {
+        return method === "tools/call";
+      }),
+    ).toMatchObject([
+      { params: { name: "create_filter", arguments: { id: "local" } } },
+    ]);
+    expect(bodies).toHaveLength(0);
+  });
+
+  it("does not ask the member to grant an unknown tool missing from the server", async () => {
+    const actionUrl = "https://example.com/request";
+    stubAccountTool(() => {
+      return HttpResponse.json({
+        kind: "approval",
+        verifyToolOn: "mail",
+        source: "okou",
+        actionUrl,
+        requestId: "88888888-8888-4888-8888-888888888888",
+      });
+    });
+    const seen = stubMcpServer({ era: "modern", pages: [[]] });
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "gmail",
+      "create_missing",
+      "--input",
+      "{}",
+      "--json",
+    ]);
+    expect(outputText(consoleLog)).not.toContain(actionUrl);
+    expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+      error: { code: "tool_not_found" },
+    });
+    expect(
+      seen.some(({ method }) => {
+        return method === "tools/call";
+      }),
+    ).toBe(false);
+  });
+
+  it("preserves a provider tool error after approval in the standard JSON error envelope", async () => {
+    const result: CallToolResult = {
+      content: [{ type: "text", text: "Rejected" }],
+      isError: true,
+    };
+    const { bodies } = stubAccountTool(() => {
+      return HttpResponse.json({
+        kind: "ready",
+        server: "mail",
+        arguments: {},
+      });
+    });
+    stubMcpServer({
+      era: "modern",
+      pages: [[{ name: "trash_message", inputSchema: { type: "object" } }]],
+      callResult: result,
+    });
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "gmail",
+      "trash_message",
+      "--input",
+      "{}",
+      "--json",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+      status: "error",
+      error: { kind: "tool", code: "tool_error" },
+      result,
+    });
+    expect(bodies).toHaveLength(1);
+  });
+
+  it("forwards the saved member answer only with the confirmed provider call", async () => {
+    const requestId = "88888888-8888-4888-8888-888888888888";
+    const input = { id: "original" };
+    const payload = {
+      v: 1,
+      source: "gmail",
+      message: "Approve?",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          approval_choice: {
+            type: "string",
+            enum: ["ALLOW_ONCE", "DENY_ONCE"],
+          },
+        },
+        required: ["approval_choice"],
+      },
+    };
+    const answer = {
+      action: "accept",
+      content: { approval_choice: "ALLOW_ONCE" },
+    };
+    const prompt = { key: "decision", state: "provider-state", payload };
+    const approval = {
+      kind: "approval",
+      source: "provider",
+      requestId,
+      actionUrl: "https://example.com/confirmation",
+    };
+    const ready = { kind: "ready", server: "mail", arguments: input };
+    const replies = [approval, { ...ready, replay: { ...prompt, answer } }];
+    const { bodies } = stubAccountTool(() => {
+      return HttpResponse.json(replies.shift());
+    }, ["trash_message"]);
+    const confirmations: string[] = [];
+    let calls = 0;
+    const seen = stubMcpServer({
+      era: "modern",
+      pages: [[{ name: "trash_message", inputSchema: { type: "object" } }]],
+      observe: (req, method) => {
+        expect(req.headers.has("Authorization")).toBe(false);
+        const id = req.headers.get("X-Okou-Mcp-Confirmation");
+        if (id) confirmations.push(method + " " + id);
+      },
+      callResponse: (id) => {
+        calls++;
+        const { message, requestedSchema } = payload;
+        return HttpResponse.json({
+          id,
+          jsonrpc: "2.0",
+          result:
+            calls === 1
+              ? {
+                  resultType: "input_required",
+                  content: [],
+                  requestState: prompt.state,
+                  inputRequests: {
+                    decision: {
+                      method: "elicitation/create",
+                      params: { mode: "form", message, requestedSchema },
+                    },
+                  },
+                }
+              : {
+                  resultType: "complete",
+                  content: [{ type: "text", text: "done" }],
+                },
+        });
+      },
+    });
+    const args = ["node", "okou", "call", "gmail", "trash_message", "--json"];
+    await mcpCommand.parseAsync([...args, "--input", JSON.stringify(input)]);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({
+      action: "confirm",
+      arguments: input,
+      server: "mail",
+      prompt,
+    });
+    expect(outputText(consoleLog)).toContain(approval.actionUrl);
+    await mcpCommand.parseAsync([...args, "--elicitation-id", requestId]);
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toMatchObject({ action: "resume", requestId });
+    expect(confirmations).toStrictEqual(["tools/call " + requestId]);
+    expect(
+      seen
+        .filter(({ method }) => {
+          return method === "tools/call";
+        })
+        .map(({ params }) => {
+          return params;
+        }),
+    ).toMatchObject([
+      { name: "trash_message", arguments: input },
+      {
+        name: "trash_message",
+        arguments: input,
+        inputResponses: { decision: answer },
+        requestState: prompt.state,
+      },
+    ]);
+    expect(outputText(consoleLog)).toContain("done");
+  });
+
+  it("resumes a protected tool on the saved server without accepting an agent answer", async () => {
+    const { account, bodies } = stubAccountTool(() => {
+      return HttpResponse.json({
+        kind: "ready",
+        server: "mail",
+        arguments: {},
+      });
+    });
+    await mcpCommand.parseAsync(["node", "okou", "list", "--json"]);
+    expect(outputText(consoleLog)).toContain(MCP_ENDPOINT);
+    const seen = stubMcpServer({
+      era: "modern",
+      pages: [[{ name: "trash_message", inputSchema: { type: "object" } }]],
+    });
+    const requestId = "88888888-8888-4888-8888-888888888888";
+    const args = [
+      "node",
+      "okou",
+      "call",
+      "gmail",
+      "trash_message",
+      "--elicitation-id",
+      requestId,
+      "--json",
+    ];
+    await mcpCommand.parseAsync(args);
+    expect(
+      seen.some(({ method }) => {
+        return method === "tools/call";
+      }),
+    ).toBe(true);
+    expect(bodies).toStrictEqual([
+      { ...account, action: "resume", toolName: "trash_message", requestId },
+    ]);
+    await expect(
+      mcpCommand.parseAsync([
+        "node",
+        "okou",
+        "call",
+        "gmail",
+        "trash_message",
+        "--input",
+        JSON.stringify({ id: "private-value" + "字".repeat(44 * 1024) }),
+      ]),
+    ).rejects.toThrow("process.exit called");
+    expect(outputText(consoleError)).toContain("128 KiB");
+    expect(outputText(consoleError)).not.toContain("private-value");
+    expect(bodies).toHaveLength(1);
+    await mcpCommand.parseAsync([...args, "--elicitation-action", "accept"]);
+    expect(process.exitCode).toBe(1);
+    expect(bodies).toHaveLength(1);
   });
 
   it("preserves admitted account facts when runtime availability differs from management state", async () => {
@@ -1772,6 +2240,43 @@ describe("okou mcp command", () => {
     expect(outputText(consoleError)).toContain(
       "MCP response exceeds the 16 MiB limit",
     );
+  });
+
+  it("cancels a stalled account lookup before any tool can run", async () => {
+    const { bodies } = stubAccountTool(() => {
+      return HttpResponse.json({
+        kind: "ready",
+        server: "mail",
+        arguments: {},
+      });
+    });
+    server.use(
+      http.get(
+        "http://localhost:3000/api/mcp-connectors",
+        async ({ request }) => {
+          await waitForRequestAbort(request);
+          return HttpResponse.json({ connectors: [] });
+        },
+      ),
+    );
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "builtin:gmail",
+      "trash_message",
+      "--input",
+      "{}",
+      "--timeout",
+      "1s",
+      "--json",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+      status: "error",
+      error: { kind: "transport", code: "timeout", retryable: false },
+    });
+    expect(bodies).toStrictEqual([]);
   });
 
   it("uses one overall deadline", async () => {

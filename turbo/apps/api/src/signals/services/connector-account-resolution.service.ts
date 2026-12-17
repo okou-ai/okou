@@ -52,8 +52,8 @@ interface ConnectorAccountIdentityRow {
 
 export { connectorAccountTargetKey };
 
-function connectorAccountTargetFromRow(
-  row: ConnectorAccountIdentityRow,
+export function connectorAccountTargetFromRow(
+  row: Pick<ConnectorAccountIdentityRow, "connectorSlug" | "customConnectorId">,
 ): ConnectorAccountTarget {
   if (row.connectorSlug !== null && row.customConnectorId === null) {
     return { kind: "builtin", connectorSlug: row.connectorSlug };

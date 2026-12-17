@@ -1,8 +1,5 @@
-import type {
-  ConnectorCatalogArtifact,
-  ConnectorCatalogArtifactConnector,
-  ConnectorCatalogAuthMethod,
-} from "./artifacts";
+import type { CatalogEntry, CatalogValidationView } from "../entry-columns";
+import type { ConnectorCatalogAuthMethod } from "./artifacts";
 import {
   isPrivateTokenLikeKey,
   privateTokenMatches,
@@ -82,7 +79,7 @@ function addAccessSensitiveValues(
 }
 
 function connectorCatalogSensitiveValues(
-  connector: ConnectorCatalogArtifactConnector,
+  connector: CatalogEntry,
 ): ReadonlySet<string> {
   const values = new Set<string>();
   if (connector.skill.kind === "bundled") {
@@ -216,12 +213,27 @@ function assertPublicValueHasNoPrivateFields(
   }
 }
 
-function publicFirewall(connector: ConnectorCatalogArtifactConnector): unknown {
+function publicFirewall(connector: CatalogEntry): unknown {
   if (connector.firewall.kind === "none") {
     return connector.firewall;
   }
+  if (connector.firewall.kind === "mcp") {
+    return {
+      kind: connector.firewall.kind,
+      categories: connector.firewall.http?.categories,
+      permissions: Object.entries(connector.firewall.permissions).map(
+        ([name, tool]) => {
+          return {
+            name,
+            description: tool.description,
+            category: tool.category,
+          };
+        },
+      ),
+    };
+  }
   return {
-    kind: "generated",
+    kind: connector.firewall.kind,
     permissions: deriveConnectorCatalogFirewallPermissions(
       connector.firewall.config.apis,
     ),
@@ -231,9 +243,7 @@ function publicFirewall(connector: ConnectorCatalogArtifactConnector): unknown {
   };
 }
 
-function publicGrant(
-  method: ConnectorCatalogArtifactConnector["authMethods"][number],
-) {
+function publicGrant(method: ConnectorCatalogAuthMethod) {
   switch (method.grant.kind) {
     case "manual": {
       return {
@@ -274,7 +284,7 @@ function publicGrant(
   }
 }
 
-function publicConnector(connector: ConnectorCatalogArtifactConnector) {
+function publicConnector(connector: CatalogEntry) {
   return {
     slug: connector.slug,
     label: connector.label,
@@ -298,7 +308,7 @@ function publicConnector(connector: ConnectorCatalogArtifactConnector) {
 }
 
 export function validateConnectorCatalogPublicProjection(
-  artifact: ConnectorCatalogArtifact,
+  artifact: CatalogValidationView,
 ): void {
   assertPublicValueHasNoPrivateFields(
     {
@@ -313,9 +323,10 @@ export function validateConnectorCatalogPublicProjection(
     // produces the same credential-like token. Exclude only the exact slug.
     const sensitiveValues = new Set(connectorCatalogSensitiveValues(connector));
     sensitiveValues.delete(connector.slug);
+    const privateValues = prepareSensitiveValues(sensitiveValues);
     assertPublicValueHasNoPrivateFields(
       publicConnector(connector),
-      prepareSensitiveValues(sensitiveValues),
+      privateValues,
       `$.connectors[${connector.slug}]`,
     );
   }

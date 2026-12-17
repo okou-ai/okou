@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
 import { healthContract } from "@okouai/api-contracts/contracts/health";
-import { CONNECTOR_CATALOG_ACTIVE_KEY } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { describe, expect, it } from "vitest";
 
 import { mockEnv, mockOptionalEnv } from "../lib/env";
@@ -8,6 +8,7 @@ import webClientCompatibility from "../lib/web-client-compatibility.json";
 import { flushWaitUntilForTest } from "../signals/context/wait-until";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
 import { chatThreadCreateRoutes } from "../signals/routes/chat-threads-create";
+import { connectorCatalogRoutes } from "../signals/routes/connector-catalog";
 import { featureSwitchesRoutes } from "../signals/routes/feature-switches";
 import { healthRoutes } from "../signals/routes/health";
 import { createDeferredPromise } from "../signals/utils";
@@ -29,7 +30,7 @@ function requirePreviewBypass(): string {
 }
 
 describe("createApp", () => {
-  it("serves concurrent Vercel requests without waiting for the first Run catalog discovery", async () => {
+  it("serves concurrent Vercel requests while warming the active Run catalog snapshot once", async () => {
     const bucket = `catalog-warmup-${randomUUID()}`;
     mockEnv("R2_USER_STORAGES_BUCKET_NAME", bucket);
     mockOptionalEnv("VERCEL_REGION", "iad1");
@@ -43,16 +44,32 @@ describe("createApp", () => {
 
     const responses = await Promise.all([checkHealth({}), checkHealth({})]);
     await started.promise;
-    const duringDiscovery = await checkHealth({});
+    const duringWarmup = await checkHealth({});
     release.resolve();
     await flushWaitUntilForTest();
 
-    for (const response of [...responses, duringDiscovery]) {
+    for (const response of [...responses, duringWarmup]) {
       expect(response.body).toMatchObject({ status: "ok" });
     }
+    createRouteMocks(context).clerk.session(
+      `user_${randomUUID()}`,
+      `org_${randomUUID()}`,
+    );
+    const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
+      connectorCatalogContract,
+    );
+    const headers = { authorization: "Bearer clerk-session" };
+    const { body } = await accept(catalog.release({ headers }), [200]);
+    if (!body.catalog) {
+      throw new Error("Missing active catalog");
+    }
+    const { schemaVersion, catalogDigest } = body.catalog;
     expect(context.mocks.s3.send).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        input: { Bucket: bucket, Key: CONNECTOR_CATALOG_ACTIVE_KEY },
+        input: {
+          Bucket: bucket,
+          Key: `connectors/v${schemaVersion}/run-snapshots/v1/${catalogDigest}.json.gz`,
+        },
       }),
       expect.anything(),
     );

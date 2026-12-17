@@ -2016,7 +2016,12 @@ Promote a valid MCP form request from the current conversation to an inline
 unavailable for invalid or cross-conversation requests. Show the request title,
 source when supplied, and message.
 
-For a confirmation without fields, use Submit and Decline on the card. For a
+When a request requires member confirmation, show Action required and Review.
+Review opens the authenticated form in the browser. The page loads the saved
+request, verifies the member when required and sends the result back to Chat.
+Never offer a local answer based on the contents of that link.
+
+For a regular confirmation without fields, use Submit and Decline on the card. For a
 single required choice with up to four options, show the labeled native radio
 rows directly on the card in server order. Start from the supplied default or
 no selection. Keep Submit disabled until an answer is selected. Changing the

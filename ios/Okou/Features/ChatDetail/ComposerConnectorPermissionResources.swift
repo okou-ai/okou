@@ -186,8 +186,18 @@ final class ComposerConnectorPermissionResources {
     guard !closed, !Task.isCancelled else { return }
     do {
       try store.set(reload)
-      _ = await (try store.get(read)).result
-      guard !closed else { return }
+      let request = try store.get(read)
+      let result = await request.result
+      guard !closed, !Task.isCancelled, current == request else { return }
+      if case .success(let state) = result {
+        // A reset on another device can remove personal tools while the editor is open.
+        var pending = try store.get(draft)
+        let edits = pending.edits.filter { state.metadata.contains($0.key) }
+        if edits.count != pending.edits.count {
+          pending.edits = edits
+          try store.set(stage, pending)
+        }
+      }
       let failure =
         composer?.uncertain == true
         ? composer?.error

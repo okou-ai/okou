@@ -2839,6 +2839,19 @@ describe("RUN-02: custom connectors, grants, and network policies", () => {
       const started = await envSetup.startRun({
         prompt: "Resolve OAuth credentials for MCP connector",
       });
+      const list = await accept(
+        mcpConnectorsApi.list({
+          headers: bearerHeaders(okouTokenFromExecution(started.execution)),
+        }),
+        [200],
+      );
+      expect(list.body.connectors).toContainEqual(
+        expect.objectContaining({
+          connectionId,
+          endpoint,
+          runtimeAvailable: true,
+        }),
+      );
       expect(JSON.stringify(started.execution)).not.toContain(
         "custom-oauth-initial-access-token",
       );

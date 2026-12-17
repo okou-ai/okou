@@ -188,6 +188,7 @@ const publicConnectorCatalogPermissionDetailSchema = object({
   permissions: array(publicConnectorCatalogPermissionSchema),
   categories: publicConnectorCatalogPermissionCategoriesSchema.nullable(),
   defaultPolicy: publicConnectorCatalogDefaultPolicySchema,
+  supportsUnknownEndpoints: boolean().optional(),
 });
 
 const publicConnectorCatalogPermissionDetailResponseSchema = object({
