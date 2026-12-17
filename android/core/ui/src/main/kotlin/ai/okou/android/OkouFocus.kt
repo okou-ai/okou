@@ -59,34 +59,18 @@ fun WithButtonFocusOutline(
     )
 }
 
-/** Custom surfaces can draw outside their bounds and observe descendant focus for reading panes. */
+/** Custom surfaces can draw an inset focus outline without clipping ripples or content. */
 @Composable
 fun Modifier.updateFocusOutline(
     shape: Shape,
     color: Color,
     keyboardOnly: Boolean = false,
     outlineInset: Dp = 2.dp,
-    includeDescendantFocus: Boolean = false,
 ): Modifier {
     val focused = remember { mutableStateOf(false) }
     val showOutline = !keyboardOnly || LocalInputModeManager.current.inputMode == InputMode.Keyboard
-    return onFocusChanged {
-        // The scroll container has a non-focusable target above its keyboard stop.
-        focused.value = if (includeDescendantFocus) it.hasFocus else it.isFocused
-    }
-        .drawWithContent {
-            drawContent()
-            if (focused.value && showOutline) {
-                val width = 2.dp.toPx()
-                inset(outlineInset.toPx()) {
-                    drawOutline(
-                        shape.createOutline(size, layoutDirection, this),
-                        color,
-                        style = Stroke(width),
-                    )
-                }
-            }
-        }
+    return onFocusChanged { focused.value = it.isFocused }
+        .drawFocusOutline(shape, color, outlineInset) { focused.value && showOutline }
 }
 
 @Composable
@@ -94,20 +78,27 @@ fun Modifier.keyboardReadingScroll(scroll: ScrollState): Modifier {
     val focused = remember { mutableStateOf(false) }
     val scrollable = scroll.canScrollForward || scroll.canScrollBackward
     val color = MaterialTheme.colorScheme.onSurface
-    return drawWithContent {
-            drawContent()
-            if (focused.value && scrollable) {
-                val width = 2.dp.toPx()
-                inset(2.dp.toPx()) {
-                    drawOutline(
-                        RectangleShape.createOutline(size, layoutDirection, this),
-                        color,
-                        style = Stroke(width),
-                    )
-                }
-            }
-        }
+    return drawFocusOutline(RectangleShape, color, 2.dp) { focused.value && scrollable }
         .verticalScroll(scroll)
         .onFocusChanged { focused.value = it.isFocused }
         .focusable(scrollable)
+}
+
+private fun Modifier.drawFocusOutline(
+    shape: Shape,
+    color: Color,
+    outlineInset: Dp,
+    visible: () -> Boolean,
+): Modifier = drawWithContent {
+    drawContent()
+    if (visible()) {
+        val width = 2.dp.toPx()
+        inset(outlineInset.toPx()) {
+            drawOutline(
+                shape.createOutline(size, layoutDirection, this),
+                color,
+                style = Stroke(width),
+            )
+        }
+    }
 }
