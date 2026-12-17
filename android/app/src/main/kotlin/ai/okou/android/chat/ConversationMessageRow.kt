@@ -493,7 +493,9 @@ internal fun ConversationActivity(
         Box(Modifier.size(ActivityIndicatorSize), contentAlignment = Alignment.Center) {
             if (queued || stopped) {
                 Icon(
-                    painterResource(if (queued) R.drawable.ic_schedule else R.drawable.ic_stop),
+                    painterResource(
+                        if (queued) UiR.drawable.okou_ic_schedule else R.drawable.ic_stop,
+                    ),
                     null,
                     Modifier.size(ActivityIndicatorSize),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,

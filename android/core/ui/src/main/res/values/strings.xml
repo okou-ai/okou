@@ -30,4 +30,7 @@
     <string name="workflow_discard" tools:ignore="UnusedResources">Discard</string>
     <string name="workflow_discard_detail" tools:ignore="UnusedResources">Unsaved changes to “%1$s” on this device will be discarded.</string>
     <string name="workflow_discard_title" tools:ignore="UnusedResources">Discard unsaved changes?</string>
+    <string name="settings_timezone_format">%1$s (UTC%2$s)</string>
+    <string name="settings_timezone_utc">Coordinated Universal Time</string>
+    <string name="workflow_keep_editing" tools:ignore="UnusedResources">Keep editing</string>
 </resources>

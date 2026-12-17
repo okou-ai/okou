@@ -707,7 +707,7 @@ private fun ChatResourcesList(
                             else R.drawable.ic_chat_bubble,
                             SegmentedRowPosition(0, 1),
                             resourceRowFocus("origin-external", clickable = link != null),
-                            trailingIcon = R.drawable.ic_open_in_new,
+                            trailingIcon = UiR.drawable.okou_ic_open_in_new,
                             onClick =
                                 link?.let {
                                     {

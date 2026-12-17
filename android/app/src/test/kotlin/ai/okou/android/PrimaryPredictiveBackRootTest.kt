@@ -1,5 +1,6 @@
 package ai.okou.android
 
+import ai.okou.android.feature.settings.R as SettingsR
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.inspector.WindowInspector
@@ -169,7 +170,7 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
         startOnList()
         compose.openChatListSettings()
         compose.onNodeWithText("Open source licenses").performScrollTo().performClick()
-        val searchLabel = compose.activity.getString(R.string.settings_licenses_search)
+        val searchLabel = compose.activity.getString(SettingsR.string.settings_licenses_search)
         val search = compose.onNodeWithContentDescription(searchLabel)
         waitUntilMainIdle(10_000) {
             compose.onAllNodesWithContentDescription(searchLabel).fetchSemanticsNodes().isNotEmpty()

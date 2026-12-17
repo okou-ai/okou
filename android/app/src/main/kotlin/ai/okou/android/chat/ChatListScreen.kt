@@ -2160,7 +2160,7 @@ internal fun ChatRowAction.icon(): Int =
         ChatRowAction.MarkRead -> R.drawable.ic_mark_chat_read
         ChatRowAction.MarkUnread -> R.drawable.ic_mark_chat_unread
         ChatRowAction.Mute -> R.drawable.ic_notifications_off
-        ChatRowAction.Unmute -> R.drawable.ic_notifications
+        ChatRowAction.Unmute -> UiR.drawable.okou_ic_notifications
         ChatRowAction.Archive -> R.drawable.ic_archive
         ChatRowAction.Unarchive -> R.drawable.ic_unarchive
         ChatRowAction.Delete -> R.drawable.ic_delete
@@ -2221,7 +2221,7 @@ internal fun ChatListFilter.label() =
 internal fun ChatListFilter.icon() =
     when (this) {
         ChatListFilter.Inbox -> R.drawable.ic_inbox
-        ChatListFilter.Unread -> R.drawable.ic_mail
+        ChatListFilter.Unread -> UiR.drawable.okou_ic_mail
         ChatListFilter.Archived -> R.drawable.ic_archive
         ChatListFilter.Muted -> R.drawable.ic_notifications_off
     }

@@ -3,11 +3,11 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.MainActivity
 import ai.okou.android.OkouTheme
-import ai.okou.android.R
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.auth.SessionModel
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceNavigation
@@ -119,7 +119,7 @@ class DeveloperOptionsSettingsUiTest {
         }
         compose.waitForIdle()
         compose
-            .onNodeWithText(app.getString(R.string.settings_developer_options))
+            .onNodeWithText(app.getString(SettingsR.string.settings_developer_options))
             .assertDoesNotExist()
     }
 
@@ -149,7 +149,7 @@ class DeveloperOptionsSettingsUiTest {
                 shadowOf(Looper.getMainLooper()).idle()
                 model.uiState.value.conversationOptions.value?.debug == true
             }
-            val developerRow = hasText(app.getString(R.string.settings_developer_options))
+            val developerRow = hasText(app.getString(SettingsR.string.settings_developer_options))
             compose.waitUntilExactlyOneExists(developerRow, 10_000)
 
             val entry = compose.onNode(developerRow).performScrollTo()
@@ -157,7 +157,7 @@ class DeveloperOptionsSettingsUiTest {
             entry.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
 
             compose.waitUntilExactlyOneExists(
-                hasText(app.getString(R.string.settings_developer_build_commit)),
+                hasText(app.getString(SettingsR.string.settings_developer_build_commit)),
                 10_000,
             )
             compose.onNodeWithText(commitSha).assertIsDisplayed()
@@ -182,7 +182,7 @@ class DeveloperOptionsSettingsUiTest {
             }
 
             compose.waitUntilExactlyOneExists(
-                hasText(app.getString(R.string.settings_default_model)),
+                hasText(app.getString(SettingsR.string.settings_default_model)),
                 10_000,
             )
             compose.onNode(developerRow).assertDoesNotExist()

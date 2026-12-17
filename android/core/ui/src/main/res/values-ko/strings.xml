@@ -28,4 +28,7 @@
     <string name="workflow_discard">버리기</string>
     <string name="workflow_discard_detail">이 기기에서 ‘%1$s’에 대해 저장하지 않은 변경사항이 삭제됩니다.</string>
     <string name="workflow_discard_title">저장하지 않은 변경사항을 버릴까요?</string>
+    <string name="settings_timezone_format">%1$s(UTC%2$s)</string>
+    <string name="settings_timezone_utc">협정 세계시</string>
+    <string name="workflow_keep_editing">계속 편집</string>
 </resources>

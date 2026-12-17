@@ -420,11 +420,11 @@ repeating the full unsharded `check.sh` suite; see
 [Local Sandbox Verification](../docs/android/android-testing.md#local-sandbox-verification).
 
 Run the app's local JVM tests (plus the `:core:api` contract/transport,
-`:core:auth` authentication, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:push` Firebase messaging/notification diagnostics, `:core:ui` design-system/UI-foundation, and `:feature:connectors` connectors suites) with the configured Android SDK; no emulator is needed:
+`:core:auth` authentication, `:core:markdown` Markdown/math/Mermaid/syntax/HTML-viewport, `:core:push` Firebase messaging/notification diagnostics, `:core:ui` design-system/UI-foundation, `:feature:connectors` connectors, and `:feature:settings` workspace settings/preferences/instructions suites) with the configured Android SDK; no emulator is needed:
 
 ```bash
 cd android
-bash scripts/gradle.sh :core:api:test :core:auth:testDebugUnitTest :core:markdown:testDebugUnitTest :core:push:testDebugUnitTest :core:ui:testDebugUnitTest :feature:connectors:testDebugUnitTest :app:testDebugUnitTest
+bash scripts/gradle.sh :core:api:test :core:auth:testDebugUnitTest :core:markdown:testDebugUnitTest :core:push:testDebugUnitTest :core:ui:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:settings:testDebugUnitTest :app:testDebugUnitTest
 ```
 
 The chat suites exercise real disk reopening, the generated canonical HTTP/codec
@@ -542,9 +542,13 @@ Reviewed `ai.okou.android.state` boundary files own first-party Bundle metadata 
 journal-backed editor adapters: `app/src/main/kotlin/ai/okou/android/state/SavedUiState.kt` for
 app-shell/feature metadata, `core/ui/src/main/kotlin/ai/okou/android/state/CoreUiSavedState.kt`
 for shared UI controls (`rememberSettingsFlag`, `rememberSettingsChoiceFocus`,
-`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`), and
+`rememberDirectoryOpeningRow`, `rememberDirectoryReturnFocus`),
 `feature/connectors/src/main/kotlin/ai/okou/android/state/ConnectorsSavedState.kt` for
-connectors UI metadata (`rememberConnectorPermissionsOpen`). Text stays in its existing private
+connectors UI metadata (`rememberConnectorPermissionsOpen`), and
+`feature/settings/src/main/kotlin/ai/okou/android/state/SettingsSavedState.kt` for settings
+destinations, open-source license metadata, and the Personal Instructions journal text-field
+adapter (`SettingsDestination`, `rememberLicenseDetailId`, `rememberLicenseSearchInput`,
+`rememberJournalTextField`). Text stays in its existing private
 journal; native selection is restored only after that body is available. Raw saveable APIs and
 provider writes outside the explicit reviewed per-module `BOUNDARIES` allowlist fail
 `scripts/check-saved-state.py`, including handle creation factories, aliases and qualified
@@ -584,10 +588,10 @@ Non-transitive `R` classes (`android.nonTransitiveRClass=true`) apply across all
 - Notification tray resources (status-bar icon, accent color, and localized notification channel
   strings) live in `core/push/src/main/res/` under namespace `ai.okou.android.core.push`.
 - Feature-specific resources stay in the owning module's `src/main/res/` (`:app` or the owning
-  `:feature:*` module such as `:feature:connectors`), with zero duplicate resource names across
-  modules.
-- Every translatable string in `:core:push`, `:core:ui`, `:feature:connectors`, `:app`, and future
-  `:feature:*` modules
+  `:feature:*` module such as `:feature:connectors` and `:feature:settings`), with zero duplicate
+  resource names across modules.
+- Every translatable string in `:core:push`, `:core:ui`, `:feature:connectors`, `:feature:settings`,
+  `:app`, and future `:feature:*` modules
   must be provided across all 12 supported app locales (`values`, `values-b+zh+Hans`, `values-b+zh+Hant`,
   `values-de`, `values-es`, `values-fr`, `values-hi`, `values-in`, `values-it`, `values-ja`,
   `values-ko`, `values-pt`). AGP merges every module's resource tables into `:app` (filtering
@@ -677,7 +681,7 @@ Device shard 2 requests
 `:app:assembleDebug` alongside its managed tests to audit the merged authentication
 manifest and reuse the application APK that the tests already package.
 
-The `build` job runs format and policy checks, `:core:api:test`, `:core:auth:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:push:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`, and Android lint.
+The `build` job runs format and policy checks, `:core:api:test`, `:core:auth:testDebugUnitTest`, `:core:markdown:testDebugUnitTest`, `:core:push:testDebugUnitTest`, `:core:ui:testDebugUnitTest`, `:feature:connectors:testDebugUnitTest`, `:feature:settings:testDebugUnitTest`, and Android lint.
 CI also runs three `build-test` shards on separate runners with two test JVMs each.
 All three run the same command with different shard indices.
 Each shard retains its XML in `android-jvm-results-<revision>-shard-<index>`.
@@ -687,7 +691,7 @@ for case budgets and class boundaries.
 
 After running the full JVM suites, check the JVM class size limit from
 `android/` with
-`python3 scripts/check-jvm-test-counts.py core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/push/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
+`python3 scripts/check-jvm-test-counts.py core/api/build/test-results/test core/auth/build/test-results/testDebugUnitTest core/markdown/build/test-results/testDebugUnitTest core/push/build/test-results/testDebugUnitTest core/ui/build/test-results/testDebugUnitTest feature/connectors/build/test-results/testDebugUnitTest feature/settings/build/test-results/testDebugUnitTest app/build/test-results/testDebugUnitTest`.
 
 ### Release Smoke Tests
 

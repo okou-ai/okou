@@ -2,6 +2,8 @@ package ai.okou.android.chat
 
 import ai.okou.android.R
 import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.isAutoDefaultModel
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +48,12 @@ internal fun ConversationModelNotice(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(painterResource(R.drawable.ic_memory), null, Modifier.size(16.dp), tint = color)
+            Icon(
+                painterResource(UiR.drawable.okou_ic_memory),
+                null,
+                Modifier.size(16.dp),
+                tint = color,
+            )
             Text(
                 label,
                 Modifier.weight(1f, fill = false),
@@ -90,7 +97,7 @@ internal fun conversationModelNoticeLabel(
     }
     val model =
         if (isAutoDefaultModel(selection.selectedModel))
-            stringResource(R.string.settings_auto_model)
+            stringResource(SettingsR.string.settings_auto_model)
         else
             options?.choices?.firstOrNull { it.id == selection.selectedModel }?.label
                 ?: checkNotNull(selection.selectedModel)

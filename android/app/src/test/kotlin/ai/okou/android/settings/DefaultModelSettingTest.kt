@@ -4,7 +4,6 @@ import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.PaneFeedback
-import ai.okou.android.R
 import ai.okou.android.SettingsRow
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.DefaultModelPreference
@@ -13,6 +12,7 @@ import ai.okou.android.api.generated.UpdateDefaultModelPreference
 import ai.okou.android.api.generated.UserModels
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.state.SettingsDestination
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
@@ -113,7 +113,7 @@ class DefaultModelSettingTest {
                     model.showSettings(SettingsDestination.Overview)
                     displayedModel.value = model
                 }
-                val currentValue = compose.activity.getString(R.string.settings_auto_model)
+                val currentValue = compose.activity.getString(SettingsR.string.settings_auto_model)
                 compose.waitUntil(5_000) {
                     compose.onAllNodes(hasText(currentValue)).fetchSemanticsNodes().isNotEmpty()
                 }
@@ -573,7 +573,7 @@ class DefaultModelSettingTest {
                                             .collectAsStateWithLifecycle()
                                             .value
                                             .settingsCatalogRefreshFailure,
-                                        R.string.settings_model_catalog_refresh_failed,
+                                        SettingsR.string.settings_model_catalog_refresh_failed,
                                         model::dismissCatalogFailure,
                                     ),
                                 ),

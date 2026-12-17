@@ -37,3 +37,5 @@ include(":core:push")
 include(":core:ui")
 
 include(":feature:connectors")
+
+include(":feature:settings")

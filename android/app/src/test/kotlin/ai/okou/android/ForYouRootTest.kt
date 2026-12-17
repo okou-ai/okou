@@ -6,6 +6,7 @@ import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.foryou.ForYouCard
 import ai.okou.android.foryou.ForYouService
 import android.graphics.Insets
@@ -223,10 +224,10 @@ class ForYouSourceRefreshTest : ForYouRootFixture() {
 
         compose.openChatListSettings()
         compose
-            .onNodeWithText(label(R.string.settings_proactive_services))
+            .onNodeWithText(label(SettingsR.string.settings_proactive_services))
             .performScrollTo()
             .performClick()
-        val systemUpdates = compose.onNodeWithText(label(R.string.settings_system_updates))
+        val systemUpdates = compose.onNodeWithText(label(SettingsR.string.settings_system_updates))
         compose.waitUntil(10_000) { systemUpdates.fetchSemanticsNodeOrNull() != null }
         systemUpdates.performScrollTo().performClick()
         compose.onNodeWithContentDescription(label(UiR.string.back)).performClick()
