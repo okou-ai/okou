@@ -3,6 +3,7 @@ import { DOCUMENT_TEMPLATE_ITEMS } from "./document-template-items";
 import {
   ILLUSTRATION_TEMPLATE_ITEMS,
   POSTER_TEMPLATE_ITEMS,
+  PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS,
   TECHNICAL_IMAGE_TEMPLATE_ITEMS,
   type IllustrationTemplateItem,
 } from "./illustration-template-items";
@@ -45,6 +46,8 @@ export function buildBuiltinTemplatesResponse(): BuiltinTemplatesResponse {
     illustrations: ILLUSTRATION_TEMPLATE_ITEMS.map(imageTemplate),
     posters: POSTER_TEMPLATE_ITEMS.map(imageTemplate),
     technicalImages: TECHNICAL_IMAGE_TEMPLATE_ITEMS.map(imageTemplate),
+    productMaterialImages:
+      PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS.map(imageTemplate),
     websites: WEBSITE_TEMPLATE_ITEMS.map((item) => {
       return {
         id: item.id,

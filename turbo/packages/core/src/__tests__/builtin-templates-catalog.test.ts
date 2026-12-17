@@ -5,6 +5,7 @@ import { DOCUMENT_TEMPLATE_ITEMS } from "../document-template-items";
 import {
   ILLUSTRATION_TEMPLATE_ITEMS,
   POSTER_TEMPLATE_ITEMS,
+  PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS,
   TECHNICAL_IMAGE_TEMPLATE_ITEMS,
 } from "../illustration-template-items";
 import { officialStaticTemplatePreview } from "../official-static-template-preview";
@@ -35,6 +36,17 @@ describe("builtin templates catalog", () => {
         "image-style:flow-visualization",
       ].map((illustrationStyleId) => {
         return { illustrationStyleId, width: 1448, height: 1086 };
+      }),
+    );
+    expect(parsed.productMaterialImages).toMatchObject(
+      [
+        "image-style:precision-minimalism",
+        "image-style:functional-design",
+        "image-style:glassmorphism",
+        "image-style:cyber-minimalism",
+        "image-style:screen-print",
+      ].map((illustrationStyleId) => {
+        return { illustrationStyleId, width: 1122, height: 1402 };
       }),
     );
     expect(parsed.websites).toHaveLength(WEBSITE_TEMPLATE_ITEMS.length);
@@ -92,6 +104,7 @@ describe("builtin templates catalog", () => {
       ...ILLUSTRATION_TEMPLATE_ITEMS,
       ...POSTER_TEMPLATE_ITEMS,
       ...TECHNICAL_IMAGE_TEMPLATE_ITEMS,
+      ...PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS,
     ]) {
       for (const url of item.previewImages) {
         expect(isOfficialTemplatePreviewUrl(url), item.slug).toBe(true);

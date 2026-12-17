@@ -163,7 +163,13 @@ function ComposerTemplateShelf({
   );
 }
 
-type ImageCategory = "all" | "custom" | "poster" | "illustration" | "technical";
+type ImageCategory =
+  | "all"
+  | "custom"
+  | "poster"
+  | "illustration"
+  | "technical"
+  | "productMaterial";
 
 const TECHNICAL_IMAGE_SHELF = {
   width: 200,
@@ -290,11 +296,18 @@ export function ComposerImageTemplateCategories({
   const posters = catalog?.posters.map(illustrationPreview) ?? [];
   const illustrations = composerTemplatePreviews("illustration", catalog);
   const technical = catalog?.technicalImages.map(illustrationPreview) ?? [];
+  const productMaterial =
+    catalog?.productMaterialImages.map(illustrationPreview) ?? [];
   const panels = [
     {
       category: "all" as const,
       templates,
-      previews: [...posters, ...illustrations, ...technical],
+      previews: [
+        ...posters,
+        ...illustrations,
+        ...technical,
+        ...productMaterial,
+      ],
       isLoading,
     },
     ...(owned.length > 0
@@ -315,6 +328,15 @@ export function ComposerImageTemplateCategories({
     ...(technical.length > 0
       ? [{ category: "technical" as const, templates: [], previews: technical }]
       : []),
+    ...(productMaterial.length > 0
+      ? [
+          {
+            category: "productMaterial" as const,
+            templates: [],
+            previews: productMaterial,
+          },
+        ]
+      : []),
   ];
   const labels = {
     all: t(($) => {
@@ -331,6 +353,9 @@ export function ComposerImageTemplateCategories({
     }),
     technical: t(($) => {
       return $.chat.templates.categories.technical;
+    }),
+    productMaterial: t(($) => {
+      return $.chat.templates.categories.productMaterial;
     }),
   };
   return (

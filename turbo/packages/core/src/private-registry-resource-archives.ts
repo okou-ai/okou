@@ -173,6 +173,17 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "b178d2cae79b6e796b03bb06d4e3cd9da7235768c4ac113bd00f4ec3ecbc1853",
   "image-style:flow-visualization":
     "d413fc8ffffe154d578c091c0741c61b9b82243b7054ddad71e78c62e4d21985",
+  // Product & Material from okou-ai/okou-skills@d523e1c.
+  "image-style:precision-minimalism":
+    "5452a73c64d1df3e59cc880688eafc3994d4c6240cd73acb36c7b186606a0a82",
+  "image-style:functional-design":
+    "fa68ab97021d58fdcf37d666b3e5827dd2cbc9bbdcf9bd727fe2e0ad293bd49b",
+  "image-style:glassmorphism":
+    "250c6c6a12bef514b49e79d47194f2cdc62f393af20d2ef599ef8973842106d1",
+  "image-style:cyber-minimalism":
+    "f30952edd6dc6a2023ca3ea21c73a8e1e92f12f9547e8f4aa236ffb72d6b636a",
+  "image-style:screen-print":
+    "6f563d0a8287e9537e8b2bf0c614a85aa8536f44a6ec0471c90b8e2ce6c942f9",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",
