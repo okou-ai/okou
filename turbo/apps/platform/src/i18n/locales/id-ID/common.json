@@ -2654,7 +2654,9 @@
       "previewTemplate": "Pratinjau template {{title}}",
       "removeTemplate": "Hapus template {{title}}",
       "removeWebsite": "Hapus template situs web {{title}}",
-      "removeWorkflow": "Hapus template alur kerja {{title}}"
+      "removeWorkflow": "Hapus template alur kerja {{title}}",
+      "use": "Gunakan",
+      "useTemplate": "Gunakan template {{title}}"
     },
     "thread": {
       "ariaLabel": "Thread chat",

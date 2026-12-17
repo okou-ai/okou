@@ -2721,7 +2721,9 @@
       "previewTemplate": "Aperçu du modèle {{title}}",
       "removeTemplate": "Supprimer le modèle {{title}}",
       "removeWebsite": "Supprimer le modèle de site web {{title}}",
-      "removeWorkflow": "Supprimer le modèle de workflow {{title}}"
+      "removeWorkflow": "Supprimer le modèle de workflow {{title}}",
+      "use": "Utiliser",
+      "useTemplate": "Utiliser le modèle {{title}}"
     },
     "thread": {
       "ariaLabel": "Fil de discussion",

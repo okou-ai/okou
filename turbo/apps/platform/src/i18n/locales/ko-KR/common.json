@@ -2654,7 +2654,9 @@
       "previewTemplate": "템플릿 미리보기 {{title}}",
       "removeTemplate": "템플릿 삭제 {{title}}",
       "removeWebsite": "웹사이트 템플릿 삭제 {{title}}",
-      "removeWorkflow": "워크플로 템플릿 삭제 {{title}}"
+      "removeWorkflow": "워크플로 템플릿 삭제 {{title}}",
+      "use": "사용",
+      "useTemplate": "{{title}} 템플릿 사용"
     },
     "thread": {
       "ariaLabel": "채팅 스레드",

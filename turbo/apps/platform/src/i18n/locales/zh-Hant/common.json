@@ -2654,7 +2654,9 @@
       "previewTemplate": "預覽模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
       "removeWebsite": "移除網站模板 {{title}}",
-      "removeWorkflow": "移除工作流模板 {{title}}"
+      "removeWorkflow": "移除工作流模板 {{title}}",
+      "use": "使用",
+      "useTemplate": "使用模板 {{title}}"
     },
     "thread": {
       "ariaLabel": "對話",

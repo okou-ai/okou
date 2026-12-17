@@ -2654,7 +2654,9 @@
       "previewTemplate": "プレビュー テンプレート {{title}}",
       "removeTemplate": "テンプレート {{title}} を削除します",
       "removeWebsite": "Web サイト テンプレート {{title}} を削除します",
-      "removeWorkflow": "ワークフロー テンプレート {{title}} を削除します"
+      "removeWorkflow": "ワークフロー テンプレート {{title}} を削除します",
+      "use": "使用",
+      "useTemplate": "テンプレート {{title}} を使用"
     },
     "thread": {
       "ariaLabel": "チャットスレッド",

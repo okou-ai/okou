@@ -2721,7 +2721,9 @@
       "previewTemplate": "Plantilla de vista previa {{title}}",
       "removeTemplate": "Eliminar la plantilla {{title}}",
       "removeWebsite": "Eliminar la plantilla de sitio web {{title}}",
-      "removeWorkflow": "Eliminar la plantilla de flujo de trabajo {{title}}"
+      "removeWorkflow": "Eliminar la plantilla de flujo de trabajo {{title}}",
+      "use": "Usar",
+      "useTemplate": "Usar la plantilla {{title}}"
     },
     "thread": {
       "ariaLabel": "Hilo de chat",
