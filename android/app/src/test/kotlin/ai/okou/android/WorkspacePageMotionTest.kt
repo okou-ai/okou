@@ -160,10 +160,14 @@ internal class WorkspacePageMotionTest {
                         markerInMotion(
                             detail = directory,
                             settledCenter = center,
-                            translates = false,
+                            translates = true,
                             expectDimmed = true,
                         )
-                    assertEquals(center, returning.center, 0.5f)
+                    assertTrue(
+                        "Expected returning underlay to parallax from left of $center during pop " +
+                            "to $destination, saw $returning",
+                        returning.center < center,
+                    )
                 }
                 compose.mainClock.advanceTimeBy(250)
                 assertEquals(Marker(center, 1f), marker(detail = directory))
