@@ -494,4 +494,44 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
             assertEquals("Suggested lead", merged.textGaps[0].text)
             assertEquals("After quote", merged.textGaps[1].text)
         }
+
+    @Test
+    fun sameOriginFeedbackFollowUpMovesToConfirmedThreadWhileCrossOriginStaysInNewChat() =
+        check { service, _, create ->
+            val firstReceipt = service.holdFirstInput()
+            val home = ComposerTarget()
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val model = create(false, identity)
+            model.open(home)
+            advanceUntilIdle()
+            model.edit(home, "First")
+            model.send(home)
+            runCurrent()
+            val firstThread = ComposerTarget(service.firstInputs.single().clientThreadId)
+            assertTrue(model.addFeedback(home, ComposerFeedbackSelection("Same origin quote")))
+            firstReceipt.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(
+                "Same origin quote",
+                model.uiState.value.draft(firstThread)?.feedbackBlocks?.single()?.quote,
+            )
+            assertFalse(model.uiState.value.hasFeedback(project))
+
+            val secondReceipt = service.holdFirstInput()
+            model.beginNew(null)
+            model.edit(home, "Second")
+            model.send(home)
+            runCurrent()
+            val secondThread = ComposerTarget(service.firstInputs.last().clientThreadId)
+            model.open(project)
+            runCurrent()
+            assertTrue(model.addFeedback(project, ComposerFeedbackSelection("Project quote")))
+            secondReceipt.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(
+                "Project quote",
+                model.uiState.value.draft(project)?.feedbackBlocks?.single()?.quote,
+            )
+            assertFalse(model.uiState.value.hasFeedback(secondThread))
+        }
 }

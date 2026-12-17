@@ -1503,8 +1503,14 @@ internal fun ConversationRoute(
                                                                 beforeRichContentResize,
                                                             alignStoppedTail =
                                                                 index == 0 && !hasTurnActions,
-                                                            onQuoteSelection = onQuoteSelection,
-                                                            onForkSelection = onForkSelection,
+                                                            onQuoteSelection =
+                                                                if (shareVisit == null)
+                                                                    onQuoteSelection
+                                                                else null,
+                                                            onForkSelection =
+                                                                if (shareVisit == null)
+                                                                    onForkSelection
+                                                                else null,
                                                             failureContent = recovery,
                                                             motion = motion,
                                                         )

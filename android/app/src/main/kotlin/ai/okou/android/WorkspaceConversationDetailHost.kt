@@ -1136,7 +1136,9 @@ private fun WorkspaceConversationTranscriptHost(
                             hasComposer &&
                                 composer != null &&
                                 pageChrome.forkSource != null &&
-                                pageChrome.forkSource.id == threadId
+                                pageChrome.forkSource.id == threadId &&
+                                pageContext.pageShareVisit == null &&
+                                pageContext.pageReplyShare == null
                         ) {
                             { output, selection ->
                                 composer.startFork(pageChrome.forkSource, output, selection).also {
