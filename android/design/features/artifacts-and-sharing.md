@@ -129,7 +129,9 @@ Opening any of these reply items starts at its page. Repeated links and
 cards for the same artifact share its first position. Use the label of
 the tapped occurrence for the preview description. Preserve intentional
 repeated inline media tiles in reading order with their own descriptions.
-Back returns to the control that opened the preview.
+Back returns to the control that opened the preview. If a new reply in
+the same turn moved the card below the reply, focus it there without
+expanding the earlier messages. If the card disappeared, focus the reply.
 Expanded earlier messages each have their own sequence. Ordinary links
 and images with active outer links keep their link navigation.
 

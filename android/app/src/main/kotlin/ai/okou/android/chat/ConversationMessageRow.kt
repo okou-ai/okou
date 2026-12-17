@@ -165,6 +165,7 @@ internal fun ConversationMessageRow(
             }
         message.hasReplyBody() ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
+                val replyActions = artifactActions?.withReplyCardFocus(entry)
                 val belowHeader = motion.entrance(entry, ConversationEntrance.ReplyBelowHeader)
                 ConversationReplyHeader(
                     avatarPlayback,
@@ -179,7 +180,7 @@ internal fun ConversationMessageRow(
                         }
                     }
                     val returningReply =
-                        imageFocusReply(artifactActions?.restoreKey ?: links?.restoreKey)
+                        imageFocusReply(replyActions?.restoreKey ?: links?.restoreKey)
                             ?: markdownLinkFocusReply(links?.restoreKey)
                             ?: code?.returning?.target?.messageId
                     if (returningReply != null) {
@@ -204,7 +205,7 @@ internal fun ConversationMessageRow(
                                         MessageBody(
                                             earlier,
                                             earlierReply = true,
-                                            artifactActions = artifactActions,
+                                            artifactActions = replyActions,
                                             findHighlight =
                                                 findHighlight?.takeIf {
                                                     it.messageId == earlier.id
@@ -224,7 +225,7 @@ internal fun ConversationMessageRow(
                 }
                 MessageBody(
                     message,
-                    artifactActions = artifactActions,
+                    artifactActions = replyActions,
                     artifactTurnKey = entry.key,
                     earlier = entry.earlier,
                     findHighlight = findHighlight?.takeIf { it.messageId == message.id },

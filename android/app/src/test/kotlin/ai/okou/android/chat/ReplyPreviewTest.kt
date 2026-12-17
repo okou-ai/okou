@@ -8,8 +8,12 @@ import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,6 +34,8 @@ internal class ReplyPreviewTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var opened: Pair<ArtifactPreviewVisit, String>? = null
+    private var replies by mutableStateOf(emptyList<HistoryMessage>())
+    private var restoreKey by mutableStateOf<String?>(null)
 
     @Test
     fun tableVideosBodyAndRepeatedFooterCardsOpenTheSameEightPagesAtTheTappedItem() {
@@ -116,20 +122,34 @@ internal class ReplyPreviewTest {
         }
     }
 
+    @Test
+    fun returningAfterANewReplyFocusesTheMovedCardWithoutExpandingEarlierMessages() {
+        val clip = "/artifacts/recording1.mp4"
+        val chart = "/artifacts/frames0001.png"
+        ChatListApiFixture().use { api ->
+            showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
+            compose.onNodeWithText("Clip").performClick()
+            val (_, key) = awaitVisit(listOf(chart, clip), 1)
+            compose.runOnIdle {
+                replies += reply("final", "Ready")
+                restoreKey = key
+            }
+            compose.onNodeWithText("Ready").assertExists()
+            compose.onNodeWithText("Clip").assertIsFocused()
+            compose.onNodeWithTag("message_latest").assertDoesNotExist()
+        }
+    }
+
+    private fun reply(id: String, text: String) =
+        HistoryMessage(
+            id,
+            "run",
+            HistoryRole.Assistant,
+            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
+        )
+
     private fun showReply(api: ChatListApiFixture, earlier: String, latest: String) {
-        fun reply(id: String, text: String) =
-            HistoryMessage(
-                id,
-                "run",
-                HistoryRole.Assistant,
-                listOf(HistoryBlock(HistoryBlockKind.Text, text)),
-            )
-        val entry =
-            ConversationMessage(
-                reply("latest", latest),
-                earlier = listOf(reply("earlier", earlier)),
-                summary = ReplySummary(ReplyPhase.Completed, null, null),
-            )
+        replies = listOf(reply("earlier", earlier), reply("latest", latest))
         compose.setContent {
             val scope = rememberCoroutineScope()
             val images = remember {
@@ -137,12 +157,12 @@ internal class ReplyPreviewTest {
             }
             OkouTheme {
                 ConversationMessageRow(
-                    entry,
+                    conversationTurns(replies, emptySet()).messages.single(),
                     artifactActions =
                         ChatArtifactActions(
                             open = { _, _ -> error("Expected a reply preview") },
-                            restoreKey = null,
-                            restored = {},
+                            restoreKey = restoreKey,
+                            restored = { restoreKey = null },
                             threadId = "thread",
                             images = images,
                             openPreview = { visit, key -> opened = visit to key },

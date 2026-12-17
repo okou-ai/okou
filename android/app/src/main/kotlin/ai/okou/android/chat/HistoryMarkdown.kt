@@ -154,7 +154,19 @@ internal fun artifactCardFocusTurn(focusKey: String?): String? =
     focusKey?.takeIf { "/artifact/" in it }?.substringBefore("/artifact/")
 
 internal fun artifactCardFocusKey(turnKey: String, link: String) =
-    "$turnKey/artifact/${link.hashCode()}"
+    turnCardFocusKey(turnKey, link.hashCode().toString())
+
+private fun turnCardFocusKey(turnKey: String, linkHash: String) = "$turnKey/artifact/$linkHash"
+
+internal fun ChatArtifactActions.withReplyCardFocus(
+    entry: ConversationMessage,
+): ChatArtifactActions {
+    val focus = restoreKey ?: return this
+    val reply = imageFocusReply(focus) ?: return this
+    if ("/card/" !in focus || entry.earlier.none { it.id == reply }) return this
+    // A newer reply moved the card out of the body. Both keys end in the preview link hash.
+    return copy(restoreKey = turnCardFocusKey(entry.key, focus.substringAfterLast('/')))
+}
 
 internal fun markdownLinkFocusReply(focusKey: String?): String? =
     focusKey
