@@ -363,7 +363,7 @@ private val ArtifactCatalogRootTestFixture.listApp
     get() = compose.activity.application as ChatListApplication
 
 private fun ArtifactCatalogRootTestFixture.tag(tag: String, useUnmergedTree: Boolean = false) =
-    compose.onNodeWithTag(tag, useUnmergedTree)
+    compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
 
 private fun ArtifactCatalogRootTestFixture.text(
     label: String,
@@ -372,7 +372,7 @@ private fun ArtifactCatalogRootTestFixture.text(
 ) = compose.onNodeWithText(label, substring = substring, useUnmergedTree = useUnmergedTree)
 
 private fun ArtifactCatalogRootTestFixture.desc(label: String, useUnmergedTree: Boolean = false) =
-    compose.onNodeWithContentDescription(label, useUnmergedTree)
+    compose.onNodeWithContentDescription(label, useUnmergedTree = useUnmergedTree)
 
 private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
 

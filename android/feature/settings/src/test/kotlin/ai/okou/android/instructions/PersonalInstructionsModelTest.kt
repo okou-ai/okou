@@ -52,7 +52,7 @@ internal abstract class PersonalInstructionsModelTestFixture {
             runCurrent()
         }
 
-    protected fun PersonalInstructionsDraftStore.savedDraft() = load(identity).draft
+    protected suspend fun PersonalInstructionsDraftStore.savedDraft() = load(identity).draft
 
     protected fun httpError(code: Int, errorCode: String? = null, message: String? = null) =
         ApiFailure.Http(code, errorCode, message, null)
