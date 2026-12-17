@@ -347,6 +347,12 @@ internal fun AnnotatedString.inlineLinks(prefix: String): List<InlineLink> {
         getStringAnnotations(MarkdownSourcePosition, 0, length).associate { it.start to it.item }
     return labels.mapIndexedNotNull { index, range ->
         val link = conversationLink(range.item) ?: return@mapIndexedNotNull null
+        // Spaces around a linked image do not form a separate text control or preview page.
+        if (
+            link is ConversationLink.Web &&
+                (range.start until range.end).all { text[it].isWhitespace() }
+        )
+            return@mapIndexedNotNull null
         val origin = positions[range.start] ?: index.toString()
         InlineLink(range, link, "$prefix/link/$origin")
     }

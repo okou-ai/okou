@@ -127,10 +127,11 @@ through background refresh.
 
 Opening any of these reply items starts at its page. Use the reply on
 screen at the time of the tap, even if the next update turns a paragraph
-into a table. Repeated links and cards for the same artifact share its
-first position. Use the label of the tapped occurrence for the preview
-description. Preserve intentional
-repeated inline media tiles in reading order with their own descriptions.
+into a table or a new reply moves the card below it. A later tap uses
+the updated reply. Repeated links and cards for the same artifact share
+its first position. Use the label of the tapped occurrence for the preview
+description. Preserve intentional repeated inline media tiles in reading
+order with their own descriptions.
 Back returns to the control that opened the preview. If a new reply in
 the same turn moved the card below the reply, focus it there without
 expanding the earlier messages. If the card disappeared, focus the reply.

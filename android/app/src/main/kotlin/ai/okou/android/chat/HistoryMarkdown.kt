@@ -1667,12 +1667,16 @@ private fun historyMarkdownBlocks(
         showCode && ("~~~" in source || "```" in source || "    " in source || '\t' in source)
     // Share has no link actions, but still excludes URL fragments from color previews.
     val readOnlyColors = readOnlyImageLabel != null && '#' in source
-    val needsInlineSpans =
+    val needsUrlParser =
         (artifactCards || interactiveLinks || actionContext != null || readOnlyColors) &&
             mayContainUrlCandidate(source)
     val document =
         when {
-            needsInlineSpans -> parseConversationMarkdownWithLinks(source)
+            needsUrlParser -> parseConversationMarkdownWithLinks(source)
+            // CommonMark can decode a destination such as &#47;artifacts/... with no raw URL.
+            // Keep inline source spans so the link retains its identity across card boundaries.
+            interactiveLinks && ('[' in source || '<' in source) ->
+                parseWorkspaceSearchMarkdownDocument(source)
             needsCodeSpans -> parseCodeMarkdownDocument(source)
             else -> parseHistoryMarkdownDocument(source)
         }

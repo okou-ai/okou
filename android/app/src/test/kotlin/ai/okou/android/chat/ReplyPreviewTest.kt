@@ -187,6 +187,45 @@ internal class ReplyPreviewTest {
     }
 
     @Test
+    fun tappingJustAsTheNextReplyArrivesKeepsTheOriginalPagesAndOpener() {
+        val chart = "/artifacts/frames0001.png"
+        val clip = "/artifacts/recording1.mp4"
+        val archive = "/artifacts/bundle0001.zip"
+        ChatListApiFixture().use { api ->
+            showReply(api, "Preparing", "[Frames]($chart) [Clip]($clip)")
+            val card = compose.onNodeWithText("Clip").fetchSemanticsNode()
+            val tap = checkNotNull(card.config[SemanticsActions.OnClick].action)
+            compose.runOnIdle {
+                tap()
+                replies += reply("final", "[Download]($archive)")
+            }
+            val (_, key) = awaitVisit(listOf(chart, clip), 1)
+            assertEquals("latest", imageFocusReply(key))
+
+            compose.onNodeWithText("Download").assertIsDisplayed()
+            compose.onNodeWithText("Clip").performClick()
+            awaitVisit(listOf(archive, chart, clip), 2)
+        }
+    }
+
+    @Test
+    fun escapedDestinationsKeepDistinctLinkLabelsAcrossCards() {
+        val clip = "&#47;artifacts/recording1.mp4"
+        val chart = "&#47;artifacts/frames0001.png"
+        ChatListApiFixture().use { api ->
+            showReply(
+                api,
+                "Preparing",
+                "[Clip]($clip) [Replay]($clip) [Frames]($chart) [Again]($clip)",
+            )
+            compose.onNodeWithText("Again", substring = true).performFirstLinkClick()
+            val (visit, _) =
+                awaitVisit(listOf("/artifacts/recording1.mp4", "/artifacts/frames0001.png"), 0)
+            assertEquals("Again", visit.entries.first().description)
+        }
+    }
+
+    @Test
     fun tappingWhileAStreamTurnsACardIntoATableUsesTheDisplayedReply() {
         val clip = "/artifacts/recording1.mp4"
         val chart = "/artifacts/frames0001.png"

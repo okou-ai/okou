@@ -581,17 +581,18 @@ private fun MessageBody(
                 returnActions.restoreReply()
         }
     }
-    var request by rememberPendingInteraction<ReplyMediaOpen>(message.id)
+    // A later reply can replace the body in this turn before the tap is dispatched.
+    var request by rememberPendingInteraction<ReplyMediaOpen>(artifactTurnKey)
     val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =
         if (openPreview != null && images != null && markdown != null)
             returnActions.copy(
                 openInlineImage = { source, key ->
-                    request = ReplyMediaOpen(markdown, source, key, autoPlay = false)
+                    request = ReplyMediaOpen(message.id, markdown, source, key, autoPlay = false)
                 },
                 openInlineVideo = { source, key ->
-                    request = ReplyMediaOpen(markdown, source, key, autoPlay = true)
+                    request = ReplyMediaOpen(message.id, markdown, source, key, autoPlay = true)
                 },
             )
         else returnActions
@@ -612,7 +613,7 @@ private fun MessageBody(
         LaunchedEffect(opening, images, threadId, links?.canOpenNonMail) {
             val candidates =
                 withContext(Dispatchers.Default) {
-                    opening.orderedPages(message.id, artifactTurnKey) { links?.canOpen(it) == true }
+                    opening.orderedPages(artifactTurnKey) { links?.canOpen(it) == true }
                 }
             if (request !== opening) return@LaunchedEffect
             val key = opening.focusKey
@@ -986,13 +987,13 @@ private fun forwardedFeedbackHeading(count: Int, title: String): String =
     else pluralStringResource(R.plurals.conversation_feedback_forward_many, count, count, title)
 
 private class ReplyMediaOpen(
+    val messageId: String,
     val markdown: ReplyMarkdown,
     val source: String,
     val focusKey: String,
     val autoPlay: Boolean,
 ) {
     fun orderedPages(
-        messageId: String,
         turnKey: String,
         canOpenLink: (ConversationLink) -> Boolean,
     ): List<Pair<String, ArtifactPreviewEntry>> {

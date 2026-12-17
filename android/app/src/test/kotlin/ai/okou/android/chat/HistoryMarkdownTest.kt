@@ -15,6 +15,8 @@ class HistoryMarkdownTest {
             | [Unsafe](/folder/../artifacts/unsafe0001.mp4) | `/artifacts/sample0001.mp4` |
 
             [![Chart](/artifacts/frames0001.png)](/artifacts/detail0001.pdf)
+
+            [ ![Poster](/artifacts/poster0001.png) ](/artifacts/trailer001.mp4)
             """
                 .trimIndent()
         val reply =
