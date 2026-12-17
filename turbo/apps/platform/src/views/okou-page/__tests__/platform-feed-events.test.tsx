@@ -271,7 +271,7 @@ test("platform-feed-events-006 ordinary workflow tabs preserve the hourly automa
   expect(settings).toHaveAttribute("aria-selected", "true");
   const name = await screen.findByDisplayValue("Warehouse report");
   expect(name).toHaveAttribute("name", "displayName");
-  click(await findFastControl("tab", "Automations"));
+  click(await findFastControl("tab", "Overview"));
   const toggle = await screen.findByRole("switch");
   expect(toggle).not.toBeChecked();
   await screen.findByText(/Every (1 )?hour/i);
