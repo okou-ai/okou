@@ -33,6 +33,7 @@ import {
   linkMailDraft$,
   listThreadMail$,
   sendMailDraft$,
+  sendReviewedMailDraft$,
   sendMailDrafts$,
   reviewMailDraftMember$,
   type MailDraftLinkMutationResult,
@@ -339,6 +340,37 @@ const deleteDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 204 as const, body: undefined };
 });
 
+const reviewedParams$ = pathParamsOf(mailContract.sendReviewedDraft);
+const reviewedBody$ = bodyResultOf(mailContract.sendReviewedDraft);
+const reviewedSend$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  const review = await get(reviewedBody$);
+  signal.throwIfAborted();
+  if (!review.ok) {
+    return review.response;
+  }
+  const result = await set(
+    sendReviewedMailDraft$,
+    {
+      orgId: auth.orgId,
+      userId: auth.userId,
+      ...get(reviewedParams$),
+      review: review.data,
+    },
+    signal,
+  );
+  if (result.kind === "declined") {
+    return { status: 204 as const, body: undefined };
+  }
+  if (result.kind === "approval") {
+    return { status: 202 as const, body: result.approval };
+  }
+  if (result.kind === "blocked") {
+    return badRequestMessage(result.message);
+  }
+  return mutationResponse(result);
+});
+
 const sendDraftParams$ = pathParamsOf(mailContract.sendDraft);
 const sendDraftInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -447,6 +479,10 @@ export const mailRoutes: readonly RouteEntry[] = [
   {
     route: mailContract.deleteDraft,
     handler: authRoute(mailDraftHumanAuth, deleteDraftInner$),
+  },
+  {
+    route: mailContract.sendReviewedDraft,
+    handler: authRoute(mailDraftHumanAuth, reviewedSend$),
   },
   {
     route: mailContract.sendDraft,

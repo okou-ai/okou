@@ -635,3 +635,71 @@ test("Inline, table, and nested mail links keep their labels and open email deta
   expect(screen.queryByTestId("mail-draft-sidebar")).toBeNull();
   expect(location.pathname).toBe(chatPath);
 });
+
+test("the Gmail panel preserves the draft on denial and only sends after a fresh user action", async () => {
+  const id = crypto.randomUUID();
+  const draft = gmailDraft({
+    subject: "Release review",
+    body: "Please check the dates.",
+  });
+  mockMailDrafts(new Map([[id, draft]]));
+  const requestId = crypto.randomUUID();
+  const calls: unknown[] = [];
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    calls.push(body);
+    if (body.answer) {
+      return respond(204);
+    }
+    if (calls.length === 1) {
+      return respond(202, {
+        requestId,
+        payload: {
+          v: 1,
+          source: "gmail",
+          message: "Send to reviewer@example.com?",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              approval_choice: {
+                type: "string",
+                title: "Send email?",
+                enum: ["DENY_ONCE", "ALLOW_ONCE"],
+                enumNames: ["Deny", "Allow once"],
+              },
+            },
+            required: ["approval_choice"],
+          },
+        },
+      });
+    }
+    return respond(200, {
+      mailDraftId: id,
+      mailDraftUrl: mailUrl(id),
+      mailDraft: { ...draft, status: "sent", sentAt: TIMESTAMP },
+    });
+  });
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const panel = await openMail("Open draft email: Release review");
+  click(action("Send", panel));
+  await within(panel).findByText("Send to reviewer@example.com?");
+  expect(calls).toHaveLength(1);
+  click(action("Deny", panel));
+  await waitFor(() => {
+    expect(action("Send", panel)).toBeEnabled();
+  });
+  expect(calls).toStrictEqual([
+    { messageId: "message-1" },
+    { messageId: "message-1", answer: { requestId, choice: "DENY_ONCE" } },
+  ]);
+  expect(within(panel).getByText("Draft")).toBeInTheDocument();
+  click(action("Send", panel));
+  await within(panel).findByText("Sent");
+  expect(calls).toHaveLength(3);
+});

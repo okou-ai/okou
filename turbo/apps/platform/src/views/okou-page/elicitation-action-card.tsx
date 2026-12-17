@@ -1,4 +1,10 @@
 import {
+  GoogleApprovalButtons,
+  type GoogleChoiceProps,
+  workspaceChoices,
+  useGoogleRemediation,
+} from "./google-approval.tsx";
+import {
   isSingleSelectEnumField,
   mcpElicitationFieldOptions,
   type McpElicitationContentValue,
@@ -37,6 +43,10 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { ROUTES } from "../../signals/route-paths.ts";
 import { detach, isAbortError, Reason } from "../../signals/utils.ts";
 import { Link } from "../router/link.tsx";
+import {
+  ConnectorIcon,
+  connectorCatalogIcon,
+} from "./components/settings/connector-icons.tsx";
 import { ChatCard } from "./components/chat-card.tsx";
 
 export type ElicitationActionCardVariant = "inline" | "standalone";
@@ -177,10 +187,12 @@ function ElicitationActionCardBody({
 }
 
 function ElicitationCardHeader({
+  workspaceContext,
   source,
   title,
   message,
 }: {
+  readonly workspaceContext?: string;
   readonly source?: string;
   readonly title?: string;
   readonly message: string;
@@ -195,7 +207,11 @@ function ElicitationCardHeader({
   return (
     <div className="flex items-start gap-3">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-muted/40 text-muted-foreground @max-3xs:hidden">
-        <ClipboardList className="h-4 w-4" aria-hidden="true" />
+        {workspaceContext && source ? (
+          <ConnectorIcon icon={connectorCatalogIcon(source)} size={20} />
+        ) : (
+          <ClipboardList className="h-4 w-4" aria-hidden="true" />
+        )}
       </div>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
@@ -208,7 +224,17 @@ function ElicitationCardHeader({
             </Badge>
           )}
         </div>
-        <p className="whitespace-pre-wrap break-words text-sm leading-5 text-muted-foreground">
+        {workspaceContext && (
+          <p className="whitespace-pre-wrap text-xs text-muted-foreground">
+            {workspaceContext}
+          </p>
+        )}
+        <p
+          className={cn(
+            "whitespace-pre-wrap break-words text-sm leading-5",
+            workspaceContext ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
           {message}
         </p>
       </div>
@@ -217,6 +243,7 @@ function ElicitationCardHeader({
 }
 
 interface ElicitationFormButtonsProps {
+  readonly google?: GoogleChoiceProps;
   readonly savedDecision: "approved" | "refused" | null;
   readonly pendingAction: ElicitationInFlightAction;
   readonly hasFields: boolean;
@@ -226,6 +253,7 @@ interface ElicitationFormButtonsProps {
 }
 
 function ElicitationFormButtons({
+  google,
   savedDecision,
   pendingAction,
   busy,
@@ -252,6 +280,9 @@ function ElicitationFormButtons({
             })}
       </Button>
     );
+  }
+  if (google) {
+    return <GoogleApprovalButtons {...google} busy={busy} />;
   }
   const submitting = pendingAction === "accept";
   return (
@@ -325,10 +356,21 @@ function ElicitationFormFooter({
 }) {
   const { t } = useTranslation();
   return (
-    <div className="flex flex-col items-start gap-2 pt-1 @md:flex-row @md:items-center">
+    <div
+      className={
+        buttonProps.google
+          ? "flex flex-col items-start gap-2 border-t border-border/60 pt-3"
+          : "flex flex-col items-start gap-2 pt-1 @md:flex-row @md:items-center"
+      }
+    >
       <div className="flex w-full min-w-0 flex-1 flex-wrap items-center gap-2">
         {/* Both states size the same grid cell, including when translated actions wrap. */}
-        <div className="grid min-w-0 items-center">
+        <div
+          className={cn(
+            "grid min-w-0 items-center",
+            buttonProps.google && "w-full",
+          )}
+        >
           <div
             aria-hidden={answered}
             inert={answered}
@@ -475,6 +517,122 @@ function preventComposingEnter(event: KeyboardEvent<HTMLFormElement>) {
   }
 }
 
+function useWorkspaceApproval(
+  signals: ElicitationFormSignals,
+  disabled: boolean,
+  onAccept: () => void,
+) {
+  const { payload, toolContext } = signals;
+  const setFieldValue = useSet(signals.setFieldValue$);
+  const inFlightAction = useGet(signals.inFlightAction$);
+  // toolContext only comes from an authenticated tool form, never from chat text.
+  const choices =
+    useGoogleRemediation() &&
+    toolContext &&
+    payload.source &&
+    /^(?:gmail|google-(?:workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$/u.test(
+      payload.source,
+    )
+      ? workspaceChoices(payload)
+      : undefined;
+  const selected = useGet(signals.draft$).approval_choice;
+  const google: GoogleChoiceProps | undefined = choices
+    ? {
+        choices,
+        submitting:
+          inFlightAction === "accept" && typeof selected === "string"
+            ? selected
+            : undefined,
+        choose(value) {
+          if (disabled) {
+            return;
+          }
+          setFieldValue("approval_choice", value);
+          onAccept();
+        },
+      }
+    : undefined;
+  return {
+    google,
+    workspaceContext: choices ? toolContext : undefined,
+    message:
+      toolContext && !choices
+        ? toolContext + "\n" + payload.message
+        : payload.message,
+  };
+}
+
+function ElicitationFields({
+  signals,
+  google,
+  answered,
+  disabled,
+}: {
+  readonly signals: ElicitationFormSignals;
+  readonly google?: GoogleChoiceProps;
+  readonly answered: boolean;
+  readonly disabled: boolean;
+}) {
+  const { payload } = signals;
+  const draft = useGet(signals.draft$);
+  const numericText = useGet(signals.numericText$);
+  const validation = useGet(signals.validation$);
+  const showValidation = useGet(signals.showValidation$);
+  const setFieldValue = useSet(signals.setFieldValue$);
+  const setNumericText = useSet(signals.setNumericText$);
+  const toggleMultiOption = useSet(signals.toggleMultiOption$);
+  const propertyEntries = Object.entries(payload.requestedSchema.properties);
+  const requiredSet = new Set(payload.requestedSchema.required ?? []);
+  // A reply from another client can arrive while local errors occupy space.
+  const fieldIssues =
+    showValidation && !validation.valid ? validation.fieldIssues : undefined;
+
+  return (
+    <>
+      {google?.choices.description && (
+        <p className="text-sm text-muted-foreground">
+          {google.choices.description}
+        </p>
+      )}
+      {!google && propertyEntries.length > 0 && (
+        <div className="space-y-3">
+          {propertyEntries.map(([key, field]) => {
+            return (
+              <ElicitationFormField
+                key={key}
+                fieldKey={key}
+                field={field}
+                required={requiredSet.has(key)}
+                value={draft[key]}
+                answered={answered}
+                numericText={
+                  !answered && Object.hasOwn(numericText, key)
+                    ? numericText[key]!
+                    : ""
+                }
+                issue={
+                  fieldIssues && Object.hasOwn(fieldIssues, key)
+                    ? fieldIssues[key]
+                    : undefined
+                }
+                disabled={disabled}
+                onValueChange={(nextValue) => {
+                  setFieldValue(key, nextValue);
+                }}
+                onNumericTextChange={(nextText) => {
+                  setNumericText(key, nextText);
+                }}
+                onToggleMultiOption={(optionValue, checked) => {
+                  toggleMultiOption(key, optionValue, checked);
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
+    </>
+  );
+}
 function ElicitationCardContent({
   signals,
   variant,
@@ -486,17 +644,10 @@ function ElicitationCardContent({
 }) {
   const pageSignal = useGet(pageSignal$);
   const answeredInTranscript = useGet(signals.answeredInTranscript$);
-  const draft = useGet(signals.draft$);
-  const numericText = useGet(signals.numericText$);
   const validation = useGet(signals.validation$);
-  const showValidation = useGet(signals.showValidation$);
   const inFlightAction = useGet(signals.inFlightAction$);
-  const setFieldValue = useSet(signals.setFieldValue$);
-  const setNumericText = useSet(signals.setNumericText$);
-  const toggleMultiOption = useSet(signals.toggleMultiOption$);
   const [responseOp, respond] = useLoadableSet(signals.respond$);
   const decision = useGet(signals.savedDecision$);
-  const toolContext = signals.toolContext;
 
   const busy = inFlightAction !== null || responseOp.state === "loading";
   // Keep the original action visible until both writes settle.
@@ -512,16 +663,18 @@ function ElicitationCardContent({
       : null;
 
   const { payload } = signals;
+  const { google, workspaceContext, message } = useWorkspaceApproval(
+    signals,
+    controlsDisabled || savedDecision !== null,
+    () => {
+      detach(respond("accept", pageSignal), Reason.DomCallback);
+    },
+  );
   const propertyEntries = Object.entries(payload.requestedSchema.properties);
-  const requiredSet = new Set(payload.requestedSchema.required ?? []);
   const needsChoice =
     propertyEntries.length === 1 &&
     isSingleSelectEnumField(propertyEntries[0]![1]) &&
     !validation.valid;
-  // A reply from another client can arrive while local errors occupy space.
-  const fieldIssues =
-    showValidation && !validation.valid ? validation.fieldIssues : undefined;
-
   const handleResponse = (action: ElicitationResponseAction) => {
     if (!controlsDisabled && (action !== "accept" || !needsChoice)) {
       detach(respond(action, pageSignal), Reason.DomCallback);
@@ -530,6 +683,9 @@ function ElicitationCardContent({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (google && !savedDecision) {
+      return;
+    }
     handleResponse(savedDecision ? "notify" : "accept");
   };
 
@@ -540,11 +696,10 @@ function ElicitationCardContent({
       inert={unavailable}
     >
       <ElicitationCardHeader
+        workspaceContext={workspaceContext}
         source={payload.source}
         title={payload.title}
-        message={
-          toolContext ? toolContext + "\n" + payload.message : payload.message
-        }
+        message={message}
       />
 
       <form
@@ -554,48 +709,16 @@ function ElicitationCardContent({
         noValidate
         className="space-y-4"
       >
-        {propertyEntries.length > 0 && (
-          <div className="space-y-3">
-            {propertyEntries.map(([key, field]) => {
-              return (
-                <ElicitationFormField
-                  key={key}
-                  fieldKey={key}
-                  field={field}
-                  required={requiredSet.has(key)}
-                  value={draft[key]}
-                  answered={isAnswered || savedDecision !== null}
-                  numericText={
-                    !isAnswered &&
-                    !savedDecision &&
-                    Object.hasOwn(numericText, key)
-                      ? numericText[key]!
-                      : ""
-                  }
-                  issue={
-                    fieldIssues && Object.hasOwn(fieldIssues, key)
-                      ? fieldIssues[key]
-                      : undefined
-                  }
-                  disabled={controlsDisabled || savedDecision !== null}
-                  onValueChange={(nextValue) => {
-                    setFieldValue(key, nextValue);
-                  }}
-                  onNumericTextChange={(nextText) => {
-                    setNumericText(key, nextText);
-                  }}
-                  onToggleMultiOption={(optionValue, checked) => {
-                    toggleMultiOption(key, optionValue, checked);
-                  }}
-                />
-              );
-            })}
-          </div>
-        )}
-
+        <ElicitationFields
+          signals={signals}
+          google={google}
+          answered={isAnswered || savedDecision !== null}
+          disabled={controlsDisabled || savedDecision !== null}
+        />
         <ElicitationFormFooter
+          google={google}
           answered={isAnswered}
-          savedDecision={savedDecision}
+          savedDecision={google && isAnswered ? null : savedDecision}
           pendingAction={isAnswered ? null : inFlightAction}
           hasFields={propertyEntries.length > 0}
           needsChoice={needsChoice}
