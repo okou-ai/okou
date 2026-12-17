@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.artifacts.ArtifactMediaCache
+import ai.okou.android.artifacts.ArtifactMediaHost
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.ClerkAuthentication
@@ -61,7 +62,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 
-open class OkouApplication : Application(), SingletonImageLoader.Factory, PushMessagingHost {
+open class OkouApplication :
+    Application(), SingletonImageLoader.Factory, PushMessagingHost, ArtifactMediaHost {
     internal val installedVersion by lazy { readInstalledVersion(this) }
 
     protected open fun applicationDispatcher(): CoroutineDispatcher = Dispatchers.IO
@@ -84,7 +86,7 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory, PushMe
             .maxSizeBytes(128L * 1024 * 1024)
             .build()
     }
-    internal val pdfDiskCache: DiskCache
+    override val pdfDiskCache: DiskCache
         get() = pdfDiskCacheLazy.value
 
     protected open fun pdfCacheDirectory(): File = cacheDir.resolve("pdf_cache")
@@ -110,13 +112,15 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory, PushMe
             )
             .build()
     }
-    private val mediaCacheLazy = lazy { ArtifactMediaCache(this, mediaCacheDirectory()) }
+    private val mediaCacheLazy = lazy {
+        ArtifactMediaCache(this, mediaCacheDirectory(), allowLoopbackCleartext = BuildConfig.DEBUG)
+    }
     internal val mediaCache: ArtifactMediaCache
         get() = mediaCacheLazy.value
 
     protected open fun mediaCacheDirectory(): File = cacheDir.resolve("media_cache")
 
-    internal open fun createMediaPlayer(context: Context, video: Boolean): Player =
+    override fun createMediaPlayer(context: Context, video: Boolean): Player =
         mediaCache.createPlayer(context, video)
 
     internal fun releaseMediaCacheIfInitialized() {
@@ -128,13 +132,13 @@ open class OkouApplication : Application(), SingletonImageLoader.Factory, PushMe
 
     override fun newImageLoader(context: Context): ImageLoader = imageLoader
 
-    internal fun createImageReadFile(): File {
+    override fun createImageReadFile(): File {
         // Android can reclaim the directory between transfers in the same process.
         imageReadDirectory.mkdirs()
         return File.createTempFile("read-", ".image", imageReadDirectory)
     }
 
-    internal fun createPdfReadFile(): File {
+    override fun createPdfReadFile(): File {
         // Android can reclaim the directory between transfers in the same process.
         pdfReadDirectory.mkdirs()
         return File.createTempFile("read-", ".pdf", pdfReadDirectory)

@@ -599,6 +599,7 @@ assert core_count_step['run'] == (
     'android/core/api/build/test-results/test '
     'android/core/auth/build/test-results/testDebugUnitTest '
     'android/core/markdown/build/test-results/testDebugUnitTest '
+    'android/core/media/build/test-results/testDebugUnitTest '
     'android/core/push/build/test-results/testDebugUnitTest '
     'android/core/ui/build/test-results/testDebugUnitTest '
     'android/feature/connectors/build/test-results/testDebugUnitTest '
@@ -758,12 +759,12 @@ fi
         'scripts/gradle.test.py',
         'scripts/generate-open-source-licenses.test.py',
         ':app:lintDebug', 'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
-        ':core:markdown:testDebugUnitTest', ':core:push:testDebugUnitTest',
+        ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:push:testDebugUnitTest',
         ':core:ui:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
         ':feature:settings:testDebugUnitTest', ':app:testDebugUnitTest',
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:push:lintDebug', ':core:ui:lintDebug', ':feature:connectors:lintDebug',
-        ':feature:settings:lintDebug', ':app:assembleDebug',
+        ':core:media:lintDebug', ':core:push:lintDebug', ':core:ui:lintDebug',
+        ':feature:connectors:lintDebug', ':feature:settings:lintDebug', ':app:assembleDebug',
         '--no-daemon', '--parallel',
         '--exclude-task', ':app:testDebugUnitTest', '--exclude-task', ':app:assembleDebug', '--stacktrace',
     ], result.stdout
@@ -778,12 +779,12 @@ fi
     }, local
     assert local[3:] == [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:auth:testDebugUnitTest',
-        ':core:markdown:testDebugUnitTest', ':core:push:testDebugUnitTest',
+        ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:push:testDebugUnitTest',
         ':core:ui:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
         ':feature:settings:testDebugUnitTest', ':app:testDebugUnitTest',
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:push:lintDebug', ':core:ui:lintDebug', ':feature:connectors:lintDebug',
-        ':feature:settings:lintDebug', ':app:lintDebug', ':app:assembleDebug',
+        ':core:media:lintDebug', ':core:push:lintDebug', ':core:ui:lintDebug',
+        ':feature:connectors:lintDebug', ':feature:settings:lintDebug', ':app:lintDebug', ':app:assembleDebug',
     ], local
     assert '--no-daemon' not in local, local
 

@@ -10,6 +10,7 @@ import ai.okou.android.artifacts.LocalPdfDocumentOpener
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
 import ai.okou.android.artifacts.PdfDocumentOpener
 import ai.okou.android.artifacts.attachRobolectricDisplay
+import ai.okou.android.core.media.R as MediaR
 import android.content.Intent
 import android.net.Uri
 import android.text.format.Formatter
@@ -77,12 +78,12 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             compose.onNodeWithTag("artifact_image_transform").assertIsDisplayed()
             compose.onNodeWithText("Open with").assertDoesNotExist()
 
-            val imageActions = compose.activity.getString(R.string.artifact_image_actions)
-            val saveImage = compose.activity.getString(R.string.artifact_save_image)
+            val imageActions = compose.activity.getString(MediaR.string.artifact_image_actions)
+            val saveImage = compose.activity.getString(MediaR.string.artifact_save_image)
             compose.onNodeWithContentDescription(imageActions).assertIsDisplayed().performClick()
             compose.onNodeWithText(saveImage).assertIsDisplayed()
             compose
-                .onNodeWithText(compose.activity.getString(R.string.artifact_share_image))
+                .onNodeWithText(compose.activity.getString(MediaR.string.artifact_share_image))
                 .assertIsDisplayed()
             compose.onNodeWithText(saveImage).performClick()
             val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
@@ -135,12 +136,12 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             assertEquals(Uri.fromFile(downloadedFiles.single()), openedUri)
             compose.onNodeWithText("Open with").assertDoesNotExist()
 
-            val moreActions = compose.activity.getString(R.string.artifact_more_actions)
-            val saveFile = compose.activity.getString(R.string.artifact_save)
+            val moreActions = compose.activity.getString(MediaR.string.artifact_more_actions)
+            val saveFile = compose.activity.getString(MediaR.string.artifact_save)
             compose.onNodeWithContentDescription(moreActions).assertIsDisplayed().performClick()
             compose.onNodeWithText(saveFile).assertIsDisplayed()
             compose
-                .onNodeWithText(compose.activity.getString(R.string.artifact_share_file))
+                .onNodeWithText(compose.activity.getString(MediaR.string.artifact_share_file))
                 .assertIsDisplayed()
             compose.onNodeWithText(saveFile).performClick()
             val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
@@ -293,8 +294,8 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
                     compose.activity.getString(R.string.chat_attachment_type_text),
                     Formatter.formatShortFileSize(compose.activity, 64L),
                 )
-            val moreActions = compose.activity.getString(R.string.artifact_more_actions)
-            val saveFile = compose.activity.getString(R.string.artifact_save)
+            val moreActions = compose.activity.getString(MediaR.string.artifact_more_actions)
+            val saveFile = compose.activity.getString(MediaR.string.artifact_save)
             compose.onNodeWithTag("mail-review-card").performClick()
             compose.onNode(hasText(textSummary) and inPanel).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("brief.md").performScrollTo().performClick()
@@ -548,11 +549,13 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             compose.onNodeWithTag("artifact_preview_title").assertIsDisplayed()
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.artifact_more_actions),
+                    compose.activity.getString(MediaR.string.artifact_more_actions),
                 )
                 .assertDoesNotExist()
             compose
-                .onNodeWithText(compose.activity.getString(R.string.artifact_preview_unavailable))
+                .onNodeWithText(
+                    compose.activity.getString(MediaR.string.artifact_preview_unavailable),
+                )
                 .assertDoesNotExist()
             compose.onNodeWithText("Close").assertDoesNotExist()
 
@@ -587,7 +590,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.artifact_more_actions),
+                    compose.activity.getString(MediaR.string.artifact_more_actions),
                 )
                 .assertDoesNotExist()
             compose.onNodeWithText("Open with").assertDoesNotExist()
@@ -618,12 +621,12 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             compose.waitUntilExactlyOneExists(hasText("Wide mail attachment body"), 5_000)
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.artifact_preview_expand),
+                    compose.activity.getString(MediaR.string.artifact_preview_expand),
                 )
                 .assertDoesNotExist()
             compose
                 .onNodeWithContentDescription(
-                    compose.activity.getString(R.string.artifact_preview_collapse),
+                    compose.activity.getString(MediaR.string.artifact_preview_collapse),
                 )
                 .assertDoesNotExist()
 

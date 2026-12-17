@@ -7,6 +7,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentFilePreview
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import android.app.Activity
 import android.content.Intent
@@ -80,63 +81,63 @@ class PreviewChromePrimitivesTest {
 
     @Test
     fun saveResultAndIntentHelpersMapStatusAndNormalizeMimeTypes() {
-        assertEquals(R.string.artifact_saving, ArtifactSaveResult.Saving.toMessageRes())
+        assertEquals(MediaR.string.artifact_saving, ArtifactSaveResult.Saving.toMessageRes())
         assertNull(ArtifactSaveResult.Denied.toMessageRes())
         assertNull(ArtifactSaveResult.Failed.toMessageRes())
         assertNull(ArtifactSaveResult.Saved.toMessageRes())
 
         assertEquals(
-            R.string.artifact_save_denied,
+            MediaR.string.artifact_save_denied,
             ArtifactSaveResult.Denied.toSaveFailureMessageRes(),
         )
         assertEquals(
-            R.string.artifact_save_failed,
+            MediaR.string.artifact_save_failed,
             ArtifactSaveResult.Failed.toSaveFailureMessageRes(),
         )
         assertNull(ArtifactSaveResult.Saved.toSaveFailureMessageRes())
         assertNull(ArtifactSaveResult.Saving.toSaveFailureMessageRes())
 
         assertEquals(
-            R.string.artifact_share_denied,
+            MediaR.string.artifact_share_denied,
             ArtifactSaveResult.Denied.toShareFailureMessageRes(),
         )
         assertEquals(
-            R.string.artifact_share_failed,
+            MediaR.string.artifact_share_failed,
             ArtifactSaveResult.Failed.toShareFailureMessageRes(),
         )
         assertNull(ArtifactSaveResult.Saved.toShareFailureMessageRes())
         assertNull(ArtifactSaveResult.Saving.toShareFailureMessageRes())
 
         assertEquals(
-            R.string.artifact_share_preparing,
+            MediaR.string.artifact_share_preparing,
             resolveViewerActionFeedback(
                 sharing = true,
                 saveResult = ArtifactSaveResult.Failed,
-                fallbackMessage = R.string.artifact_preview_only,
+                fallbackMessage = MediaR.string.artifact_preview_only,
             ),
         )
         assertEquals(
-            R.string.artifact_saving,
+            MediaR.string.artifact_saving,
             resolveViewerActionFeedback(
                 sharing = false,
                 saveResult = ArtifactSaveResult.Saving,
-                fallbackMessage = R.string.artifact_preview_only,
+                fallbackMessage = MediaR.string.artifact_preview_only,
             ),
         )
         assertEquals(
-            R.string.artifact_preview_only,
+            MediaR.string.artifact_preview_only,
             resolveViewerActionFeedback(
                 sharing = false,
                 saveResult = ArtifactSaveResult.Denied,
-                fallbackMessage = R.string.artifact_preview_only,
+                fallbackMessage = MediaR.string.artifact_preview_only,
             ),
         )
         assertEquals(
-            R.string.artifact_preview_only,
+            MediaR.string.artifact_preview_only,
             resolveViewerActionFeedback(
                 sharing = false,
                 saveResult = ArtifactSaveResult.Saved,
-                fallbackMessage = R.string.artifact_preview_only,
+                fallbackMessage = MediaR.string.artifact_preview_only,
             ),
         )
 
@@ -152,7 +153,7 @@ class PreviewChromePrimitivesTest {
 
     @Test
     fun viewerActionFeedbackOverlayShowsPolitePillAndSnackbar() {
-        val feedback = mutableStateOf<Int?>(R.string.artifact_saving)
+        val feedback = mutableStateOf<Int?>(MediaR.string.artifact_saving)
         val snackbar = SnackbarHostState()
         lateinit var scope: CoroutineScope
         compose.setContent {
@@ -168,7 +169,7 @@ class PreviewChromePrimitivesTest {
             }
         }
 
-        val savingLabel = compose.activity.getString(R.string.artifact_saving)
+        val savingLabel = compose.activity.getString(MediaR.string.artifact_saving)
         compose
             .onNodeWithText(savingLabel)
             .assertIsDisplayed()
@@ -199,7 +200,7 @@ class PreviewChromePrimitivesTest {
                     ViewerStartupPlaceholder(
                         loading = loading.value,
                         ratio = 16f / 9f,
-                        loadingLabel = R.string.inline_video_loading,
+                        loadingLabel = MediaR.string.inline_video_loading,
                         tag = "test_startup_skeleton",
                         modifier = Modifier.size(320.dp, 300.dp).testTag("test_startup_container"),
                         bottomReservedHeight = 72.dp,
@@ -356,11 +357,11 @@ class PreviewChromePrimitivesTest {
             }
         }
 
-        val savingLabel = compose.activity.getString(R.string.artifact_saving)
-        val savedLabel = compose.activity.getString(R.string.artifact_saved)
-        val sharePreparing = compose.activity.getString(R.string.artifact_share_preparing)
-        val shareDenied = compose.activity.getString(R.string.artifact_share_denied)
-        val saveDenied = compose.activity.getString(R.string.artifact_save_denied)
+        val savingLabel = compose.activity.getString(MediaR.string.artifact_saving)
+        val savedLabel = compose.activity.getString(MediaR.string.artifact_saved)
+        val sharePreparing = compose.activity.getString(MediaR.string.artifact_share_preparing)
+        val shareDenied = compose.activity.getString(MediaR.string.artifact_share_denied)
+        val saveDenied = compose.activity.getString(MediaR.string.artifact_save_denied)
 
         compose.runOnIdle { export.save("item-1", "notes.txt", "text/plain") }
         val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
@@ -469,8 +470,8 @@ class PreviewChromePrimitivesTest {
         val saveLabel = compose.activity.getString(R.string.chat_attachment_save)
         val unavailableLabel =
             compose.activity.getString(R.string.chat_attachment_preview_unavailable)
-        val saveFailedLabel = compose.activity.getString(R.string.artifact_save_failed)
-        val savedLabel = compose.activity.getString(R.string.artifact_saved)
+        val saveFailedLabel = compose.activity.getString(MediaR.string.artifact_save_failed)
+        val savedLabel = compose.activity.getString(MediaR.string.artifact_saved)
 
         compose.onNodeWithText(saveLabel).assertIsEnabled().performClick()
         val firstLaunch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
@@ -523,7 +524,7 @@ class PreviewChromePrimitivesTest {
         }
 
         val saveLabel = compose.activity.getString(R.string.chat_attachment_save)
-        val savedLabel = compose.activity.getString(R.string.artifact_saved)
+        val savedLabel = compose.activity.getString(MediaR.string.artifact_saved)
         compose.onNodeWithText(saveLabel).assertIsEnabled().performClick()
         val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
         assertEquals(Intent.ACTION_CREATE_DOCUMENT, launch.intent.action)
@@ -574,7 +575,7 @@ class PreviewChromePrimitivesTest {
         }
 
         val copiedLabel = compose.activity.getString(R.string.conversation_code_copied)
-        val shareFailedLabel = compose.activity.getString(R.string.artifact_share_failed)
+        val shareFailedLabel = compose.activity.getString(MediaR.string.artifact_share_failed)
 
         compose.runOnIdle {
             export.share("doc") { shareGate.await() }
@@ -617,9 +618,9 @@ class PreviewChromePrimitivesTest {
             }
         }
 
-        val savingLabel = compose.activity.getString(R.string.artifact_saving)
-        val sharePreparing = compose.activity.getString(R.string.artifact_share_preparing)
-        val saveFailed = compose.activity.getString(R.string.artifact_save_failed)
+        val savingLabel = compose.activity.getString(MediaR.string.artifact_saving)
+        val sharePreparing = compose.activity.getString(MediaR.string.artifact_share_preparing)
+        val saveFailed = compose.activity.getString(MediaR.string.artifact_save_failed)
         val baseline = compose.onNodeWithTag("reading_frame_body").getUnclippedBoundsInRoot()
 
         compose.runOnIdle { saveResult.value = ArtifactSaveResult.Saving }
@@ -684,10 +685,10 @@ class PreviewChromePrimitivesTest {
             }
         }
 
-        val savingLabel = compose.activity.getString(R.string.artifact_saving)
+        val savingLabel = compose.activity.getString(MediaR.string.artifact_saving)
         val copiedLabel = compose.activity.getString(R.string.conversation_code_copied)
-        val saveDeniedLabel = compose.activity.getString(R.string.artifact_save_denied)
-        val saveFailedLabel = compose.activity.getString(R.string.artifact_save_failed)
+        val saveDeniedLabel = compose.activity.getString(MediaR.string.artifact_save_denied)
+        val saveFailedLabel = compose.activity.getString(MediaR.string.artifact_save_failed)
 
         compose.runOnIdle { export.save("doc", "notes.txt", "text/plain") }
         val firstLaunch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)

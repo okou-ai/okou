@@ -12,23 +12,14 @@ import ai.okou.android.ShareLinkChoiceGroup
 import ai.okou.android.ShareLinkNote
 import ai.okou.android.ShareLinkPanelActions
 import ai.okou.android.ShareLinkScopeChoices
-import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.generated.ArtifactVisibilityAudienceRole
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.shareLinkScopeLabel
-import ai.okou.android.updateFocusOutline
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.annotation.StringRes
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -39,16 +30,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.ensureActive
@@ -167,6 +154,55 @@ private suspend fun Clipboard.copyArtifactLink(link: ArtifactLink): CopyFeedback
         R.string.artifact_link_copy_failed,
     )
 
+private fun ArtifactLinkActions.toViewerOverflowActions(): ViewerOverflowActions =
+    ViewerOverflowActions(
+        hasActions = true,
+        panelOpen = panelOpen,
+        onOpen = refresh,
+        menuItems = { menuItems() },
+    )
+
+@Composable
+internal fun ImageViewerToolbar(
+    @StringRes backLabel: Int,
+    onBack: () -> Unit,
+    wide: Boolean,
+    expanded: Boolean,
+    onExpand: (() -> Unit)?,
+    saveEnabled: Boolean,
+    onSave: (() -> Unit)?,
+    onShare: (() -> Unit)?,
+    onSource: (() -> Unit)?,
+    links: ArtifactLinkActions?,
+    restoreSourceFocus: Boolean = false,
+    onSourceFocusRestored: () -> Unit = {},
+    scopeTitle: String? = null,
+    imageActions: Boolean = true,
+    wideDetailInset: Boolean = false,
+    startupBackFocus: ArtifactPreviewBackFocus? = null,
+    onOpenInBrowser: (() -> Unit)? = null,
+) {
+    ImageViewerToolbar(
+        backLabel = backLabel,
+        onBack = onBack,
+        wide = wide,
+        expanded = expanded,
+        onExpand = onExpand,
+        saveEnabled = saveEnabled,
+        onSave = onSave,
+        onShare = onShare,
+        onSource = onSource,
+        overflowActions = links?.toViewerOverflowActions() ?: ViewerOverflowActions.None,
+        restoreSourceFocus = restoreSourceFocus,
+        onSourceFocusRestored = onSourceFocusRestored,
+        scopeTitle = scopeTitle,
+        imageActions = imageActions,
+        wideDetailInset = wideDetailInset,
+        startupBackFocus = startupBackFocus,
+        onOpenInBrowser = onOpenInBrowser,
+    )
+}
+
 @Composable
 internal fun ArtifactOverflowMenu(
     @StringRes label: Int,
@@ -176,55 +212,14 @@ internal fun ArtifactOverflowMenu(
     previewItems: List<WorkspaceMenuItem> = emptyList(),
     iconColor: Color = Color.Unspecified,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    var focused by remember { mutableStateOf(false) }
-    var restoreFocus by remember { mutableStateOf(false) }
-    val panelOpen = links?.panelOpen == true
-    LaunchedWhenInteractive(expanded, panelOpen, restoreFocus) {
-        if (!expanded && !panelOpen && restoreFocus) {
-            restoreFocus = false
-            focus.requestFocus()
-        }
-    }
-    Box(modifier) {
-        IconButton(
-            colors = IconButtonDefaults.iconButtonColors(contentColor = iconColor),
-            onClick = {
-                restoreFocus = focused
-                links?.refresh?.invoke()
-                expanded = true
-            },
-            modifier =
-                Modifier.focusRequester(focus)
-                    .onFocusChanged { focused = it.isFocused }
-                    .updateFocusOutline(
-                        CircleShape,
-                        MaterialTheme.colorScheme.onSurface,
-                        keyboardOnly = true,
-                    ),
-        ) {
-            Icon(
-                painterResource(R.drawable.ic_more_vert),
-                stringResource(label),
-                Modifier.size(24.dp),
-            )
-        }
-        val items =
-            if (!expanded) emptyList() else previewItems + (links?.menuItems() ?: emptyList())
-        WorkspaceMenu(
-            expanded = expanded,
-            items =
-                items.map { item ->
-                    item.copy(
-                        onClick = {
-                            expanded = false
-                            item.onClick()
-                        },
-                    )
-                },
-            close = { expanded = false },
-        )
-    }
+    ViewerOverflowMenu(
+        label = label,
+        overflowActions = links?.toViewerOverflowActions() ?: ViewerOverflowActions.None,
+        modifier = modifier,
+        focus = focus,
+        previewItems = previewItems,
+        iconColor = iconColor,
+    )
 }
 
 @Composable

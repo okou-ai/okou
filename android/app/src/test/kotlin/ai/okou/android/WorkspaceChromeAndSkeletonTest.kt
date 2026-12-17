@@ -38,6 +38,7 @@ import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
 import ai.okou.android.connectors.ConnectorSkeleton
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.settings.FeatureSwitchContent
 import ai.okou.android.settings.FeatureSwitchSettings
@@ -163,7 +164,7 @@ class WorkspaceChromeAndSkeletonTest {
                             Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
                         }
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                            Icon(painterResource(R.drawable.ic_more_vert), "Action two")
+                            Icon(painterResource(MediaR.drawable.ic_more_vert), "Action two")
                         }
                     },
                 )

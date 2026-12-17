@@ -43,50 +43,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-enum class ArtifactKind {
-    File,
-    Pdf,
-    Website,
-    Image,
-    Presentation,
-    PresentationFile,
-    Video,
-    Audio,
-    Avatar,
-    SharedConversation,
-}
-
-internal enum class ArtifactPreviewMode {
-    Standard,
-    Image,
-    Video,
-    Pdf,
-    Presentation;
-
-    val isFullScreenMedia: Boolean
-        get() = this == Image || this == Video || this == Pdf
-
-    val isFullViewport: Boolean
-        get() = isFullScreenMedia || this == Presentation
-}
-
-internal fun ArtifactKind.previewMode(): ArtifactPreviewMode =
-    when (this) {
-        ArtifactKind.Image -> ArtifactPreviewMode.Image
-        ArtifactKind.Video,
-        ArtifactKind.Avatar -> ArtifactPreviewMode.Video
-        ArtifactKind.Pdf -> ArtifactPreviewMode.Pdf
-        ArtifactKind.Presentation -> ArtifactPreviewMode.Presentation
-        ArtifactKind.File,
-        ArtifactKind.Website,
-        ArtifactKind.PresentationFile,
-        ArtifactKind.Audio,
-        ArtifactKind.SharedConversation -> ArtifactPreviewMode.Standard
-    }
-
-internal val ArtifactKind.isVideoKind: Boolean
-    get() = this == ArtifactKind.Video || this == ArtifactKind.Avatar
-
 internal enum class ArtifactFilter(val kind: ArtifactCatalogQueryKind?) {
     All(null),
     Files(kind = ArtifactCatalogQueryKind.FILE),
@@ -213,7 +169,10 @@ internal sealed interface ArtifactContent {
     }
 
     // A successful authorization can return the same URL as the previous read.
-    class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent
+    class HostedPresentation(val url: HttpUrl, val remainingRetries: Int) : ArtifactContent {
+        val presentation: ai.okou.android.artifacts.HostedPresentation =
+            ai.okou.android.artifacts.HostedPresentation(url, remainingRetries)
+    }
 
     // A fresh authorization can reuse a cached media URL.
     class Media(
@@ -221,7 +180,9 @@ internal sealed interface ArtifactContent {
         val video: Boolean,
         val cacheKey: String = imageVersion("url", url),
         val posterUrl: String? = null,
-    ) : ArtifactContent
+    ) : ArtifactContent {
+        val stream: MediaStream = MediaStream(url, video, cacheKey, posterUrl)
+    }
 
     data object Unsupported : ArtifactContent
 }
@@ -1112,7 +1073,6 @@ private fun publishedSiteInfo(id: String, site: MessageArtifact.PublishedSite): 
         browserUrl = site.url,
     )
 
-internal const val MAX_IMAGE_BYTES = 16L * 1024 * 1024
 private const val MAX_SESSION_UPLOADED_VISUALS = 256
 private val artifactDeliveryHosts = setOf("a.okou.io", "files.sites.vm7.io")
 private val artifactResizeHosts =

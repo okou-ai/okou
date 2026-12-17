@@ -16,6 +16,7 @@ import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
@@ -564,10 +565,10 @@ internal fun ArtifactKind.label(): Int =
         ArtifactKind.Website -> R.string.artifact_site
         ArtifactKind.Image -> R.string.artifact_image
         ArtifactKind.Presentation,
-        ArtifactKind.PresentationFile -> R.string.artifact_presentation
-        ArtifactKind.Video -> R.string.artifact_video
+        ArtifactKind.PresentationFile -> MediaR.string.artifact_presentation
+        ArtifactKind.Video -> MediaR.string.artifact_video
         ArtifactKind.Audio -> R.string.artifact_audio
-        ArtifactKind.Avatar -> R.string.artifact_avatar
+        ArtifactKind.Avatar -> MediaR.string.artifact_avatar
         ArtifactKind.SharedConversation -> R.string.artifact_shared_chat
     }
 
@@ -580,7 +581,7 @@ internal fun ArtifactKind.icon(): Int =
         ArtifactKind.Presentation,
         ArtifactKind.PresentationFile -> R.drawable.ic_slideshow
         ArtifactKind.Video,
-        ArtifactKind.Avatar -> R.drawable.ic_videocam
+        ArtifactKind.Avatar -> MediaR.drawable.ic_videocam
         ArtifactKind.SharedConversation -> R.drawable.ic_chat
         ArtifactKind.Audio -> R.drawable.ic_audio_file
     }

@@ -22,10 +22,11 @@ python3 ../.github/scripts/checks/android_launcher.py ..
 
 checks=(
   spotlessCheck :checks:test :core:api:test :core:auth:testDebugUnitTest
-  :core:markdown:testDebugUnitTest :core:push:testDebugUnitTest :core:ui:testDebugUnitTest
-  :feature:connectors:testDebugUnitTest :feature:settings:testDebugUnitTest :app:testDebugUnitTest
-  :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:push:lintDebug
-  :core:ui:lintDebug :feature:connectors:lintDebug :feature:settings:lintDebug
+  :core:markdown:testDebugUnitTest :core:media:testDebugUnitTest :core:push:testDebugUnitTest
+  :core:ui:testDebugUnitTest :feature:connectors:testDebugUnitTest :feature:settings:testDebugUnitTest
+  :app:testDebugUnitTest
+  :core:auth:lintDebug :core:database:lintDebug :core:markdown:lintDebug :core:media:lintDebug
+  :core:push:lintDebug :core:ui:lintDebug :feature:connectors:lintDebug :feature:settings:lintDebug
 )
 if [[ ${1:-} == --app-lint-first ]]; then
   # Let Gradle schedule the app's dependencies alongside independent project checks.

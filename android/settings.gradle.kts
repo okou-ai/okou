@@ -32,6 +32,8 @@ include(":core:auth")
 
 include(":core:markdown")
 
+include(":core:media")
+
 include(":core:push")
 
 include(":core:ui")

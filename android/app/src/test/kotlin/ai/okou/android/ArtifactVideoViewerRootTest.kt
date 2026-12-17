@@ -15,6 +15,7 @@ import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.TextDisposition
+import ai.okou.android.core.media.R as MediaR
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -781,9 +782,9 @@ class ArtifactMediaNarrowLargeFontTest {
         val app = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val players = FakeMediaPlayerRegistry(defaultDurationMs = 3_723_000L)
         app.mediaPlayerFactory = players.factory()
-        val pauseLabel = app.getString(R.string.artifact_pause)
-        val playLabel = app.getString(R.string.artifact_play)
-        val sliderLabel = app.getString(R.string.artifact_play_media)
+        val pauseLabel = app.getString(MediaR.string.artifact_pause)
+        val playLabel = app.getString(MediaR.string.artifact_play)
+        val sliderLabel = app.getString(MediaR.string.artifact_play_media)
         val item = ArtifactItem("vid-1", "Long walkthrough", ArtifactKind.Video, null)
         val media =
             ArtifactContent.Media(

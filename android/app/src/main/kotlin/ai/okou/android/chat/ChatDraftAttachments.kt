@@ -13,6 +13,7 @@ import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.rememberLocalDocumentSave
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
@@ -561,7 +562,7 @@ private fun ChatDraftAttachmentCard(
                                 )
                             if (!frameReady)
                                 Icon(
-                                    painterResource(R.drawable.ic_videocam),
+                                    painterResource(MediaR.drawable.ic_videocam),
                                     null,
                                     Modifier.size(20.dp),
                                     tint = colors.onSurfaceVariant,
@@ -647,7 +648,7 @@ internal fun attachmentSummary(type: String, size: Long?): String {
 
 internal fun attachmentIcon(type: String) =
     when {
-        type.isAttachmentVideo -> R.drawable.ic_videocam
+        type.isAttachmentVideo -> MediaR.drawable.ic_videocam
         type.isAttachmentAudio -> R.drawable.ic_audio_file
         type.isAttachmentImage -> R.drawable.ic_image
         type.isAttachmentPdf -> UiR.drawable.okou_ic_description
@@ -669,9 +670,9 @@ internal fun ChatAttachmentFilePreview(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val savedMessage = stringResource(R.string.artifact_saved)
-    val saveDeniedMessage = stringResource(R.string.artifact_save_denied)
-    val saveFailedMessage = stringResource(R.string.artifact_save_failed)
+    val savedMessage = stringResource(MediaR.string.artifact_saved)
+    val saveDeniedMessage = stringResource(MediaR.string.artifact_save_denied)
+    val saveFailedMessage = stringResource(MediaR.string.artifact_save_failed)
     val openFailedMessage = stringResource(R.string.chat_attachment_open_failed)
     val mediaType = normalizeExportMediaType(contentType, filename)
     val safeFilename = sanitizeAttachmentFilename(filename)

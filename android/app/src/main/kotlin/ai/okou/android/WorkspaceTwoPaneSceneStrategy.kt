@@ -14,12 +14,8 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
@@ -82,21 +78,6 @@ internal sealed interface WorkspacePaneEntry {
             get() = "expanded_code"
     }
 }
-
-internal class WideDetailExpandHost {
-    private var activeTokens by mutableStateOf<Set<Any>>(emptySet())
-
-    val expanded: Boolean
-        get() = activeTokens.isNotEmpty()
-
-    fun acquire(): Any = Any().also { token -> activeTokens = activeTokens + token }
-
-    fun release(token: Any) {
-        if (token in activeTokens) activeTokens = activeTokens - token
-    }
-}
-
-internal val LocalWideDetailExpandHost = compositionLocalOf<WideDetailExpandHost?> { null }
 
 private class WideListFocusPresence {
     var hasFocus = false

@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.chat.ComposerTarget
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.push.NotificationDestination
 import android.app.Activity
@@ -97,11 +98,11 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             val openLabel = app.getString(R.string.chat_attachment_open)
             compose.onNodeWithText(openLabel).assertDoesNotExist()
             val moreControl =
-                hasContentDescription(app.getString(R.string.artifact_more_actions)) and
+                hasContentDescription(app.getString(MediaR.string.artifact_more_actions)) and
                     hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
             compose.waitUntilExactlyOneExists(moreControl, 10_000)
             compose.onNode(moreControl).performClick()
-            val saveLabel = app.getString(R.string.artifact_save)
+            val saveLabel = app.getString(MediaR.string.artifact_save)
             compose.waitUntilExactlyOneExists(hasText(saveLabel) and isEnabled(), 10_000)
             compose.onNodeWithText(saveLabel).performClick()
             val launch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
@@ -139,8 +140,8 @@ internal class DraftAttachmentPreviewRootTest : ChatComposerRootTestFixture() {
             )
             compose.onNodeWithTag("chat_list").assertIsDisplayed()
 
-            val expandLabel = app.getString(R.string.artifact_preview_expand)
-            val collapseLabel = app.getString(R.string.artifact_preview_collapse)
+            val expandLabel = app.getString(MediaR.string.artifact_preview_expand)
+            val collapseLabel = app.getString(MediaR.string.artifact_preview_collapse)
             compose.onNodeWithContentDescription(expandLabel).assertIsDisplayed().performClick()
             compose.waitUntilExactlyOneExists(hasContentDescription(collapseLabel), 10_000)
             compose.onNodeWithTag("chat_list").assertDoesNotExist()
