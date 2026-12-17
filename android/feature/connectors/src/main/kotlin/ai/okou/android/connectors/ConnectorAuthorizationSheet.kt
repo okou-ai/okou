@@ -3,9 +3,9 @@ package ai.okou.android.connectors
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.OkouFormActions
-import ai.okou.android.OkouFormFieldSupport
-import ai.okou.android.OkouFormLabel
 import ai.okou.android.OkouFormLayout
+import ai.okou.android.OkouOutlinedSecureTextField
+import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.RenameFieldError
 import ai.okou.android.RenameTextField
 import ai.okou.android.SettingsRadioRow
@@ -18,32 +18,20 @@ import ai.okou.android.api.generated.ConnectorDetailConnectorAuthMethodsItemManu
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.normalizedRenameName
-import ai.okou.android.okouFormInputStyle
-import ai.okou.android.okouFormLabelHeight
-import ai.okou.android.okouFormSupportingTextHeight
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberContentReadSkeleton
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedSecureTextField
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
-import androidx.compose.material3.TextFieldLabelScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,14 +41,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -512,7 +496,6 @@ private fun ConnectorExternalCodeForm(
                 stringResource(connectorActionProblemMessage(problem))
             else -> null
         }
-    val colors = MaterialTheme.colorScheme
     Text(stringResource(R.string.connector_external_instructions), style = connectorBodyType())
     ConnectorButton(
         stringResource(R.string.connector_open_provider),
@@ -525,21 +508,11 @@ private fun ConnectorExternalCodeForm(
         code,
         readOnly = !editable,
         secret = true,
-        supportingText = {
-            Box {
-                OkouFormFieldSupport(
-                    lengthError,
-                    colors.onSurfaceVariant,
-                    Modifier.clearAndSetSemantics {}.alpha(0f),
-                )
-                OkouFormFieldSupport(
-                    errorMessage
-                        ?: problem?.let { stringResource(connectorActionProblemMessage(it)) },
-                    if (errorMessage == null) colors.onSurfaceVariant else colors.error,
-                )
-            }
-        },
-        errorMessage = errorMessage,
+        supportingText =
+            errorMessage ?: problem?.let { stringResource(connectorActionProblemMessage(it)) },
+        reserveSupportingSpace = true,
+        supportingReferences = listOf(lengthError),
+        isError = errorMessage != null,
     )
 }
 
@@ -624,54 +597,39 @@ internal fun ConnectorInput(
     modifier: Modifier = Modifier,
     secret: Boolean = false,
     placeholder: String? = null,
-    supportingText: (@Composable () -> Unit)? = null,
-    errorMessage: String? = null,
+    supportingText: String? = null,
+    reserveSupportingSpace: Boolean = false,
+    supportingReferences: List<String> = emptyList(),
+    isError: Boolean = false,
 ) {
-    val supportHeight =
-        if (supportingText != null)
-            okouFormSupportingTextHeight() + OkouFormLayout.SupportingTextGap
-        else 0.dp
-    val fieldLabel: @Composable TextFieldLabelScope.() -> Unit = { OkouFormLabel(label) }
     val placeholderContent: (@Composable () -> Unit)? = placeholder?.let {
         { Text(it, style = connectorBodyType()) }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val labelHeight = okouFormLabelHeight(label, constraints.maxWidth)
-        val field =
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = OutlinedTextFieldDefaults.MinHeight + supportHeight + labelHeight)
-                .testTag("connector-input")
-                .semantics {
-                    contentDescription = label
-                    if (errorMessage != null) error(errorMessage)
-                }
-        if (secret) {
-            OutlinedSecureTextField(
-                state = state,
-                modifier = field,
-                inputTransformation = InputTransformation { if (readOnly) revertAllChanges() },
-                textObfuscationMode = TextObfuscationMode.Hidden,
-                labelPosition = TextFieldLabelPosition.Above(),
-                label = fieldLabel,
-                isError = errorMessage != null,
-                supportingText = supportingText,
-                textStyle = okouFormInputStyle(),
-                placeholder = placeholderContent,
-            )
-        } else {
-            OutlinedTextField(
-                state = state,
-                modifier = field,
-                readOnly = readOnly,
-                labelPosition = TextFieldLabelPosition.Above(),
-                label = fieldLabel,
-                isError = errorMessage != null,
-                supportingText = supportingText,
-                lineLimits = TextFieldLineLimits.SingleLine,
-                textStyle = okouFormInputStyle(),
-                placeholder = placeholderContent,
-            )
-        }
+    val field = modifier.testTag("connector-input")
+    if (secret) {
+        OkouOutlinedSecureTextField(
+            state = state,
+            label = label,
+            modifier = field,
+            placeholder = placeholderContent,
+            supportingText = supportingText,
+            reserveSupportingSpace = reserveSupportingSpace,
+            supportingReferences = supportingReferences,
+            isError = isError,
+            inputTransformation = InputTransformation { if (readOnly) revertAllChanges() },
+            textObfuscationMode = TextObfuscationMode.Hidden,
+        )
+    } else {
+        OkouOutlinedTextField(
+            state = state,
+            label = label,
+            modifier = field,
+            readOnly = readOnly,
+            placeholder = placeholderContent,
+            supportingText = supportingText,
+            reserveSupportingSpace = reserveSupportingSpace,
+            supportingReferences = supportingReferences,
+            isError = isError,
+        )
     }
 }

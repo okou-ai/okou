@@ -1,15 +1,12 @@
 package ai.okou.android.auth
 
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.R
-import ai.okou.android.okouFormInputStyle
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -21,7 +18,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -114,20 +110,19 @@ internal fun SessionVerificationDialog(prompt: SessionVerificationPrompt) {
         confirmEnabled = code.text.length == VerificationCodeLength,
         secure = true,
     ) {
-        OutlinedTextField(
+        OkouOutlinedTextField(
             state = code,
+            label = titleText,
             modifier =
-                Modifier.fillMaxWidth()
-                    .focusRequester(focus)
+                Modifier.focusRequester(focus)
                     .testTag("session_verification_code_input")
                     .semantics {
-                        contentDescription = titleText
                         if (request.source == VerificationSource.Sms) {
                             contentType = ContentType.SmsOtpCode
                         }
                     },
-            textStyle = okouFormInputStyle(),
-            lineLimits = TextFieldLineLimits.SingleLine,
+            showLabel = false,
+            reserveSupportingSpace = false,
             inputTransformation = VerificationCodeTransformation,
             keyboardOptions =
                 KeyboardOptions(

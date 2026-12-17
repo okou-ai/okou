@@ -8,10 +8,9 @@ import ai.okou.android.NativeAboveLabelPadding
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouFormFieldSupport
-import ai.okou.android.OkouFormLabel
 import ai.okou.android.OkouFormLayout
-import ai.okou.android.OkouMotion
 import ai.okou.android.OkouOutlinedSelectionField
+import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WithButtonFocusOutline
@@ -29,28 +28,20 @@ import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import ai.okou.android.okouAnimateContentSize
-import ai.okou.android.okouFormLabelHeight
-import ai.okou.android.okouFormSupportingTextStyle
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.rememberReducedMotion
 import ai.okou.android.restoreFormSelection
 import ai.okou.android.updateFocusOutline
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
 import android.text.format.DateFormat as AndroidDateFormat
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -66,10 +57,8 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -83,7 +72,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -98,7 +86,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -106,11 +93,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.text.DateFormat
@@ -119,7 +103,6 @@ import java.text.NumberFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.math.ceil
 import kotlinx.coroutines.flow.first
 
 @Composable
@@ -1020,119 +1003,50 @@ private fun WorkflowField(
     val disclosure = remember(input) { FormFieldValidation() }
     val transformation = remember(inputGuard, disclosure) { inputGuard.then(disclosure.trackEdits) }
     val errorMessage = if (disclosure.showError) validation.error(input.text) else null
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val requester = remember { FocusRequester() }
-        var focused by remember { mutableStateOf(false) }
-        val supportStyle = okouFormSupportingTextStyle()
-        val labelHeight = okouFormLabelHeight(title, constraints.maxWidth)
-        val supportHeight =
-            workflowSupportingHeight(validation, errorMessage, supportStyle, constraints.maxWidth)
-        OutlinedTextField(
-            state = input,
-            inputTransformation = transformation,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .heightIn(
-                        min =
-                            baseHeight +
-                                OkouFormLayout.SupportingTextGap +
-                                supportHeight +
-                                labelHeight,
-                    )
-                    .focusRequester(requester)
-                    .onFocusChanged {
-                        if (focused && !it.isFocused && !fieldFocus.discarding) {
-                            disclosure.blur { validation.error(input.text) != null }
-                        }
-                        focused = it.isFocused
-                    }
-                    .semantics {
-                        contentDescription = title
-                        if (errorMessage != null) error(errorMessage)
-                    },
-            enabled = enabled,
-            labelPosition = TextFieldLabelPosition.Above(),
-            label = { OkouFormLabel(title) },
-            isError = errorMessage != null,
-            lineLimits =
-                if (singleLine) TextFieldLineLimits.SingleLine
-                else TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
-            keyboardOptions =
-                if (singleLine) KeyboardOptions(imeAction = ImeAction.Done)
-                else KeyboardOptions.Default,
-            onKeyboardAction =
-                if (!singleLine) null
-                else {
-                    { performDefaultAction ->
-                        val invalid = validation.error(input.text) != null
-                        disclosure.confirm(invalid)
-                        if (!invalid) performDefaultAction()
-                    }
-                },
-            supportingText = {
-                Box(Modifier.height(supportHeight).clipToBounds()) {
-                    OkouFormFieldSupport(errorMessage, MaterialTheme.colorScheme.error)
+    val requester = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    OkouOutlinedTextField(
+        state = input,
+        label = title,
+        modifier =
+            Modifier.focusRequester(requester).onFocusChanged {
+                if (focused && !it.isFocused && !fieldFocus.discarding) {
+                    disclosure.blur { validation.error(input.text) != null }
+                }
+                focused = it.isFocused
+            },
+        enabled = enabled,
+        supportingText = errorMessage,
+        supportingReferences = listOfNotNull(validation.lengthMessage, validation.requiredMessage),
+        isError = errorMessage != null,
+        minInputHeight = baseHeight,
+        inputTransformation = transformation,
+        keyboardOptions =
+            if (singleLine) KeyboardOptions(imeAction = ImeAction.Done)
+            else KeyboardOptions.Default,
+        onKeyboardAction =
+            if (!singleLine) null
+            else {
+                { performDefaultAction ->
+                    val invalid = validation.error(input.text) != null
+                    disclosure.confirm(invalid)
+                    if (!invalid) performDefaultAction()
                 }
             },
-        )
-        LaunchedWhenInteractive(input, fieldFocus) {
-            if (!fieldFocus.discarding) fieldFocus.restore(input, requester)
-        }
-        LaunchedWhileInteractive(input, fieldFocus) {
-            if (!fieldFocus.discarding) {
-                input.collectFocusedSelection({ focused }) {
-                    fieldFocus.rememberSelection(input, it)
-                }
+        lineLimits =
+            if (singleLine) TextFieldLineLimits.SingleLine
+            else TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
+    )
+    LaunchedWhenInteractive(input, fieldFocus) {
+        if (!fieldFocus.discarding) fieldFocus.restore(input, requester)
+    }
+    LaunchedWhileInteractive(input, fieldFocus) {
+        if (!fieldFocus.discarding) {
+            input.collectFocusedSelection({ focused }) {
+                fieldFocus.rememberSelection(input, it)
             }
         }
     }
-}
-
-@Composable
-internal fun workflowSupportingHeight(
-    validation: WorkflowValidation,
-    errorMessage: String?,
-    style: TextStyle,
-    fieldWidth: Int,
-): Dp {
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val reservedPixels =
-        remember(measurer, density, style, validation.lengthMessage, validation.requiredMessage) {
-            with(density) {
-                // A localized fallback font can make one line taller than its nominal line height.
-                val lengthLine =
-                    validation.lengthMessage?.let { measurer.measure(it, style, maxLines = 1) }
-                val requiredLine =
-                    validation.requiredMessage?.let { measurer.measure(it, style, maxLines = 1) }
-                maxOf(
-                    ceil(style.lineHeight.toPx()).toInt(),
-                    lengthLine?.size?.height ?: 0,
-                    requiredLine?.size?.height ?: 0,
-                )
-            }
-        }
-    val errorPixels =
-        remember(measurer, density, style, fieldWidth, errorMessage) {
-            errorMessage?.let {
-                // Material 3 adds 16 dp of supporting-text padding on each side.
-                val textWidth =
-                    with(density) { (fieldWidth - 2 * 16.dp.roundToPx()).coerceAtLeast(0) }
-                measurer
-                    .measure(it, style, constraints = Constraints(maxWidth = textWidth))
-                    .size
-                    .height
-            } ?: 0
-        }
-    val target = with(density) { maxOf(reservedPixels, errorPixels).toDp() }
-    // The native outline's minimum includes its supporting slot. Keep both in sync while animating.
-    if (rememberReducedMotion()) return target
-    val animated =
-        animateDpAsState(
-            targetValue = target,
-            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
-        )
-    return animated.value
 }
 
 @Composable

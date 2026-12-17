@@ -405,6 +405,44 @@ class CheckComposeEffectsTest(unittest.TestCase):
             self.assertEqual(5, len(findings))
             self.assertTrue(all("OkouLinearProgressIndicator" in item for item in findings))
 
+    def test_rejects_raw_outlined_text_fields_outside_okou_form_controls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OkouFormControls.kt",
+                "import androidx.compose.material3.OutlinedSecureTextField\n"
+                "import androidx.compose.material3.OutlinedTextField\n"
+                "fun OkouOutlinedTextField() { OutlinedTextField(state) }\n"
+                "fun OkouOutlinedSecureTextField() { OutlinedSecureTextField(state) }\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodForm.kt",
+                "import androidx.compose.material3.OutlinedTextFieldDefaults\n"
+                "fun Good() {\n"
+                "    val h = OutlinedTextFieldDefaults.MinHeight\n"
+                "    OkouOutlinedTextField(state, label)\n"
+                "    OkouOutlinedSecureTextField(state, label)\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadForm.kt",
+                "import androidx.compose.material3.OutlinedTextField as RawField\n"
+                "fun BadA() { OutlinedTextField(state) }\n"
+                "fun BadB() { OutlinedSecureTextField(state) }\n"
+                "fun BadC() { `OutlinedTextField`(state) }\n",
+            )
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/OtherForm.kt",
+                "fun BadD() { OutlinedSecureTextField(state) }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(5, len(findings))
+            self.assertTrue(all("OkouOutlinedTextField" in item for item in findings))
+
 
 if __name__ == "__main__":
     unittest.main()

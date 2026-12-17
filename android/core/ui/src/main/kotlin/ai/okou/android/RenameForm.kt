@@ -1,17 +1,10 @@
 package ai.okou.android
 
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,9 +16,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.error
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -94,10 +84,8 @@ fun RenameTextField(
     submit: (() -> Unit)? = null,
     inputTransformation: InputTransformation? = null,
 ) {
-    val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
-    val supportingLineHeight = okouFormSupportingLineHeight(*supportReferences.toTypedArray())
     val inputStyle = okouFormInputStyle()
     val inputLineHeight = with(LocalDensity.current) { inputStyle.lineHeight.toDp() }
     val outlineMinHeight = OutlinedTextFieldDefaults.MinHeight
@@ -108,47 +96,21 @@ fun RenameTextField(
             OkouFormLayout.FieldPadding.calculateTopPadding(),
             (outlineMinHeight - inputLineHeight) / 2,
         )
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val labelHeight = if (showLabel) okouFormLabelHeight(label, constraints.maxWidth) else 0.dp
-        OutlinedTextField(
-            state = input,
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .heightIn(
-                        min =
-                            outlineMinHeight +
-                                labelHeight +
-                                OkouFormLayout.SupportingTextGap +
-                                supportingLineHeight,
-                    )
-                    .focusRequester(focus)
-                    .onFocusChanged { focused = it.isFocused }
-                    .semantics {
-                        contentDescription = label
-                        if (hasError && message != null) error(message)
-                    },
-            textStyle = inputStyle,
-            readOnly = readOnly,
-            labelPosition = TextFieldLabelPosition.Above(),
-            label = if (showLabel) ({ OkouFormLabel(label) }) else null,
-            supportingText = {
-                OkouFormFieldSupport(
-                    message,
-                    if (hasError) colors.error else colors.onSurfaceVariant,
-                    Modifier.fillMaxWidth()
-                        .okouAnimateContentSize()
-                        .heightIn(min = supportingLineHeight),
-                )
-            },
-            isError = hasError,
-            lineLimits = TextFieldLineLimits.SingleLine,
-            inputTransformation = inputTransformation,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            onKeyboardAction = submit?.let { action -> { action() } },
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = inputVerticalPadding),
-        )
-    }
+    OkouOutlinedTextField(
+        state = input,
+        label = label,
+        modifier = modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
+        showLabel = showLabel,
+        readOnly = readOnly,
+        textStyle = inputStyle,
+        supportingText = message,
+        supportingReferences = supportReferences,
+        isError = hasError,
+        inputTransformation = inputTransformation,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        onKeyboardAction = submit?.let { action -> { action() } },
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = inputVerticalPadding),
+    )
     LaunchedEffect(input) {
         focus.requestFocus()
         // Window teardown can collapse a selection after the editor has lost focus.

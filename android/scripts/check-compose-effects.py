@@ -76,6 +76,12 @@ MODAL_BOTTOM_SHEET_ALLOWED = frozenset(
     }
 )
 
+OUTLINED_TEXT_FIELD_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouFormControls.kt"),
+    }
+)
+
 SEGMENTED_LIST_ITEM_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceToolDirectoryRow.kt"),
@@ -160,6 +166,11 @@ RULES = (
         re.compile(r"\bModalBottomSheet\b"),
         MODAL_BOTTOM_SHEET_ALLOWED,
         "use SettingsSheet instead of raw ModalBottomSheet",
+    ),
+    (
+        re.compile(r"\b(?:OutlinedTextField|OutlinedSecureTextField)\b"),
+        OUTLINED_TEXT_FIELD_ALLOWED,
+        "use OkouOutlinedTextField or OkouOutlinedSecureTextField instead of raw OutlinedTextField/OutlinedSecureTextField",
     ),
     (
         re.compile(r"\bDropdownMenu\b"),

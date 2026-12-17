@@ -1,29 +1,44 @@
 package ai.okou.android
 
 import ai.okou.android.core.ui.R
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldLabelPosition
+import androidx.compose.material3.TextFieldLabelScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,23 +48,31 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
 import kotlinx.coroutines.flow.filterNotNull
 
 /** Content spacing shared by Okou's compact editing forms. */
@@ -172,12 +195,15 @@ fun okouFormLabelHeight(label: String, fieldWidth: Int): Dp {
     val measurer = rememberTextMeasurer()
     val style = MaterialTheme.typography.bodySmall
     return with(LocalDensity.current) {
-        val textWidth = (fieldWidth - NativeAboveLabelPadding.roundToPx() * 2).coerceAtLeast(1)
-        measurer
-            .measure(label, style, constraints = Constraints(maxWidth = textWidth))
-            .size
-            .height
-            .toDp() + NativeAboveLabelPadding
+        val textConstraints =
+            if (fieldWidth == Constraints.Infinity) Constraints()
+            else {
+                val textWidth =
+                    (fieldWidth - NativeAboveLabelPadding.roundToPx() * 2).coerceAtLeast(1)
+                Constraints(maxWidth = textWidth)
+            }
+        measurer.measure(label, style, constraints = textConstraints).size.height.toDp() +
+            NativeAboveLabelPadding
     }
 }
 
@@ -191,13 +217,64 @@ fun okouFormSupportingTextHeight() =
 fun okouFormSupportingLineHeight(vararg references: String): Dp {
     val style = okouFormSupportingTextStyle()
     val measurer = rememberTextMeasurer()
-    return with(LocalDensity.current) {
-        references.fold(style.lineHeight.toDp()) { height, reference ->
+    val density = LocalDensity.current
+    return with(density) {
+        okouFormSupportingLinePixels(measurer, density, style, references.asList()).toDp()
+    }
+}
+
+private fun okouFormSupportingLinePixels(
+    measurer: TextMeasurer,
+    density: Density,
+    style: TextStyle,
+    references: List<String>,
+): Int =
+    with(density) {
+        var height = ceil(style.lineHeight.toPx()).toInt()
+        for (reference in references) {
             val line =
                 measurer.measure(AnnotatedString(reference), style, softWrap = false, maxLines = 1)
-            maxOf(height, line.size.height.toDp())
+            height = maxOf(height, line.size.height)
         }
+        height
     }
+
+@Composable
+fun okouFormSupportingHeight(
+    message: String?,
+    fieldWidth: Int,
+    references: List<String> = emptyList(),
+    style: TextStyle = okouFormSupportingTextStyle(),
+): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val reservedPixels =
+        remember(measurer, density, style, references) {
+            okouFormSupportingLinePixels(measurer, density, style, references)
+        }
+    val messagePixels =
+        remember(measurer, density, style, fieldWidth, message) {
+            message?.let {
+                val textConstraints =
+                    if (fieldWidth == Constraints.Infinity) Constraints()
+                    else {
+                        // Material 3 adds 16 dp of supporting-text padding on each side.
+                        val textWidth =
+                            with(density) { (fieldWidth - 2 * 16.dp.roundToPx()).coerceAtLeast(1) }
+                        Constraints(maxWidth = textWidth)
+                    }
+                measurer.measure(it, style, constraints = textConstraints).size.height
+            } ?: 0
+        }
+    val target = with(density) { maxOf(reservedPixels, messagePixels).toDp() }
+    // The native outline's minimum includes its supporting slot. Keep both in sync while animating.
+    if (rememberReducedMotion()) return target
+    val animated =
+        animateDpAsState(
+            targetValue = target,
+            animationSpec = tween(OkouMotion.Medium1, easing = OkouMotion.Standard),
+        )
+    return animated.value
 }
 
 @Composable
@@ -215,6 +292,165 @@ fun OkouFormFieldSupport(
                 style = okouFormSupportingTextStyle(),
             )
         }
+    }
+}
+
+@Composable
+private fun OkouOutlinedFieldFrame(
+    label: String,
+    showLabel: Boolean,
+    supportingText: String?,
+    reserveSupportingSpace: Boolean,
+    supportingReferences: List<String>,
+    isError: Boolean,
+    minInputHeight: Dp,
+    modifier: Modifier = Modifier,
+    content:
+        @Composable
+        (
+            fieldModifier: Modifier,
+            labelContent: (@Composable TextFieldLabelScope.() -> Unit)?,
+            supportingContent: (@Composable () -> Unit)?,
+        ) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val hasSupportingSlot = reserveSupportingSpace || supportingText != null
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val labelHeight = if (showLabel) okouFormLabelHeight(label, constraints.maxWidth) else 0.dp
+        val supportHeight =
+            if (hasSupportingSlot) {
+                okouFormSupportingHeight(supportingText, constraints.maxWidth, supportingReferences)
+            } else 0.dp
+        val supportReservation =
+            if (hasSupportingSlot) OkouFormLayout.SupportingTextGap + supportHeight else 0.dp
+        val fieldModifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = minInputHeight + labelHeight + supportReservation)
+                .semantics {
+                    contentDescription = label
+                    if (isError && supportingText != null) error(supportingText)
+                }
+        val labelContent: (@Composable TextFieldLabelScope.() -> Unit)? =
+            if (showLabel) ({ OkouFormLabel(label) }) else null
+        val supportingContent: (@Composable () -> Unit)? =
+            if (hasSupportingSlot) {
+                {
+                    Box(Modifier.fillMaxWidth().height(supportHeight).clipToBounds()) {
+                        OkouFormFieldSupport(
+                            supportingText,
+                            if (isError) colors.error else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else null
+        content(fieldModifier, labelContent, supportingContent)
+    }
+}
+
+@Composable
+fun OkouOutlinedTextField(
+    state: TextFieldState,
+    label: String,
+    modifier: Modifier = Modifier,
+    showLabel: Boolean = true,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    textStyle: TextStyle = okouFormInputStyle(),
+    placeholder: (@Composable () -> Unit)? = null,
+    supportingText: String? = null,
+    reserveSupportingSpace: Boolean = true,
+    supportingReferences: List<String> = emptyList(),
+    isError: Boolean = false,
+    minInputHeight: Dp = OutlinedTextFieldDefaults.MinHeight,
+    inputTransformation: InputTransformation? = null,
+    outputTransformation: OutputTransformation? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    onKeyboardAction: KeyboardActionHandler? = null,
+    lineLimits: TextFieldLineLimits = TextFieldLineLimits.SingleLine,
+    scrollState: ScrollState = rememberScrollState(),
+    shape: Shape = OutlinedTextFieldDefaults.shape,
+    contentPadding: PaddingValues = OutlinedTextFieldDefaults.contentPaddingWithoutLabel(),
+) {
+    OkouOutlinedFieldFrame(
+        label = label,
+        showLabel = showLabel,
+        supportingText = supportingText,
+        reserveSupportingSpace = reserveSupportingSpace,
+        supportingReferences = supportingReferences,
+        isError = isError,
+        minInputHeight = minInputHeight,
+        modifier = modifier,
+    ) { fieldModifier, labelContent, supportingContent ->
+        OutlinedTextField(
+            state = state,
+            modifier = fieldModifier,
+            enabled = enabled,
+            readOnly = readOnly,
+            textStyle = textStyle,
+            labelPosition = TextFieldLabelPosition.Above(),
+            label = labelContent,
+            placeholder = placeholder,
+            supportingText = supportingContent,
+            isError = isError,
+            inputTransformation = inputTransformation,
+            outputTransformation = outputTransformation,
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
+            lineLimits = lineLimits,
+            scrollState = scrollState,
+            shape = shape,
+            contentPadding = contentPadding,
+        )
+    }
+}
+
+@Composable
+fun OkouOutlinedSecureTextField(
+    state: TextFieldState,
+    label: String,
+    modifier: Modifier = Modifier,
+    showLabel: Boolean = true,
+    enabled: Boolean = true,
+    textStyle: TextStyle = okouFormInputStyle(),
+    placeholder: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    supportingText: String? = null,
+    reserveSupportingSpace: Boolean = true,
+    supportingReferences: List<String> = emptyList(),
+    isError: Boolean = false,
+    inputTransformation: InputTransformation? = null,
+    textObfuscationMode: TextObfuscationMode = TextObfuscationMode.RevealLastTyped,
+    keyboardOptions: KeyboardOptions =
+        KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
+    onKeyboardAction: KeyboardActionHandler? = null,
+) {
+    OkouOutlinedFieldFrame(
+        label = label,
+        showLabel = showLabel,
+        supportingText = supportingText,
+        reserveSupportingSpace = reserveSupportingSpace,
+        supportingReferences = supportingReferences,
+        isError = isError,
+        minInputHeight = OutlinedTextFieldDefaults.MinHeight,
+        modifier = modifier,
+    ) { fieldModifier, labelContent, supportingContent ->
+        OutlinedSecureTextField(
+            state = state,
+            modifier = fieldModifier,
+            enabled = enabled,
+            textStyle = textStyle,
+            labelPosition = TextFieldLabelPosition.Above(),
+            label = labelContent,
+            placeholder = placeholder,
+            trailingIcon = trailingIcon,
+            supportingText = supportingContent,
+            isError = isError,
+            inputTransformation = inputTransformation,
+            textObfuscationMode = textObfuscationMode,
+            keyboardOptions = keyboardOptions,
+            onKeyboardAction = onKeyboardAction,
+        )
     }
 }
 
