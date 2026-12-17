@@ -108,12 +108,22 @@ internal class VoiceInput(
         pending?.cancel()
     }
 
-    private fun snapshot(): VoiceEditorSnapshot {
+    // The first send can be confirmed and acknowledged before Compose rebinds the editor.
+    // Resolve its thread from the receipt even after createdThreadId has been cleared.
+    private fun ComposerState.recordingTarget(input: VoiceEditorSnapshot): ComposerTarget? {
+        if (input.voiceKey != target.key) {
+            val receipt = journal?.entries?.get(input.voiceKey)?.receipt
+            if (receipt != null) return ComposerTarget(threadId = receipt.threadId)
+        }
+        return target.takeIf { draftKey(it) == draftKey }
+    }
+
+    private fun snapshot(target: ComposerTarget = this.target): VoiceEditorSnapshot {
         editor.synchronize()
         val state = model.uiState.value
         val mentions = state.mentions(target)
         val entry = state.entry(target)
-        val voiceKey = entry.voiceKey(draftKey)
+        val voiceKey = entry.voiceKey(state.draftKey(target))
         return VoiceEditorSnapshot(
             editor.editor.text,
             snapMentionSelection(editor.editor.selection, null, mentions),
@@ -166,7 +176,7 @@ internal class VoiceInput(
             }
             val action =
                 when {
-                    session.interrupted || model.uiState.value.draftKey(target) != draftKey ->
+                    session.interrupted || model.uiState.value.recordingTarget(input) == null ->
                         VoiceAction.Draft
                     result.action == VoiceAction.Send && mode != VoiceMode.Message ->
                         VoiceAction.Draft
@@ -188,12 +198,14 @@ internal class VoiceInput(
 
     private fun save(input: VoiceEditorSnapshot, wav: ByteArray): String? {
         if (dictationOnly) return null
-        // Opening the confirmed chat clears createdThreadId before AudioRecord can finish.
-        val confirmed =
-            input.voiceKey.takeIf { key ->
-                key != draftKey && model.uiState.value.journal?.entries?.get(key)?.receipt != null
-            }
-        val key = model.addVoice(confirmed ?: draftKey, confirmed ?: target.key, wav)
+        val state = model.uiState.value
+        val destination = state.recordingTarget(input)
+        val key =
+            model.addVoice(
+                destination?.let(state::draftKey) ?: draftKey,
+                destination?.key ?: target.key,
+                wav,
+            )
         if (key == null) error = R.string.voice_record_failed
         return key
     }
@@ -280,13 +292,14 @@ internal class VoiceInput(
                         return@launch
                     }
                     val current = model.uiState.value
+                    val destination = current.recordingTarget(input)
                     if (
                         !editor.editingEnabled ||
-                            current.draftKey(target) != draftKey ||
-                            current.entry(target).text != input.text ||
-                            snapshot() != input ||
+                            destination == null ||
+                            current.entry(destination).text != input.text ||
+                            snapshot(destination) != input ||
                             (clip != null &&
-                                current.attachments(target).none { it.key == clip.key })
+                                current.attachments(destination).none { it.key == clip.key })
                     ) {
                         error =
                             if (dictationOnly) R.string.dictation_changed
@@ -297,7 +310,7 @@ internal class VoiceInput(
                     val mentions =
                         input.mentions.afterTextEdit(range.min, range.max, transcript.length)
                     editor.editor.replace(text, TextRange(range.min + transcript.length))
-                    model.edit(target, text, mentions)
+                    model.edit(destination, text, mentions)
                     editor.recordProgrammaticEdit(text)
                     if (clip != null) model.removeAttachment(clip.key)
                     insertions++
