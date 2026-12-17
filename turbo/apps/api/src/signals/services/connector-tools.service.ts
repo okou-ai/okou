@@ -175,32 +175,32 @@ export const runConnectorTool$ = command(
       );
       // Verify an unlisted name before showing a prompt. This is a CLI
       // discovery hint only. The host always enforces the member's grant.
-      return ok(preset ? approval : { ...approval, verifyToolOn: server });
+      return approval.status !== 200 || preset
+        ? approval
+        : ok({ ...approval.body, verifyToolOn: server });
     }
     if (request.action === "confirm") {
       if (!chat) {
         return noForm;
       }
       const { key, state, payload } = request.prompt;
-      return ok(
-        await set(
-          saveToolForm$,
-          chat,
-          {
-            ...binding,
-            prompt: {
-              kind: "provider",
-              key,
-              state,
-              payload: {
-                ...payload,
-                source: slug,
-                toolContext: [slug, toolName, server, account].join(" · "),
-              },
+      return await set(
+        saveToolForm$,
+        chat,
+        {
+          ...binding,
+          prompt: {
+            kind: "provider",
+            key,
+            state,
+            payload: {
+              ...payload,
+              source: slug,
+              toolContext: [slug, toolName, server, account].join(" · "),
             },
           },
-          signal,
-        ),
+        },
+        signal,
       );
     }
     return ok({
