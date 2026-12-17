@@ -49,8 +49,10 @@ class OkouAnimateContentSizeTest {
         val expanded = mutableStateOf(false)
         compose.setContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                Box(Modifier.width(200.dp).okouAnimateContentSize().testTag("size_box")) {
-                    Box(Modifier.fillMaxWidth().height(if (expanded.value) 120.dp else 40.dp))
+                Box(Modifier.width(200.dp).testTag("size_box")) {
+                    Box(Modifier.fillMaxWidth().okouAnimateContentSize()) {
+                        Box(Modifier.fillMaxWidth().height(if (expanded.value) 120.dp else 40.dp))
+                    }
                 }
             }
         }
@@ -93,12 +95,10 @@ class OkouAnimateContentSizeTest {
         val expanded = mutableStateOf(false)
         compose.setContent {
             CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                Box(
-                    Modifier.width(200.dp)
-                        .okouAnimateContentSize(enabled = false)
-                        .testTag("disabled_box"),
-                ) {
-                    Box(Modifier.fillMaxWidth().height(if (expanded.value) 120.dp else 40.dp))
+                Box(Modifier.width(200.dp).testTag("disabled_box")) {
+                    Box(Modifier.fillMaxWidth().okouAnimateContentSize(enabled = false)) {
+                        Box(Modifier.fillMaxWidth().height(if (expanded.value) 120.dp else 40.dp))
+                    }
                 }
             }
         }
