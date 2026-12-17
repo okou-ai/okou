@@ -7,6 +7,7 @@ import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.UpdatePreferencesRequest
 import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
+import ai.okou.android.api.initialLocale
 import ai.okou.android.requireRequest
 import ai.okou.android.testImageContext
 import java.util.Locale
