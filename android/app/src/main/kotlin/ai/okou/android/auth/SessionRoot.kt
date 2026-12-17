@@ -1231,7 +1231,7 @@ internal fun WorkspaceChooser(
                             leading = {
                                 Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                                     Icon(
-                                        painterResource(R.drawable.ic_add),
+                                        painterResource(UiR.drawable.okou_ic_add),
                                         contentDescription = null,
                                         modifier = Modifier.size(24.dp),
                                     )

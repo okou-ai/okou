@@ -591,6 +591,7 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":feature:connectors"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:workflows"))
     implementation(libs.datastore.preferences.core)
     testImplementation(testFixtures(project(":core:api")))
     testImplementation(testFixtures(project(":feature:connectors")))

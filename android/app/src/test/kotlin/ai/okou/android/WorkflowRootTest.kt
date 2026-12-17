@@ -5,6 +5,7 @@ import ai.okou.android.api.generated.Workflows
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
+import ai.okou.android.feature.workflows.R as WorkflowsR
 import ai.okou.android.workflows.WorkflowDraftOutcome
 import android.app.TimePickerDialog
 import android.os.Looper
@@ -979,7 +980,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         try {
             val automations = compose.onNodeWithTag("workflow_tab_automations")
             automations.performClick()
-            val message = app.getString(R.string.workflow_refresh_failed)
+            val message = app.getString(WorkflowsR.string.workflow_refresh_failed)
             waitFor(message)
             val feedback = compose.onNodeWithText(message).assertIsDisplayed()
 
@@ -1145,7 +1146,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             .performClick()
         compose.onNodeWithText("Shanghai (UTC+8)").assertIsDisplayed()
         compose
-            .onNodeWithText(app.getString(R.string.workflow_rule_stays_paused))
+            .onNodeWithText(app.getString(WorkflowsR.string.workflow_rule_stays_paused))
             .performScrollTo()
             .assertIsDisplayed()
         back()
@@ -1173,7 +1174,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
             .performClick()
         compose.onNodeWithText("Shanghai (UTC+8)").assertIsDisplayed()
         compose
-            .onNodeWithText(app.getString(R.string.workflow_rule_stays_paused))
+            .onNodeWithText(app.getString(WorkflowsR.string.workflow_rule_stays_paused))
             .assertDoesNotExist()
         back()
         compose.onNodeWithTag("workflow_use").performTouchInput { click() }
@@ -2458,7 +2459,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             compose.onNodeWithTag("workflow_tab_instructions").assertIsSelected()
             compose.onNodeWithTag("conversation").assertDoesNotExist()
 
-            val readMessage = app.getString(R.string.workflow_refresh_failed)
+            val readMessage = app.getString(WorkflowsR.string.workflow_refresh_failed)
             waitFor(readMessage)
             val readFeedback = compose.onNodeWithText(readMessage).assertIsDisplayed()
             val feedback = compose.onNodeWithText("Couldn’t finish changing the chat.")

@@ -22,6 +22,7 @@
     <string name="chat_rename_save_failed">सेव नहीं हो सका। आपके बदलाव सुरक्षित हैं।</string>
     <string name="chat_search_all">सभी</string>
     <string name="chat_search_no_results">कोई मिलता-जुलता नतीजा नहीं</string>
+    <string name="connector_accounts_failed">खाते लोड नहीं हो सके।</string>
     <string name="instructions_save">सेव करें</string>
     <string name="settings_saving">सेव हो रहा है…</string>
     <string name="updates_close">बंद करें</string>

@@ -31,6 +31,7 @@ import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SearchRoute
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkflowsMode
+import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.state.inlineArtifactPageKey
 import ai.okou.android.workflows.WorkflowDraftOutcome
@@ -711,7 +712,8 @@ internal fun WorkspaceNavigationEffects(
             actions.finishWorkflowArtifactSource(restore = false)
             actions.replaceWorkflowReturns(emptyList())
         }
-        result.originNavigation.artifacts
+        val originNavigation = result.origin as WorkspaceNavigation
+        originNavigation.artifacts
             ?.takeIf { it.sourceId != null }
             ?.let { source ->
                 (source.searchResultId ?: state.artifactPage.selectedId)?.let { id ->
@@ -725,7 +727,7 @@ internal fun WorkspaceNavigationEffects(
         platform.focus.clearFocus()
         platform.keyboard?.hide()
         chrome.conversations.open(ComposerTarget().key)
-        state.workflowOrigin = result.originNavigation
+        state.workflowOrigin = originNavigation
         chrome.restoreModelAccountsFailureId = null
         state.navigation =
             state.navigation.copy(

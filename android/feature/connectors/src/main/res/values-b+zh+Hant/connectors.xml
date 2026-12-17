@@ -62,7 +62,6 @@
     <string name="connector_load_failed">暫時無法載入連接器。</string>
     <string name="connector_load_failed_title">暫時無法載入連接器</string>
     <string name="connector_refresh_failed">暫時無法重新整理連接器。</string>
-    <string name="connector_accounts_failed">暫時無法載入帳號。</string>
     <string name="connector_permissions_failed">暫時無法載入權限。</string>
     <string name="connector_impact_failed">暫時無法檢查此帳號的使用情況。</string>
     <string name="connector_network_failed">暫時無法連線至 Okou。請檢查網路後再試。</string>

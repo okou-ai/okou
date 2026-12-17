@@ -596,8 +596,12 @@ internal fun WorkspaceHubStandalone(
                                 state = workflowInput?.value,
                                 actionsEnabled = actionsEnabled,
                                 startupRecovery = startupRecovery,
-                                route = workflowRoute,
-                                changeRoute = { workflowRoute = it.copy(draftReturn = null) },
+                                workflowId = workflowRoute.id,
+                                tab = workflowRoute.tab,
+                                draftReturn = workflowRoute.draftReturn,
+                                onTab = {
+                                    workflowRoute = workflowRoute.copy(tab = it, draftReturn = null)
+                                },
                                 positions = workflowDetailPositions,
                                 wide = wide,
                                 timezone = timezone,

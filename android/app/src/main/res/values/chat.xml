@@ -1,6 +1,5 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="chat_syncing">Syncing chats…</string>
-    <string name="workspace_workflows">Workflows</string>
     <string name="chat_undo_archived">Chat archived</string>
     <string name="chat_undo_unarchived">Chat unarchived</string>
     <string name="chat_undo_marked_read">Chat marked as read</string>
@@ -94,4 +93,8 @@
     <string name="chat_options_model">Model</string>
     <string name="chat_connector_manage">Manage connectors</string>
     <string name="chat_connector_policies_failed">Couldn’t load access policies.</string>
+    <string name="workflow_creation_prompt">Help me create a private workflow. Use the workflow-setup skill. Ask what task I want to repeat and show the instructions for my confirmation before saving. Create no automation unless I ask for it.</string>
+    <string name="workflow_draft_unavailable">Couldn’t open the new chat draft. Your draft is kept.</string>
+    <string name="workflow_search">Search workflows</string>
+    <string name="workflow_history_scheduled">Scheduled trigger</string>
 </resources>

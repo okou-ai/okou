@@ -334,7 +334,7 @@ fun ConnectorDetails(
                     when (state.accounts.failure) {
                         ConnectorReadFailure.Unavailable ->
                             ContentReadFeedback(
-                                R.string.connector_accounts_failed,
+                                UiR.string.connector_accounts_failed,
                                 Modifier.fillMaxWidth(),
                             )
                         else -> {
