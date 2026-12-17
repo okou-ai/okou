@@ -205,6 +205,41 @@ opening document, restore focus at the opener and report the failure in its
 Snackbar. If the opening document changes or becomes unavailable, close the
 overlay and show the updated state.
 
+### CSV, TSV, and JSON documents
+
+Open CSV (`text/csv`, `text/comma-separated-values`, `.csv`), TSV
+(`text/tab-separated-values`, `.tsv`), and JSON (`application/json`, `text/json`,
+`.json`) documents up to 256 KiB from the catalog, workspace search, chat
+resources, message cards, linked document overlays, and local draft or mail
+attachments in the shared centered reading frame. Explicit specific MIME types
+select the format first; generic `text/plain`, `application/octet-stream`, or
+empty MIME types fall back to the filename extension.
+
+- **CSV and TSV tables**: Parse strict RFC 4180 delimited records off the main
+  thread (supporting UTF-8 BOM, `\r\n`/`\n`/`\r`, quoted fields, escaped `""`,
+  embedded delimiters and newlines, empty cells, single-row header files, and
+  trailing EOF blank lines) within bounded limits (up to 500 rows, 64 columns,
+  and 4,000 cells, uniform column width). Render natively in Material 3 with
+  12dp corners, 1dp `OutlineVariant` border, a fixed non-selectable card header
+  showing `CSV` or `TSV` and `Copy table` (copying tab-separated rows with
+  standard clipboard feedback), content-aware 64dp–240dp column widths, a
+  `SurfaceContainerHigh` SemiBold header row, alternating `SurfaceContainerLow`
+  rows, dividers, text selection, and horizontal scroll ownership inside
+  `HorizontalPager`. Fall back to raw selectable text when empty, malformed,
+  ragged, or over budget.
+- **Formatted JSON**: Iteratively validate and 2-space pretty-print RFC 8259
+  JSON off the main thread (objects, arrays, and root primitives, preserving key
+  order, duplicate keys, and exact numeric/string tokens, keeping empty `{}` and
+  `[]` compact, bounded to nesting depth 64, 512 KiB formatted output, and
+  10,000 lines). Render in a Material 3 `SurfaceContainerLow` code card with
+  12dp corners, 1dp `OutlineVariant` border, a fixed non-selectable card header
+  showing `JSON` and `Copy code` (copying formatted JSON with standard clipboard
+  feedback), LTR monospace text without wrapping, `>= 4.5:1` contrast syntax
+  highlighting distinguishing object keys, string values, signed/exponent
+  numbers, and `true`/`false`/`null` literals across light and dark palettes,
+  text selection, and horizontal scroll ownership inside `HorizontalPager`. Fall
+  back to raw selectable text when invalid or over budget.
+
 ### Loading neighboring results
 
 Prioritize the current item. Prepare the immediately adjacent items'
@@ -673,6 +708,16 @@ cancelling system UI restores item, zoom, scroll and focus.
   label and `videocam` icon in lists, forwards its poster thumbnail and
   `updatedAt`, and opens in the full-screen video viewer with playback controls
   instead of a blank page.
+- Open valid, malformed, ragged, and over-budget `.csv`, `.tsv`, and `.json`
+  files from workspace artifacts, chat resources, and local draft or mail
+  attachments. Verify native Material 3 table rendering (header shading,
+  alternating rows, content-aware column widths, `Copy table` TSV clipboard and
+  Snackbar feedback) and 2-space formatted, syntax-highlighted LTR JSON cards
+  (`Copy code` clipboard and Snackbar feedback), clean fallback to raw
+  selectable text on malformed or over-budget inputs, horizontal scroll
+  ownership inside `HorizontalPager` without accidental page swipes, passive
+  neighbor non-interactivity, and readable layout at 320dp, 200% font scale,
+  light/dark themes, and RTL locales.
 - Open an Image-kind result in the Images filter and file-kind
   media from All and Files. Check the loaded order and pagination,
   selection and toolbar stability and original entry restoration.

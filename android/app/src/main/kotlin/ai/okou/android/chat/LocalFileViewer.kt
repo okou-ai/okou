@@ -7,9 +7,11 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.R
 import ai.okou.android.artifacts.ArtifactDocumentActions
+import ai.okou.android.artifacts.ArtifactDocumentFormat
 import ai.okou.android.artifacts.ArtifactReadingPreviewFrame
 import ai.okou.android.artifacts.ArtifactReadingPreviewHeader
 import ai.okou.android.artifacts.ArtifactSaveResult
+import ai.okou.android.artifacts.ArtifactStructuredText
 import ai.okou.android.artifacts.ArtifactTextPreviewBody
 import ai.okou.android.artifacts.AudioMediaPreview
 import ai.okou.android.artifacts.AudioPreviewHeight
@@ -26,10 +28,11 @@ import ai.okou.android.artifacts.VideoViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.ViewerPageChrome
 import ai.okou.android.artifacts.ViewerPagingFocus
+import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.copyLocalFileToOutput
-import ai.okou.android.artifacts.isMarkdownDocument
 import ai.okou.android.artifacts.isPreviewableDocument
 import ai.okou.android.artifacts.openDocumentOutputStream
+import ai.okou.android.artifacts.parseArtifactStructuredText
 import ai.okou.android.artifacts.rememberLocalPreviewExport
 import ai.okou.android.artifacts.rememberReadableFileState
 import ai.okou.android.artifacts.shareOriginalFile
@@ -587,8 +590,11 @@ private sealed interface LocalDocumentLoadState {
 
     data object Unsupported : LocalDocumentLoadState
 
-    data class Ready(val text: String, val markdown: ArtifactMarkdownDocument?) :
-        LocalDocumentLoadState
+    data class Ready(
+        val text: String,
+        val markdown: ArtifactMarkdownDocument?,
+        val structured: ArtifactStructuredText? = null,
+    ) : LocalDocumentLoadState
 }
 
 private sealed interface LocalTextRead {
@@ -716,15 +722,24 @@ private fun LocalDocumentPreviewPage(
                         LocalTextRead.Unavailable -> LocalDocumentLoadState.Unavailable
                         LocalTextRead.TooLarge -> LocalDocumentLoadState.Unsupported
                         is LocalTextRead.Ready -> {
+                            val format = artifactDocumentFormat(mediaType, filename)
                             val markdown =
-                                if (isMarkdownDocument(mediaType, filename)) {
+                                if (format == ArtifactDocumentFormat.Markdown) {
                                     withContext(Dispatchers.Default) {
                                         ArtifactMarkdownDocument(read.text, inlineImages = false) {
                                             markdownTimeFormat(context)
                                         }
                                     }
                                 } else null
-                            LocalDocumentLoadState.Ready(read.text, markdown)
+                            val structured =
+                                if (
+                                    markdown == null && format != ArtifactDocumentFormat.PlainText
+                                ) {
+                                    withContext(Dispatchers.Default) {
+                                        parseArtifactStructuredText(format, read.text)
+                                    }
+                                } else null
+                            LocalDocumentLoadState.Ready(read.text, markdown, structured)
                         }
                     }
             }
@@ -757,6 +772,8 @@ private fun LocalDocumentPreviewPage(
                     interactiveActive = interactiveActive,
                     documentActions = markdownActions,
                     modifier = surface,
+                    structured = state.structured,
+                    onCopyFeedback = onFeedback,
                 )
             LocalDocumentLoadState.Unavailable ->
                 Box(surface) { PreviewStatus(R.string.artifact_preview_unavailable) }

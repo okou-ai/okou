@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
@@ -360,6 +361,7 @@ internal fun ArtifactPreview(
                 ),
             startupLoading = chrome.startupLoading,
             mediaState = mediaState,
+            onCopyFeedback = chrome.onFeedback,
         )
         if (preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -493,6 +495,7 @@ private fun PreviewContent(
     documentActions: ArtifactDocumentActions?,
     startupLoading: Boolean?,
     mediaState: ArtifactPreviewMediaState?,
+    onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
 ) {
     val preview = source.preview
     val content = preview?.content
@@ -539,7 +542,9 @@ private fun PreviewContent(
                 interactiveActive = interactiveActive,
                 documentActions = documentActions,
                 modifier = surface,
-                wrapMarkdown = { body -> documentState.SaveableStateProvider("markdown", body) },
+                structured = content.structured,
+                onCopyFeedback = onCopyFeedback,
+                wrapDocument = { body -> documentState.SaveableStateProvider("document", body) },
             )
         content is ArtifactContent.Image ->
             Image(
@@ -596,18 +601,33 @@ internal fun ArtifactTextPreviewBody(
     interactiveActive: Boolean,
     documentActions: ArtifactDocumentActions?,
     modifier: Modifier = Modifier,
-    wrapMarkdown: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    structured: ArtifactStructuredText? = null,
+    onCopyFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
+    wrapDocument: @Composable (@Composable () -> Unit) -> Unit = { it() },
 ) {
     SelectionContainer(modifier) {
         val style = MaterialTheme.typography.bodyLarge
-        if (markdown != null) {
-            wrapMarkdown {
-                CompositionLocalProvider(LocalDestinationInteractive provides interactiveActive) {
-                    markdown.Content(style, documentActions)
+        when {
+            markdown != null ->
+                wrapDocument {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides interactiveActive,
+                    ) {
+                        markdown.Content(style, documentActions)
+                    }
                 }
-            }
-        } else {
-            Text(text, Modifier.fillMaxWidth(), style = style)
+            structured != null ->
+                wrapDocument {
+                    CompositionLocalProvider(
+                        LocalDestinationInteractive provides interactiveActive,
+                    ) {
+                        ArtifactStructuredTextPreview(
+                            structured = structured,
+                            onCopyFeedback = onCopyFeedback,
+                        )
+                    }
+                }
+            else -> Text(text, Modifier.fillMaxWidth(), style = style)
         }
     }
 }

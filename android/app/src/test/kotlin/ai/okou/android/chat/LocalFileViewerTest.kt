@@ -366,23 +366,121 @@ internal class LocalFileViewerTest {
             compose.runOnIdle { model.showDraftPreview(null) }
             compose.waitForIdle()
 
-            // JSON opens full-screen plain reader and dismisses via toolbar Back.
+            // JSON opens formatted reader card with Copy code and dismisses via toolbar Back.
             compose.onNodeWithContentDescription("config.json").performClick()
-            compose.waitUntilExactlyOneExists(hasText("""{"status":"ok"}"""), 5_000)
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_json_preview"), 5_000)
+            compose.onNodeWithText("JSON").assertIsDisplayed()
+            compose.onNodeWithText("\"status\": \"ok\"", substring = true).assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(R.string.conversation_code_copy),
+                )
+                .performClick()
+            val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() ==
+                        "{\n  \"status\": \"ok\"\n}"
+                }
+            }
             compose.onNodeWithContentDescription("Back").performClick()
             compose.waitForIdle()
 
-            // CSV opens full-screen plain reader and flips to unavailable when removed.
+            // CSV opens structured table reader with Copy table and flips to unavailable when
+            // removed.
             compose
                 .onNodeWithTag("chat-draft-attachments")
                 .performScrollToNode(hasContentDescription("metrics.csv"))
             compose.onNodeWithContentDescription("metrics.csv").performClick()
-            compose.waitUntilExactlyOneExists(hasText("name,score\nokou,100"), 5_000)
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_csv_table"), 5_000)
+            compose.onNodeWithText("CSV").assertIsDisplayed()
+            compose.onNodeWithText("name").assertIsDisplayed()
+            compose.onNodeWithText("score").assertIsDisplayed()
+            compose.onNodeWithText("okou").assertIsDisplayed()
+            compose.onNodeWithText("100").assertIsDisplayed()
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(R.string.conversation_table_copy),
+                )
+                .performClick()
+            compose.waitUntil(5_000) {
+                compose.runOnIdle {
+                    clipboard.primaryClip?.getItemAt(0)?.text?.toString() ==
+                        "name\tscore\nokou\t100"
+                }
+            }
             compose.runOnIdle { attachmentsState.value = listOf(mdAttachment, jsonAttachment) }
             compose.waitUntilExactlyOneExists(
                 hasText(compose.activity.getString(R.string.artifact_preview_unavailable)),
                 5_000,
             )
+        }
+    }
+
+    @Test
+    fun stagedDraftTsvRendersTableAndMalformedStructuredFilesFallBackToRawText() {
+        val tsvAttachment =
+            DraftChatAttachment(
+                key = "20000000-1000-4000-8000-000000000081",
+                filename = "scores.tsv",
+                contentType = "text/plain",
+                size = 24L,
+                staged = true,
+            )
+        val badJson =
+            DraftChatAttachment(
+                key = "20000000-1000-4000-8000-000000000082",
+                filename = "broken.json",
+                contentType = "application/json",
+                size = 20L,
+                staged = true,
+            )
+        val raggedCsv =
+            DraftChatAttachment(
+                key = "20000000-1000-4000-8000-000000000083",
+                filename = "ragged.csv",
+                contentType = "text/csv",
+                size = 20L,
+                staged = true,
+            )
+        val attachmentsState = mutableStateOf(listOf(tsvAttachment, badJson, raggedCsv))
+        withDraftHost(
+            attachmentsState,
+            prepareFiles = { model ->
+                model.attachmentFile(tsvAttachment.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("user\tpoints\nalice\t42")
+                }
+                model.attachmentFile(badJson.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("""{"broken":}""")
+                }
+                model.attachmentFile(raggedCsv.key).apply {
+                    parentFile!!.mkdirs()
+                    writeText("a,b\n1,2,3")
+                }
+            },
+        ) { model, _ ->
+            compose.onNodeWithContentDescription("scores.tsv").performClick()
+            compose.waitUntilExactlyOneExists(hasTestTag("artifact_csv_table"), 5_000)
+            compose.onNodeWithText("TSV").assertIsDisplayed()
+            compose.onNodeWithText("alice").assertIsDisplayed()
+            compose.onNodeWithText("42").assertIsDisplayed()
+            compose.runOnIdle { model.showDraftPreview(null) }
+            compose.waitForIdle()
+
+            compose.onNodeWithContentDescription("broken.json").performClick()
+            compose.waitUntilExactlyOneExists(hasText("""{"broken":}"""), 5_000)
+            compose.onNodeWithTag("artifact_json_preview").assertDoesNotExist()
+            compose.runOnIdle { model.showDraftPreview(null) }
+            compose.waitForIdle()
+
+            compose
+                .onNodeWithTag("chat-draft-attachments")
+                .performScrollToNode(hasContentDescription("ragged.csv"))
+            compose.onNodeWithContentDescription("ragged.csv").performClick()
+            compose.waitUntilExactlyOneExists(hasText("a,b\n1,2,3"), 5_000)
+            compose.onNodeWithTag("artifact_csv_table").assertDoesNotExist()
         }
     }
 
@@ -1047,7 +1145,8 @@ internal class LocalFileViewerTest {
         }
 
         compose.runOnIdle { showJson.value = true }
-        compose.waitUntilExactlyOneExists(hasText("""{"ok":true}"""), 5_000)
+        compose.waitUntilExactlyOneExists(hasTestTag("artifact_json_preview"), 5_000)
+        compose.onNodeWithText("\"ok\": true", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription(moreActions).performClick()
         compose.onNodeWithText(saveFile).performClick()
         val jsonLaunch = checkNotNull(shadowOf(compose.activity).nextStartedActivityForResult)
