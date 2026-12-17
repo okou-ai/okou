@@ -123,7 +123,13 @@ function RemoteDeviceApprovalActions({
   );
 }
 
-function ApprovalReason({ reason }: { readonly reason: string }) {
+function ApprovalReason({
+  reason,
+  scope,
+}: {
+  readonly reason: string;
+  readonly scope?: string;
+}) {
   const { t } = useTranslation();
   return (
     <Popover>
@@ -146,6 +152,7 @@ function ApprovalReason({ reason }: { readonly reason: string }) {
           })}
         </PopoverTitle>
         <p className="whitespace-pre-wrap">{reason}</p>
+        {scope && <p className="mt-2 text-muted-foreground">{scope}</p>}
       </PopoverContent>
     </Popover>
   );
@@ -197,7 +204,7 @@ function RemoteDeviceApprovalSummary({
             )}
           </div>
         )}
-        <ApprovalReason reason={reason} />
+        <ApprovalReason reason={reason} scope={scope} />
         <div className="empty:hidden [&>p]:truncate [&>p]:leading-4">
           {status}
         </div>

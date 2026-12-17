@@ -5304,6 +5304,7 @@
     "sharingHelp": "I membri possono visualizzare e controllare il desktop. I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo computer. Solo tu gestisci la condivisione. I membri possono aprire una shell locale e vedere, controllare o chiudere i terminali esistenti. La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
     "specificMembers": "Membri specifici",
     "stopAndAsk": "Interrompi e chiedi la prossima volta",
+    "stopNetworkAccess": "Interrompi l’accesso alla rete",
     "taskHint": "Cosa devo fare su questo computer?",
     "title": "Dispositivi remoti",
     "unavailable": "Questo dispositivo non è disponibile.",

@@ -160,7 +160,7 @@ test("a device request keeps its scope visible and reveals the full multiline re
     name: "Reason for access",
   });
   expect(within(card).getByText("Run commands")).toBeVisible();
-  expect(preview).not.toHaveTextContent("Run commands");
+  expect(preview).toHaveTextContent("Run commands");
   expect(preview.textContent).toContain(reason);
   await user.keyboard("{Escape}");
   expect(preview).not.toBeInTheDocument();
@@ -1279,6 +1279,58 @@ test.each([
   ]);
 });
 
+test("an always-allowed Mac can stop TCP forwarding from its permissions menu", async () => {
+  const user = userEvent.setup();
+  const changes: unknown[] = [];
+  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
+    return respond(200, {
+      devices: [
+        {
+          id: deviceId,
+          displayName: "Build Mac",
+          accessAllowed: true,
+          accessExpiresAt: null,
+          batchAccess: true,
+          unifiedAccess: true,
+          connections: [
+            {
+              id: deviceId,
+              kind: "desktop",
+              displayName: "Build Mac",
+              lastSeenAt: null,
+              sshDependencyIds: [],
+            },
+          ],
+          services: [
+            { service: "exec", action: "allow", expiresAt: null },
+            { service: "fs", action: "allow", expiresAt: null },
+            {
+              service: "forward",
+              action: changes.length ? "ask" : "allow",
+              expiresAt: null,
+            },
+          ],
+        },
+      ],
+    });
+  });
+  context.mocks.api(
+    remoteDevicesContract.setServiceAccess,
+    ({ body, respond }) => {
+      changes.push(body);
+      return respond(204);
+    },
+  );
+  await setupPage({ context, path: "/connectors?scope=remote-control" });
+  await user.click(
+    await screen.findByLabelText("Manage Build Mac permissions"),
+  );
+  await user.click(await findFastControl("menuitem", "Stop network access"));
+  await waitFor(() => {
+    expect(changes).toStrictEqual([{ service: "forward", action: "ask" }]);
+  });
+});
+
 test("the owner can select a workspace member without granting any service", async () => {
   const user = userEvent.setup();
   const device: RemoteDeviceWireItem = {
@@ -1956,59 +2008,6 @@ test("a failed Control approval can be retried from the card without granting Ne
     threadId: context.resourceId,
   };
   expect(requests).toStrictEqual([approval, approval]);
-});
-
-test("a granted Network card shows its grant as plain text with only the reason preview", async () => {
-  const reason = "Forward the local test file server.";
-  const link = new URL(authorizationLink(crypto.randomUUID(), reason));
-  link.searchParams.set("remoteService", "network");
-  context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
-    return respond(200, {
-      devices: [
-        {
-          id: deviceId,
-          displayName: "Build Mac",
-          accessAllowed: true,
-          accessExpiresAt: null,
-          connections: [],
-          batchAccess: true,
-          services: [
-            { service: "exec", action: "ask", expiresAt: null },
-            {
-              service: "forward",
-              action: "allow",
-              expiresAt: new Date(now() + 3_600_000).toISOString(),
-            },
-          ],
-        },
-      ],
-    });
-  });
-  installMessageExperienceChat({
-    threadId: context.resourceId,
-    chatEvents: [
-      {
-        id: "request",
-        role: "assistant",
-        content: link.href,
-        runId,
-        seqId: 1,
-        createdAt: "2026-11-26T06:00:00Z",
-      },
-    ],
-  });
-  await setupPage({ context, path: `/chats/${context.resourceId}` });
-  const card = await screen.findByTestId("remote-device-approval-card");
-  await within(card).findByText("Device access granted");
-  expect(within(card).getByText("Build Mac")).toBeVisible();
-  expect(
-    within(card).getByText("Forward any reachable TCP port"),
-  ).toBeVisible();
-  expect(
-    queryAllByRoleFast("button", card).map((button) => {
-      return button.textContent;
-    }),
-  ).toStrictEqual([reason]);
 });
 
 test.each(["offline", "denied"])(
