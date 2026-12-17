@@ -47,7 +47,7 @@ async function workspace(tier: "team" | "pro" | "free") {
           ...actor,
           orgRole,
           has: ({ reverification }: { reverification: string }) => {
-            return verified && reverification === "strict";
+            return verified && reverification === "moderate";
           },
         };
       },

@@ -2906,7 +2906,7 @@ describe("Connector tool catalog promotion", () => {
           orgId: actor.orgId,
           orgRole: "org:admin",
           has: ({ reverification }: { reverification: string }) => {
-            return reverification === "strict";
+            return reverification === "moderate";
           },
         };
       },
