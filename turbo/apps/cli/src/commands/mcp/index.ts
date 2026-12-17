@@ -36,12 +36,15 @@ import {
   getClientConfig,
   handleError,
 } from "../../lib/api/core/client-factory";
+import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
 import { getOkouChatThreadId } from "../../lib/okou-env";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import {
   callMcpTool,
+  createMcpDeadline,
   listMcpTools,
   McpCallFailure,
+  type McpDeadline,
   type McpPendingFormElicitation,
   type McpToolInput,
 } from "./client";
@@ -51,10 +54,7 @@ import {
   resolveMcpToolInput,
   readMcpInputFile,
 } from "./input";
-import {
-  listRunMcpConnectors,
-  resolveRunMcpConnectors,
-} from "./run-connectors";
+import { resolveRunMcpConnectors } from "./run-connectors";
 
 const CHAT_THREAD_ID_SCHEMA = uuid();
 const MAX_SCHEMA_FILE_BYTES = 64 * 1024;
@@ -186,13 +186,14 @@ async function resolveCallReplayOrInput(
   connector: McpConnector,
   toolName: string,
   options: CallOptions,
+  signal: AbortSignal,
 ): Promise<McpToolInput> {
   const hasAnyElicitationOption =
     options.elicitationId !== undefined ||
     options.elicitationAction !== undefined ||
     options.elicitationContent !== undefined;
   if (!hasAnyElicitationOption) {
-    return resolveMcpToolInput(options);
+    return resolveMcpToolInput(options, signal);
   }
 
   if (options.elicitationId === undefined) {
@@ -239,7 +240,7 @@ async function resolveCallReplayOrInput(
       : { action },
   );
   const api = initClient(mcpConnectorsContract, await getClientConfig());
-  return async (protocolEra, signal) => {
+  return async (protocolEra, replaySignal) => {
     const result = await api.consumeElicitation({
       body: {
         requestId,
@@ -252,7 +253,7 @@ async function resolveCallReplayOrInput(
         },
         answer,
       },
-      fetchOptions: { signal },
+      fetchOptions: { signal: replaySignal },
     });
     if (result.status !== 200) {
       const error = apiErrorSchema.safeParse(result.body);
@@ -292,13 +293,16 @@ function shellQuoteArg(value: string): string {
   return `'${value.replace(/'/gu, "'\\''")}'`;
 }
 
-async function emitPendingElicitation(args: {
-  readonly connector: McpConnector;
-  readonly toolName: string;
-  readonly input: JSONObject;
-  readonly elicitation: McpPendingFormElicitation;
-  readonly jsonOutput: boolean;
-}): Promise<void> {
+async function emitPendingElicitation(
+  args: {
+    readonly connector: McpConnector;
+    readonly toolName: string;
+    readonly input: JSONObject;
+    readonly elicitation: McpPendingFormElicitation;
+    readonly jsonOutput: boolean;
+  },
+  signal: AbortSignal,
+): Promise<void> {
   const threadId = resolveCurrentChatThreadId();
   const origin = await getPlatformOrigin();
   const requestId = randomUUID();
@@ -327,6 +331,7 @@ async function emitPendingElicitation(args: {
 
   const api = initClient(mcpConnectorsContract, await getClientConfig());
   const saved = await api.createElicitation({
+    fetchOptions: { signal },
     body: {
       requestId,
       invocation: {
@@ -412,7 +417,7 @@ function printToolResult(result: CallToolResult, jsonOutput: boolean) {
   );
 }
 
-async function runAccountTool(request: ToolRequest, timeout: number) {
+async function runAccountTool(request: ToolRequest, signal: AbortSignal) {
   const client = initClient(mcpConnectorsContract, {
     ...(await getClientConfig()),
     validateResponse: true,
@@ -439,7 +444,7 @@ async function runAccountTool(request: ToolRequest, timeout: number) {
     response = await client.tools({
       headers: {},
       body: request,
-      fetchOptions: { signal: AbortSignal.timeout(timeout * 1000) },
+      fetchOptions: { signal },
     });
   } catch {
     throw failure();
@@ -479,6 +484,8 @@ async function callAccountTool(
   routes: McpConnector[],
   toolName: string,
   options: CallOptions,
+  deadline: McpDeadline,
+  signal: AbortSignal,
 ) {
   if (
     options.elicitationAction !== undefined ||
@@ -505,15 +512,15 @@ async function callAccountTool(
           ...account,
           action: "call",
           server: options.server,
-          arguments: await resolveMcpToolInput(options),
+          arguments: await resolveMcpToolInput(options, signal),
         });
-  const result = await runAccountTool(request, options.timeout);
+  const result = await runAccountTool(request, signal);
   if (result.kind === "approval" && result.verifyToolOn) {
     const selected = routes.find((route) => {
       return route.server === result.verifyToolOn;
     });
     if (!selected) throw new Error("MCP server is unavailable");
-    const listing = await listMcpTools(selected, options.timeout);
+    const listing = await listMcpTools(selected, deadline, signal);
     printCleanupWarning(listing.cleanupWarning);
     if (
       !listing.value.some(({ name }) => {
@@ -556,8 +563,9 @@ async function callAccountTool(
     route,
     toolName,
     input,
-    options.timeout,
+    deadline,
     replay ? options.elicitationId : undefined,
+    signal,
   );
   printCleanupWarning(outcome.cleanupWarning);
   if (outcome.value.kind === "completed")
@@ -585,7 +593,7 @@ async function callAccountTool(
         },
       },
     },
-    options.timeout,
+    signal,
   );
   showApproval(prompt, options);
 }
@@ -675,7 +683,8 @@ const listToolsCommand = new Command()
       );
       const tools = [];
       for (const route of routes) {
-        const result = await listMcpTools(route, DEFAULT_TIMEOUT_SECONDS);
+        const { deadline, signal } = createMcpDeadline(DEFAULT_TIMEOUT_SECONDS);
+        const result = await listMcpTools(route, deadline, signal);
         printCleanupWarning(result.cleanupWarning);
         if (route.toolPermissions && route.server) {
           const response = await runAccountTool(
@@ -688,7 +697,7 @@ const listToolsCommand = new Command()
                 return name;
               }),
             },
-            DEFAULT_TIMEOUT_SECONDS,
+            signal,
           );
           if (response.kind !== "list")
             throw new Error("Unexpected MCP tool permissions");
@@ -791,10 +800,12 @@ const callCommand = new Command()
     withErrorHandler(
       async (connectorSlug: string, toolName: string, options: CallOptions) => {
         let clientFailureCode = "connector_resolution_failed";
+        const { deadline, signal } = createMcpDeadline(options.timeout);
         try {
           const routes = await resolveRunMcpConnectors(
             connectorSlug,
             options.server,
+            signal,
           );
           clientFailureCode = "invalid_input";
           const restricted = routes.filter((route) => {
@@ -805,7 +816,13 @@ const callCommand = new Command()
             (restricted.length === routes.length ||
               (options.elicitationId && !options.elicitationAction))
           ) {
-            await callAccountTool(restricted, toolName, options);
+            await callAccountTool(
+              restricted,
+              toolName,
+              options,
+              deadline,
+              signal,
+            );
             return;
           }
           const connector = routes[0];
@@ -817,27 +834,37 @@ const callCommand = new Command()
             connector,
             toolName,
             options,
+            signal,
           );
           clientFailureCode = "command_failed";
           const result = await callMcpTool(
             connector,
             toolName,
             execution,
-            options.timeout,
+            deadline,
+            undefined,
+            signal,
           );
           printCleanupWarning(result.cleanupWarning);
           if (result.value.kind === "elicitation_required") {
-            await emitPendingElicitation({
-              connector,
-              toolName,
-              input: result.value.input,
-              elicitation: result.value.elicitation,
-              jsonOutput: Boolean(options.json),
-            });
+            await emitPendingElicitation(
+              {
+                connector,
+                toolName,
+                input: result.value.input,
+                elicitation: result.value.elicitation,
+                jsonOutput: Boolean(options.json),
+              },
+              signal,
+            );
             return;
           }
           printToolResult(result.value.result, Boolean(options.json));
-        } catch (error) {
+        } catch (cause) {
+          const error =
+            signal.aborted && !(cause instanceof McpCallFailure)
+              ? deadline.failure()
+              : cause;
           if (!options.json) {
             throw error;
           }

@@ -300,13 +300,15 @@ export async function listCustomConnectors(): Promise<
   handleManagementError(result, "Failed to list custom connectors");
 }
 
-export async function listRunMcpConnectors(): Promise<McpConnector[]> {
+export async function listRunMcpConnectors(
+  signal?: AbortSignal,
+): Promise<McpConnector[]> {
   const config = await getClientConfig();
   const client = initClient(mcpConnectorsContract, {
     ...config,
     validateResponse: true,
   });
-  const result = await client.list({ headers: {} });
+  const result = await client.list({ headers: {}, fetchOptions: { signal } });
   if (result.status === 200) {
     const { connectors } = mcpConnectorListResponseSchema.parse(result.body);
     return connectors;

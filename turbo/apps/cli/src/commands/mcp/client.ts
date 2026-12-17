@@ -68,6 +68,27 @@ class McpCommandError extends McpCallFailure {
 
 class McpDeadlineError extends Error {}
 
+// Start once, before selecting the account. Time spent on permissions and
+// discovery reduces the time available to dispatch the actual operation.
+export function createMcpDeadline(timeoutSeconds: number) {
+  const milliseconds = timeoutSeconds * 1000;
+  return {
+    signal: AbortSignal.timeout(milliseconds),
+    deadline: {
+      at: Date.now() + milliseconds,
+      failure() {
+        return new McpCallFailure(
+          "transport",
+          "timeout",
+          `MCP command timed out after ${timeoutSeconds}s`,
+          false,
+        );
+      },
+    },
+  };
+}
+export type McpDeadline = ReturnType<typeof createMcpDeadline>["deadline"];
+
 class McpResponseLimitError extends McpCommandError {
   constructor(message: string) {
     super("response_limit", message);
@@ -460,35 +481,24 @@ function sdkErrorCode(code: SdkErrorCode): string {
 async function safeMcpError(
   connector: McpConnector,
   error: unknown,
-  deadlineSignal: AbortSignal,
-  deadlineAt: number,
-  timeoutSeconds: number,
+  deadline: McpDeadline,
+  signal: AbortSignal,
 ): Promise<McpCallFailure> {
   if (
-    deadlineSignal.aborted ||
-    Date.now() >= deadlineAt ||
+    signal.aborted ||
+    Date.now() >= deadline.at ||
     error instanceof McpDeadlineError
   ) {
-    return new McpCallFailure(
-      "transport",
-      "timeout",
-      `MCP command timed out after ${timeoutSeconds}s`,
-      false,
-    );
+    return deadline.failure();
   }
   if (error instanceof InsufficientScopeError) {
     const reauthorizationError = await insufficientScopeError(
       connector,
       error,
-      deadlineSignal,
+      signal,
     );
-    return deadlineSignal.aborted || Date.now() >= deadlineAt
-      ? new McpCallFailure(
-          "transport",
-          "timeout",
-          `MCP command timed out after ${timeoutSeconds}s`,
-          false,
-        )
+    return signal.aborted || Date.now() >= deadline.at
+      ? deadline.failure()
       : reauthorizationError;
   }
   if (error instanceof McpCallFailure) {
@@ -538,13 +548,14 @@ interface RunMcpOperationOptions {
 
 async function runMcpOperation<T>(
   connector: McpConnector,
-  timeoutSeconds: number,
+  deadline: McpDeadline,
   operation: (
     client: Client,
     deadlineAt: number,
     deadlineSignal: AbortSignal,
   ) => Promise<T>,
-  options?: RunMcpOperationOptions,
+  options: RunMcpOperationOptions,
+  signal: AbortSignal,
 ): Promise<McpOperationResult<T>> {
   let endpoint: URL;
   try {
@@ -556,15 +567,13 @@ async function runMcpOperation<T>(
     );
   }
 
-  const deadlineController = new AbortController();
-  const deadlineAt = Date.now() + timeoutSeconds * 1_000;
   const transport = new StreamableHTTPClientTransport(endpoint, {
     fetch: createMcpFetch(
       connector.target.kind === "builtin"
         ? connector.target.connectorSlug
         : connector.target.customConnectorId,
-      deadlineController.signal,
-      options?.confirmationId,
+      signal,
+      options.confirmationId,
     ),
     requestInit: { redirect: "error" },
     reconnectionOptions: {
@@ -579,7 +588,7 @@ async function runMcpOperation<T>(
   const client = new Client(
     { name: "okou-cli", version: __CLI_VERSION__ },
     {
-      ...(options?.capabilities !== undefined
+      ...(options.capabilities !== undefined
         ? { capabilities: options.capabilities }
         : {}),
       versionNegotiation: {
@@ -589,9 +598,6 @@ async function runMcpOperation<T>(
       inputRequired: { autoFulfill: false },
     },
   );
-  const timer = setTimeout(() => {
-    deadlineController.abort(new McpDeadlineError("MCP command timed out"));
-  }, timeoutSeconds * 1_000);
 
   let outcome:
     | { readonly ok: true; readonly value: T }
@@ -600,29 +606,19 @@ async function runMcpOperation<T>(
         readonly error: Error;
       };
   try {
-    await client.connect(
-      transport,
-      requestOptions(deadlineAt, deadlineController.signal),
-    );
+    await client.connect(transport, requestOptions(deadline.at, signal));
     outcome = {
       ok: true,
-      value: await operation(client, deadlineAt, deadlineController.signal),
+      value: await operation(client, deadline.at, signal),
     };
   } catch (error) {
     outcome = {
       ok: false,
-      error: await safeMcpError(
-        connector,
-        error,
-        deadlineController.signal,
-        deadlineAt,
-        timeoutSeconds,
-      ),
+      error: await safeMcpError(connector, error, deadline, signal),
     };
   }
 
   const cleanupWarning = await closeMcpClient(client, transport);
-  clearTimeout(timer);
 
   if (!outcome.ok) {
     throw outcome.error;
@@ -699,15 +695,10 @@ async function discoverMcpTools(
 
 export async function listMcpTools(
   connector: McpConnector,
-  timeoutSeconds: number,
+  deadline: McpDeadline,
+  signal: AbortSignal,
 ): Promise<McpOperationResult<Tool[]>> {
-  return runMcpOperation(
-    connector,
-    timeoutSeconds,
-    async (client, deadlineAt, deadlineSignal) => {
-      return discoverMcpTools(client, deadlineAt, deadlineSignal);
-    },
-  );
+  return runMcpOperation(connector, deadline, discoverMcpTools, {}, signal);
 }
 
 type OutputSchemaValidator = ReturnType<AjvJsonSchemaValidator["getValidator"]>;
@@ -892,12 +883,13 @@ export async function callMcpTool(
   connector: McpConnector,
   toolName: string,
   toolInput: McpToolInput,
-  timeoutSeconds: number,
-  confirmationId?: string,
+  deadline: McpDeadline,
+  confirmationId: string | undefined,
+  signal: AbortSignal,
 ): Promise<McpOperationResult<McpToolCallOutcome>> {
   return runMcpOperation(
     connector,
-    timeoutSeconds,
+    deadline,
     async (client, deadlineAt, deadlineSignal) => {
       const tools = await discoverMcpTools(client, deadlineAt, deadlineSignal);
       const tool = tools.find((candidate) => {
@@ -936,5 +928,6 @@ export async function callMcpTool(
         : callLegacyMcpTool(args, deadlineSignal);
     },
     { capabilities: { elicitation: { form: {} } }, confirmationId },
+    signal,
   );
 }

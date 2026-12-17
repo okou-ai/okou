@@ -2180,6 +2180,43 @@ describe("okou mcp command", () => {
     );
   });
 
+  it("cancels a stalled account lookup before any tool can run", async () => {
+    const { bodies } = stubAccountTool(() => {
+      return HttpResponse.json({
+        kind: "ready",
+        server: "mail",
+        arguments: {},
+      });
+    });
+    server.use(
+      http.get(
+        "http://localhost:3000/api/mcp-connectors",
+        async ({ request }) => {
+          await waitForRequestAbort(request);
+          return HttpResponse.json({ connectors: [] });
+        },
+      ),
+    );
+    await mcpCommand.parseAsync([
+      "node",
+      "okou",
+      "call",
+      "builtin:gmail",
+      "trash_message",
+      "--input",
+      "{}",
+      "--timeout",
+      "1s",
+      "--json",
+    ]);
+    expect(process.exitCode).toBe(1);
+    expect(JSON.parse(outputText(consoleLog))).toMatchObject({
+      status: "error",
+      error: { kind: "transport", code: "timeout", retryable: false },
+    });
+    expect(bodies).toStrictEqual([]);
+  });
+
   it("uses one overall deadline", async () => {
     stubConnectorList();
     server.use(

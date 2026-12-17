@@ -1,19 +1,14 @@
-import { listRunMcpConnectors as listRunMcpConnectorsApi } from "../../lib/api/domains/connectors";
+import { listRunMcpConnectors } from "../../lib/api/domains/connectors";
 import { findConnectorBySelector } from "../connector/connector-selector";
 
-type RunMcpConnector = Awaited<
-  ReturnType<typeof listRunMcpConnectorsApi>
->[number];
-
-export function listRunMcpConnectors(): Promise<RunMcpConnector[]> {
-  return listRunMcpConnectorsApi();
-}
+type RunMcpConnector = Awaited<ReturnType<typeof listRunMcpConnectors>>[number];
 
 export async function resolveRunMcpConnectors(
   connectorSlug: string,
   server?: string,
+  signal?: AbortSignal,
 ): Promise<RunMcpConnector[]> {
-  const connectors = await listRunMcpConnectors();
+  const connectors = await listRunMcpConnectors(signal);
   // Resolve the account before selecting a transport. A selector may match
   // multiple routes on one account but never two distinct connectors.
   const accounts = new Map<string, RunMcpConnector>();
