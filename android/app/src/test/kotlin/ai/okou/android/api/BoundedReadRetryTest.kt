@@ -272,4 +272,38 @@ class BoundedReadRetryTest {
         assertEquals(listOf(0L, 1_000L), attempts)
         assertTrue(job.await().exceptionOrNull() is CancellationException)
     }
+
+    @Test
+    fun authAndAccessDeniedPredicatesDistinguish401403AndSessionErrors() {
+        val unauthenticated = ApiFailure.Unauthenticated()
+        val http401 = ApiFailure.Http(401, null, null, null)
+        val http403 = ApiFailure.Http(403, null, null, null)
+        val updateRequired = ApiFailure.UpdateRequired(RequiredUpdate("2.0.0"))
+        val http404 = ApiFailure.Http(404, null, null, null)
+        val http503 = ApiFailure.Http(503, null, null, null)
+        val network = ApiFailure.Network(IOException("offline"))
+        val io = IOException("timeout")
+
+        assertTrue(unauthenticated.isUnauthenticatedFailure())
+        assertTrue(unauthenticated.isAccessDeniedFailure())
+        assertTrue(unauthenticated.isWorkspaceSessionFailure())
+
+        assertTrue(http401.isUnauthenticatedFailure())
+        assertTrue(http401.isAccessDeniedFailure())
+        assertTrue(http401.isWorkspaceSessionFailure())
+
+        assertFalse(http403.isUnauthenticatedFailure())
+        assertTrue(http403.isAccessDeniedFailure())
+        assertFalse(http403.isWorkspaceSessionFailure())
+
+        assertFalse(updateRequired.isUnauthenticatedFailure())
+        assertFalse(updateRequired.isAccessDeniedFailure())
+        assertTrue(updateRequired.isWorkspaceSessionFailure())
+
+        for (other in listOf(http404, http503, network, io)) {
+            assertFalse(other.isUnauthenticatedFailure())
+            assertFalse(other.isAccessDeniedFailure())
+            assertFalse(other.isWorkspaceSessionFailure())
+        }
+    }
 }

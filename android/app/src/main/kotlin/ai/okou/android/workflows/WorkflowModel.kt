@@ -11,6 +11,8 @@ import ai.okou.android.api.generated.WorkflowDetailVisibility
 import ai.okou.android.api.generated.WorkflowSummary
 import ai.okou.android.api.generated.WorkflowSummaryShadowedBy
 import ai.okou.android.api.generated.WorkflowSummaryVisibility
+import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.api.retryUnexecutedWrite
@@ -444,7 +446,7 @@ internal constructor(
                         if (!authorized()) return@retryReads null
                         val error = result.exceptionOrNull()
                         when {
-                            error.denied() -> {
+                            error?.isAccessDeniedFailure() == true -> {
                                 range.receipt = null
                                 denied()
                                 null
@@ -594,7 +596,7 @@ internal constructor(
                     val detail = response.getOrNull()
                     val error = response.exceptionOrNull()
                     when {
-                        error.denied() ||
+                        error?.isAccessDeniedFailure() == true ||
                             (error as? ApiFailure.Http)?.status == 404 ||
                             detail?.official != null -> {
                             recordDetailUpdate(id, null, sequence)
@@ -1009,9 +1011,7 @@ internal constructor(
         }
 
     private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
-        if (
-            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
-        ) {
+        if (error.isUnauthenticatedFailure()) {
             if (catalogRead.job !== callerJob) catalogRead.invalidate()
             else catalogRead.receipt = null
             if (rulesRead.job !== callerJob) rulesRead.invalidate() else rulesRead.receipt = null
@@ -1149,10 +1149,6 @@ private fun Map<String, List<WorkflowAutomation>>.withDirectoryUpdates(
         }
     }
 }
-
-private fun Throwable?.denied() =
-    this is ApiFailure.Unauthenticated ||
-        this is ApiFailure.Http && (status == 401 || status == 403)
 
 private fun Exception.toggleOutcomeUnknown(): Boolean =
     when (this) {

@@ -12,7 +12,6 @@ import ai.okou.android.artifacts.ArtifactActionFeedback
 import ai.okou.android.artifacts.ArtifactExportFeedback
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.connectors.ConnectorReadFeedbackHost
-import ai.okou.android.connectors.ConnectorReadNotice
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.state.WorkflowTab
 import ai.okou.android.state.WorkflowsRoute
@@ -83,8 +82,8 @@ class ToolPaneFeedbackTest {
     @Test
     fun connectorPaneShowsBothEligibleReadRoundsInConfirmationOrder() {
         val announcements = PaneReadAnnouncements()
-        val older = ConnectorReadNotice(1, ConnectorsR.string.connector_refresh_failed)
-        val newer = ConnectorReadNotice(2, ConnectorsR.string.connector_accounts_failed)
+        val older = PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed)
+        val newer = PaneReadNotice(2, ConnectorsR.string.connector_accounts_failed)
         val notices = mutableStateOf(listOf(newer, older))
         compose.setContent {
             OkouTheme {
@@ -107,8 +106,8 @@ class ToolPaneFeedbackTest {
     @Test
     fun leavingAConnectorScopeRetiresTheDisplayedAndWaitingReadNotices() {
         val announcements = PaneReadAnnouncements()
-        val older = ConnectorReadNotice(1, ConnectorsR.string.connector_refresh_failed)
-        val newer = ConnectorReadNotice(2, ConnectorsR.string.connector_accounts_failed)
+        val older = PaneReadNotice(1, ConnectorsR.string.connector_refresh_failed)
+        val newer = PaneReadNotice(2, ConnectorsR.string.connector_accounts_failed)
         val notices = mutableStateOf(listOf(older, newer))
         val scope = mutableStateOf(0)
         compose.setContent {
@@ -125,7 +124,7 @@ class ToolPaneFeedbackTest {
         first.assertDoesNotExist()
         second.assertDoesNotExist()
 
-        compose.runOnIdle { notices.value = listOf(newer.copy(round = 3)) }
+        compose.runOnIdle { notices.value = listOf(newer.copy(order = 3)) }
         second.assertIsDisplayed()
     }
 

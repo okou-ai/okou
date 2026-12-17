@@ -2,6 +2,7 @@ package ai.okou.android.instructions
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.PersonalInstructions
+import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.auth.WorkspaceIdentity
@@ -387,7 +388,7 @@ internal class PersonalInstructionsOwner(
         if (!current(op)) return
         val state = mutable.value
         val status = (error as? ApiFailure.Http)?.status
-        val unauthenticated = error is ApiFailure.Unauthenticated || status == 401
+        val unauthenticated = error.isUnauthenticatedFailure()
         val denied = status == 403 || status == 404
         val next =
             state.copy(
@@ -438,7 +439,7 @@ internal class PersonalInstructionsOwner(
         if (!current(op)) return
         val state = mutable.value
         val status = (error as? ApiFailure.Http)?.status
-        val unauthenticated = error is ApiFailure.Unauthenticated || status == 401
+        val unauthenticated = error.isUnauthenticatedFailure()
         val denied = status == 403 || status == 404
         val saved = if (unauthenticated || denied) null else state.saved
         val read =

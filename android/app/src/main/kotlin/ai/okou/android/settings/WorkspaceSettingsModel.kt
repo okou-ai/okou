@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.generated.UsagePackCredits
+import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
@@ -978,9 +979,7 @@ internal constructor(
         fromDefaultModel: Boolean = false,
         fromBuiltInTools: Boolean = false,
     ) {
-        if (
-            error is ApiFailure.Unauthenticated || error is ApiFailure.Http && error.status == 401
-        ) {
+        if (error.isUnauthenticatedFailure()) {
             if (!fromDefaultModel) defaultModel.evictCatalogOptions()
             if (!fromBuiltInTools) builtInTools?.evictCatalog()
             modelUsage.evictSnapshots()
