@@ -105,10 +105,11 @@ function decodedResult(value: unknown) {
 }
 
 async function callGmail(
-  args: Send,
+  args: Pick<Send, "draftId" | "accessToken">,
   name: "get_draft" | "send_message",
   replay: object,
   signal: AbortSignal,
+  messageFormat: "METADATA_ONLY" | "MINIMAL" = "METADATA_ONLY",
 ) {
   const id = randomUUID();
   const version = "2026-07-28";
@@ -130,7 +131,7 @@ async function callGmail(
         name,
         arguments: {
           draftId: args.draftId,
-          ...(name === "get_draft" ? { messageFormat: "METADATA_ONLY" } : {}),
+          ...(name === "get_draft" ? { messageFormat } : {}),
         },
         ...replay,
         _meta: {
@@ -178,6 +179,29 @@ async function callGmail(
     }
   }
   throw new Error("No matching Gmail MCP result");
+}
+
+// Linking persists only the draft identity and display metadata. Never treat
+// an approval challenge, another draft or a missing revision as a valid link.
+export async function readGmailLinkMetadata(
+  args: Pick<Send, "draftId" | "accessToken">,
+  signal: AbortSignal,
+) {
+  const result = await callGmail(args, "get_draft", {}, signal, "MINIMAL");
+  signal.throwIfAborted();
+  if (
+    result.resultType === "input_required" ||
+    result.inputRequests !== undefined
+  ) {
+    throw new Error("Gmail requires approval to read this draft");
+  }
+  return object({
+    id: literal(args.draftId),
+    messageId: string().trim().min(1),
+    threadId: string().trim().min(1),
+    sender: string().optional(),
+    subject: string().default(""),
+  }).parse(decodedResult(result));
 }
 
 const consumeAnswer$ = command(

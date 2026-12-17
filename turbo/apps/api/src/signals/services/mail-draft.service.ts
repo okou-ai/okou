@@ -1,4 +1,5 @@
 import {
+  readGmailLinkMetadata,
   reviewedGmailEnabled$,
   reviewedGmailSend$,
 } from "./gmail-reviewed-send.service";
@@ -425,9 +426,14 @@ const loadMailCatalog$ = command(
   },
 );
 
+type LinkMetadata = Omit<MailDraftValue, "details"> & {
+  readonly details: Pick<MailDetails, "from" | "fromName" | "subject">;
+};
+
 async function mailGetProviderDraft(
   args: {
     readonly provider: MailProvider;
+    readonly useGmailMcp: boolean;
     readonly draftId: string;
     readonly accessToken: string;
     readonly fallbackSender: {
@@ -436,7 +442,21 @@ async function mailGetProviderDraft(
     };
   },
   signal: AbortSignal,
-): Promise<MailDraftValue | OutlookMailValue | null> {
+): Promise<LinkMetadata | OutlookMailValue | null> {
+  if (args.useGmailMcp) {
+    const draft = await readGmailLinkMetadata(args, signal);
+    const sender = parseFromHeader(draft.sender, args.fallbackSender);
+    return {
+      draftId: draft.id,
+      messageId: draft.messageId,
+      threadId: draft.threadId,
+      details: {
+        from: sender.address,
+        ...(sender.name ? { fromName: sender.name } : {}),
+        subject: draft.subject,
+      },
+    };
+  }
   return args.provider === "outlook"
     ? await outlookGetMessage({ ...args, messageId: args.draftId }, signal)
     : await gmailGetDraft({ ...args, gmailDraftId: args.draftId }, signal);
@@ -882,7 +902,7 @@ function mailDraftRow(
   };
 }
 
-function mailIdentityValues(provider: MailProvider, mail: MailDraftValue) {
+function mailIdentityValues(provider: MailProvider, mail: LinkMetadata) {
   return provider === "gmail"
     ? {
         gmailDraftId: mail.draftId,
@@ -1781,7 +1801,7 @@ const persistLinkedDraft$ = command(
   async (
     { set },
     args: {
-      readonly mail: MailDraftValue;
+      readonly mail: LinkMetadata;
       readonly provider: MailProvider;
       readonly connection: MailConnection;
       readonly threadId: string;
@@ -2718,9 +2738,12 @@ export const linkMailDraft$ = command(
     if (access.kind !== "ok") {
       return { kind: "conflict", message: access.message };
     }
+    const useGmailMcp =
+      provider === "gmail" && (await set(reviewedGmailEnabled$, args, signal));
     const settled = await settle(
       mailGetProviderDraft(
         {
+          useGmailMcp,
           provider,
           draftId,
           accessToken: access.accessToken,
@@ -2732,6 +2755,13 @@ export const linkMailDraft$ = command(
     );
     signal.throwIfAborted();
     if (!settled.ok) {
+      if (useGmailMcp) {
+        return {
+          kind: "conflict",
+          message:
+            "Gmail MCP could not verify this draft. Ask the user to review it in Gmail. Do not recreate the draft or retry via REST.",
+        };
+      }
       if (
         settled.error instanceof OutlookRequestError &&
         settled.error.isInvalidMessageId

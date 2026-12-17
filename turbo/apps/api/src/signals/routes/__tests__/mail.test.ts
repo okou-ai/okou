@@ -2569,6 +2569,62 @@ describe("Active chat Run Gmail drafts", () => {
     },
   );
 
+  it("links only an exact Gmail MCP draft revision under remediation and never falls back to REST", async () => {
+    const { actor, gmail, thread } = await gmailMember();
+    await createConnectorBddApi(context).updateFeatureSwitches(actor, {
+      _googleOAuthRemediation: true,
+    });
+    let reads = 0;
+    const calls: string[] = [];
+    server.use(
+      http.get("https://gmail.googleapis.com/*", () => {
+        reads++;
+        return HttpResponse.error();
+      }),
+      http.post(
+        "https://gmailmcp.googleapis.com/mcp/v1",
+        async ({ request }) => {
+          const { id, params } = (await request.json()) as {
+            id: string;
+            params: {
+              name: string;
+              arguments: { draftId: string; messageFormat: string };
+            };
+          };
+          expect(request.headers.get("authorization")).toBe(
+            "Bearer " + gmail.token,
+          );
+          expect(params.name).toBe("get_draft");
+          expect(params.arguments.messageFormat).toBe("MINIMAL");
+          const draftId = params.arguments.draftId;
+          calls.push(draftId);
+          const draft = {
+            id: "r-link",
+            messageId: "m-link",
+            threadId: "t-link",
+            subject: "Review this draft",
+          };
+          const result =
+            draftId === "r-prompt"
+              ? { resultType: "input_required", inputRequests: {} }
+              : { content: [{ type: "text", text: JSON.stringify(draft) }] };
+          return new HttpResponse(
+            "data: " + JSON.stringify({ jsonrpc: "2.0", id, result }) + "\n\n",
+            { headers: { "content-type": "text/event-stream" } },
+          );
+        },
+      ),
+    );
+    const first = await linked(actor, thread.id, "r-link");
+    await expect(linked(actor, thread.id, "r-link")).resolves.toStrictEqual(
+      first,
+    );
+    expect((await link(actor, thread.id, "r-mismatch")).status).toBe(409);
+    expect((await link(actor, thread.id, "r-prompt")).status).toBe(409);
+    expect(calls).toStrictEqual(["r-link", "r-mismatch", "r-prompt"]);
+    expect(reads).toBe(0);
+  });
+
   it("maps Gmail send and pre-send read rate limits to MAIL_RATE_LIMITED with Retry-After while keeping scope 403 as reconnect", async () => {
     const { actor, gmail, thread } = await gmailMember();
     let getMode: "ok" | "rate_429" | "rate_403" = "ok";
