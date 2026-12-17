@@ -792,31 +792,23 @@ internal abstract class RemoteDeviceActionFixture {
             serviceGrants += Triple(deviceId, target, threadId)
             beforeServiceGrant(target)
             val expiresAt = (clock.now() + 1.hours).toString()
-            val match: ((RemoteWireService) -> Boolean)? =
-                when (target) {
-                    RemoteDeviceAccessTarget.MAC -> { _ ->
-                        true
-                    }
-                    RemoteDeviceAccessTarget.CONTROL -> {
-                        it != RemoteWireService.FORWARD
-                    }
-                    RemoteDeviceAccessTarget.RESOURCES -> null
-                    RemoteDeviceAccessTarget.EXEC -> {
-                        it == RemoteWireService.EXEC
-                    }
-                    RemoteDeviceAccessTarget.FS -> {
-                        it == RemoteWireService.FS
-                    }
-                    RemoteDeviceAccessTarget.FORWARD -> {
-                        it == RemoteWireService.FORWARD
-                    }
-                    RemoteDeviceAccessTarget.DESKTOP -> {
-                        it == RemoteWireService.DESKTOP
-                    }
-                }
-            if (match != null) {
+            if (target != RemoteDeviceAccessTarget.RESOURCES) {
                 servicePolicies = servicePolicies?.map { policy ->
-                    if (match(policy.service)) {
+                    val matched =
+                        when (target) {
+                            RemoteDeviceAccessTarget.MAC -> true
+                            RemoteDeviceAccessTarget.CONTROL ->
+                                policy.service != RemoteWireService.FORWARD
+                            RemoteDeviceAccessTarget.EXEC ->
+                                policy.service == RemoteWireService.EXEC
+                            RemoteDeviceAccessTarget.FS -> policy.service == RemoteWireService.FS
+                            RemoteDeviceAccessTarget.FORWARD ->
+                                policy.service == RemoteWireService.FORWARD
+                            RemoteDeviceAccessTarget.DESKTOP ->
+                                policy.service == RemoteWireService.DESKTOP
+                            RemoteDeviceAccessTarget.RESOURCES -> false
+                        }
+                    if (matched) {
                         policy.copy(action = RemoteWireAction.ALLOW, expiresAt = expiresAt)
                     } else policy
                 }

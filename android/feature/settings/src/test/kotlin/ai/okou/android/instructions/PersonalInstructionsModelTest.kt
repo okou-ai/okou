@@ -71,6 +71,11 @@ internal abstract class PersonalInstructionsModelTestFixture {
             saved.copy(content = content, version = saved.version + "-next").also { saved = it }
         }
 
+        fun holdRead() =
+            CompletableDeferred<PersonalInstructions>().also { deferred ->
+                read = { deferred.await() }
+            }
+
         override suspend fun personalInstructions() = read()
 
         override suspend fun updatePersonalInstructions(
@@ -146,9 +151,6 @@ private fun <T> TestScope.completeAndRun(deferred: CompletableDeferred<T>, value
     deferred.complete(value)
     runCurrent()
 }
-
-private fun PersonalInstructionsModelTestFixture.Service.holdRead() =
-    CompletableDeferred<PersonalInstructions>().also { deferred -> read = { deferred.await() } }
 
 private fun assertDurableAttempt(
     draft: InstructionsDraft?,

@@ -374,8 +374,8 @@ private fun ArtifactCatalogRootTestFixture.advance(ms: Long) = compose.mainClock
 
 private fun ArtifactCatalogRootTestFixture.advanceFrame() = compose.mainClock.advanceTimeByFrame()
 
-private fun ArtifactCatalogRootTestFixture.awaitUrl() =
-    compose.waitUntil(10_000) { loadedWebsiteUrl() != null }
+private fun ArtifactCatalogRootTestFixture.awaitUrl(loaded: () -> String?) =
+    compose.waitUntil(10_000) { loaded() != null }
 
 private fun ArtifactCatalogRootTestFixture.hasAny(matcher: SemanticsMatcher) =
     compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
@@ -2153,7 +2153,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             }
             val row = node(hasText(fixture.slides.title) and hasClickAction())
             row.focus().press(Key.Enter)
-            awaitUrl()
+            awaitUrl(::loadedWebsiteUrl)
             row.assertIsFocused().assertIsSelected()
             query.performTextReplacement("")
             selectArtifactFilter("All")
@@ -3663,7 +3663,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
     fun presentationPreviewKeepsTheReadingPositionInAShortWindow() {
         installAndOpen(openHub = true, filter = "Presentations", clickItem = { it.slides.title })
         val surface = tag("artifact_preview_surface")
-        awaitUrl()
+        awaitUrl(::loadedWebsiteUrl)
         val initialBounds = assertSurfaceFillsPreviewBelowToolbar()
         val initialView = checkNotNull(websiteView())
         commitWebsite(initialView, scrollToY = 48, expectedScrollY = 48)
@@ -3671,7 +3671,7 @@ internal class ArtifactPresentationRootTest : ArtifactCatalogRootTestFixture() {
         awaitText("Source unavailable")
         assertEquals(initialBounds, surface.bounds())
         resumeArtifactRoute()
-        awaitUrl()
+        awaitUrl(::loadedWebsiteUrl)
         commitWebsite(expectedScrollY = 48)
         assertEquals(initialBounds, surface.bounds())
     }

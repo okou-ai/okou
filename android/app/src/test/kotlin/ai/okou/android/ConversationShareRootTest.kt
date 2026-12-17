@@ -113,7 +113,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         val error = text("Couldn’t copy link.")
         val done = panelAction("Done")
         val doneBounds = done.bounds()
-        fun tryCopy(rejection: Throwable?) {
+        fun tryCopy(rejection: RuntimeException?) {
             compose.runOnIdle { shadow.rejection = rejection }
             copy.performClick()
         }
@@ -241,11 +241,11 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         app.responseGate.countDown()
         val dest =
             NotificationDestination(
-                "user-a",
-                "org-a",
-                CHAT_PERSONAL,
-                failedRun,
-                "$failedRun:failed",
+                userId = "user-a",
+                workspaceId = "org-a",
+                threadId = CHAT_PERSONAL,
+                runId = failedRun,
+                notificationId = "$failedRun:failed",
             )
         compose.runOnIdle { app.notificationTaps.submit(dest) }
         val failure = "The model response timed out"
