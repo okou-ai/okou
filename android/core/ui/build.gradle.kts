@@ -70,6 +70,7 @@ dependencies {
     api(libs.navigation3.runtime)
     api(libs.navigation3.ui)
     api(libs.coroutines.core)
+    api(libs.okhttp)
     implementation(libs.activity.compose)
     implementation(libs.browser)
     implementation(libs.core.ktx)
