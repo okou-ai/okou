@@ -84,10 +84,6 @@ function connectorCatalogSensitiveValues(
   const values = new Set<string>();
   if (connector.skill.kind === "bundled") {
     addSensitiveValue(connector.skill.versionId, values);
-    if ("storageName" in connector.skill) {
-      addSensitiveValue(connector.skill.storageName, values);
-      addSensitiveValue(connector.skill.storageVersionPrefix, values);
-    }
   }
   for (const authMethod of connector.authMethods) {
     for (const name of authMethod.storage.secrets) {
@@ -220,7 +216,7 @@ function publicFirewall(connector: CatalogEntry): unknown {
   if (connector.firewall.kind === "mcp") {
     return {
       kind: connector.firewall.kind,
-      categories: connector.firewall.http?.categories,
+      categories: connector.firewall.http.categories,
       permissions: Object.entries(connector.firewall.permissions).map(
         ([name, tool]) => {
           return {
@@ -292,7 +288,7 @@ function publicConnector(connector: CatalogEntry) {
     category: connector.category,
     generation: connector.generation,
     tags: connector.tags,
-    ...(connector.mcp === undefined ? {} : { mcp: connector.mcp }),
+    ...(connector.mcp === null ? {} : { mcp: connector.mcp }),
     authMethods: connector.authMethods.map((method) => {
       return {
         id: method.id,

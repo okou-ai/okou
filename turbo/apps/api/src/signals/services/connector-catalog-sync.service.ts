@@ -1,10 +1,11 @@
+import type { CatalogPromotion } from "@okouai/api-contracts/contracts/cron";
 import type {
   ConnectorCatalogSyncAttemptReport,
   ConnectorCatalogSyncFailureCode,
 } from "@okouai/api-contracts/contracts/connector-catalog-sync";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
 import { command } from "ccstate";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import {
   CONNECTOR_CATALOG_ACTIVE_KEY,
   SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
@@ -21,6 +22,8 @@ import {
 import { CONNECTOR_CATALOG_MAX_RAW_BYTES } from "@okouai/connectors/connector-catalog/contracts";
 import type { ConnectorCatalogRelationshipRule } from "@okouai/connectors/connector-catalog/artifacts/relationship-error";
 
+import { networkFirewall } from "@okouai/connectors/connector-catalog/artifacts/relationships";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import { logger } from "../../lib/log";
 import { writeDb$ } from "../external/db";
 import {
@@ -31,19 +34,13 @@ import { safeSync, settle, settleIncludingAbort } from "../utils";
 import { prepareImmutableCatalogEntries$ } from "./connector-catalog-immutable.service";
 import { prepareConnectorCatalogSkillBundles$ } from "./connector-catalog-skill-bundles.service";
 import { acceptedConnectorCatalogRelease$ } from "./connector-catalog-release.service";
-import {
-  connectorCatalogSkillFailure,
-  type ConnectorCatalogSkillFailure,
-} from "./connector-catalog-skill-error";
+import { connectorCatalogSkillFailure } from "./connector-catalog-skill-error";
 import {
   connectorCatalogSource,
   type ConnectorCatalogSource,
 } from "./connector-catalog-source";
 import { materializeConnectorRuntimeSnapshot } from "./connector-catalog-runtime.service";
-import {
-  ExternalConnectorCatalogUnavailableError,
-  loadAcceptedConnectorCatalogSnapshot$,
-} from "./connector-catalog-external-reader.service";
+import { loadAcceptedConnectorCatalogSnapshot$ } from "./connector-catalog-external-reader.service";
 import { publishCatalogRuntimeWakeups$ } from "./connector-catalog-runtime-wakeup.service";
 import { publishRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 
@@ -172,40 +169,48 @@ const loadCandidateForSync$ = command(
 );
 
 type PublishResult =
-  | { readonly kind: "published"; readonly switched: boolean }
+  | { readonly kind: "published" }
   | {
       readonly kind: "rejected";
-      readonly failure: ConnectorCatalogSkillFailure;
+      readonly failureCode: ConnectorCatalogSyncFailureCode;
     };
 
-// The caller has completed every entry at `hash`. Last writer wins; the
-// conditional upsert returns a row only when it inserts or changes the pointer.
+// Only the writer that observed the still-serving release can replace it.
 const publishCatalogPointer$ = command(
   async (
     { set },
-    args: {
-      readonly schemaVersion: number;
-      readonly hash: string;
-      readonly catalogVersion: string;
+    {
+      baseline,
+      pointer,
+    }: {
+      readonly baseline: string | null;
+      readonly pointer: ConnectorCatalogActivePointer;
     },
     signal: AbortSignal,
-  ): Promise<{ readonly switched: boolean }> => {
+  ) => {
     signal.throwIfAborted();
-    const changed = await set(writeDb$)
-      .insert(connectorCatalog)
-      .values({ ...args, pinnedHash: args.hash })
-      .onConflictDoUpdate({
-        target: connectorCatalog.schemaVersion,
-        set: {
-          pinnedHash: args.hash,
-          hash: args.hash,
-          catalogVersion: args.catalogVersion,
-        },
-        setWhere: ne(connectorCatalog.hash, args.hash),
-      });
-    // Cancellation after this atomic statement commits cannot undo publication.
-    signal.throwIfAborted();
-    return { switched: (changed.rowCount ?? 0) === 1 };
+    const db = set(writeDb$);
+    const release = {
+      hash: pointer.catalogDigest,
+      pinnedHash: pointer.catalogDigest,
+      catalogVersion: pointer.catalogVersion,
+    };
+    const changed =
+      baseline === null
+        ? await db
+            .insert(connectorCatalog)
+            .values({
+              ...release,
+              schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
+            })
+            .onConflictDoNothing()
+        : await db
+            .update(connectorCatalog)
+            .set(release)
+            .where(
+              and(currentCatalogSchema, eq(connectorCatalog.hash, baseline)),
+            );
+    return changed.rowCount === 1;
   },
 );
 
@@ -218,38 +223,53 @@ const publishCandidate$ = command(
     args: {
       readonly source: ConnectorCatalogSource;
       readonly candidate: ValidatedConnectorCatalogCandidate;
+      readonly baseline: string | null;
     },
     signal: AbortSignal,
   ): Promise<PublishResult> => {
-    const hash = args.candidate.identity.catalogDigest;
+    const hash = args.candidate.pointer.catalogDigest;
     const result = await settle(
       (async () => {
         await set(
           prepareImmutableCatalogEntries$,
-          { artifact: args.candidate.artifact, hash },
+          { entries: args.candidate.entries, hash },
           signal,
         );
         signal.throwIfAborted();
         await set(prepareConnectorCatalogSkillBundles$, hash, signal);
-        const { switched } = await set(
+        // Preparing entries and Skills can take minutes. Check the publication
+        // again before committing a release that may have been withdrawn.
+        const latest = await set(loadPointerForSync$, args.source, signal);
+        if (latest.kind === "rejected") {
+          return classifySyncFailure(latest.error);
+        }
+        if (
+          latest.pointer.catalogDigest !== hash ||
+          latest.pointer.catalogVersion !==
+            args.candidate.pointer.catalogVersion
+        ) {
+          return "invalid-reference";
+        }
+        const switched = await set(
           publishCatalogPointer$,
           {
-            schemaVersion: args.candidate.artifact.artifactSchemaVersion,
-            hash,
-            catalogVersion: args.candidate.identity.catalogVersion,
+            baseline: args.baseline,
+            pointer: latest.pointer,
           },
           signal,
         );
-        return switched;
+        return switched ? null : "invalid-reference";
       })(),
     );
     signal.throwIfAborted();
     if (result.ok) {
-      return { kind: "published", switched: result.value };
+      return result.value === null
+        ? { kind: "published" }
+        : { kind: "rejected", failureCode: result.value };
     }
     const failure = connectorCatalogSkillFailure(result.error);
     if (failure) {
-      return { kind: "rejected", failure };
+      return { kind: "rejected", failureCode: failure.code };
     }
     log.error("Connector catalog publication failed", {
       sourceId: args.source.sourceId,
@@ -285,7 +305,6 @@ const prepareUnchangedCatalog$ = command(
     args: {
       readonly source: ConnectorCatalogSource;
       readonly pointer: ConnectorCatalogActivePointer;
-      readonly fillCatalogVersion: boolean;
     },
     signal: AbortSignal,
   ): Promise<ConnectorCatalogSyncAttemptReport> => {
@@ -307,23 +326,6 @@ const prepareUnchangedCatalog$ = command(
         servingHash: pointer.catalogDigest,
       });
     }
-    if (args.fillCatalogVersion) {
-      // The caller validated the original artifact. Do not attach its version
-      // to a concurrently switched generation.
-      await set(writeDb$)
-        .update(connectorCatalog)
-        .set({ catalogVersion: pointer.catalogVersion })
-        .where(
-          and(
-            eq(
-              connectorCatalog.schemaVersion,
-              SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-            ),
-            eq(connectorCatalog.hash, pointer.catalogDigest),
-          ),
-        );
-      signal.throwIfAborted();
-    }
     log.debug("Connector catalog unchanged", {
       sourceId: source.sourceId,
       catalogDigest: pointer.catalogDigest,
@@ -333,25 +335,50 @@ const prepareUnchangedCatalog$ = command(
   },
 );
 
-/**
- * Validate the official publication, prepare its complete immutable entries,
- * then move the pointer. One scheduled cron is the production writer and the
- * last writer wins; there is no compare-and-swap, sync state or rejection
- * cache. A rejected candidate leaves the current pointer serving.
- */
+const loadPreviousRuntime$ = command(async ({ set }, signal: AbortSignal) => {
+  set(writeDb$);
+  const previous = await settle(
+    (async () => {
+      return materializeConnectorRuntimeSnapshot(
+        await set(loadAcceptedConnectorCatalogSnapshot$),
+      );
+    })(),
+    signal,
+  );
+  signal.throwIfAborted();
+  if (previous.ok) {
+    return previous.value;
+  }
+  log.warn("Failed to load previous connector runtime snapshot", {
+    error: previous.error,
+  });
+  return undefined;
+});
+
+/** The manual trigger pins both sides of the same publication as cron. */
 export const syncConnectorCatalog$ = command(
   async (
     { get, set },
     signal: AbortSignal,
+    trigger?: CatalogPromotion | "preview",
   ): Promise<ConnectorCatalogSyncAttemptReport> => {
+    const preview = trigger === "preview";
+    const promotion = preview ? undefined : trigger;
     const source = connectorCatalogSource();
     const servingCatalog = await get(acceptedConnectorCatalogRelease$);
     signal.throwIfAborted();
-    // Publication and promotion are independent until retirement (#56599).
-    if (servingCatalog?.schemaVersion === 5) {
-      return { outcome: "unchanged", failureCode: null };
-    }
     const servingHash = servingCatalog?.catalogDigest ?? null;
+    if (
+      promotion &&
+      (promotion.baselineHash !== servingHash ||
+        promotion.catalogHash === servingHash)
+    ) {
+      return rejectedAttempt({
+        source,
+        failureCode: "invalid-reference",
+        servingHash,
+      });
+    }
     const pointerResult = await set(loadPointerForSync$, source, signal);
     if (pointerResult.kind === "rejected") {
       return rejectedAttempt({
@@ -361,18 +388,20 @@ export const syncConnectorCatalog$ = command(
       });
     }
     const { pointer } = pointerResult;
-    // Published generations are already validated. Download only when the
-    // generation changes or its stored release version needs to be filled.
-    const unchanged = pointer.catalogDigest === servingHash;
+    if (promotion && pointer.catalogDigest !== promotion.catalogHash) {
+      return rejectedAttempt({
+        source,
+        pointer,
+        failureCode: "invalid-reference",
+        servingHash,
+      });
+    }
     if (
-      unchanged &&
-      servingCatalog?.catalogVersion === pointer.catalogVersion
+      !preview &&
+      pointer.catalogDigest === servingHash &&
+      pointer.catalogVersion === servingCatalog?.catalogVersion
     ) {
-      return await set(
-        prepareUnchangedCatalog$,
-        { source, pointer, fillCatalogVersion: false },
-        signal,
-      );
+      return await set(prepareUnchangedCatalog$, { source, pointer }, signal);
     }
 
     const candidateResult = await set(
@@ -394,74 +423,57 @@ export const syncConnectorCatalog$ = command(
     }
     const { candidate } = candidateResult;
 
-    if (unchanged) {
-      // Older catalog pointers have no version. Validate the original artifact
-      // before filling it, and never attach it to a concurrently switched hash.
-      return await set(
-        prepareUnchangedCatalog$,
-        { source, pointer, fillCatalogVersion: true },
-        signal,
-      );
-    }
-
-    // Compare permission bundles against the generation serving before the
-    // switch. A cold catalog has no previous runtime snapshot.
-    set(writeDb$);
-    const previousSnapshotResult = await settle(
-      (async () => {
-        return materializeConnectorRuntimeSnapshot(
-          await set(loadAcceptedConnectorCatalogSnapshot$),
-        );
-      })(),
-      signal,
-    );
-    signal.throwIfAborted();
-    if (
-      !previousSnapshotResult.ok &&
-      !(
-        previousSnapshotResult.error instanceof
-          ExternalConnectorCatalogUnavailableError &&
-        previousSnapshotResult.error.reason === "missing_current_identity"
-      )
-    ) {
-      log.warn("Failed to load previous connector runtime snapshot", {
-        error: previousSnapshotResult.error,
-      });
-    }
+    // A preview seed only initializes its own database. It must never publish
+    // workspace notifications or a Run snapshot to a shared bucket.
+    const previousSnapshot =
+      servingHash && !preview
+        ? await set(loadPreviousRuntime$, signal)
+        : undefined;
 
     const published = await set(
       publishCandidate$,
-      { source, candidate },
+      { source, candidate, baseline: servingHash },
       signal,
     );
     if (published.kind === "rejected") {
       return rejectedAttempt({
         source,
-        failureCode: published.failure.code,
+        failureCode: published.failureCode,
         pointer,
         servingHash,
       });
     }
+    if (preview) {
+      return { outcome: "accepted", failureCode: null };
+    }
     log.debug("Connector catalog published", {
       sourceId: source.sourceId,
       schemaVersion: SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-      catalogVersion: candidate.identity.catalogVersion,
-      catalogDigest: candidate.identity.catalogDigest,
+      catalogVersion: candidate.pointer.catalogVersion,
+      catalogDigest: candidate.pointer.catalogDigest,
       previousHash: servingHash,
-      rawBytes: candidate.rawBytes.byteLength,
-      switched: published.switched,
+      rawBytes: candidate.byteLength,
     });
-    if (published.switched) {
-      await set(publishCatalogRuntimeWakeups$, {
-        currentArtifact: { connectors: candidate.entries },
-        previousSnapshot: previousSnapshotResult.ok
-          ? previousSnapshotResult.value
-          : undefined,
-      });
-    }
+    await set(publishCatalogRuntimeWakeups$, {
+      currentArtifact: {
+        connectors: candidate.entries.map(
+          ({ slug, label, mcp, authMethods, firewall }) => {
+            return {
+              slug,
+              label,
+              mcp,
+              authMethods,
+              firewall: networkFirewall(firewall),
+            };
+          },
+        ),
+      },
+      previousSnapshot,
+    });
+    signal.throwIfAborted();
     await set(
       tryPublishRunCatalogSnapshot$,
-      candidate.identity.catalogDigest,
+      candidate.pointer.catalogDigest,
       signal,
     );
     signal.throwIfAborted();

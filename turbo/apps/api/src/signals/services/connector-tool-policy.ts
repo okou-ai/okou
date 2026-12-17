@@ -64,6 +64,7 @@ export function withToolPermissions(
   >,
   policy: ToolPolicy,
   grantsByName: readonly { name: string }[],
+  hasHttp: boolean,
 ): PublicConnectorCatalogPermissionDetail {
   const presets = eligiblePresets(detail.connectorSlug, policy);
   const permissions = presets.map(([name, tool]) => {
@@ -104,7 +105,7 @@ export function withToolPermissions(
   }
   return {
     ...detail,
-    ...(!policy.http ? { supportsUnknownEndpoints: false } : {}),
+    ...(!hasHttp ? { supportsUnknownEndpoints: false } : {}),
     permissionCount: permissions.length,
     permissions,
     categories: categories.size
@@ -112,7 +113,7 @@ export function withToolPermissions(
           categories: Object.fromEntries(categories),
           displayOrder: [
             ...new Set([
-              ...(policy.http?.categories?.displayOrder ?? []),
+              ...(policy.http.categories?.displayOrder ?? []),
               ...categories.values(),
             ]),
           ],
@@ -120,7 +121,7 @@ export function withToolPermissions(
       : null,
     defaultPolicy: {
       permissionDefault: "deny",
-      unknownPolicy: policy.http?.defaultUnknownPolicy ?? "deny",
+      unknownPolicy: hasHttp ? policy.http.defaultUnknownPolicy : "deny",
       permissionOverrides: { allow },
     },
   };

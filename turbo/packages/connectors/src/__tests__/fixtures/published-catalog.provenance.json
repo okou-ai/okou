@@ -1,0 +1,19 @@
+{
+  "repository": "okou-ai/okou-connectors",
+  "sourceSha": "1ae658fbdc6700d02d8a99b1d3263bc9ee8e5962",
+  "runUrl": "https://github.com/okou-ai/okou-connectors/actions/runs/50039738658",
+  "catalogKey": "connectors/v5/releases/2026-12-17.6926/catalog.json",
+  "catalogDigest": "sha256:538ca2c83ca52c3b863e1273e19c115f4de8ec4c30377fcd9d81ceb340385036",
+  "catalogBytes": 32265079,
+  "connectorCount": 6426,
+  "excerpt": "The catalog header, category metadata and selected connector descriptors retain their published JSON values. The digest covers the full publication.",
+  "connectorSlugs": [
+    "019sms",
+    "ahrefs",
+    "asana",
+    "base44",
+    "nintendo-store",
+    "plaud-mcp",
+    "steam"
+  ]
+}

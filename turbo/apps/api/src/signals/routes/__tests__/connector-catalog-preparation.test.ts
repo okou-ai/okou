@@ -38,8 +38,8 @@ function signInAdmin() {
   );
 }
 
-describe("connector catalog v4 preparation", () => {
-  it("cron-connector-catalog-v4-009 finds the current Monday MCP connector by name and slug", async () => {
+describe("connector catalog preparation", () => {
+  it("connector-catalog-preparation-009 finds the current Monday MCP connector by name and slug", async () => {
     signInAdmin();
     const search = setupApp({ context, routes: builtinConnectorsRoutes })(
       builtinConnectorsSearchContract,
@@ -63,7 +63,7 @@ describe("connector catalog v4 preparation", () => {
     }
   });
 
-  it("cron-connector-catalog-v4-006 keeps serving the catalog when its source is unavailable", async () => {
+  it("connector-catalog-preparation-006 keeps serving the catalog when its source is unavailable", async () => {
     signInAdmin();
     const catalogStorage = useCatalogR2Http();
     catalogStorage.registerMissing(CONNECTOR_CATALOG_ACTIVE_KEY);
@@ -92,7 +92,7 @@ describe("connector catalog v4 preparation", () => {
     expect(catalogStorage.snapshotReads).toStrictEqual([]);
   });
 
-  it("cron-connector-catalog-v4-010 does not expose an MCP transport as an executable HTTP permission bundle", async () => {
+  it("connector-catalog-preparation-010 does not expose an MCP transport as an executable HTTP permission bundle", async () => {
     signInAdmin();
     const catalog = setupApp({ context, routes: connectorCatalogRoutes })(
       connectorCatalogContract,
@@ -133,7 +133,7 @@ describe("connector catalog v4 preparation", () => {
   });
 
   it(
-    "cron-connector-catalog-v4-007 dispatches and completes a healthy Run after rejecting malformed catalog auth",
+    "connector-catalog-preparation-007 dispatches and completes a healthy Run after rejecting malformed catalog auth",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const fixture = createChatEventsFixture(context);

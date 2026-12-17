@@ -1,4 +1,3 @@
-import { readCatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
 import { asc } from "drizzle-orm";
@@ -59,18 +58,9 @@ export function publicConnectorCatalogPermissionDetail(
         connectorCatalogSlugJoin([args.connectorSlug]),
       )
       .where(connectorCatalogCurrentWhere());
-    const catalog = connectorCatalogSlugSourceFromRows(
-      rows.map((row) => {
-        if (row.entry === null) {
-          return { current: row.current, entry: null };
-        }
-        return {
-          current: row.current,
-          entry: readCatalogEntry(row.entry),
-        };
-      }),
-      [args.connectorSlug],
-    );
+    const catalog = connectorCatalogSlugSourceFromRows(rows, [
+      args.connectorSlug,
+    ]);
     // Resolve policy and display metadata from the same immutable entry.
     // Only tool policies need the member's previously approved names.
     const grantsByName =

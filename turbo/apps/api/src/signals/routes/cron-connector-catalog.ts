@@ -1,6 +1,5 @@
 import { cronConnectorCatalogContract } from "@okouai/api-contracts/contracts/cron";
 import { bodyResultOf } from "../context/request";
-import { promoteConnectorCatalog$ } from "../services/connector-catalog-promotion.service";
 import { conflict } from "../../lib/error";
 import { command } from "ccstate";
 
@@ -23,8 +22,8 @@ const promote$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!body.ok) {
     return body.response;
   }
-  const changed = await set(promoteConnectorCatalog$, body.data, signal);
-  return changed
+  const report = await set(syncConnectorCatalog$, signal, body.data);
+  return report.outcome === "accepted"
     ? { status: 200 as const, body: { success: true as const } }
     : conflict("Catalog promotion prerequisites were not met");
 });

@@ -31,7 +31,6 @@ import { db$ } from "../external/db";
 import type { ConnectorCatalogAuthMethod } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import {
   compactConnectorCatalogDefaultPolicy,
-  readCatalogEntry,
   connectorCatalogPermissionSummary,
   type CatalogEntry,
   type CatalogFirewall,
@@ -40,7 +39,6 @@ import { withToolPermissions } from "./connector-tool-policy";
 import {
   acceptedCatalogIdentityReadPlan,
   acceptedCatalogEntriesReadPlan,
-  readCatalogMetadata,
   type ConnectorCatalogDisplayConnector,
   type ConnectorCatalogResolutionConnector,
   type ConnectorCatalogSearchConnector,
@@ -64,12 +62,12 @@ import {
 } from "./connector-popularity";
 import {
   catalogIdentityFromCapture,
-  type ConnectorCatalogRuntimeView,
+  type ConnectorCatalogView,
   type ExternalCatalogIdentity,
 } from "./connector-catalog-view";
 const CONNECTOR_CATALOG_ICON_BASE_URL = "https://static.vm0.io/";
 
-export type AcceptedConnectorCatalogSnapshot = ConnectorCatalogRuntimeView;
+export type AcceptedConnectorCatalogSnapshot = ConnectorCatalogView;
 
 /**
  * A subset of accepted connectors, together with the compatibility filter that
@@ -302,7 +300,7 @@ export const loadAcceptedDisplayConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(readCatalogMetadata),
+      connectors: rows,
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -343,7 +341,7 @@ export const loadAcceptedSearchConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map(readCatalogMetadata),
+      connectors: rows,
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -377,9 +375,7 @@ export const loadAcceptedConnectorCatalogSnapshot$ = command(
     const catalog = materializeAcceptedConnectorCatalog({
       identity,
       capability,
-      connectors: rows.map((row) => {
-        return readCatalogEntry(row);
-      }),
+      connectors: rows,
     });
     cache.completed = { key, catalog };
     return catalog;
@@ -931,10 +927,9 @@ export function publicConnectorCatalogPermissionDetailFromSource(
   if (firewall.kind === "mcp") {
     return withToolPermissions(
       identity,
-      onlyServiceRoutes(entry.connector.mcp)
-        ? { ...firewall, http: undefined }
-        : firewall,
+      firewall,
       args.grantsByName,
+      !onlyServiceRoutes(entry.connector.mcp),
     );
   }
   const permissions = deriveConnectorCatalogFirewallPermissions(

@@ -24,7 +24,6 @@ import {
 } from "../services/connector-catalog-reader.service";
 import {
   connectorCatalogDisplayColumns,
-  readCatalogMetadata,
   type ConnectorCatalogDisplayConnector,
 } from "../services/connector-catalog-columns";
 import {
@@ -184,15 +183,7 @@ const loadDisplayCatalogSlugs$ = command(
       .from(connectorCatalog)
       .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
       .where(connectorCatalogCurrentWhere());
-    return connectorCatalogSlugSourceFromRows(
-      rows.map((row) => {
-        return {
-          current: row.current,
-          entry: row.entry === null ? null : readCatalogMetadata(row.entry),
-        };
-      }),
-      slugs,
-    );
+    return connectorCatalogSlugSourceFromRows(rows, slugs);
   },
 );
 

@@ -1,7 +1,7 @@
-import { servingCatalogCondition } from "./catalog-generation";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import {
   connectorCatalogEntryColumns,
-  type StoredCatalogEntry,
+  type CatalogEntry,
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import { command } from "ccstate";
 import { eq, sql } from "drizzle-orm";
@@ -20,7 +20,7 @@ export const immutableCatalogHash$ = command(
     const [current] = await get(db$)
       .select({ hash: connectorCatalog.hash })
       .from(connectorCatalog)
-      .where(servingCatalogCondition());
+      .where(currentCatalogSchema);
     signal.throwIfAborted();
     return current?.hash ?? null;
   },
@@ -33,7 +33,7 @@ export const prepareImmutableCatalogEntries$ = command(
   async (
     { set },
     args: {
-      readonly artifact: { readonly connectors: readonly StoredCatalogEntry[] };
+      readonly entries: readonly CatalogEntry[];
       readonly hash: string;
     },
     signal: AbortSignal,
@@ -64,13 +64,13 @@ export const prepareImmutableCatalogEntries$ = command(
         return entry.slug;
       }),
     );
-    const missing = args.artifact.connectors.filter((entry) => {
+    const missing = args.entries.filter((entry) => {
       return !existingSlugs.has(entry.slug);
     });
     if (missing.length === 0) {
       return;
     }
-    // Bounded multi-row statements keep a cold ~4,600-entry generation from
+    // Bounded multi-row statements keep a cold catalog from
     // paying one database round trip per entry. Each batch is independently
     // idempotent; batches follow publication order for every preparer.
     for (

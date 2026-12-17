@@ -960,6 +960,7 @@ describe("okou mcp command", () => {
           runMcpConnector({
             endpoint: `${MCP_ENDPOINT}?hl=de`,
             slug: siblingSlug,
+            ...(kind === "builtin" ? { server: "primary" } : {}),
             target:
               kind === "builtin"
                 ? { kind: "builtin", connectorSlug: siblingSlug }
@@ -968,6 +969,7 @@ describe("okou mcp command", () => {
           runMcpConnector({
             endpoint,
             slug,
+            ...(kind === "builtin" ? { server: "primary" } : {}),
             target:
               kind === "builtin"
                 ? { kind: "builtin", connectorSlug: slug }
@@ -1338,11 +1340,25 @@ describe("okou mcp command", () => {
     expect(errors).not.toContain("untrusted.example.test");
   });
 
+  it("rejects a built-in endpoint without a server ID before opening a connection", async () => {
+    stubConnectorList({
+      target: { kind: "builtin", connectorSlug: "catalog-service" },
+      slug: "catalog-service",
+    });
+    const seen = stubMcpServer({ era: "modern" });
+    await expect(
+      mcpCommand.parseAsync(["node", "okou", "list-tools", "catalog-service"]),
+    ).rejects.toThrow("process.exit called");
+    expect(seen).toHaveLength(0);
+    expect(outputText(consoleError)).toContain("server ID");
+  });
+
   it.each(["catalog-service", "builtin:catalog-service", "Catalog Service"])(
     "calls a builtin MCP tool selected by %s with the builtin owner intent",
     async (selector) => {
       stubConnectorList({
         target: { kind: "builtin", connectorSlug: "catalog-service" },
+        server: "primary",
         slug: "catalog-service",
         displayName: "Catalog Service",
       });
@@ -1382,6 +1398,7 @@ describe("okou mcp command", () => {
         runMcpConnector(),
         runMcpConnector({
           target: { kind: "builtin", connectorSlug: "acme-mcp" },
+          server: "primary",
           slug: "acme-mcp",
         }),
       ]),
@@ -1403,7 +1420,12 @@ describe("okou mcp command", () => {
       connectorSlug: "catalog-service",
     };
     const connectionId = "88888888-8888-4888-8888-888888888888";
-    stubConnectorList({ target, connectionId, slug: "catalog-service" });
+    stubConnectorList({
+      target,
+      connectionId,
+      slug: "catalog-service",
+      server: "primary",
+    });
     const seen = stubMcpServer({
       era: "modern",
       pages: [[{ name: "write", inputSchema: { type: "object" } }]],

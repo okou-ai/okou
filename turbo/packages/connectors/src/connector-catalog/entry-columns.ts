@@ -1,14 +1,8 @@
-import {
-  onlyServiceRoutes,
-  readCatalogMcp,
-  type CatalogMcp,
-  type StoredMcp,
-} from "./artifacts/mcp-endpoint";
+import { onlyServiceRoutes, type CatalogMcp } from "./artifacts/mcp-endpoint";
 import type {
   ConnectorCatalogArtifact,
   ConnectorCatalogArtifactConnector,
   HttpFirewall,
-  StoredHttpFirewall,
 } from "./artifacts/artifacts";
 import { deriveConnectorCatalogFirewallPermissions } from "./artifacts/relationships";
 import { eligiblePresets, type ToolPolicy } from "./artifacts/tool-policy";
@@ -17,54 +11,17 @@ export type NetworkFirewall = HttpFirewall | { kind: "none" };
 export type CatalogFirewall = NetworkFirewall | ToolPolicy;
 export type CatalogEntry = Omit<
   ConnectorCatalogArtifactConnector,
-  "mcp" | "firewall"
+  "firewall"
 > & {
-  mcp?: CatalogMcp;
+  mcp: CatalogMcp | null;
   firewall: CatalogFirewall;
 };
-export type CatalogValidationView = Pick<
+export type CatalogValidationView = Omit<
   ConnectorCatalogArtifact,
-  "catalogVersion" | "categoryMetadata"
+  "connectors"
 > & {
-  artifactSchemaVersion: number;
   connectors: CatalogEntry[];
 };
-
-// Existing immutable rows and snapshots must remain readable by rollback APIs.
-// Keep the source representation at the storage boundary until #56599.
-export type StoredCatalogEntry =
-  ConnectorCatalogArtifactConnector | CatalogEntry;
-
-type StoredRoutes = {
-  mcp?: StoredMcp | null;
-  firewall: StoredHttpFirewall | ToolPolicy;
-};
-
-export function readCatalogEntry<
-  T extends StoredRoutes & { firewall: StoredHttpFirewall },
->(
-  row: T,
-): Omit<T, "mcp" | "firewall"> & {
-  mcp?: CatalogMcp;
-  firewall: NetworkFirewall;
-};
-export function readCatalogEntry<T extends StoredRoutes>(
-  row: T,
-): Omit<T, "mcp" | "firewall"> & Pick<CatalogEntry, "mcp" | "firewall">;
-export function readCatalogEntry<T extends StoredRoutes>({
-  mcp,
-  firewall,
-  ...entry
-}: T) {
-  return {
-    ...entry,
-    ...(mcp ? { mcp: readCatalogMcp(mcp) } : {}),
-    firewall:
-      firewall.kind === "generated"
-        ? { ...firewall, kind: "http" as const }
-        : firewall,
-  };
-}
 
 export interface ConnectorCatalogPermissionSummary {
   readonly hasToolPolicy?: true;
@@ -163,7 +120,7 @@ export function connectorCatalogPermissionSummary({
 }
 
 /** The transport column contains endpoints and no credential material. */
-export function connectorCatalogEntryColumns(connector: StoredCatalogEntry) {
+export function connectorCatalogEntryColumns(connector: CatalogEntry) {
   return {
     label: connector.label,
     description: connector.description,
@@ -172,11 +129,9 @@ export function connectorCatalogEntryColumns(connector: StoredCatalogEntry) {
     tags: connector.tags,
     generation: connector.generation,
     authMethods: connector.authMethods,
-    mcp: connector.mcp ?? null,
+    mcp: connector.mcp,
     skill: connector.skill,
     firewall: connector.firewall,
-    permissionSummary: connectorCatalogPermissionSummary(
-      readCatalogEntry(connector),
-    ),
+    permissionSummary: connectorCatalogPermissionSummary(connector),
   };
 }

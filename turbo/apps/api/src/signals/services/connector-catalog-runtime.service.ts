@@ -601,7 +601,7 @@ export function runtimeConnector<Detail extends ConnectorRuntimeCatalogDetail>(
       catalogConnector.authMethods,
       filteredMethodKeys,
     ),
-    isMcp: connector.mcp !== undefined,
+    isMcp: connector.mcp !== null,
     mcpOnly: onlyServiceRoutes(connector.mcp),
     skillSourceVersionId: connector.skillSourceVersionId,
   };

@@ -32,10 +32,7 @@ import { queryOf } from "../context/request";
 import { db$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { builtinConnectorAccountSlugs } from "../services/connector-account-lifecycle.service";
-import {
-  connectorCatalogDisplayColumns,
-  readCatalogMetadata,
-} from "../services/connector-catalog-columns";
+import { connectorCatalogDisplayColumns } from "../services/connector-catalog-columns";
 import { connectorBriefsFromSource } from "../services/connector-catalog-external-reader.service";
 import { isConnectorCatalogUnavailableError } from "../services/connector-catalog-reader.service";
 import {
@@ -90,15 +87,7 @@ function connectedConnectorBriefs(
       .leftJoin(connectorCatalogEntries, connectorCatalogSlugJoin(slugs))
       .where(connectorCatalogCurrentWhere());
     return connectorBriefsFromSource({
-      catalog: connectorCatalogSlugSourceFromRows(
-        rows.map((row) => {
-          return {
-            current: row.current,
-            entry: row.entry === null ? null : readCatalogMetadata(row.entry),
-          };
-        }),
-        slugs,
-      ),
+      catalog: connectorCatalogSlugSourceFromRows(rows, slugs),
       featureStates: getAllFeatureStates(context),
     });
   });

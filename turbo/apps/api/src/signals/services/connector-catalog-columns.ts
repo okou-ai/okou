@@ -1,23 +1,18 @@
-import {
-  readCatalogMcp,
-  storedMcpSchema,
-  type StoredMcp,
-} from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
+import { catalogMcpSchema } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { toolPolicyCondition } from "./connector-tool-route";
-import { servingCatalogCondition } from "./catalog-generation";
 import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
 import {
-  storedHttpFirewallSchema,
+  networkFirewallSchema,
+  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
   connectorCatalogArtifactConnectorSchema,
 } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import {
-  readCatalogEntry,
-  type CatalogEntry,
-  type NetworkFirewall,
-  type ConnectorCatalogPermissionSummary,
+import type {
+  CatalogEntry,
+  NetworkFirewall,
+  ConnectorCatalogPermissionSummary,
 } from "@okouai/connectors/connector-catalog/entry-columns";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { asc, eq, sql } from "drizzle-orm";
@@ -30,28 +25,26 @@ import {
 
 // Narrow projections share the required column contract with the writer.
 const entry = connectorCatalogEntries;
+export const currentCatalogSchema = eq(
+  connectorCatalog.schemaVersion,
+  SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
+);
 
 const { slug, authMethods, label } =
   connectorCatalogArtifactConnectorSchema.shape;
-export const storedRunCatalogEntrySchema = object({
+export const runCatalogEntrySchema = object({
   slug,
   authMethods,
-  mcp: storedMcpSchema.nullable(),
+  mcp: catalogMcpSchema.nullable(),
   label,
-  firewall: storedHttpFirewallSchema,
+  firewall: networkFirewallSchema,
   skillSourceVersionId: string().nullable(),
 });
 
-export const runCatalogEntrySchema = storedRunCatalogEntrySchema.transform(
-  (entry) => {
-    return readCatalogEntry(entry);
-  },
-);
-
-export const nullableHttpFirewallSchema = storedHttpFirewallSchema.nullable();
+export const nullableHttpFirewallSchema = networkFirewallSchema.nullable();
 const httpFirewall = sql`case when ${toolPolicyCondition}
-  then coalesce(${entry.firewall}->'http', '{"kind":"none"}'::jsonb) else ${entry.firewall} end`.mapWith(
-  zodDriverValueDecoder(storedHttpFirewallSchema),
+  then ${entry.firewall}->'http' else ${entry.firewall} end`.mapWith(
+  zodDriverValueDecoder(networkFirewallSchema),
 );
 
 export const connectorCatalogCompatibilityColumns = Object.freeze({
@@ -81,7 +74,6 @@ const catalogSearchColumns = Object.freeze({
   description: entry.description,
 });
 
-// Both catalog formats expose the logical source. Run readers only need this value.
 export const connectorCatalogSkillSourceVersionId =
   sql`CASE WHEN ${entry.skill}->>'kind' = 'bundled'
   THEN ${entry.skill}->>'versionId' END`.mapWith(
@@ -151,7 +143,7 @@ export function acceptedCatalogIdentityReadPlan() {
       schemaVersion: connectorCatalog.schemaVersion,
       hash: connectorCatalog.hash,
     },
-    condition: servingCatalogCondition(),
+    condition: currentCatalogSchema,
   };
 }
 
@@ -164,11 +156,6 @@ export function acceptedCatalogEntriesReadPlan(catalogDigest: string) {
     orderBy: asc(connectorCatalogEntries.slug),
   };
 }
-
-type CompatibilityConnector = Pick<
-  CatalogEntry,
-  "slug" | "authMethods" | "mcp"
->;
 
 export type ConnectorCatalogRuntimeConnector = Pick<
   ConnectorCatalogResolutionConnector,
@@ -192,29 +179,3 @@ export type ConnectorCatalogDisplayConnector = Pick<
   | "authMethods"
   | "mcp"
 > & { readonly permissionSummary: ConnectorCatalogPermissionSummary };
-
-type ColumnRow<T> = Omit<T, "mcp"> & {
-  readonly mcp: StoredMcp | null;
-};
-type NetworkRow<T> = ColumnRow<Omit<T, "firewall">> & {
-  readonly firewall: Infer<typeof storedHttpFirewallSchema>;
-};
-
-export function readCatalogMetadata<T extends { mcp: StoredMcp | null }>({
-  mcp,
-  ...fields
-}: T) {
-  return { ...fields, ...(mcp ? { mcp: readCatalogMcp(mcp) } : {}) };
-}
-
-export function materializeConnectorCatalogCompatibilityRow(
-  row: ColumnRow<CompatibilityConnector>,
-): CompatibilityConnector {
-  return readCatalogMetadata(row);
-}
-
-export function materializeConnectorCatalogRuntimeRow(
-  row: NetworkRow<ConnectorCatalogResolutionConnector>,
-): ConnectorCatalogResolutionConnector {
-  return readCatalogEntry(row);
-}

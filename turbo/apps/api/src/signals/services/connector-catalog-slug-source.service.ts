@@ -3,12 +3,10 @@ import {
   connectorCatalog,
   connectorCatalogEntries,
 } from "@okouai/db/runtime/connector-catalog";
-import {
-  readCatalogEntry,
-  type CatalogEntry,
+import type {
+  CatalogEntry,
+  NetworkFirewall,
 } from "@okouai/connectors/connector-catalog/entry-columns";
-import type { StoredHttpFirewall } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import { servingCatalogCondition } from "./catalog-generation";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import {
   ExternalConnectorCatalogUnavailableError,
@@ -32,12 +30,10 @@ import {
   type ConnectorServerFirewallSelection,
 } from "./connector-server-firewall-catalog.service";
 import {
+  currentCatalogSchema,
   connectorCatalogCompatibilityColumns,
   connectorCatalogRuntimeColumns,
   nullableHttpFirewallSchema,
-  materializeConnectorCatalogCompatibilityRow,
-  readCatalogMetadata,
-  materializeConnectorCatalogRuntimeRow,
   type ConnectorCatalogResolutionConnector,
 } from "./connector-catalog-columns";
 import {
@@ -53,7 +49,7 @@ import {
 
 /** Pure predicates: the reader executes its SQL on its own connection/transaction. */
 export function connectorCatalogCurrentWhere() {
-  return servingCatalogCondition();
+  return currentCatalogSchema;
 }
 
 export function connectorCatalogSlugJoin(slugs: readonly ConnectorSlug[]) {
@@ -63,7 +59,7 @@ export function connectorCatalogSlugJoin(slugs: readonly ConnectorSlug[]) {
   );
 }
 
-type CatalogCompatibilityEntry = Pick<
+export type CatalogCompatibilityEntry = Pick<
   CatalogEntry,
   "slug" | "authMethods" | "mcp"
 >;
@@ -217,9 +213,9 @@ export function connectorRuntimeAuthSelectionFromRows(
   rows: readonly {
     readonly current: { readonly schemaVersion: number; readonly hash: string };
     readonly entry:
-      | (Parameters<typeof materializeConnectorCatalogCompatibilityRow>[0] & {
+      | (CatalogCompatibilityEntry & {
           readonly label: string | null;
-          readonly firewall: StoredHttpFirewall | null;
+          readonly firewall: NetworkFirewall | null;
         })
       | null;
   }[],
@@ -227,19 +223,7 @@ export function connectorRuntimeAuthSelectionFromRows(
   firewallConnectorSlugs: readonly ConnectorSlug[],
 ): ConnectorRuntimeAuthSelection {
   const source = connectorCatalogSlugSourceFromRows(
-    rows.map(({ current, entry }) => {
-      if (entry === null) {
-        return { current, entry: null };
-      }
-      const { firewall, ...fields } = entry;
-      return {
-        current,
-        entry:
-          firewall === null
-            ? { ...readCatalogMetadata(fields), firewall }
-            : readCatalogEntry({ ...fields, firewall }),
-      };
-    }),
+    rows,
     requestedConnectorSlugs,
   );
   const lookup = materializeConnectorRuntimeAuthLookup(source);
@@ -255,7 +239,7 @@ export function connectorRuntimeAuthSelectionFromRows(
                   slug,
                   label,
                   firewall,
-                  ...(mcp === undefined ? {} : { mcp }),
+                  mcp,
                 },
               ];
         },
@@ -367,24 +351,13 @@ export function connectorRuntimeSlugSelectionFromRows(
     readonly connectorSlugs: readonly ConnectorSlug[];
     readonly metadataConnectorSlugs: readonly ConnectorSlug[];
   },
-  rows: readonly {
-    readonly current: { readonly schemaVersion: number; readonly hash: string };
-    readonly entry:
-      Parameters<typeof materializeConnectorCatalogRuntimeRow>[0] | null;
-  }[],
+  rows: readonly CatalogSlugRow[],
 ): ConnectorRuntimeSelection {
-  const materialized = rows.map(({ current, entry }) => {
-    return {
-      current,
-      entry:
-        entry === null ? null : materializeConnectorCatalogRuntimeRow(entry),
-    };
-  });
   return {
-    ...connectorCatalogSlugRuntimeFromRows(materialized, {
+    ...connectorCatalogSlugRuntimeFromRows(rows, {
       runtimeConnectorSlugs: args.connectorSlugs,
       metadataConnectorSlugs: args.metadataConnectorSlugs,
     }),
-    catalogIdentity: connectorCatalogSlugIdentityFromRows(materialized),
+    catalogIdentity: connectorCatalogSlugIdentityFromRows(rows),
   };
 }

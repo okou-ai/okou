@@ -1,4 +1,3 @@
-import { readCatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import { onlyServiceRoutes } from "@okouai/connectors/connector-catalog/artifacts/mcp-endpoint";
 import { personalPermissionCondition } from "./connector-tool-policy";
 import { customConnectorVisibleTo } from "./custom-connector-access";
@@ -224,7 +223,7 @@ const builtinPermissionRules$ = command(
     if (!entry) {
       return undefined;
     }
-    const { firewall, mcp } = readCatalogEntry(entry);
+    const { firewall, mcp } = entry;
     if (firewall.kind === "none") {
       return { presets: new Set([UNKNOWN_PERMISSION_GRANT]) };
     }
@@ -244,7 +243,7 @@ const builtinPermissionRules$ = command(
         return name;
       }),
     );
-    if (firewall.http && !onlyServiceRoutes(mcp)) {
+    if (!onlyServiceRoutes(mcp)) {
       names.add(UNKNOWN_PERMISSION_GRANT);
     }
     return {

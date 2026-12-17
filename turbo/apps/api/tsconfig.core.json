@@ -241,7 +241,6 @@
     "src/signals/services/connector-catalog-entries.service.ts",
     "src/signals/services/connector-catalog-run-snapshot.service.ts",
     "src/signals/services/connector-catalog-view.ts",
-    "src/signals/services/catalog-generation.ts",
     "src/signals/services/connector-tool-route.ts",
     "src/signals/services/connector-tool-policy.ts",
     "src/signals/services/connector-catalog-columns.ts",

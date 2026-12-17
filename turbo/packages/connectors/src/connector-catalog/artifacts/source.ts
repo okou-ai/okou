@@ -265,18 +265,17 @@ const connectorAuthMethodSourceSchema = object({
   revoke: connectorRevokeSourceSchema,
 }).strict();
 
-export const connectorSourceSchema = object({
+export const connectorSourceFields = object({
   label: string().min(1),
   description: string().min(1),
   category: connectorCategoryIdSchema,
   generation: array(connectorGenerationTypeSchema),
   tags: array(string().min(1)),
-  mcp: connectorMcpSchema.optional(),
   authMethods: array(connectorAuthMethodSourceSchema).min(1),
 }).strict();
 
 type CatalogSource = zInfer<typeof catalogSourceSchema>;
-type ConnectorSource = zInfer<typeof connectorSourceSchema>;
+type ConnectorSource = zInfer<typeof connectorSourceFields>;
 export type ConnectorAuthMethodSource = ConnectorSource["authMethods"][number];
 export type ConnectorGrantSource = ConnectorAuthMethodSource["grant"];
 
@@ -572,11 +571,11 @@ function validateAuthMethodSemantics(args: {
 export function validateConnectorSourceSemantics(args: {
   readonly connectorSlug: string;
   readonly source: ConnectorSource;
-  readonly hasMcp?: boolean;
+  readonly hasMcp: boolean;
 }): void {
   validateConnectorProtocolSemantics({
     authMethods: args.source.authMethods,
-    hasMcp: args.hasMcp ?? args.source.mcp !== undefined,
+    hasMcp: args.hasMcp,
   });
   assertUnique({
     values: args.source.authMethods.map((authMethod) => {

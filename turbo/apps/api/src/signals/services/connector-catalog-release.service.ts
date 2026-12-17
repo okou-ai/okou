@@ -1,4 +1,4 @@
-import { servingCatalogCondition } from "./catalog-generation";
+import { currentCatalogSchema } from "./connector-catalog-columns";
 import { connectorCatalog } from "@okouai/db/runtime/connector-catalog";
 import { computed } from "ccstate";
 
@@ -12,6 +12,6 @@ export const acceptedConnectorCatalogRelease$ = computed(async (get) => {
       catalogVersion: connectorCatalog.catalogVersion,
     })
     .from(connectorCatalog)
-    .where(servingCatalogCondition());
+    .where(currentCatalogSchema);
   return catalog ?? null;
 });

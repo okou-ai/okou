@@ -7,7 +7,12 @@ import {
   type FirewallConfig,
 } from "../../firewall-types";
 
-import type { CatalogEntry, CatalogValidationView } from "../entry-columns";
+import type {
+  CatalogEntry,
+  CatalogValidationView,
+  CatalogFirewall,
+  NetworkFirewall,
+} from "../entry-columns";
 import type { HttpFirewall, ConnectorCatalogAuthMethod } from "./artifacts";
 import {
   firewallAuthInjectsCredentials,
@@ -18,7 +23,7 @@ import {
 } from "./firewall";
 import {
   catalogSourceSchema,
-  connectorSourceSchema,
+  connectorSourceFields,
   validateCatalogSourceSemantics,
   validateConnectorSourceSemantics,
   type ConnectorGrantSource,
@@ -137,7 +142,6 @@ function validateConnectorSemantics(artifact: CatalogValidationView): void {
   );
   const secretOwners = new Map<string, string>();
   const variableOwners = new Map<string, string>();
-  const skillStorageOwners = new Map<string, string>();
   const skillVersionOwners = new Map<string, string>();
 
   for (const connector of artifact.connectors) {
@@ -153,7 +157,7 @@ function validateConnectorSemantics(artifact: CatalogValidationView): void {
         `Unknown category for connector ${connector.slug}`,
       );
     }
-    const source = connectorSourceSchema.parse({
+    const source = connectorSourceFields.parse({
       label: connector.label,
       description: connector.description,
       category: connector.category,
@@ -175,24 +179,11 @@ function validateConnectorSemantics(artifact: CatalogValidationView): void {
     });
     validateConnectorSourceSemantics({
       connectorSlug: connector.slug,
-      hasMcp: connector.mcp !== undefined || connector.firewall.kind === "mcp",
+      hasMcp: connector.mcp !== null,
       source,
     });
 
     if (connector.skill.kind === "bundled") {
-      if ("storageName" in connector.skill) {
-        const storageOwner = skillStorageOwners.get(
-          connector.skill.storageName,
-        );
-        if (storageOwner !== undefined) {
-          throw new ConnectorCatalogRelationshipError(
-            "duplicate-skill-storage-owner",
-            `Connector skill storage ${connector.skill.storageName} is claimed by ${storageOwner} and ${connector.slug}`,
-          );
-        }
-        skillStorageOwners.set(connector.skill.storageName, connector.slug);
-      }
-
       const versionOwner = skillVersionOwners.get(connector.skill.versionId);
       if (versionOwner !== undefined) {
         throw new ConnectorCatalogRelationshipError(
@@ -228,14 +219,16 @@ function validateConnectorSemantics(artifact: CatalogValidationView): void {
   }
 }
 
+/** HTTP requests and MCP transports share the same network matcher. */
+export function networkFirewall(firewall: CatalogFirewall): NetworkFirewall {
+  return firewall.kind === "mcp" ? firewall.http : firewall;
+}
+
 export function connectorCatalogFirewallConfig(
   connector: Pick<CatalogEntry, "slug" | "firewall">,
 ): FirewallConfig | null {
-  const http =
-    connector.firewall.kind === "mcp"
-      ? connector.firewall.http
-      : connector.firewall;
-  if (!http || http.kind === "none") return null;
+  const http = networkFirewall(connector.firewall);
+  if (http.kind === "none") return null;
   return { name: connector.slug, ...http.config };
 }
 
@@ -257,7 +250,7 @@ function validateFirewallBindings(args: {
     }
   }
   if (
-    args.connector.mcp !== undefined &&
+    args.connector.mcp !== null &&
     args.connector.authMethods.some((method) => {
       return method.grant.kind === "automatic";
     })
@@ -494,21 +487,12 @@ function validateMcpFirewall(
 
 function validateFirewallSemantics(artifact: CatalogValidationView): void {
   for (const connector of artifact.connectors) {
-    const http =
-      connector.firewall.kind === "mcp"
-        ? connector.firewall.http
-        : connector.firewall;
-    validateMcpFirewall(connector, http?.kind === "none" ? undefined : http);
-    if (!http || http.kind === "none") {
+    const http = networkFirewall(connector.firewall);
+    validateMcpFirewall(connector, http.kind === "none" ? undefined : http);
+    if (http.kind === "none") {
       continue;
     }
-    const firewall = connectorCatalogFirewallConfig(connector);
-    if (firewall === null) {
-      throw new ConnectorCatalogRelationshipError(
-        "missing-generated-firewall",
-        "Generated connector firewall is unavailable",
-      );
-    }
+    const firewall = { name: connector.slug, ...http.config };
     validateFirewallGeneratorResult({
       firewall,
       categories: http.categories,

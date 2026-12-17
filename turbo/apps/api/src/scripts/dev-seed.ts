@@ -24,7 +24,6 @@ import { writeDb$ } from "../signals/external/db";
 import { putS3Object$ } from "../signals/external/s3";
 import { immutableCatalogHash$ } from "../signals/services/connector-catalog-immutable.service";
 import { syncConnectorCatalog$ } from "../signals/services/connector-catalog-sync.service";
-import { seedPreviewConnectorCatalog$ } from "../signals/services/preview-connector-catalog.service";
 import { publishDefaultPersonalInstructions$ } from "../signals/services/personal-instructions.service";
 import { onRejection } from "../signals/utils";
 import { DEV_SEED_SENTINEL_MANAGED_MODEL_KEY } from "./dev-seed-managed-model-key";
@@ -648,18 +647,18 @@ async function devSeed() {
   await store.set(publishDefaultPersonalInstructions$, signal);
   writeLine("Published default personal Instructions");
 
-  // --- connector catalog (validated R2 publication -> pointer + entries) ---
-  // The flag keeps its historical name because the CI preview workflow passes
-  // it; it initializes the complete official catalog.
-  if (process.argv.includes("--preview-onboarding-catalog")) {
-    const seeded = await store.set(seedPreviewConnectorCatalog$, signal);
-    writeLine(
-      `Seeded ${seeded.connectorSlugs.length} preview connectors from ${seeded.catalogVersion}`,
-    );
-    return;
-  }
   writeLine("Syncing connector catalog");
-  const connectorCatalog = await store.set(syncConnectorCatalog$, signal);
+  const preview = process.argv.includes("--preview-onboarding-catalog");
+  const connectorCatalog = await store.set(
+    syncConnectorCatalog$,
+    signal,
+    preview ? "preview" : undefined,
+  );
+  if (preview && connectorCatalog.outcome === "rejected") {
+    throw new Error(
+      `Preview connector catalog seed failed (${connectorCatalog.failureCode})`,
+    );
+  }
   const catalogHash = await store.set(immutableCatalogHash$, signal);
   if (catalogHash === null) {
     throw new Error(

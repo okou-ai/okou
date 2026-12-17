@@ -1,6 +1,5 @@
 import { contentBundleSchema } from "@okouai/api-contracts/contracts/content-bundle";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import { CATALOG_V5 } from "@okouai/connectors/connector-catalog/artifacts/v5";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -19,7 +18,6 @@ import {
   string,
   unknown as zUnknown,
   type infer as Infer,
-  type input as Input,
 } from "zod";
 import { logger } from "../../lib/log";
 import { singleton } from "../../lib/singleton";
@@ -36,7 +34,6 @@ import {
   acceptedCatalogIdentityReadPlan,
   connectorCatalogExecutionColumns,
   runCatalogEntrySchema,
-  storedRunCatalogEntrySchema,
   connectorCatalogSkillPublicationColumns,
   hasPreparedConnectorCatalogSkill,
 } from "./connector-catalog-columns";
@@ -52,7 +49,7 @@ const log = logger("connector-catalog:run-snapshot");
 const compress = promisify(gzip);
 const decompress = promisify(gunzip);
 
-const { slug } = storedRunCatalogEntrySchema.shape;
+const { slug } = runCatalogEntrySchema.shape;
 const runCatalogRowSchema = object({
   entry: runCatalogEntrySchema,
   skillPublication: object({
@@ -61,16 +58,12 @@ const runCatalogRowSchema = object({
   }),
 });
 const envelopeSchema = object({
-  schemaVersion: literal([
-    SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION,
-    CATALOG_V5,
-  ]),
+  schemaVersion: literal(SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION),
   hash: string().regex(/^sha256:[a-f0-9]{64}$/u),
   entries: array(zUnknown()).max(MAX_ENTRIES),
   absentSlugs: array(slug).max(MAX_ENTRIES).optional(),
 });
 
-type StoredRunCatalogRow = Input<typeof runCatalogRowSchema>;
 type RunCatalogRow = Infer<typeof runCatalogRowSchema>;
 
 interface CatalogCapture {
@@ -100,10 +93,7 @@ function snapshotKey({ schemaVersion, hash }: CatalogCapture): string {
   return `connectors/v${schemaVersion}/run-snapshots/v1/${hash}.json.gz`;
 }
 
-function hasPreparedSkill({
-  entry,
-  skillPublication,
-}: StoredRunCatalogRow | RunCatalogRow): boolean {
+function hasPreparedSkill({ entry, skillPublication }: RunCatalogRow): boolean {
   return hasPreparedConnectorCatalogSkill(
     entry.skillSourceVersionId,
     skillPublication,
@@ -149,7 +139,7 @@ export const publishRunCatalogSnapshot$ = command(
         ),
       );
     signal.throwIfAborted();
-    const entries: StoredRunCatalogRow[] = [];
+    const entries: RunCatalogRow[] = [];
     const absentSlugs: string[] = [];
     for (const { hotSlug, entry, bundle, sourceVersionId } of rows) {
       if (entry === null) {
@@ -242,7 +232,6 @@ async function decodeSnapshot(
   ) {
     throw new Error("Run catalog snapshot identity mismatch");
   }
-  // Older immutable v1 objects only establish coverage for positive entries.
   const absentSlugs = new Set(decoded.absentSlugs);
   if (
     absentSlugs.size !== (decoded.absentSlugs?.length ?? 0) ||

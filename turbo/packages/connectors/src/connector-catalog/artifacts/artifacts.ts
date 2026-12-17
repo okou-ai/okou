@@ -13,12 +13,12 @@ import {
 } from "zod";
 
 import {
-  artifactKeySchema,
   connectorCatalogVersionSchema,
   connectorSlugSchema,
   privateNameSchema,
 } from "./common";
 import {
+  firewallAuthSchema,
   firewallCategoriesSchema,
   firewallConfigSchema,
   firewallPolicyValueSchema,
@@ -35,18 +35,25 @@ import {
   publicFieldIdSchema,
   noneGrantSourceSchema,
   automaticGrantSourceSchema,
-  connectorMcpSchema,
+  connectorSourceFields,
   validateConnectorProtocolSemantics,
 } from "./source";
+import { attempt } from "../safe";
+import { deriveConnectorCatalogFirewallPermissions } from "./relationships";
+import { namedServerSchema } from "./mcp-endpoint";
+import {
+  toolNameSchema,
+  toolAccessTokenName,
+  toolPresetSchema,
+} from "./tool-policy";
 import { isConnectorCatalogIconKey } from "./icon";
 
-export const SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION = 4;
+export const SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION = 5;
 export const CONNECTOR_CATALOG_ACTIVE_KEY = `connectors/v${SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION}/active.json`;
 
 const CONNECTOR_SKILL_MAX_FILES = 64;
 const CONNECTOR_SKILL_MAX_TOTAL_BYTES = 1024 * 1024;
 const CONNECTOR_SKILL_MAX_ARCHIVE_BYTES = CONNECTOR_SKILL_MAX_TOTAL_BYTES * 2;
-const CONNECTOR_SKILL_STORAGE_PATH_PREFIX = "__system__/volume";
 
 const connectorCatalogIconSchema = object({
   key: string().refine(
@@ -127,10 +134,6 @@ export const connectorCatalogAuthMethodSchema = object({
   revoke: connectorRevokeSourceSchema,
 }).strict();
 
-const connectorSkillStorageNameSchema = string()
-  .max(256)
-  .regex(/^connector-skill@[a-z0-9]+(?:-[a-z0-9]+)*$/u);
-
 const connectorSkillVersionIdSchema = string().regex(/^[a-f0-9]{64}$/u);
 
 const bundledConnectorCatalogSkillSchema = object({
@@ -141,120 +144,169 @@ const bundledConnectorCatalogSkillSchema = object({
   fileCount: number().int().positive().max(CONNECTOR_SKILL_MAX_FILES),
 }).strict();
 
-// Retained generations and rollback catalogs can carry the full descriptor.
-// Validate its original fields before accepting a replayed catalog.
-const legacyBundledConnectorCatalogSkillSchema =
-  bundledConnectorCatalogSkillSchema
-    .extend({
-      storageName: connectorSkillStorageNameSchema,
-      storageVersionPrefix: artifactKeySchema,
-    })
-    .strict();
-
 export const connectorCatalogSkillSchema = union([
   object({ kind: literal("none") }).strict(),
   bundledConnectorCatalogSkillSchema,
-  legacyBundledConnectorCatalogSkillSchema,
 ]);
 
 const connectorCatalogFirewallConfigSchema = firewallConfigSchema
   .omit({ name: true })
   .strict();
 
-export const noFirewallSchema = object({ kind: literal("none") }).strict();
-export const httpFirewallSchema = object({
-  kind: literal("http"),
+const httpPolicyFields = {
   billable: boolean(),
-  config: connectorCatalogFirewallConfigSchema,
   categories: firewallCategoriesSchema.nullable(),
   defaultAllowed: array(string().min(1)).nullable(),
   defaultUnknownPolicy: firewallPolicyValueSchema,
+};
+
+export const httpFirewallSchema = object({
+  kind: literal("http"),
+  config: connectorCatalogFirewallConfigSchema,
+  ...httpPolicyFields,
 }).strict();
 
-const connectorCatalogFirewallSchema = discriminatedUnion("kind", [
-  noFirewallSchema,
-  httpFirewallSchema.extend({ kind: literal("generated") }),
-]);
-
-// #56599 removes the v4 spelling after the last v4 catalog has drained.
-export const storedHttpFirewallSchema = discriminatedUnion("kind", [
-  ...connectorCatalogFirewallSchema.options,
+export const networkFirewallSchema = discriminatedUnion("kind", [
+  object({ kind: literal("none") }).strict(),
   httpFirewallSchema,
 ]);
 export type HttpFirewall = zInfer<typeof httpFirewallSchema>;
-export type StoredHttpFirewall = zInfer<typeof storedHttpFirewallSchema>;
 
-export const artifactConnectorFields = object({
+const serverSchema = namedServerSchema.extend({
+  description: connectorCatalogFirewallConfigSchema.shape.description,
+  auth: firewallAuthSchema.refine((auth) => {
+    return auth.base === undefined;
+  }),
+  permissions: array(
+    toolPresetSchema.extend({ name: toolNameSchema }),
+  ).optional(),
+});
+const servers = array(serverSchema).min(1);
+const http = connectorCatalogFirewallConfigSchema.extend(httpPolicyFields);
+
+// An empty firewall publishes no routes. HTTP defaults apply only to apis.
+const firewallSchema = union([
+  http.extend({ servers: servers.optional() }),
+  object({ servers: servers.optional() }).strict(),
+]);
+
+interface Protocol {
+  firewall: zInfer<typeof firewallSchema>;
+  authMethods: Parameters<
+    typeof validateConnectorProtocolSemantics
+  >[0]["authMethods"];
+}
+
+function validProtocol({ firewall, authMethods }: Protocol): boolean {
+  const ids = authMethods.map((method) => {
+    return method.id;
+  });
+  if (new Set(ids).size !== ids.length) return false;
+  const checked = attempt(() => {
+    return validateConnectorProtocolSemantics({
+      authMethods,
+      hasMcp: firewall.servers !== undefined,
+    });
+  });
+  return !("error" in checked);
+}
+
+function bindsAccessToken(
+  method: Protocol["authMethods"][number],
+  environmentName: string,
+) {
+  const { grant, access } = method;
+  if (
+    grant.kind !== "auth-code" ||
+    access.kind !== "refresh-token" ||
+    !method.client
+  ) {
+    return false;
+  }
+  const binding = access.envBindings[environmentName];
+  const token = typeof binding === "string" ? binding : binding?.valueRef;
+  return (
+    token !== undefined &&
+    token.startsWith("$secrets.") &&
+    token === access.outputs.accessToken &&
+    token === grant.outputs?.accessToken &&
+    grant.outputs.refreshToken !== undefined &&
+    token !== grant.outputs.refreshToken &&
+    grant.outputs.refreshToken === access.inputs.refreshToken
+  );
+}
+
+export function httpPresets(firewall: zInfer<typeof http>) {
+  const allowed =
+    firewall.defaultAllowed === null ? null : new Set(firewall.defaultAllowed);
+  return deriveConnectorCatalogFirewallPermissions(firewall.apis).map(
+    ({ name, description }) => {
+      const category = firewall.categories?.byPermission[name];
+      const permission: zInfer<typeof toolPresetSchema> = {
+        defaultPolicy: !allowed || allowed.has(name) ? "allow" : "deny",
+        ...(description ? { description } : {}),
+        ...(category ? { category } : {}),
+      };
+      return [name, permission] as const;
+    },
+  );
+}
+
+function validFirewall({ firewall, authMethods }: Protocol): boolean {
+  if (!firewall.servers) return true;
+  const defaults = new Map("apis" in firewall ? httpPresets(firewall) : []);
+  const ids = new Set<string>();
+  const endpoints = new Set<string>();
+  for (const target of firewall.servers) {
+    if (ids.has(target.id) || endpoints.has(target.endpoint)) {
+      return false;
+    }
+    ids.add(target.id);
+    endpoints.add(target.endpoint);
+    if (!target.permissions?.length) continue;
+    const environmentName = toolAccessTokenName(target.auth);
+    if (
+      !environmentName ||
+      !authMethods.every((method) => {
+        return bindsAccessToken(method, environmentName);
+      })
+    ) {
+      return false;
+    }
+    const names = new Set<string>();
+    for (const tool of target.permissions) {
+      const { name } = tool;
+      if (names.has(name)) return false;
+      names.add(name);
+      const existing = defaults.get(name);
+      if (existing && existing.defaultPolicy !== tool.defaultPolicy)
+        return false;
+      defaults.set(name, tool);
+    }
+  }
+  return true;
+}
+
+export const connectorSourceSchema = connectorSourceFields
+  .extend({ firewall: firewallSchema })
+  .refine(validProtocol, "Invalid server or authentication")
+  .refine(validFirewall, "Invalid MCP server, credentials or permissions");
+
+export const connectorCatalogArtifactConnectorSchema = object({
   slug: connectorSlugSchema,
   label: string().min(1),
   description: string().min(1),
   category: string().min(1),
   generation: array(string().min(1)),
   tags: array(string().min(1)),
-  mcp: connectorMcpSchema.optional(),
   authMethods: array(connectorCatalogAuthMethodSchema).min(1),
   icon: connectorCatalogIconSchema,
   skill: connectorCatalogSkillSchema,
-  firewall: connectorCatalogFirewallSchema,
-}).strict();
-
-export function validSkillStorage(
-  skill: zInfer<typeof connectorCatalogSkillSchema>,
-) {
-  return (
-    skill.kind === "none" ||
-    !("storageName" in skill) ||
-    skill.storageVersionPrefix ===
-      CONNECTOR_SKILL_STORAGE_PATH_PREFIX +
-        "/" +
-        skill.storageName +
-        "/" +
-        skill.versionId
-  );
-}
-
-export const connectorCatalogArtifactConnectorSchema =
-  artifactConnectorFields.superRefine((connector, context) => {
-    try {
-      validateConnectorProtocolSemantics({
-        authMethods: connector.authMethods,
-        hasMcp: connector.mcp !== undefined,
-      });
-    } catch {
-      context.addIssue({
-        code: "custom",
-        message: "Invalid MCP authentication contract",
-      });
-    }
-    if (connector.mcp !== undefined && connector.skill.kind !== "none") {
-      context.addIssue({
-        code: "custom",
-        message: "MCP connectors must declare skill: none",
-        path: ["skill"],
-      });
-    }
-    const methodIds = connector.authMethods.map((method) => {
-      return method.id;
-    });
-    const duplicates = methodIds.filter((methodId, index) => {
-      return methodIds.indexOf(methodId) !== index;
-    });
-    for (const methodId of new Set(duplicates)) {
-      context.addIssue({
-        code: "custom",
-        message: `Connector auth method IDs must be unique: ${methodId}`,
-        path: ["authMethods"],
-      });
-    }
-    if (!validSkillStorage(connector.skill)) {
-      context.addIssue({
-        code: "custom",
-        message:
-          "Connector skill storage version prefix must match its storage name and version",
-        path: ["skill", "storageVersionPrefix"],
-      });
-    }
-  });
+  firewall: firewallSchema,
+})
+  .strict()
+  .refine(validProtocol, "Invalid server or authentication")
+  .refine(validFirewall, "Invalid MCP server, credentials or permissions");
 
 export const connectorCatalogArtifactSchema = object({
   artifactSchemaVersion: literal(SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION),

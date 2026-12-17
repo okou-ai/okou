@@ -1,4 +1,3 @@
-import { readCatalogEntry } from "@okouai/connectors/connector-catalog/entry-columns";
 import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../lib/model-provider-firewalls";
 import {
   createRunnerRuntimeFirewallCatalog,
@@ -60,9 +59,7 @@ function createCatalog(
   >[],
 ): RunnerRuntimeFirewallCatalog {
   const connectorFirewalls = connectors.flatMap((connector) => {
-    const firewall = projectRunnerConnectorFirewall(
-      readCatalogEntry(connector),
-    );
+    const firewall = projectRunnerConnectorFirewall(connector);
     return firewall === null ? [] : [firewall];
   });
   return createRunnerRuntimeFirewallCatalog([
