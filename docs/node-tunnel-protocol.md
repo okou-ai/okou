@@ -455,6 +455,11 @@ The browser uses `pixelScroll` to select the host's wheel input format.
   pixels and signed big-endian i16 horizontal and vertical scroll distances
   in CSS pixels. Positive values scroll right and down. Linux uses the wheel
   button bits of command 3 for discrete scrolling.
+- Command 6 (zero payload bytes) requests an immediate encoder keyframe (`I\n`)
+  over the reliable `OKS2` stream. Tunnel v3 QUIC datagram video receivers emit
+  command 6 (rate-limited to at most once per 300 ms, retried after 500 ms)
+  whenever packet loss exceeds Reed-Solomon FEC recovery capacity and dependent
+  inter-frames are dropped.
 
 Only coalesce adjacent unsent moves with unchanged buttons or adjacent
 unsent pixel scrolls. Keep the newest position and sum both scroll axes.

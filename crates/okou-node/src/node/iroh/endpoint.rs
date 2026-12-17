@@ -4,12 +4,12 @@ use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
-use iroh::endpoint::{AckFrequencyConfig, Connection, QuicTransportConfig, VarInt, presets};
+use iroh::endpoint::{Connection, QuicTransportConfig, VarInt, presets};
 use iroh::tls::CaTlsConfig;
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl, TransportAddr,
 };
-use noq_proto::congestion::Bbr3Config;
+use noq_proto::congestion::CubicConfig;
 use serde::Serialize;
 
 use super::TUNNEL_V3_ALPN;
@@ -24,8 +24,6 @@ const DATAGRAM_BUFFER_BYTES: usize = 2 * 1024 * 1024;
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_IDLE_TIMEOUT_MS: u32 = 30_000;
 const INITIAL_CONGESTION_WINDOW_BYTES: u64 = 512 * 1024;
-const ACK_ELICITING_THRESHOLD: u32 = 64;
-const MAX_ACK_DELAY: Duration = Duration::from_millis(10);
 
 /// Builds the CA TLS verifier configuration for outbound relay HTTPS/WSS connections.
 ///
@@ -77,14 +75,16 @@ pub struct ConnectionPathInfo {
 }
 
 /// Builds the tuned QUIC transport configuration shared by server and client endpoints.
+///
+/// Uses upstream `CubicConfig` rather than unpatched `noq` 1.7 `Bbr3Config`: upstream BBRv3
+/// still has open issues `n0-computer/noq#852` (idle-with-keepalive bandwidth collapse) and
+/// `#802` (startup pacing), regressing 4.4–4.9x behind Cubic on 240 ms idle-then-burst and
+/// ~25% behind Cubic on TCP-relayed 64 MiB downloads. Keeps `noq`'s default ACK cadence
+/// (which beat `ACK_ELICITING_THRESHOLD = 64` across 0%/5%/15% WAN loss) and 512 KiB initial
+/// window + 16 MiB stream / 32 MiB connection windows for high-BDP cross-border links.
 pub fn tuned_quic_config() -> QuicTransportConfig {
-    let mut ack_cfg = AckFrequencyConfig::default();
-    ack_cfg
-        .ack_eliciting_threshold(VarInt::from_u32(ACK_ELICITING_THRESHOLD))
-        .max_ack_delay(Some(MAX_ACK_DELAY));
-
-    let mut bbr = Bbr3Config::default();
-    bbr.initial_window(INITIAL_CONGESTION_WINDOW_BYTES);
+    let mut cubic = CubicConfig::default();
+    cubic.initial_window(INITIAL_CONGESTION_WINDOW_BYTES);
 
     QuicTransportConfig::builder()
         .stream_receive_window(VarInt::from_u32(STREAM_RECEIVE_WINDOW_BYTES))
@@ -96,8 +96,7 @@ pub fn tuned_quic_config() -> QuicTransportConfig {
         .datagram_send_buffer_size(DATAGRAM_BUFFER_BYTES)
         .keep_alive_interval(KEEP_ALIVE_INTERVAL)
         .max_idle_timeout(Some(VarInt::from_u32(MAX_IDLE_TIMEOUT_MS).into()))
-        .ack_frequency_config(Some(ack_cfg))
-        .congestion_controller_factory(Arc::new(bbr))
+        .congestion_controller_factory(Arc::new(cubic))
         .enable_segmentation_offload(true)
         .build()
 }

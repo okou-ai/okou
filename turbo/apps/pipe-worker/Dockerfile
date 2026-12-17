@@ -10,9 +10,11 @@ RUN apk add --no-cache ca-certificates curl \
       "https://github.com/n0-computer/iroh/releases/download/${IROH_RELAY_VERSION}/iroh-relay-${IROH_RELAY_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
       -o /tmp/iroh-relay.tar.gz \
     && printf '%s  %s\n' "${IROH_RELAY_SHA256}" "/tmp/iroh-relay.tar.gz" | sha256sum -c - \
-    && tar -xzf /tmp/iroh-relay.tar.gz -C /usr/local/bin iroh-relay \
-    && chmod 0755 /usr/local/bin/iroh-relay \
-    && rm -f /tmp/iroh-relay.tar.gz \
+    && mkdir -p /tmp/iroh-relay-extract \
+    && tar -xzf /tmp/iroh-relay.tar.gz -C /tmp/iroh-relay-extract \
+    && install -m 0755 /tmp/iroh-relay-extract/iroh-relay /usr/local/bin/iroh-relay \
+    && /usr/local/bin/iroh-relay --version \
+    && rm -rf /tmp/iroh-relay.tar.gz /tmp/iroh-relay-extract \
     && apk del curl \
     && adduser -D -u 10001 -H -s /sbin/nologin relay
 

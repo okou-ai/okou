@@ -11,8 +11,10 @@
 //! - Adaptive parity is driven by both `iroh::Connection` path loss counters and receiver
 //!   `KIND_REPORT` loss feedback datagrams (authenticated with HMAC-SHA256).
 //! - Micro-pacing spreads large frames smoothly across a bounded deadline without blocking input;
-//!   receiver uses adaptive `gap_wait()` (`12..=45 ms`) and requests keyframes (`KIND_KEYFRAME`)
-//!   only when loss exceeds FEC recovery capacity.
+//!   receiver uses adaptive `gap_wait()` (`12..=45 ms`), drops unrecoverable frames together with
+//!   dependent P-frames, and requests keyframes reliably over the `OKS2` stream (`STREAM_CMD_KEYFRAME`
+//!   = `6`, rate-limited to `KEYFRAME_EVERY = 300 ms`, retried after `KEYFRAME_RETRY = 500 ms`;
+//!   authenticated `KIND_KEYFRAME` datagram requests are also supported).
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
@@ -23,6 +25,7 @@ use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use aws_lc_rs::{hkdf, hmac};
 use bytes::Bytes;
 use iroh::endpoint::{Connection, SendDatagramError};
+use tokio::io::{AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
@@ -50,6 +53,8 @@ const KIND_VIDEO: u8 = 2;
 pub const KIND_REPORT: u8 = 7;
 /// Receiver -> sender keyframe refresh request datagram kind.
 pub const KIND_KEYFRAME: u8 = 8;
+/// Reliable `OKS2` upstream control-stream opcode requesting an immediate keyframe (`I\n`).
+pub const STREAM_CMD_KEYFRAME: u8 = 6;
 
 const CONTROL_BODY_LEN: usize = 16;
 const CONTROL_TAG_LEN: usize = 16;
@@ -1453,6 +1458,57 @@ impl ScreenDgramReceiver {
         }
     }
 
+    /// Receives the next decrypted `(kind, frame_payload)` video access unit, sending
+    /// `KIND_REPORT` loss feedback over datagrams and keyframe refresh requests reliably over
+    /// the `OKS2` control stream (`STREAM_CMD_KEYFRAME` = `6`).
+    pub async fn recv_frame_with_stream<W: AsyncWrite + Unpin>(
+        &mut self,
+        ctrl: &mut W,
+    ) -> io::Result<(u8, Vec<u8>)> {
+        loop {
+            if let Some(frame) = self.reassembler.pop_frame() {
+                self.flush_feedback_with_stream(Instant::now(), ctrl)
+                    .await?;
+                return Ok(frame);
+            }
+            let deadline = self.reassembler.deadline();
+            tokio::select! {
+                res = self.conn.read_datagram() => {
+                    let dgram = res.map_err(|err| io::Error::new(io::ErrorKind::ConnectionReset, err))?;
+                    let now = Instant::now();
+                    self.reassembler.push_datagram(&dgram, now);
+                    self.flush_feedback_with_stream(now, ctrl).await?;
+                }
+                () = async {
+                    if let Some(at) = deadline {
+                        tokio::time::sleep_until(at).await;
+                    } else {
+                        std::future::pending::<()>().await;
+                    }
+                } => {
+                    let now = Instant::now();
+                    self.reassembler.tick(now);
+                    self.flush_feedback_with_stream(now, ctrl).await?;
+                }
+            }
+        }
+    }
+
+    async fn flush_feedback_with_stream<W: AsyncWrite + Unpin>(
+        &mut self,
+        now: Instant,
+        ctrl: &mut W,
+    ) -> io::Result<()> {
+        if let Some(report) = self.reassembler.take_report(now) {
+            let _ = self.conn.send_datagram(Bytes::from(report));
+        }
+        if self.reassembler.take_keyframe_request(now).is_some() {
+            ctrl.write_all(&[STREAM_CMD_KEYFRAME]).await?;
+            ctrl.flush().await?;
+        }
+        Ok(())
+    }
+
     fn flush_feedback(&mut self, now: Instant) {
         if let Some(report) = self.reassembler.take_report(now) {
             let _ = self.conn.send_datagram(Bytes::from(report));
@@ -1559,5 +1615,88 @@ mod tests {
         }
         assert!(rx.pop_frame().is_none());
         assert!(rx.stats().decrypt_failures >= 1);
+    }
+
+    #[test]
+    fn reassembler_drops_dependent_p_frames_and_rate_limits_and_retries_keyframes() {
+        let secret = [0x6Bu8; 32];
+        let token = 0x2233_4455;
+        let keys = ScreenDgramKeys::derive(secret, token).unwrap();
+        let mut rx = ScreenDgramReassembler::new(token, secret).unwrap();
+
+        let now = Instant::now();
+        // Frame 1: keyframe delivered cleanly.
+        let ct1 = keys.encrypt_frame(1, FRAME_KEY, b"key-1").unwrap();
+        let (d1, _) = datagrams_of(token, true, 1, &ct1, 1200, 0.0).unwrap();
+        for d in &d1 {
+            rx.push_datagram(d, now);
+        }
+        assert_eq!(rx.pop_frame(), Some((FRAME_KEY, b"key-1".to_vec())));
+
+        // Frame 2: unrecoverable delta (only 1 of many shards arrives).
+        let big = vec![0x42u8; 16_000];
+        let ct2 = keys.encrypt_frame(2, FRAME_DELTA, &big).unwrap();
+        let (d2, _) = datagrams_of(token, false, 2, &ct2, 1200, 0.0).unwrap();
+        rx.push_datagram(&d2[0], now + Duration::from_millis(10));
+
+        // Frame 3: complete delta that depends on frame 2 MUST NOT be delivered out of order.
+        let ct3 = keys.encrypt_frame(3, FRAME_DELTA, b"delta-3").unwrap();
+        let (d3, _) = datagrams_of(token, false, 3, &ct3, 1200, 0.0).unwrap();
+        for d in &d3 {
+            rx.push_datagram(d, now + Duration::from_millis(15));
+        }
+        assert!(rx.pop_frame().is_none(), "dependent P-frame must wait");
+
+        // After STALE_MAX (120 ms), receiver gives up on frame 2, drops dependent frame 3,
+        // and emits a keyframe request.
+        let t_give_up = now + Duration::from_millis(140);
+        rx.tick(t_give_up);
+        assert!(
+            rx.pop_frame().is_none(),
+            "dependent P-frame must be dropped"
+        );
+        assert!(rx.take_keyframe_request(t_give_up).is_some());
+
+        // Subsequent P-frame while broken is dropped, and keyframe requests are rate-limited
+        // to at most once every KEYFRAME_EVERY (300 ms).
+        let ct4 = keys.encrypt_frame(4, FRAME_DELTA, b"delta-4").unwrap();
+        let (d4, _) = datagrams_of(token, false, 4, &ct4, 1200, 0.0).unwrap();
+        for d in &d4 {
+            rx.push_datagram(d, t_give_up + Duration::from_millis(100));
+        }
+        assert!(rx.pop_frame().is_none());
+        assert!(
+            rx.take_keyframe_request(t_give_up + Duration::from_millis(200))
+                .is_none(),
+            "keyframe request must be rate-limited beneath KEYFRAME_EVERY (300 ms)"
+        );
+        assert!(
+            rx.take_keyframe_request(t_give_up + Duration::from_millis(310))
+                .is_some(),
+            "keyframe request must be allowed after KEYFRAME_EVERY (300 ms)"
+        );
+
+        // Static screen (no incoming frames): retry fires after KEYFRAME_RETRY (500 ms).
+        let t_retry_base = t_give_up + Duration::from_millis(310);
+        rx.tick(t_retry_base + Duration::from_millis(400));
+        assert!(
+            rx.take_keyframe_request(t_retry_base + Duration::from_millis(400))
+                .is_none(),
+            "retry must not fire before KEYFRAME_RETRY (500 ms)"
+        );
+        rx.tick(t_retry_base + Duration::from_millis(510));
+        assert!(
+            rx.take_keyframe_request(t_retry_base + Duration::from_millis(510))
+                .is_some(),
+            "static screen must retry keyframe after KEYFRAME_RETRY (500 ms)"
+        );
+
+        // Fresh keyframe recovers the stream and clears broken state.
+        let ct5 = keys.encrypt_frame(5, FRAME_KEY, b"key-5").unwrap();
+        let (d5, _) = datagrams_of(token, true, 5, &ct5, 1200, 0.0).unwrap();
+        for d in &d5 {
+            rx.push_datagram(d, t_retry_base + Duration::from_millis(550));
+        }
+        assert_eq!(rx.pop_frame(), Some((FRAME_KEY, b"key-5".to_vec())));
     }
 }

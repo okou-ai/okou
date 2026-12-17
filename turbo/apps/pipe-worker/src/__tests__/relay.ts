@@ -135,22 +135,23 @@ function workerSource(advanceTo?: number, mockContainer = false) {
             constructor(state, env) {
               super(state, env);
               this.activeSockets = new Set();
-              this.revokeResets = 0;
+              this.destroyCalls = 0;
+              this.unexpectedControlCalls = 0;
               this.lastHeaders = {};
+            }
+            async destroy() {
+              this.destroyCalls += 1;
+              for (const ws of this.activeSockets) {
+                try { ws.close(1012, "destroyed"); } catch {}
+              }
+              this.activeSockets.clear();
             }
             async fetch(request) {
               const url = new URL(request.url);
-              if (request.method === "POST" && url.pathname === "/internal/revoke-reset") {
-                this.revokeResets += 1;
-                for (const ws of this.activeSockets) {
-                  try { ws.close(1012, "revoked"); } catch {}
-                }
-                this.activeSockets.clear();
-                return new Response(null, { status: 204 });
-              }
               if (url.pathname === "/internal/mock-state") {
                 return Response.json({
-                  revokeResets: this.revokeResets,
+                  destroyCalls: this.destroyCalls,
+                  unexpectedControlCalls: this.unexpectedControlCalls,
                   activeSockets: this.activeSockets.size,
                   lastHeaders: this.lastHeaders,
                 });
@@ -172,6 +173,7 @@ function workerSource(advanceTo?: number, mockContainer = false) {
                 if (protocol) headers.set("Sec-WebSocket-Protocol", protocol);
                 return new Response(null, { status: 101, webSocket: client, headers });
               }
+              this.unexpectedControlCalls += 1;
               return new Response("Not found", { status: 404 });
             }
           }

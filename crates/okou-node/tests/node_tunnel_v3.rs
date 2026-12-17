@@ -1490,8 +1490,12 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
     if std::env::var("OKOU_TEST_ADMITTED_CLIENT_SEED_HEX")
         .is_ok_and(|value| !value.trim().is_empty())
     {
-        let admitted_addr =
-            build_endpoint_addr(server_id.endpoint_id(), &[relay_url], &[]).unwrap();
+        let admitted_addr = build_endpoint_addr(
+            server_id.endpoint_id(),
+            std::slice::from_ref(&relay_url),
+            &[],
+        )
+        .unwrap();
         let unauth_client_attempt = tokio::time::timeout(
             Duration::from_secs(3),
             IrohSession::connect(&rogue_client_ep, admitted_addr, &ticket, "cli"),
@@ -1501,6 +1505,95 @@ async fn external_iroh_relay_interop_meta_exec_fs_and_unauthorized_rejection() {
             unauth_client_attempt.is_err() || unauth_client_attempt.unwrap().is_err(),
             "unadmitted client endpoint must NOT relay traffic to an admitted host"
         );
+    }
+
+    // 4c. Revocation semantics aligned with still.fail (connection-time admission):
+    // When another device is revoked via /v1/iroh/revoke, (a) already-established
+    // sessions of other users stay intact without restarting iroh-relay, and (b)
+    // the revoked device is rejected when attempting to reconnect to the relay.
+    if let (Ok(revoked_seed), Ok(revoke_url), Ok(revoke_body)) = (
+        std::env::var("OKOU_TEST_REVOKED_HOST_SEED_HEX"),
+        std::env::var("OKOU_TEST_REVOKE_HOST_URL"),
+        std::env::var("OKOU_TEST_REVOKE_HOST_BODY"),
+    ) && !revoked_seed.trim().is_empty()
+    {
+        let revoked_id = IrohIdentity::from_seed_hex(revoked_seed.trim())
+            .expect("OKOU_TEST_REVOKED_HOST_SEED_HEX must be 64 hex chars");
+
+        // Before revoke, the second host is admitted and connects cleanly.
+        let before_ep = build_endpoint(
+            &revoked_id,
+            &IrohEndpointConfig {
+                relay_urls: vec![relay_url.clone()],
+                relay_only: true,
+                bind_addr: None,
+                accept_inbound: false,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(
+            wait_relay_online(&before_ep, Duration::from_secs(10)).await,
+            "second host should connect to iroh-relay before revocation"
+        );
+        before_ep.close().await;
+
+        // Revoke the second host via signed POST /v1/iroh/revoke.
+        let revoke_res = reqwest::Client::new()
+            .post(&revoke_url)
+            .header("Content-Type", "application/json")
+            .body(revoke_body)
+            .send()
+            .await
+            .expect("POST /v1/iroh/revoke failed");
+        assert_eq!(revoke_res.status().as_u16(), 204);
+
+        // (a) Existing session of other users stays alive with zero drop/restart.
+        let (post_status, post_body) = session
+            .http_request(SCOPE_META, "GET", "/v1/meta", &ticket, None, None)
+            .await
+            .expect("existing relay session of other users must remain intact after revoke");
+        assert_eq!(post_status, 200);
+        let post_json: Value = serde_json::from_slice(&post_body).unwrap();
+        assert_eq!(post_json["nodeId"], "node-cf-interop");
+
+        // (b) Negative check: revoked host attempting to reconnect to iroh-relay is rejected.
+        let after_ep = build_endpoint(
+            &revoked_id,
+            &IrohEndpointConfig {
+                relay_urls: vec![relay_url.clone()],
+                relay_only: true,
+                bind_addr: None,
+                accept_inbound: false,
+            },
+        )
+        .await
+        .unwrap();
+        let reconnected = wait_relay_online(&after_ep, Duration::from_secs(3)).await;
+        assert!(
+            !reconnected,
+            "revoked device must be rejected by iroh-relay [access.http] on reconnect"
+        );
+        let revoked_dial = tokio::time::timeout(
+            Duration::from_secs(3),
+            IrohSession::connect(
+                &after_ep,
+                build_endpoint_addr(
+                    server_id.endpoint_id(),
+                    std::slice::from_ref(&relay_url),
+                    &[],
+                )
+                .unwrap(),
+                &ticket,
+                "cli",
+            ),
+        )
+        .await;
+        assert!(
+            revoked_dial.is_err() || revoked_dial.unwrap().is_err(),
+            "revoked device must NOT establish a new relayed session after revoke"
+        );
+        after_ep.close().await;
     }
 
     rogue_shutdown.cancel();
@@ -2084,14 +2177,19 @@ async fn spawn_udp_wan_proxy(
     (front_addr, s2c_bytes)
 }
 
-/// Head-to-head benchmark:
-/// 1. Official upstream `/tmp/iroh-relay-1.7.0/iroh-relay` 64 MiB `svc:fs` download with
-///    upstream `iroh` built-in `RelayTransport` (CubicConfig vs Bbr3Config).
-/// 2. High-RTT (`240 ms`, `440 ms`, `530 ms`) + packet-loss (`0%`, `2%`, `3%`, `5%`)
-///    simulated WAN link comparing `CubicConfig` vs `Bbr3Config`.
+/// Head-to-head benchmark (run with `--release --features dev-relay -- --ignored --nocapture`):
+/// 1. Official upstream `/tmp/iroh-relay-1.7.0/iroh-relay` 64 MiB `svc:fs` download across
+///    `CubicConfig` vs `Bbr3Config` and transport parameter profiles (`256 KiB` vs `512 KiB`
+///    initial window, `4 MiB` vs `16 MiB` stream window, default ACK vs `ACK_ELICITING_THRESHOLD=64`).
+/// 2. Idle-then-burst (`n0-computer/noq#852`): warm up on 240 ms RTT, stay idle with keepalive
+///    active (both 5s keepalive/16s idle and 1s keepalive/15s idle = 15 keepalive rounds),
+///    then burst 4 MiB on 0% and 2% loss.
+/// 3. 10%–25% random packet loss cross-border WAN (`CubicConfig` vs `Bbr3Config`).
+/// 4. Transport parameter sweep (`256 KiB`/`512 KiB`, `4 MiB`/`16 MiB`, default ACK vs `64`)
+///    on clean & lossy cross-border WAN (`240 ms` @ `0%`, `5%`, `15%` loss).
 #[cfg(feature = "dev-relay")]
 #[tokio::test]
-#[ignore = "manual benchmark for CubicConfig vs Bbr3Config and upstream iroh-relay 64 MiB"]
+#[ignore = "manual benchmark for CubicConfig vs Bbr3Config, noq#852 idle-burst, 10-25% loss, and transport tuning"]
 async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
     use aws_lc_rs::digest::{SHA256, digest};
     use iroh::endpoint::{AckFrequencyConfig, QuicTransportConfig, VarInt, presets};
@@ -2102,30 +2200,44 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
 
     ensure_crypto_provider();
 
-    fn build_quic_cfg(use_bbr3: bool) -> QuicTransportConfig {
-        let mut ack_cfg = AckFrequencyConfig::default();
-        ack_cfg
-            .ack_eliciting_threshold(VarInt::from_u32(64))
-            .max_ack_delay(Some(Duration::from_millis(10)));
+    #[derive(Clone, Copy)]
+    struct BenchProfile {
+        label: &'static str,
+        use_bbr3: bool,
+        initial_window: u64,
+        stream_window: u32,
+        ack_threshold: Option<u32>,
+        keep_alive: Duration,
+    }
+
+    fn build_quic_cfg(p: BenchProfile) -> QuicTransportConfig {
+        let conn_window = p.stream_window.saturating_mul(2).max(16 * 1024 * 1024);
+        let send_window = u64::from(conn_window);
         let mut builder = QuicTransportConfig::builder()
-            .stream_receive_window(VarInt::from_u32(16 * 1024 * 1024))
-            .receive_window(VarInt::from_u32(32 * 1024 * 1024))
-            .send_window(32 * 1024 * 1024)
+            .stream_receive_window(VarInt::from_u32(p.stream_window))
+            .receive_window(VarInt::from_u32(conn_window))
+            .send_window(send_window)
             .max_concurrent_bidi_streams(VarInt::from_u32(256))
             .max_concurrent_uni_streams(VarInt::from_u32(64))
             .datagram_receive_buffer_size(Some(2 * 1024 * 1024))
             .datagram_send_buffer_size(2 * 1024 * 1024)
-            .keep_alive_interval(Duration::from_secs(5))
-            .max_idle_timeout(Some(VarInt::from_u32(30_000).into()))
-            .ack_frequency_config(Some(ack_cfg))
+            .keep_alive_interval(p.keep_alive)
+            .max_idle_timeout(Some(VarInt::from_u32(60_000).into()))
             .enable_segmentation_offload(true);
-        if use_bbr3 {
+        if let Some(thresh) = p.ack_threshold {
+            let mut ack_cfg = AckFrequencyConfig::default();
+            ack_cfg
+                .ack_eliciting_threshold(VarInt::from_u32(thresh))
+                .max_ack_delay(Some(Duration::from_millis(10)));
+            builder = builder.ack_frequency_config(Some(ack_cfg));
+        }
+        if p.use_bbr3 {
             let mut bbr = Bbr3Config::default();
-            bbr.initial_window(512 * 1024);
+            bbr.initial_window(p.initial_window);
             builder = builder.congestion_controller_factory(Arc::new(bbr));
         } else {
             let mut cubic = CubicConfig::default();
-            cubic.initial_window(512 * 1024);
+            cubic.initial_window(p.initial_window);
             builder = builder.congestion_controller_factory(Arc::new(cubic));
         }
         builder.build()
@@ -2134,7 +2246,7 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
     let signer = TestSigner::new([91u8; 32], "k-bench-cc");
     let temp = tempfile::tempdir().unwrap();
 
-    // 1. Official upstream iroh-relay 1.7.0 binary 64 MiB download benchmark
+    // 1. Official upstream iroh-relay 1.7.0 binary 64 MiB download benchmark (CC + params)
     let relay_bin = std::path::Path::new("/tmp/iroh-relay-1.7.0/iroh-relay");
     if relay_bin.exists() {
         let probe_listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -2158,7 +2270,6 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
             .spawn()
             .unwrap();
 
-        // Wait for relay TCP port to accept connections
         for _ in 0..50 {
             if tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, relay_port))
                 .await
@@ -2179,7 +2290,50 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
         let encoded_64m: String =
             url::form_urlencoded::byte_serialize(file_64m.to_string_lossy().as_bytes()).collect();
 
-        for (label, use_bbr3) in [("CubicConfig", false), ("Bbr3Config", true)] {
+        let relay_profiles = [
+            BenchProfile {
+                label: "Cubic_iw256k_sw4m_ackDef",
+                use_bbr3: false,
+                initial_window: 256 * 1024,
+                stream_window: 4 * 1024 * 1024,
+                ack_threshold: None,
+                keep_alive: Duration::from_secs(5),
+            },
+            BenchProfile {
+                label: "Cubic_iw256k_sw16m_ackDef",
+                use_bbr3: false,
+                initial_window: 256 * 1024,
+                stream_window: 16 * 1024 * 1024,
+                ack_threshold: None,
+                keep_alive: Duration::from_secs(5),
+            },
+            BenchProfile {
+                label: "Cubic_iw512k_sw16m_ack64",
+                use_bbr3: false,
+                initial_window: 512 * 1024,
+                stream_window: 16 * 1024 * 1024,
+                ack_threshold: Some(64),
+                keep_alive: Duration::from_secs(5),
+            },
+            BenchProfile {
+                label: "Bbr3_iw256k_sw4m_ackDef",
+                use_bbr3: true,
+                initial_window: 256 * 1024,
+                stream_window: 4 * 1024 * 1024,
+                ack_threshold: None,
+                keep_alive: Duration::from_secs(5),
+            },
+            BenchProfile {
+                label: "Bbr3_iw512k_sw16m_ack64",
+                use_bbr3: true,
+                initial_window: 512 * 1024,
+                stream_window: 16 * 1024 * 1024,
+                ack_threshold: Some(64),
+                keep_alive: Duration::from_secs(5),
+            },
+        ];
+
+        for profile in relay_profiles {
             let server_id = IrohIdentity::ephemeral();
             let ctx = NodeContext::new(NodeContextOptions {
                 kind: NodeKind::Standalone,
@@ -2197,7 +2351,7 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
                 .clear_ip_transports()
                 .relay_mode(RelayMode::Custom(RelayMap::from_iter([relay_url.clone()])))
                 .ca_tls_config(relay_ca_tls_config())
-                .transport_config(build_quic_cfg(use_bbr3))
+                .transport_config(build_quic_cfg(profile))
                 .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
                 .bind()
                 .await
@@ -2212,7 +2366,7 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
                 .clear_ip_transports()
                 .relay_mode(RelayMode::Custom(RelayMap::from_iter([relay_url])))
                 .ca_tls_config(relay_ca_tls_config())
-                .transport_config(build_quic_cfg(use_bbr3))
+                .transport_config(build_quic_cfg(profile))
                 .bind()
                 .await
                 .unwrap();
@@ -2253,7 +2407,8 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
             assert_eq!(digest(&SHA256, &body).as_ref(), expected_sha_64m.as_ref());
             let mbps = (size_64m as f64 * 8.0) / elapsed.as_secs_f64() / 1_000_000.0;
             println!(
-                "[BENCH][upstream-iroh-relay-1.7.0][{label}] 64MiB path={} elapsed_ms={} throughput={mbps:.1} Mbps",
+                "[BENCH][upstream-iroh-relay-1.7.0][{}] 64MiB path={} elapsed_ms={} throughput={mbps:.1} Mbps",
+                profile.label,
                 path.transport_path,
                 elapsed.as_millis()
             );
@@ -2269,121 +2424,323 @@ async fn bench_bbr3_vs_cubic_and_upstream_iroh_relay_64mib() {
         let _ = relay_proc.wait().await;
     }
 
-    // 2. High-RTT + Loss WAN benchmark: CubicConfig vs Bbr3Config
-    let scenarios: &[(&str, u64, u32, usize)] = &[
-        ("240ms_0pct_8MiB", 120, 0, 8 * 1024 * 1024),
-        ("240ms_2pct_4MiB", 120, 20, 4 * 1024 * 1024),
-        ("240ms_5pct_2MiB", 120, 50, 2 * 1024 * 1024),
-        ("440ms_0pct_4MiB", 220, 0, 4 * 1024 * 1024),
-        ("440ms_2pct_2MiB", 220, 20, 2 * 1024 * 1024),
-        ("530ms_3pct_2MiB", 265, 30, 2 * 1024 * 1024),
-    ];
-
-    for &(name, one_way_ms, loss_permille, size_bytes) in scenarios {
+    // Helper for WAN transfers
+    #[allow(clippy::too_many_arguments)]
+    async fn run_wan_case(
+        temp: &tempfile::TempDir,
+        signer: &TestSigner,
+        case_name: &str,
+        one_way_ms: u64,
+        loss_permille: u32,
+        size_bytes: usize,
+        profile: BenchProfile,
+        idle_test: Option<(usize, Duration)>,
+    ) {
         let payload: Vec<u8> = (0..size_bytes)
             .map(|i| ((i * 17 + 5) % 251) as u8)
             .collect();
         let expected_sha = digest(&SHA256, &payload);
-        let file_path = temp.path().join(format!("{name}.bin"));
-        std::fs::write(&file_path, &payload).unwrap();
+        let file_path = temp.path().join(format!("{case_name}_{size_bytes}.bin"));
+        if !file_path.exists() {
+            std::fs::write(&file_path, &payload).unwrap();
+        }
         let encoded_path: String =
             url::form_urlencoded::byte_serialize(file_path.to_string_lossy().as_bytes()).collect();
 
-        for (label, use_bbr3) in [("CubicConfig", false), ("Bbr3Config", true)] {
-            let server_id = IrohIdentity::ephemeral();
-            let ctx = NodeContext::new(NodeContextOptions {
-                kind: NodeKind::Standalone,
-                desktop_version: None,
-                keys: signer.keys.clone(),
-                directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
-                node_id: Some("node-bench-wan".into()),
-            });
-            ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
-
-            let server_ep = Endpoint::builder(presets::Minimal)
-                .secret_key(server_id.secret_key())
-                .clear_address_lookup()
-                .clear_ip_transports()
-                .bind_addr(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)))
-                .unwrap()
-                .relay_mode(RelayMode::Custom(RelayMap::empty()))
-                .transport_config(build_quic_cfg(use_bbr3))
-                .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
-                .bind()
-                .await
-                .unwrap();
-            let server_udp = server_ep.bound_sockets()[0];
-
-            let shutdown = CancellationToken::new();
-            let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
-            let (proxy_addr, s2c_bytes) = spawn_udp_wan_proxy(
-                server_udp,
-                Duration::from_millis(one_way_ms),
-                loss_permille,
-                loss_permille,
-                shutdown.clone(),
+        let warmup_encoded = if let Some((warm_bytes, _)) = idle_test {
+            let wp = temp.path().join(format!("warmup_{warm_bytes}.bin"));
+            if !wp.exists() {
+                let wdata: Vec<u8> = (0..warm_bytes)
+                    .map(|i| ((i * 13 + 3) % 251) as u8)
+                    .collect();
+                std::fs::write(&wp, &wdata).unwrap();
+            }
+            Some(
+                url::form_urlencoded::byte_serialize(wp.to_string_lossy().as_bytes())
+                    .collect::<String>(),
             )
-            .await;
+        } else {
+            None
+        };
 
-            let client_ep = Endpoint::builder(presets::Minimal)
-                .secret_key(IrohIdentity::ephemeral().secret_key())
-                .clear_address_lookup()
-                .clear_ip_transports()
-                .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
-                .unwrap()
-                .relay_mode(RelayMode::Custom(RelayMap::empty()))
-                .transport_config(build_quic_cfg(use_bbr3))
-                .bind()
-                .await
-                .unwrap();
+        let server_id = IrohIdentity::ephemeral();
+        let ctx = NodeContext::new(NodeContextOptions {
+            kind: NodeKind::Standalone,
+            desktop_version: None,
+            keys: signer.keys.clone(),
+            directories: Arc::new(DirectoryBrowser::new(temp.path().to_path_buf())),
+            node_id: Some("node-bench-wan".into()),
+        });
+        ctx.update_state(|s| s.endpoint_id = Some(server_id.endpoint_id_hex()));
 
-            let ticket = signer.sign_node_ticket(
-                "node-bench-wan",
-                Some(&server_id.endpoint_id_hex()),
-                &[SCOPE_FS],
-            );
-            let addr = build_endpoint_addr(server_id.endpoint_id(), &[], &[proxy_addr.to_string()])
-                .unwrap();
-            let session = IrohSession::connect(&client_ep, addr, &ticket, "cli")
-                .await
-                .unwrap();
+        let server_ep = Endpoint::builder(presets::Minimal)
+            .secret_key(server_id.secret_key())
+            .clear_address_lookup()
+            .clear_ip_transports()
+            .bind_addr(SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, 0)))
+            .unwrap()
+            .relay_mode(RelayMode::Custom(RelayMap::empty()))
+            .transport_config(build_quic_cfg(profile))
+            .alpns(vec![TUNNEL_V3_ALPN.to_vec()])
+            .bind()
+            .await
+            .unwrap();
+        let server_udp = server_ep.bound_sockets()[0];
 
-            let started = std::time::Instant::now();
-            let (status, body) = session
+        let shutdown = CancellationToken::new();
+        let server = spawn_server(server_ep.clone(), ctx, shutdown.clone());
+        let (proxy_addr, s2c_bytes) = spawn_udp_wan_proxy(
+            server_udp,
+            Duration::from_millis(one_way_ms),
+            loss_permille,
+            loss_permille,
+            shutdown.clone(),
+        )
+        .await;
+
+        let client_ep = Endpoint::builder(presets::Minimal)
+            .secret_key(IrohIdentity::ephemeral().secret_key())
+            .clear_address_lookup()
+            .clear_ip_transports()
+            .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+            .unwrap()
+            .relay_mode(RelayMode::Custom(RelayMap::empty()))
+            .transport_config(build_quic_cfg(profile))
+            .bind()
+            .await
+            .unwrap();
+
+        let ticket = signer.sign_node_ticket(
+            "node-bench-wan",
+            Some(&server_id.endpoint_id_hex()),
+            &[SCOPE_FS],
+        );
+        let addr =
+            build_endpoint_addr(server_id.endpoint_id(), &[], &[proxy_addr.to_string()]).unwrap();
+        let session = match tokio::time::timeout(
+            Duration::from_secs(20),
+            IrohSession::connect(&client_ep, addr, &ticket, "cli"),
+        )
+        .await
+        {
+            Ok(Ok(s)) => s,
+            other => {
+                println!(
+                    "[BENCH][WAN][{case_name}][{}] CONNECT_FAILED: {:?}",
+                    profile.label,
+                    other.err()
+                );
+                shutdown.cancel();
+                server.shutdown().await;
+                client_ep.close().await;
+                server_ep.close().await;
+                return;
+            }
+        };
+
+        let mut warmup_note = String::new();
+        if let (Some((warm_bytes, idle_dur)), Some(warm_enc)) = (idle_test, warmup_encoded) {
+            let w_start = std::time::Instant::now();
+            let (ws, wb) = session
                 .http_request(
                     SCOPE_FS,
                     "GET",
-                    &format!("/v1/fs/read?path={encoded_path}"),
+                    &format!("/v1/fs/read?path={warm_enc}"),
                     &ticket,
                     None,
                     None,
                 )
                 .await
                 .unwrap();
-            let elapsed = started.elapsed();
-            assert_eq!(status, 200);
-            assert_eq!(body.len(), size_bytes);
-            assert_eq!(digest(&SHA256, &body).as_ref(), expected_sha.as_ref());
-            let forwarded = s2c_bytes.load(std::sync::atomic::Ordering::Relaxed);
-            assert!(
-                forwarded >= size_bytes as u64,
-                "WAN proxy was bypassed: forwarded={forwarded} < size={size_bytes}"
-            );
-            let mbps = (size_bytes as f64 * 8.0) / elapsed.as_secs_f64() / 1_000_000.0;
-            println!(
-                "[BENCH][WAN][{name}][{label}] rtt_ms={} loss={:.1}% size={}MiB elapsed_ms={} forwarded={}B throughput={mbps:.2} Mbps",
-                one_way_ms * 2,
-                f64::from(loss_permille) / 10.0,
-                size_bytes / (1024 * 1024),
-                elapsed.as_millis(),
-                forwarded
-            );
+            assert_eq!(ws, 200);
+            assert_eq!(wb.len(), warm_bytes);
+            let w_mbps = (warm_bytes as f64 * 8.0) / w_start.elapsed().as_secs_f64() / 1_000_000.0;
+            warmup_note = format!(" warmup={w_mbps:.2}Mbps idle_s={}", idle_dur.as_secs());
+            tokio::time::sleep(idle_dur).await;
+        }
 
-            session.close();
-            shutdown.cancel();
-            server.shutdown().await;
-            client_ep.close().await;
-            server_ep.close().await;
+        let started = std::time::Instant::now();
+        let res = tokio::time::timeout(
+            Duration::from_secs(45),
+            session.http_request(
+                SCOPE_FS,
+                "GET",
+                &format!("/v1/fs/read?path={encoded_path}"),
+                &ticket,
+                None,
+                None,
+            ),
+        )
+        .await;
+        match res {
+            Ok(Ok((status, body))) => {
+                let elapsed = started.elapsed();
+                assert_eq!(status, 200);
+                assert_eq!(body.len(), size_bytes);
+                assert_eq!(digest(&SHA256, &body).as_ref(), expected_sha.as_ref());
+                let forwarded = s2c_bytes.load(std::sync::atomic::Ordering::Relaxed);
+                assert!(
+                    forwarded >= size_bytes as u64,
+                    "WAN proxy was bypassed: forwarded={forwarded} < size={size_bytes}"
+                );
+                let mbps = (size_bytes as f64 * 8.0) / elapsed.as_secs_f64() / 1_000_000.0;
+                println!(
+                    "[BENCH][WAN][{case_name}][{}] rtt_ms={} loss={:.1}% size={}KiB{warmup_note} elapsed_ms={} forwarded={}B throughput={mbps:.2} Mbps",
+                    profile.label,
+                    one_way_ms * 2,
+                    f64::from(loss_permille) / 10.0,
+                    size_bytes / 1024,
+                    elapsed.as_millis(),
+                    forwarded
+                );
+            }
+            Ok(Err(err)) => {
+                println!("[BENCH][WAN][{case_name}][{}] ERROR: {err}", profile.label);
+            }
+            Err(_) => {
+                println!(
+                    "[BENCH][WAN][{case_name}][{}] TIMEOUT(>45s) rtt_ms={} loss={:.1}%{warmup_note}",
+                    profile.label,
+                    one_way_ms * 2,
+                    f64::from(loss_permille) / 10.0
+                );
+            }
+        }
+
+        session.close();
+        shutdown.cancel();
+        server.shutdown().await;
+        client_ep.close().await;
+        server_ep.close().await;
+    }
+
+    // 2. Idle-then-burst (n0-computer/noq#852): CubicConfig vs Bbr3Config
+    for (case_name, loss_permille, ka_secs, idle_secs) in [
+        ("noq852_240ms_0pct_idle16s_ka5s", 0u32, 5u64, 16u64),
+        ("noq852_240ms_0pct_idle15s_ka1s", 0u32, 1u64, 15u64),
+        ("noq852_240ms_2pct_idle15s_ka1s", 20u32, 1u64, 15u64),
+    ] {
+        for (label, use_bbr3) in [("Cubic_iw256k_sw16m", false), ("Bbr3_iw256k_sw16m", true)] {
+            run_wan_case(
+                &temp,
+                &signer,
+                case_name,
+                120,
+                loss_permille,
+                4 * 1024 * 1024,
+                BenchProfile {
+                    label,
+                    use_bbr3,
+                    initial_window: 256 * 1024,
+                    stream_window: 16 * 1024 * 1024,
+                    ack_threshold: None,
+                    keep_alive: Duration::from_secs(ka_secs),
+                },
+                Some((2 * 1024 * 1024, Duration::from_secs(idle_secs))),
+            )
+            .await;
+        }
+    }
+
+    // 3. 10%–25% random packet loss cross-border WAN: CubicConfig vs Bbr3Config
+    let high_loss_scenarios: &[(&str, u64, u32, usize)] = &[
+        ("loss_240ms_10pct_2MiB", 120, 100, 2 * 1024 * 1024),
+        ("loss_240ms_15pct_1MiB", 120, 150, 1024 * 1024),
+        ("loss_240ms_20pct_1MiB", 120, 200, 1024 * 1024),
+        ("loss_240ms_25pct_512KiB", 120, 250, 512 * 1024),
+        ("loss_530ms_10pct_1MiB", 265, 100, 1024 * 1024),
+    ];
+    for &(name, one_way_ms, loss_permille, size_bytes) in high_loss_scenarios {
+        for (label, use_bbr3) in [("Cubic_iw256k_sw16m", false), ("Bbr3_iw256k_sw16m", true)] {
+            run_wan_case(
+                &temp,
+                &signer,
+                name,
+                one_way_ms,
+                loss_permille,
+                size_bytes,
+                BenchProfile {
+                    label,
+                    use_bbr3,
+                    initial_window: 256 * 1024,
+                    stream_window: 16 * 1024 * 1024,
+                    ack_threshold: None,
+                    keep_alive: Duration::from_secs(5),
+                },
+                None,
+            )
+            .await;
+        }
+    }
+
+    // 4. Transport parameter sweep (256 KiB vs 512 KiB IW, 4 MiB vs 16 MiB SW, default ACK vs 64)
+    let param_profiles = [
+        BenchProfile {
+            label: "Cubic_iw256k_sw4m_ackDef",
+            use_bbr3: false,
+            initial_window: 256 * 1024,
+            stream_window: 4 * 1024 * 1024,
+            ack_threshold: None,
+            keep_alive: Duration::from_secs(5),
+        },
+        BenchProfile {
+            label: "Cubic_iw256k_sw16m_ackDef",
+            use_bbr3: false,
+            initial_window: 256 * 1024,
+            stream_window: 16 * 1024 * 1024,
+            ack_threshold: None,
+            keep_alive: Duration::from_secs(5),
+        },
+        BenchProfile {
+            label: "Cubic_iw512k_sw16m_ackDef",
+            use_bbr3: false,
+            initial_window: 512 * 1024,
+            stream_window: 16 * 1024 * 1024,
+            ack_threshold: None,
+            keep_alive: Duration::from_secs(5),
+        },
+        BenchProfile {
+            label: "Cubic_iw512k_sw16m_ack64",
+            use_bbr3: false,
+            initial_window: 512 * 1024,
+            stream_window: 16 * 1024 * 1024,
+            ack_threshold: Some(64),
+            keep_alive: Duration::from_secs(5),
+        },
+        BenchProfile {
+            label: "Bbr3_iw256k_sw4m_ackDef",
+            use_bbr3: true,
+            initial_window: 256 * 1024,
+            stream_window: 4 * 1024 * 1024,
+            ack_threshold: None,
+            keep_alive: Duration::from_secs(5),
+        },
+        BenchProfile {
+            label: "Bbr3_iw512k_sw16m_ack64",
+            use_bbr3: true,
+            initial_window: 512 * 1024,
+            stream_window: 16 * 1024 * 1024,
+            ack_threshold: Some(64),
+            keep_alive: Duration::from_secs(5),
+        },
+    ];
+    for &(name, one_way_ms, loss_permille, size_bytes) in &[
+        ("params_240ms_0pct_4MiB", 120u64, 0u32, 4 * 1024 * 1024usize),
+        ("params_240ms_5pct_2MiB", 120, 50, 2 * 1024 * 1024),
+        ("params_240ms_15pct_1MiB", 120, 150, 1024 * 1024),
+    ] {
+        for profile in param_profiles {
+            run_wan_case(
+                &temp,
+                &signer,
+                name,
+                one_way_ms,
+                loss_permille,
+                size_bytes,
+                profile,
+                None,
+            )
+            .await;
         }
     }
 }
@@ -3075,7 +3432,7 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
         server_ep.close().await;
     }
 
-    // ---- 3b. Severe Loss (45% s2c drop): KIND_KEYFRAME -> helper stdin receives `I` ----
+    // ---- 3b. Severe Bidirectional Loss (45% s2c + 30% c2s drop): reliable stream opcode 6 -> helper stdin `I` ----
     {
         let frames = make_frames(18, 24 * 1024, 16 * 1024);
         let server_id = IrohIdentity::ephemeral();
@@ -3095,8 +3452,8 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
         let (proxy_addr, _) = spawn_udp_wan_proxy(
             server_udp,
             Duration::from_millis(10),
-            0,
-            450, // 45% s2c drop exceeds RS-FEC ceiling while reverse control path is clean
+            300, // 30% c2s loss proves reliable OKS2 stream opcode 6 still delivers `I\n`
+            450, // 45% s2c drop exceeds RS-FEC ceiling
             wan_shutdown.clone(),
         )
         .await;
@@ -3119,14 +3476,14 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
         let conn = client_ep.connect(addr, TUNNEL_V3_ALPN).await.unwrap();
         let token = 0x4050_6070;
         let mut rx = ScreenDgramReceiver::new(conn.clone(), token, secret).unwrap();
-        let (_bi, reply) = negotiate_oks2_client(&conn, token).await;
+        let (mut bi, reply) = negotiate_oks2_client(&conn, token).await;
         assert_eq!(reply, Some(1));
 
         let mut saw_i = false;
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(4);
         while !saw_i && tokio::time::Instant::now() < deadline {
             tokio::select! {
-                _ = tokio::time::timeout(Duration::from_millis(100), rx.recv_frame()) => {}
+                _ = tokio::time::timeout(Duration::from_millis(100), rx.recv_frame_with_stream(&mut bi)) => {}
                 maybe_cmd = cmd_rx.recv() => {
                     if maybe_cmd.as_deref() == Some("I") {
                         saw_i = true;
@@ -3136,16 +3493,16 @@ async fn v3_screen_video_over_quic_datagram_rs_fec_direct_relayed_loss_and_fallb
         }
         let stats = rx.stats();
         println!(
-            "[BENCH][V3-SCREEN][loss-45pct-kf] delivered={} given_up={} kf_requests={} helper_received_I={saw_i}",
+            "[BENCH][V3-SCREEN][loss-45pct-s2c-30pct-c2s-stream-kf] delivered={} given_up={} kf_requests={} helper_received_I={saw_i}",
             stats.frames_delivered, stats.frames_given_up, stats.keyframe_requests
         );
         assert!(
             stats.keyframe_requests >= 1,
-            "unrecoverable loss must trigger KIND_KEYFRAME: {stats:?}"
+            "unrecoverable loss must trigger reliable stream keyframe request: {stats:?}"
         );
         assert!(
             saw_i,
-            "host screen.rs must write I\\n to helper stdin upon authenticated KIND_KEYFRAME"
+            "host screen.rs must write I\\n to helper stdin upon reliable OKS2 stream opcode 6"
         );
 
         conn.close(0u32.into(), b"done");

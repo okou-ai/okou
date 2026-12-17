@@ -73,26 +73,30 @@ root. The Cloudflare token needs Workers Scripts Write and Workers Routes
 Write for the account that owns `okou.site`. Deploys restart the Durable
 Objects and drop every open socket. Clients need a new session after deployment.
 
-## Preview-only Tunnel v3 `iroh-relay`
+## Tunnel v3 `iroh-relay` (Worker + Cloudflare Container)
 
-In `test` and PR `preview` environments only (`IROH_RELAY_ENABLED=true` and
-`IROH_RELAY` Durable Object bound), this Worker also serves a standards-compliant
-`iroh-relay 1.7.0` server at the root paths required by `iroh`:
+This Worker also hosts Okou's Tunnel v3 `iroh-relay` across `preview`
+(`okou-pipe-preview-pr-<N>`), `test` (`okou-pipe-test`), and `production`
+(`pipe.okou.site`, with `IROH_RELAY_ENABLED="false"` by default so all relay
+routes return `404` and the Container stays stopped until explicitly enabled):
 
-- `GET /relay` — WebSocket upgrade negotiating `iroh-relay-v3` (when
-  `IROH_RELAY_CANONICAL_URLS` is configured), `iroh-relay-v2`, and `iroh-relay-v1`
-  with BLAKE3 + Ed25519 challenge-response authentication.
-- `GET /ping` — Latency probe (`200 OK`, empty body, CORS `*`).
-- `GET /generate_204` — Captive-portal / reachability check (`204 No Content`,
-  echoing valid `X-Iroh-Challenge` as `X-Iroh-Response: response <challenge>`).
-- `POST /v1/iroh/admit` and `POST /v1/iroh/revoke` — HMAC-SHA256 authenticated
-  (`PIPE_SIGNING_SECRET`) control endpoints used by Preview API to admit verified
-  host/sandbox/bridge `EndpointId`s. The relay fails closed when no endpoint is
-  admitted and only forwards datagrams when either the sender or recipient is
-  admitted (never an open relay).
-
-Production (`env.production`, `pipe.okou.site`) omits both `IROH_RELAY_ENABLED`
-and the `IROH_RELAY` binding, so all v3 relay routes return `404`. Because
-Cloudflare Workers do not support UDP, connections routed through this preview
-relay do not perform QUIC address discovery (QAD) or UDP hole-punching direct
-connections — traffic through this Worker is 100% relayed.
+- **Worker Edge + `IrohRelay` Durable Object**: handles `/ping` (`200 ok`),
+  `/generate_204` (`204 No Content`, echoing valid `X-Iroh-Challenge`),
+  HMAC-SHA256 authenticated `POST /v1/iroh/admit` and `POST /v1/iroh/revoke`
+  control endpoints, per-IP connection rate limiting, and fail-closed gating
+  before waking the Container.
+- **`IrohRelayContainer` (Cloudflare Container)**: runs the official upstream
+  `iroh-relay v1.7.0` binary (`Dockerfile`, SHA-256 pinned, zero fork, QAD
+  disabled, `enableInternet = false`) on internal port `8080`. Every incoming
+  Ed25519-authenticated client is verified at connection time via upstream
+  `[access.http]` calling `http://okou-auth.internal/v1/iroh/authorize`,
+  intercepted in-process by `ContainerProxy` (`outboundByHost`) against
+  `IrohRelay` DO.
+- **Connection-time admission & non-disruptive revocation**: the relay layer
+  admits once at connection establishment (both host and client `EndpointId`s
+  must be admitted). `POST /v1/iroh/revoke` removes the endpoint from
+  `IrohRelay` DO so future relay reconnects are rejected without restarting the
+  Container or dropping other users' active relay connections; E2E ticket expiry
+  and control-channel revocation handle active session teardown.
+- **No UDP hole-punching**: Cloudflare Workers/Containers do not expose UDP
+  QAD, so browser and cross-NAT Tunnel v3 sessions are 100% relayed.

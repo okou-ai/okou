@@ -167,28 +167,33 @@ describe("pipe-worker Worker + Container iroh-relay admission, proxy & revocatio
     expect(deniedUpgrade.status).toBe(403);
   });
 
-  it("enforces strict [access.http] allowlist on /v1/iroh/authorize and proxies admitted /relay WebSockets to Container", async (ctx) => {
+  it("admits at connection time via [access.http], rejects revoked reconnects, and leaves other users' active sockets intact without restarting Container", async (ctx) => {
     const s = relay.session(ctx);
-    const admittedEid = randomEndpointIdHex();
+    const hostAEid = randomEndpointIdHex();
+    const hostBEid = randomEndpointIdHex();
     const rogueEid = randomEndpointIdHex();
     const authToken = await deriveContainerAuthToken(s.signingSecret);
 
-    // Admit a single legitimate Okou endpoint.
+    // Admit two independent Okou endpoints (hostA and hostB).
     const admitRes = await admitEndpoints(s.origin, s.signingSecret, [
-      admittedEid,
+      hostAEid,
+      hostBEid,
     ]);
     expect(admitRes.status).toBe(204);
 
     // Missing or wrong bearer token -> 401.
-    expect((await callAuthorize(s.origin, null, admittedEid)).status).toBe(401);
+    expect((await callAuthorize(s.origin, null, hostAEid)).status).toBe(401);
     expect(
-      (await callAuthorize(s.origin, "0".repeat(64), admittedEid)).status,
+      (await callAuthorize(s.origin, "0".repeat(64), hostAEid)).status,
     ).toBe(401);
 
-    // Admitted endpoint -> 200 "true".
-    const okRes = await callAuthorize(s.origin, authToken, admittedEid);
-    expect(okRes.status).toBe(200);
-    expect(await okRes.text()).toBe("true");
+    // Admitted endpoints -> 200 "true".
+    const okResA = await callAuthorize(s.origin, authToken, hostAEid);
+    expect(okResA.status).toBe(200);
+    expect(await okResA.text()).toBe("true");
+    const okResB = await callAuthorize(s.origin, authToken, hostBEid);
+    expect(okResB.status).toBe(200);
+    expect(await okResB.text()).toBe("true");
 
     // Non-admitted rogue endpoint -> 403 "false" (no open relay even while admitted endpoints exist).
     const rogueRes = await callAuthorize(s.origin, authToken, rogueEid);
@@ -209,46 +214,89 @@ describe("pipe-worker Worker + Container iroh-relay admission, proxy & revocatio
 
     const ws = wsRes.webSocket!;
     ws.accept();
-    const echoed = new Promise<string>((resolve) => {
-      ws.addEventListener(
-        "message",
-        (ev) => {
-          resolve(String(ev.data));
-        },
-        { once: true },
-      );
+    let wsClosed = false;
+    ws.addEventListener("close", () => {
+      wsClosed = true;
     });
-    ws.send("ping-frame");
-    expect(await echoed).toBe("ping-frame");
+    try {
+      const waitEcho = (payload: string) => {
+        return new Promise<string>((resolve) => {
+          ws.addEventListener(
+            "message",
+            (ev) => {
+              resolve(String(ev.data));
+            },
+            { once: true },
+          );
+          ws.send(payload);
+        });
+      };
+      expect(await waitEcho("ping-frame")).toBe("ping-frame");
 
-    const closedPromise = new Promise<{ code: number; reason: string }>(
-      (resolve) => {
-        ws.addEventListener(
-          "close",
-          (ev) => {
-            resolve({ code: ev.code, reason: ev.reason });
+      // Revoking hostA (e.g. normal host shutdown or admin revoke) removes hostA
+      // from future [access.http] admission WITHOUT destroying/restarting the
+      // Container or disconnecting hostB's active relay socket.
+      const revokeARes = await revokeEndpoint(
+        s.origin,
+        s.signingSecret,
+        hostAEid,
+      );
+      expect(revokeARes.status).toBe(204);
+
+      // Negative check: revoked hostA is rejected if it attempts to reconnect.
+      const afterRevokeA = await callAuthorize(s.origin, authToken, hostAEid);
+      expect(afterRevokeA.status).toBe(403);
+      expect(await afterRevokeA.text()).toBe("false");
+
+      // Other user (hostB) stays authorized and its existing socket stays open.
+      const stillOkB = await callAuthorize(s.origin, authToken, hostBEid);
+      expect(stillOkB.status).toBe(200);
+      expect(await stillOkB.text()).toBe("true");
+      expect(wsClosed).toBe(false);
+      expect(await waitEcho("still-alive-after-revoke")).toBe(
+        "still-alive-after-revoke",
+      );
+
+      // Verify the mock Container received zero destroy/reset calls.
+      const containerNs = await s.runtime.getDurableObjectNamespace(
+        "IROH_RELAY_CONTAINER",
+      );
+      const containerStub = containerNs.get(containerNs.idFromName("primary"));
+      const mockStateRes = await containerStub.fetch(
+        "https://internal/internal/mock-state",
+      );
+      const mockState = (await mockStateRes.json()) as {
+        destroyCalls: number;
+        unexpectedControlCalls: number;
+        activeSockets: number;
+      };
+      expect(mockState.destroyCalls).toBe(0);
+      expect(mockState.unexpectedControlCalls).toBe(0);
+      expect(mockState.activeSockets).toBe(1);
+
+      // Revoking the final endpoint also does not restart the Container, while
+      // future /relay upgrades fail closed with 403.
+      expect(
+        (await revokeEndpoint(s.origin, s.signingSecret, hostBEid)).status,
+      ).toBe(204);
+      expect(wsClosed).toBe(false);
+      expect((await callAuthorize(s.origin, authToken, hostBEid)).status).toBe(
+        403,
+      );
+      const blockedReconnect = await s.runtime.dispatchFetch(
+        `${s.origin.origin}/relay`,
+        {
+          headers: {
+            Upgrade: "websocket",
+            "Sec-WebSocket-Protocol": "iroh-relay-v3",
+            "CF-Connecting-IP": "198.51.100.11",
           },
-          { once: true },
-        );
-      },
-    );
-
-    // Revoking the endpoint immediately removes it from /v1/iroh/authorize AND
-    // resets the Container, dropping the active socket immediately.
-    const revokeRes = await revokeEndpoint(
-      s.origin,
-      s.signingSecret,
-      admittedEid,
-    );
-    expect(revokeRes.status).toBe(204);
-
-    const closed = await closedPromise;
-    expect(closed.code).toBe(1012);
-    expect(closed.reason).toBe("revoked");
-
-    const afterRevoke = await callAuthorize(s.origin, authToken, admittedEid);
-    expect(afterRevoke.status).toBe(403);
-    expect(await afterRevoke.text()).toBe("false");
+        },
+      );
+      expect(blockedReconnect.status).toBe(403);
+    } finally {
+      ws.close();
+    }
   });
 
   it("enforces per-IP connection rate limits at the edge before waking the Container", async (ctx) => {

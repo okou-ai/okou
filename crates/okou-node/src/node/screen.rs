@@ -12,7 +12,7 @@ use tokio::process::Command;
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout};
 
-use crate::node::iroh::screen_dgram::ScreenDgramSender;
+use crate::node::iroh::screen_dgram::{STREAM_CMD_KEYFRAME, ScreenDgramSender};
 
 const AVC: u8 = 1;
 const HEVC: u8 = 2;
@@ -378,6 +378,7 @@ async fn events(
                 let dy = reader.read_i16().await?;
                 format!("W {x} {y} {dx} {dy}\n")
             }
+            STREAM_CMD_KEYFRAME => "I\n".to_string(),
             _ => return Err(invalid()),
         };
         input.write_all(line.as_bytes()).await?;
@@ -504,6 +505,27 @@ mod tests {
         let mut text = String::new();
         helper.read_to_string(&mut text).await.unwrap();
         assert_eq!(text, "C 1\nK 1 65293\nP 1 7 3\nC 0\n");
+    }
+
+    #[tokio::test]
+    async fn stream_keyframe_opcode_writes_i_to_helper() {
+        let (host, mut client) = duplex(64);
+        let (input, mut helper) = duplex(64);
+        client.write_all(&[STREAM_CMD_KEYFRAME]).await.unwrap();
+        client.shutdown().await.unwrap();
+        let result = events(
+            host,
+            input,
+            (8, 8),
+            mpsc::channel(1).1,
+            mpsc::channel(1).1,
+            None,
+        )
+        .await;
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        let mut text = String::new();
+        helper.read_to_string(&mut text).await.unwrap();
+        assert_eq!(text, "I\n");
     }
 
     #[cfg(target_os = "macos")]

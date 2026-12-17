@@ -14,9 +14,12 @@ import { DurableObject } from "cloudflare:workers";
 //   `enableInternet = false`. Every incoming Ed25519-authenticated client is
 //   verified by upstream `iroh-relay`'s `[access.http]` callback via
 //   `outboundByHost["okou-auth.internal"]` against `IrohRelay` DO.
-// - `POST /v1/iroh/revoke` deletes the endpoint from `IrohRelay` DO and
-//   immediately destroys the Container instance so active sockets for the
-//   revoked endpoint drop at once (authorized peers reconnect automatically).
+// - `POST /v1/iroh/revoke` deletes the endpoint from `IrohRelay` DO so future
+//   relay connections from that endpoint are rejected by `[access.http]`.
+//   The relay layer admits once at connection establishment (aligned with
+//   still.fail): revoking or stopping one device never restarts the Container
+//   or drops other users' active relay sockets. End-to-end ticket expiry and
+//   control-channel revocation handle active session teardown unchanged.
 
 export interface IrohRelayEnv {
   readonly IROH_RELAY?: DurableObjectNamespace<IrohRelay>;
@@ -58,7 +61,6 @@ const INTERNAL_AUTH_URL = `http://${INTERNAL_AUTH_HOST}/v1/iroh/authorize`;
 const INTERNAL_AUTH_INFO = "okou-iroh-relay-container-auth-v1";
 const INTERNAL_CANONICAL_ORIGIN_HEADER = "X-Okou-Canonical-Origin";
 const INTERNAL_CLIENT_IP_HEADER = "X-Okou-Client-Ip";
-const INTERNAL_REVOKE_RESET_PATH = "/internal/revoke-reset";
 
 const UTF8_ENCODER = new TextEncoder();
 
@@ -325,7 +327,6 @@ function handleEdgeProbe(request: Request, pathname: string): Response {
 async function handleControlRoute(
   request: Request,
   url: URL,
-  env: IrohRelayEnv,
   admissionNamespace: DurableObjectNamespace<IrohRelay>,
   signingKey: CryptoKey | null,
   bytesFromBase64Url: (value: string) => Uint8Array<ArrayBuffer> | null,
@@ -345,31 +346,13 @@ async function handleControlRoute(
   const stub = admissionNamespace.get(
     admissionNamespace.idFromName(SINGLETON_RELAY_NAME),
   );
-  const controlResponse = await stub.fetch(
+  return stub.fetch(
     new Request(`https://internal${url.pathname}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: verified.body,
     }),
   );
-  if (
-    url.pathname === "/v1/iroh/revoke" &&
-    controlResponse.ok &&
-    env.IROH_RELAY_CONTAINER
-  ) {
-    // Immediately terminate active sockets on the Container so a revoked
-    // endpoint cannot keep relaying through an already-established WebSocket.
-    // Authorized peers automatically reconnect and pass [access.http].
-    const containerStub = env.IROH_RELAY_CONTAINER.get(
-      env.IROH_RELAY_CONTAINER.idFromName(SINGLETON_CONTAINER_NAME),
-    );
-    await containerStub.fetch(
-      new Request(`https://internal${INTERNAL_REVOKE_RESET_PATH}`, {
-        method: "POST",
-      }),
-    );
-  }
-  return controlResponse;
 }
 
 async function handleRelayUpgrade(
@@ -458,7 +441,6 @@ export async function irohRelayRequest(
     return handleControlRoute(
       request,
       url,
-      env,
       env.IROH_RELAY,
       signingKey,
       bytesFromBase64Url,
@@ -748,19 +730,6 @@ export class IrohRelayContainer extends Container<IrohRelayEnv> {
   };
 
   override async fetch(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    if (
-      request.method === "POST" &&
-      url.pathname === INTERNAL_REVOKE_RESET_PATH
-    ) {
-      try {
-        await this.destroy();
-      } catch {
-        // Container may already be stopped; ignore destroy error.
-      }
-      return new Response(null, { status: 204 });
-    }
-
     if (!this.env.PIPE_SIGNING_SECRET) {
       return new Response("Pipe signing secret is not configured", {
         status: 503,

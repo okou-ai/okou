@@ -95,6 +95,7 @@ async function main() {
 
   const serverId = generateIdentity();
   const clientId = generateIdentity();
+  const revokedHostId = generateIdentity();
   const signingSecret = randomBytes(32).toString("hex");
   const bearerToken = Buffer.from(
     hkdfSync(
@@ -144,10 +145,16 @@ async function main() {
   try {
     const authOrigin = (await mf.ready).origin;
 
-    // Admit ONLY the legitimate server + client EndpointIds via signed POST /v1/iroh/admit.
+    // Admit the legitimate server, client, and a second host that will be revoked
+    // mid-session to verify: (a) active sessions of other users stay intact and
+    // iroh-relay does NOT restart, and (b) the revoked device is rejected on reconnect.
     const exp = String(Math.floor(Date.now() / 1000) + 60);
     const body = JSON.stringify({
-      endpointIds: [serverId.endpointIdHex, clientId.endpointIdHex],
+      endpointIds: [
+        serverId.endpointIdHex,
+        clientId.endpointIdHex,
+        revokedHostId.endpointIdHex,
+      ],
       exp: Math.floor(Date.now() / 1000) + 600,
     });
     const sig = createHmac("sha256", Buffer.from(signingSecret, "hex"))
@@ -164,6 +171,15 @@ async function main() {
     if (admitRes.status !== 204) {
       throw new Error(`Expected /v1/iroh/admit 204, got ${admitRes.status}`);
     }
+
+    const revokeExp = String(Math.floor(Date.now() / 1000) + 120);
+    const revokeBody = JSON.stringify({
+      endpointId: revokedHostId.endpointIdHex,
+    });
+    const revokeSig = createHmac("sha256", Buffer.from(signingSecret, "hex"))
+      .update(`iroh-admit-v1:/v1/iroh/revoke:${revokeExp}:${revokeBody}`)
+      .digest("base64url");
+    const revokeUrl = `${authOrigin}/v1/iroh/revoke?exp=${revokeExp}&sig=${revokeSig}`;
 
     const relayEnv = {
       IROH_RELAY_PORT: String(relayPort),
@@ -264,6 +280,9 @@ async function main() {
           OKOU_TEST_EXTERNAL_IROH_RELAY_URL: relayOrigin,
           OKOU_TEST_ADMITTED_SERVER_SEED_HEX: serverId.seedHex,
           OKOU_TEST_ADMITTED_CLIENT_SEED_HEX: clientId.seedHex,
+          OKOU_TEST_REVOKED_HOST_SEED_HEX: revokedHostId.seedHex,
+          OKOU_TEST_REVOKE_HOST_URL: revokeUrl,
+          OKOU_TEST_REVOKE_HOST_BODY: revokeBody,
         },
       },
     );
