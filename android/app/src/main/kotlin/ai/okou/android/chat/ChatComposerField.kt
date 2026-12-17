@@ -809,7 +809,6 @@ internal fun ChatComposerField(
     }
     val voiceAvailable =
         editingEnabled &&
-            (sendAvailable || target.suggestionId != null) &&
             hasDraft &&
             !workspacePreparing &&
             dismissOverlaysToken == 0 &&
@@ -819,7 +818,8 @@ internal fun ChatComposerField(
             controller,
             draftKey,
             entry.voiceKey(draftKey),
-            voiceAvailable,
+            enabled = voiceAvailable,
+            sendAvailable = sendAvailable,
             onHoldToText = { restoreKeyboard = true },
             send = { send(null) },
         )

@@ -867,6 +867,31 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
     }
 
     @Test
+    fun aHoldStartedBeforeTheChatIsListedCanOnlyDraftOrTranscribe() = check { service, _, create ->
+        service.enableAttachments()
+        val model = create(false, identity)
+        model.open(existing)
+        runCurrent()
+        val voice =
+            VoiceInput(
+                ComposerTextController(JournalEditor(TextFieldState()), model, existing),
+                existing.key,
+                Speech(),
+                null,
+                record = { session ->
+                    assertEquals(VoiceAction.Text, session.releaseAction(VoiceAction.Text))
+                    VoiceResult(wave, session.releaseAction(VoiceAction.Send))
+                },
+            ) {
+                error("A hold started before list confirmation must not send")
+            }
+        voice.start(holding = true, sendAvailable = false)
+        val ready = model.uiState.first { it.canSend(existing) }
+        assertTrue(ready.attachments(existing).single().voice)
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
     fun firstMessageConfirmationKeepsDictationInTheSameEditor() =
         checkFirstMessageDictation(rebindBeforeRelease = true)
 

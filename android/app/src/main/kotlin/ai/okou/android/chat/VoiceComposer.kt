@@ -80,6 +80,7 @@ internal fun rememberVoiceControls(
     draftKey: String,
     voiceKey: String,
     enabled: Boolean,
+    sendAvailable: Boolean,
     onHoldToText: () -> Unit,
     send: () -> Boolean,
 ): VoiceControls? {
@@ -117,7 +118,7 @@ internal fun rememberVoiceControls(
     if (startAfterGrant && interactive) {
         LaunchedWhenInteractive(input) {
             startAfterGrant = false
-            input.start(false)
+            input.start(holding = false, sendAvailable = sendAvailable)
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { input.interrupt() }
@@ -133,7 +134,7 @@ internal fun rememberVoiceControls(
         if (interactive && resumed && !input.busy && requestedHold == null) {
             val mic = Manifest.permission.RECORD_AUDIO
             if (context.checkSelfPermission(mic) == PackageManager.PERMISSION_GRANTED)
-                input.start(holding)
+                input.start(holding, sendAvailable)
             else {
                 requestedHold = holding
                 permission.launch(mic)

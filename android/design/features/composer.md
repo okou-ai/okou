@@ -100,9 +100,10 @@ Chat Options so the user can add to a draft without clearing it.
 
 In a reply fork, keep voice clips in the sheet's temporary draft until
 submission. Dismissing an unsent fork also discards unfinished recordings.
-In chats where the user can type the next draft during confirmation,
-allow recording and dictation. Omit the Send target for the entire hold
-if confirmation was pending when recording started. Keep recording in
+Allow recording and dictation wherever the next chat draft is editable,
+including a newly opened fork while its chat list row is still loading.
+If a hold begins while waiting for a receipt or for the chat to appear
+in the list, keep Send hidden for that entire gesture. Keep recording in
 the same editor when the first message establishes the new chat. A late
 result belongs to that chat, even after navigation releases the editor.
 For You supports dictation only. The voice draft and send actions below

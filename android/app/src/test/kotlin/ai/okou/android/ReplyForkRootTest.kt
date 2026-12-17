@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -177,17 +178,31 @@ class ReplyForkRootTest {
             editor and sheet and hasText("Try another approach"),
             10_000,
         )
-        compose.onNode(hasContentDescription("Send") and sheet).performClick()
-        compose.waitUntilExactlyOneExists(hasText("New chat created"), 10_000)
-        val wire = app.fixture.created.single()
-        assertEquals(JsonPrimitive(HISTORY_RUN), wire["sourceRunId"])
-        assertEquals(JsonPrimitive("output"), wire["sourceEventId"])
-        assertEquals(JsonPrimitive("Try another approach"), wire["prompt"])
-        assertEquals(JsonPrimitive("claude-test"), wire["model"])
-        compose.onNode(editor).assertTextContains("Keep my notes")
-        compose.onNodeWithText("Native history reply").assertIsDisplayed()
-        compose.onNodeWithText("Open").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Try another approach"), 10_000)
+        val releaseList = CountDownLatch(1)
+        app.fixture.beforeListReturn = { if (it) releaseList.await() }
+        val send = hasContentDescription("Send")
+        try {
+            compose.onNode(send and sheet).performClick()
+            compose.waitUntilExactlyOneExists(hasText("New chat created"), 10_000)
+            val wire = app.fixture.created.single()
+            assertEquals(JsonPrimitive(HISTORY_RUN), wire["sourceRunId"])
+            assertEquals(JsonPrimitive("output"), wire["sourceEventId"])
+            assertEquals(JsonPrimitive("Try another approach"), wire["prompt"])
+            assertEquals(JsonPrimitive("claude-test"), wire["model"])
+            compose.onNode(editor).assertTextContains("Keep my notes")
+            compose.onNodeWithText("Native history reply").assertIsDisplayed()
+            compose.onNodeWithText("Open").performClick()
+            compose.waitUntilExactlyOneExists(hasText("Try another approach"), 10_000)
+            val mic = hasContentDescription(app.getString(R.string.voice_record)) and isEnabled()
+            compose.onNode(mic).assertIsDisplayed()
+            compose.onNode(editor).performTextInput("Follow up")
+            compose.onNode(send).assertIsNotEnabled()
+        } finally {
+            releaseList.countDown()
+        }
+        compose.waitUntilExactlyOneExists(send and isEnabled(), 10_000)
+        compose.onNode(editor).assertTextContains("Follow up")
+        assertEquals(1, app.fixture.inputs.size)
     }
 
     @Test

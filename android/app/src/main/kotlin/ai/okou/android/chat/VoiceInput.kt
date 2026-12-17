@@ -133,7 +133,7 @@ internal class VoiceInput(
         )
     }
 
-    fun start(holding: Boolean) {
+    fun start(holding: Boolean, sendAvailable: Boolean = true) {
         if (busy || !editor.editingEnabled || playback?.recording == true) return
         val input = snapshot()
         val current = model.uiState.value
@@ -148,11 +148,11 @@ internal class VoiceInput(
             return
         }
         error = 0
-        // Confirmation during a hold must never arm a new Send target under the finger.
+        // Neither a receipt nor a chat list refresh may arm Send during a hold.
         val mode =
             when {
                 dictationOnly -> VoiceMode.Dictation
-                current.canStartSend(target, entry) -> VoiceMode.Message
+                sendAvailable && current.canStartSend(target, entry) -> VoiceMode.Message
                 else -> VoiceMode.Draft
             }
         val session = VoiceCapture(holding, mode)
