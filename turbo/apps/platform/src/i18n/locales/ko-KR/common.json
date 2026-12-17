@@ -1115,6 +1115,7 @@
     "sidebar": {
       "description": "더 많은 크레딧과 클라우드 컴퓨터",
       "getPlan": "{{plan}} 받기",
+      "teamDescription": "클라우드 컴퓨터 10대(60% 할인) 및 팀 제어",
       "topUpFrom": "{{amount}}부터 충전"
     },
     "toasts": {
@@ -5083,7 +5084,7 @@
       },
       "proDescription": "{{price}} 멤버 사용량 팩이 포함된 Pro 요금제입니다.",
       "recommended": "추천",
-      "teamDescription": "Team으로 더 많은 작업을 동시에 실행하세요."
+      "teamDescription": "공유 워크플로, 팀 제어, 클라우드 컴퓨터 10대(대당 $40, 60% 할인)."
     },
     "usageDescription": "클라우드 컴퓨터 한 대는 한 번에 하나의 작업을 처리합니다.",
     "usageTitle": "클라우드 컴퓨터 사용 현황"

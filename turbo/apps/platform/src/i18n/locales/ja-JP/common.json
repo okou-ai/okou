@@ -1115,6 +1115,7 @@
     "sidebar": {
       "description": "クレジットとクラウドコンピューターを増やす",
       "getPlan": "{{plan}} を取得",
+      "teamDescription": "クラウドコンピューター10台（60%オフ）とチーム管理",
       "topUpFrom": "{{amount}} からチャージ"
     },
     "toasts": {
@@ -5083,7 +5084,7 @@
       },
       "proDescription": "{{price}} のメンバー使用量パック付き Pro プラン。",
       "recommended": "おすすめ",
-      "teamDescription": "Team でより多くのタスクを並行実行。"
+      "teamDescription": "共有ワークフロー、チーム管理、クラウドコンピューター10台（1台$40・60%オフ）。"
     },
     "usageDescription": "クラウドコンピューターは1台につき一度に1つのタスクを処理できます。",
     "usageTitle": "クラウドコンピューターの使用状況"

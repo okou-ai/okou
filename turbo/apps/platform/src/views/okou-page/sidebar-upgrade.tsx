@@ -193,9 +193,13 @@ export function SidebarUpgradeCard({
             )}
           </p>
           <p className="mt-0.5 text-[11px] text-nav-copy-muted">
-            {t(($) => {
-              return $.billing.sidebar.description;
-            })}
+            {next.tier === "team"
+              ? t(($) => {
+                  return $.billing.sidebar.teamDescription;
+                })
+              : t(($) => {
+                  return $.billing.sidebar.description;
+                })}
           </p>
         </div>
         <img

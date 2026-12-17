@@ -1119,6 +1119,7 @@
     "sidebar": {
       "description": "Mehr Credits und Cloud-Computer",
       "getPlan": "Holen Sie sich {{plan}}",
+      "teamDescription": "10 Cloud-Computer (60 % Rabatt) & Team-Kontrollen",
       "topUpFrom": "Ab {{amount}} aufladen"
     },
     "toasts": {
@@ -5114,7 +5115,7 @@
       },
       "proDescription": "Pro-Tarif mit einem Mitglieds-Nutzungspaket für {{price}}.",
       "recommended": "Empfohlen",
-      "teamDescription": "Mit Team mehr Aufgaben parallel ausführen."
+      "teamDescription": "Geteilte Workflows, Team-Kontrollen und 10 Cloud-Computer für je 40 $ (60 % Rabatt)."
     },
     "usageDescription": "Jeder Cloud-Computer kann jeweils eine Aufgabe bearbeiten.",
     "usageTitle": "Auslastung der Cloud-Computer"

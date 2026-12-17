@@ -1115,6 +1115,7 @@
     "sidebar": {
       "description": "更多积分和云电脑",
       "getPlan": "获取{{plan}}",
+      "teamDescription": "10 台云电脑（省 60%）与团队管控",
       "topUpFrom": "{{amount}} 起充值"
     },
     "toasts": {
@@ -5083,7 +5084,7 @@
       },
       "proDescription": "Pro 套餐，包含 {{price}} 的成员用量包。",
       "recommended": "推荐",
-      "teamDescription": "升级 Team，支持更多任务并行。"
+      "teamDescription": "团队共享工作流、权限管控与 10 台云电脑（折合每台 $40，省 60%）。"
     },
     "usageDescription": "每台云电脑一次可以处理一个任务。",
     "usageTitle": "云电脑使用情况"

@@ -8,6 +8,7 @@ import {
 } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
 import { useTranslation } from "react-i18next";
+import { i18n } from "../../i18n/index.ts";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
   Dialog,
@@ -77,7 +78,7 @@ const UPGRADE_PATHS = {
   "limited-free-1": {
     targetTier: "pro",
     targetLabel: "Pro",
-    concurrentRuns: 3,
+    concurrentRuns: 2,
   },
   pro: {
     targetTier: "team",
@@ -110,8 +111,65 @@ function formatConcurrencyMonthlyTotal(
   return format.format(monthlyTotalCents / 100);
 }
 
+function proUpgradeFeatures(
+  numberFormat: Intl.NumberFormat,
+  starterCredits: number | undefined,
+): readonly string[] {
+  return [
+    ...(starterCredits !== undefined
+      ? [
+          i18n.t(
+            ($) => {
+              return $.queue.upgrade.features.creditsPerMonth;
+            },
+            {
+              credits: numberFormat.format(starterCredits),
+            },
+          ),
+        ]
+      : []),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.proExtraCloudComputers;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.create;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.connectedAutomations;
+    }),
+    i18n.t(($) => {
+      return $.queue.upgrade.features.emailSupport;
+    }),
+  ];
+}
+
+function teamUpgradeFeatures(slots: string): readonly string[] {
+  return [
+    i18n.t(
+      ($) => {
+        return $.billing.plans.highlights.teamCloudComputers;
+      },
+      { slots },
+    ),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.addOnConcurrency;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.sharedWorkflows;
+    }),
+    i18n.t(($) => {
+      return $.billing.plans.highlights.memberManagement;
+    }),
+    i18n.t(($) => {
+      return $.queue.upgrade.features.keepUsagePacks;
+    }),
+    i18n.t(($) => {
+      return $.queue.upgrade.features.prioritySupport;
+    }),
+  ];
+}
+
 function useUpgradePath(tier: string): UpgradePath | undefined {
-  const computers = useLastResolved(computersEnabled$);
   const { t } = useTranslation();
   const catalog = useLastLoadable(memberUsagePackOptionsAsync$);
   const starterPack =
@@ -131,14 +189,7 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
   }
   const startsPro = base.targetTier === "pro";
   const price = starterPack ? usdWholeFormat.format(starterPack.priceUsd) : "";
-  const support =
-    base.targetTier === "pro"
-      ? t(($) => {
-          return $.queue.upgrade.features.emailSupport;
-        })
-      : t(($) => {
-          return $.queue.upgrade.features.prioritySupport;
-        });
+  const slots = numberFormat.format(base.concurrentRuns);
   return {
     ...base,
     monthlyPriceUsd: startsPro ? (starterPack?.priceUsd ?? null) : null,
@@ -156,33 +207,9 @@ function useUpgradePath(tier: string): UpgradePath | undefined {
           : t(($) => {
               return $.queue.upgrade.teamDescription;
             }),
-    features: [
-      ...(startsPro
-        ? starterPack
-          ? [
-              t(
-                ($) => {
-                  return $.queue.upgrade.features.creditsPerMonth;
-                },
-                {
-                  credits: numberFormat.format(starterPack.totalCredits),
-                },
-              ),
-            ]
-          : []
-        : [
-            t(($) => {
-              return $.queue.upgrade.features.keepUsagePacks;
-            }),
-          ]),
-      t(
-        ($) => {
-          return computers ? $.computers.quantity : $.queue.concurrentRuns;
-        },
-        { count: base.concurrentRuns },
-      ),
-      support,
-    ],
+    features: startsPro
+      ? proUpgradeFeatures(numberFormat, starterPack?.totalCredits)
+      : teamUpgradeFeatures(slots),
   };
 }
 

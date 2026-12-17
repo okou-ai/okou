@@ -1130,6 +1130,7 @@
     "sidebar": {
       "description": "Más créditos y ordenadores en la nube",
       "getPlan": "Obtener {{plan}}",
+      "teamDescription": "10 computadoras en la nube (60 % dto.) y controles de equipo",
       "topUpFrom": "Recargar desde {{amount}}"
     },
     "toasts": {
@@ -5174,7 +5175,7 @@
       },
       "proDescription": "Plan Pro con un paquete de uso por miembro de {{price}}.",
       "recommended": "Recomendado",
-      "teamDescription": "Ejecuta más tareas en paralelo con Team."
+      "teamDescription": "Flujos compartidos, controles de equipo y 10 computadoras en la nube a $40 c/u (60 % dto.)."
     },
     "usageDescription": "Cada ordenador en la nube procesa una tarea a la vez.",
     "usageTitle": "Uso de ordenadores en la nube"

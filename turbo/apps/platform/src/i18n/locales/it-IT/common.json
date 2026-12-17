@@ -1130,6 +1130,7 @@
     "sidebar": {
       "description": "Più crediti e computer cloud",
       "getPlan": "Ottieni {{plan}}",
+      "teamDescription": "10 computer cloud (-60%) e controlli del team",
       "topUpFrom": "Ricarica da {{amount}}"
     },
     "toasts": {
@@ -5174,7 +5175,7 @@
       },
       "proDescription": "Piano Pro con un pacchetto di utilizzo membro da {{price}}.",
       "recommended": "Consigliato",
-      "teamDescription": "Esegui più attività in parallelo con Team."
+      "teamDescription": "Workflow condivisi, controlli del team e 10 computer cloud a $40 ciascuno (-60%)."
     },
     "usageDescription": "Ogni computer cloud gestisce un’attività alla volta.",
     "usageTitle": "Utilizzo dei computer cloud"

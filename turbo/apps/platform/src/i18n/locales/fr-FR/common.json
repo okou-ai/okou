@@ -1130,6 +1130,7 @@
     "sidebar": {
       "description": "Plus de crédits et d’ordinateurs cloud",
       "getPlan": "Obtenir {{plan}}",
+      "teamDescription": "10 ordinateurs cloud (-60 %) et contrôles d’équipe",
       "topUpFrom": "Recharger dès {{amount}}"
     },
     "toasts": {
@@ -5174,7 +5175,7 @@
       },
       "proDescription": "Forfait Pro avec un pack d’utilisation membre à {{price}}.",
       "recommended": "Recommandé",
-      "teamDescription": "Exécutez plus de tâches en parallèle avec Team."
+      "teamDescription": "Workflows partagés, contrôles d’équipe et 10 ordinateurs cloud à 40 $ chacun (-60 %)."
     },
     "usageDescription": "Chaque ordinateur cloud traite une tâche à la fois.",
     "usageTitle": "Utilisation des ordinateurs cloud"

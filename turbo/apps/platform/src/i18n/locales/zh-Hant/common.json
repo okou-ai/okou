@@ -1115,6 +1115,7 @@
     "sidebar": {
       "description": "更多積分和雲端電腦",
       "getPlan": "獲取{{plan}}",
+      "teamDescription": "10 台雲端電腦（省 60%）與團隊管控",
       "topUpFrom": "{{amount}} 起儲值"
     },
     "toasts": {
@@ -5083,7 +5084,7 @@
       },
       "proDescription": "Pro 方案，包含 {{price}} 的成員用量包。",
       "recommended": "推薦",
-      "teamDescription": "升級 Team，支援更多任務並行。"
+      "teamDescription": "團隊共享工作流、權限管控與 10 台雲端電腦（折合每台 $40，省 60%）。"
     },
     "usageDescription": "每台雲端電腦一次可以處理一項任務。",
     "usageTitle": "雲端電腦使用情況"

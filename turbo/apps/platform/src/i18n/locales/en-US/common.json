@@ -1119,6 +1119,7 @@
     "sidebar": {
       "description": "More credits & cloud computers",
       "getPlan": "Get {{plan}}",
+      "teamDescription": "10 cloud computers (60% off) & team controls",
       "topUpFrom": "Top up from {{amount}}"
     },
     "toasts": {
@@ -5112,7 +5113,7 @@
       },
       "proDescription": "Pro plan with a {{price}} member usage pack.",
       "recommended": "Recommended",
-      "teamDescription": "Run more tasks in parallel with Team."
+      "teamDescription": "Shared workflows, team controls, and 10 cloud computers at $40 each (60% off)."
     },
     "usageDescription": "Each cloud computer can work on one task at a time.",
     "usageTitle": "Cloud computer usage"

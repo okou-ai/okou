@@ -1115,6 +1115,7 @@
     "sidebar": {
       "description": "Lebih banyak kredit dan komputer cloud",
       "getPlan": "Dapatkan {{plan}}",
+      "teamDescription": "10 komputer cloud (hemat 60%) & kontrol tim",
       "topUpFrom": "Isi saldo mulai {{amount}}"
     },
     "toasts": {
@@ -5083,7 +5084,7 @@
       },
       "proDescription": "Paket Pro dengan paket penggunaan anggota seharga {{price}}.",
       "recommended": "Direkomendasikan",
-      "teamDescription": "Jalankan lebih banyak tugas secara paralel dengan Team."
+      "teamDescription": "Alur kerja bersama, kontrol tim, dan 10 komputer cloud seharga $40 per unit (hemat 60%)."
     },
     "usageDescription": "Setiap komputer cloud menangani satu tugas dalam satu waktu.",
     "usageTitle": "Penggunaan komputer cloud"

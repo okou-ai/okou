@@ -1130,6 +1130,7 @@
     "sidebar": {
       "description": "Mais créditos e computadores na nuvem",
       "getPlan": "Obter {{plan}}",
+      "teamDescription": "10 computadores na nuvem (60% off) e controles de equipe",
       "topUpFrom": "Recarregar a partir de {{amount}}"
     },
     "toasts": {
@@ -5174,7 +5175,7 @@
       },
       "proDescription": "Plano Pro com um pacote de uso por membro de {{price}}.",
       "recommended": "Recomendado",
-      "teamDescription": "Execute mais tarefas em paralelo com o Team."
+      "teamDescription": "Fluxos compartilhados, controles de equipe e 10 computadores na nuvem por US$ 40 cada (60% off)."
     },
     "usageDescription": "Cada computador na nuvem executa uma tarefa por vez.",
     "usageTitle": "Uso dos computadores na nuvem"

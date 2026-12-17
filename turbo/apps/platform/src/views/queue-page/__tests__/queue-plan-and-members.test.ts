@@ -58,6 +58,10 @@ test("A free queue upgrade purchases new Pro with one $20 member package", async
   );
   const { drawer } = await open(plan("limited-free-1", 2), "admin");
   await within(drawer).findByText("21,234 credits / month");
+  expect(within(drawer).getByText("2 cloud computers")).toBeInTheDocument();
+  expect(
+    within(drawer).getByText("Additional cloud computers ($100/month each)"),
+  ).toBeInTheDocument();
   click(await findFastControl("button", "Upgrade to Pro", drawer));
   await screen.findByRole("dialog", { name: "Order summary" });
   expect(purchase).toMatchObject({
@@ -280,6 +284,10 @@ test("queue-009 A full workspace offers Pro then Team as the billing tier change
   const view = within(drawer);
   await view.findByText("3 of 3 cloud computers in use");
   expect(view.getByText("Pro")).toBeInTheDocument();
+  expect(
+    view.getByText("10 cloud computers ($40/each, 60% off $100)"),
+  ).toBeInTheDocument();
+  expect(view.getByText("Reusable team workflows")).toBeInTheDocument();
   await expect(
     findFastControl("button", "Upgrade to Team", drawer),
   ).resolves.toBeEnabled();
