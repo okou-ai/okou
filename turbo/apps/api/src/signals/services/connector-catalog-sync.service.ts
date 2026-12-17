@@ -298,6 +298,8 @@ const prepareUnchangedCatalog$ = command(
   },
 );
 
+// Finish notification attempts for the committed switch before the sync caller
+// observes cancellation, matching the original post-publication operation.
 const notifySwitchedCatalogRuntimeWakeups$ = command(
   async (
     { set },
@@ -308,7 +310,6 @@ const notifySwitchedCatalogRuntimeWakeups$ = command(
         readonly hash: string;
       } | null;
     },
-    signal: AbortSignal,
   ) => {
     const activeRunResult = await settle(
       set(writeDb$)
@@ -321,9 +322,7 @@ const notifySwitchedCatalogRuntimeWakeups$ = command(
           ),
         )
         .limit(1),
-      signal,
     );
-    signal.throwIfAborted();
     if (!activeRunResult.ok) {
       log.warn("Failed to check active runs for connector catalog wakeups", {
         error: activeRunResult.error,
@@ -348,9 +347,7 @@ const notifySwitchedCatalogRuntimeWakeups$ = command(
                 }),
               );
             })(),
-            signal,
           );
-    signal.throwIfAborted();
     if (previousSnapshotResult && !previousSnapshotResult.ok) {
       log.warn("Failed to load previous connector runtime snapshot", {
         error: previousSnapshotResult.error,
@@ -374,7 +371,6 @@ const notifySwitchedCatalogRuntimeWakeups$ = command(
         ? previousSnapshotResult.value
         : undefined,
     });
-    signal.throwIfAborted();
   },
 );
 
@@ -447,9 +443,6 @@ export const syncConnectorCatalog$ = command(
     }
     const candidate = candidateResult.value;
 
-    // A preview seed only initializes its own database. It must never publish
-    // workspace notifications or a Run snapshot to a shared bucket.
-
     const published = await set(
       publishCandidate$,
       { source, candidate, baseline: servingHash },
@@ -463,6 +456,8 @@ export const syncConnectorCatalog$ = command(
         servingHash,
       });
     }
+    // A preview seed only initializes its own database. It must never publish
+    // workspace notifications or a Run snapshot to a shared bucket.
     if (preview) {
       return { outcome: "accepted", failureCode: null };
     }
@@ -474,14 +469,11 @@ export const syncConnectorCatalog$ = command(
       previousHash: servingHash,
       rawBytes: candidate.byteLength,
     });
-    await set(
-      notifySwitchedCatalogRuntimeWakeups$,
-      {
-        currentEntries: candidate.entries,
-        servingCatalog,
-      },
-      signal,
-    );
+    await set(notifySwitchedCatalogRuntimeWakeups$, {
+      currentEntries: candidate.entries,
+      servingCatalog,
+    });
+    signal.throwIfAborted();
     await set(
       tryPublishRunCatalogSnapshot$,
       candidate.pointer.catalogDigest,

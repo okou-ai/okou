@@ -30,6 +30,7 @@ import {
 } from "zod";
 
 import { mockStripeClient } from "../signals/external/stripe-client";
+import { settleIncludingAbort } from "../signals/utils";
 import { apiTestStripeProduct } from "../test-fixtures/reward-catalog";
 import {
   TEST_EXTENSION_TARGETS,
@@ -829,11 +830,19 @@ export function browserUseCdpHandler(
 
 vi.mock("@aws-sdk/client-s3", (importOriginal) => {
   type RequestOptions = { readonly abortSignal?: AbortSignal };
-  let actualS3Module: typeof import("@aws-sdk/client-s3") | undefined;
-  async function loadActualS3() {
-    actualS3Module ??=
-      await importOriginal<typeof import("@aws-sdk/client-s3")>();
-    return actualS3Module;
+  let actualS3Promise: Promise<typeof import("@aws-sdk/client-s3")> | undefined;
+  function loadActualS3() {
+    actualS3Promise ??= (async () => {
+      const loaded = await settleIncludingAbort(() => {
+        return importOriginal<typeof import("@aws-sdk/client-s3")>();
+      });
+      if (!loaded.ok) {
+        actualS3Promise = undefined;
+        throw loaded.error;
+      }
+      return loaded.value;
+    })();
+    return actualS3Promise;
   }
   class AbortMultipartUploadCommand {
     readonly input: unknown;

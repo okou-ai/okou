@@ -33,7 +33,7 @@ const catalogR2State = singleton(() => {
 });
 
 const catalogR2HttpHandler = http.all(
-  /^https:\/\/[^/]+\.r2\.example\.com\//,
+  /^https:\/\/[^/]+\.catalog\.r2\.example\.com\//,
   ({ request }) => {
     const host = new URL(request.url).host;
     const handler = catalogR2State().activeHosts.get(host);
@@ -51,7 +51,7 @@ async function warmRealS3HttpTransport(context: TestContext): Promise<void> {
   if (state.warmed) {
     return;
   }
-  const host = `warmup-${randomUUID()}.r2.example.com`;
+  const host = `warmup-${randomUUID()}.catalog.r2.example.com`;
   const stored = new Map<string, Buffer>();
   state.activeHosts.set(host, async (request) => {
     const pathname = new URL(request.url).pathname;
@@ -116,7 +116,6 @@ async function warmRealS3HttpTransport(context: TestContext): Promise<void> {
   });
   client.destroy();
   state.activeHosts.delete(host);
-  server.resetHandlers();
   context.mocks.s3.useRealGetObject.mockReset().mockReturnValue(false);
   context.mocks.s3.useRealHeadAndDelete.mockReset().mockReturnValue(false);
   context.mocks.s3.useRealUploads.mockReset().mockReturnValue(false);
@@ -163,7 +162,7 @@ export function createCatalogPublicationFixture(context: TestContext) {
   /** Route connector catalog S3 HEAD, PUT, and GET requests through the real SDK to MSW. */
   function useCatalogR2Http() {
     // Each release sequence has its own catalog source and warmup lifetime.
-    const host = `${randomUUID()}.r2.example.com`;
+    const host = `${randomUUID()}.catalog.r2.example.com`;
     const endpoint = `https://${host}`;
     mockEnv("S3_ENDPOINT", endpoint);
     mockEnv("S3_FORCE_PATH_STYLE", "true");
