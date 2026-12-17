@@ -285,7 +285,14 @@ internal fun ConversationLinkText(
                     }
                 }
             }
-        ConversationFormattedText(text, style, key, actions, alignment = alignment, math = inline)
+        ConversationFormattedText(
+            text,
+            style,
+            key,
+            actions,
+            alignment = alignment,
+            math = inline,
+        )
     }
 }
 
@@ -324,8 +331,32 @@ internal fun QuotedMathText(text: String, style: TextStyle) {
     }
 }
 
-internal fun inlineLinkFocusKey(textKey: String, index: Int): String =
-    if (index == 0) textKey else "$textKey/link/$index"
+// Travels with the label when Compose slices a paragraph around a card or image.
+internal const val MarkdownSourcePosition = "markdown-source-position"
+
+internal data class InlineLink(
+    val range: AnnotatedString.Range<String>,
+    val link: ConversationLink,
+    val focusKey: String,
+)
+
+internal fun AnnotatedString.inlineLinks(prefix: String): List<InlineLink> {
+    val labels = getStringAnnotations(ConversationLinkAnnotation, 0, length)
+    if (labels.isEmpty()) return emptyList()
+    val positions =
+        getStringAnnotations(MarkdownSourcePosition, 0, length).associate { it.start to it.item }
+    return labels.mapIndexedNotNull { index, range ->
+        val link = conversationLink(range.item) ?: return@mapIndexedNotNull null
+        // Spaces around a linked image do not form a separate text control or preview page.
+        if (
+            link is ConversationLink.Web &&
+                (range.start until range.end).all { text[it].isWhitespace() }
+        )
+            return@mapIndexedNotNull null
+        val origin = positions[range.start] ?: index.toString()
+        InlineLink(range, link, "$prefix/link/$origin")
+    }
+}
 
 @Composable
 private fun ConversationFormattedText(
@@ -338,16 +369,11 @@ private fun ConversationFormattedText(
     math: Map<AnnotatedString.Range<String>, InlineTextContent> = emptyMap(),
 ) {
     val parsedLinks =
-        remember(text, actions != null) {
-            if (actions == null) emptyList()
-            else
-                text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).mapNotNull {
-                    range ->
-                    conversationLink(range.item)?.let { range to it }
-                }
+        remember(text, key, actions != null) {
+            if (actions == null) emptyList() else text.inlineLinks(key)
         }
     val links =
-        if (actions?.canOpenNonMail == false) parsedLinks.filter { actions.canOpen(it.second) }
+        if (actions?.canOpenNonMail == false) parsedLinks.filter { actions.canOpen(it.link) }
         else parsedLinks
     val colors =
         remember(text) { text.getStringAnnotations(ConversationColorAnnotation, 0, text.length) }
@@ -363,7 +389,7 @@ private fun ConversationFormattedText(
     val latestActions = rememberUpdatedState(actions)
     val mathRanges = remember(math.keys) { math.keys.sortedBy { it.start } }
     val rendered =
-        remember(text, links, colors, mathRanges, onSurface, key) {
+        remember(text, links, colors, mathRanges, onSurface) {
             buildAnnotatedString {
                 var start = 0
                 var swatch = 0
@@ -398,8 +424,7 @@ private fun ConversationFormattedText(
                     appendSlice(start, end)
                     start = end
                 }
-                for ((index, entry) in links.withIndex()) {
-                    val (range, link) = entry
+                for ((range, link, focusKey) in links) {
                     appendSegments(range.start)
                     val chat = link is ConversationLink.Chat
                     val struckThrough =
@@ -427,7 +452,7 @@ private fun ConversationFormattedText(
                             if (latestInteractive) {
                                 latestActions.value
                                     ?.takeIf { it.canOpen(link) }
-                                    ?.open(link, inlineLinkFocusKey(key, index))
+                                    ?.open(link, focusKey)
                             }
                         },
                     ) {
@@ -479,11 +504,10 @@ private fun ConversationFormattedText(
     }
     var layout by remember(rendered) { mutableStateOf<TextLayoutResult?>(null) }
     val focusManager = LocalFocusManager.current
-    LaunchedWhenInteractive(actions.restoreKey, key) {
+    LaunchedWhenInteractive(actions.restoreKey, links) {
         val restore = actions.restoreKey ?: return@LaunchedWhenInteractive
-        val index =
-            links.indices.firstOrNull { inlineLinkFocusKey(key, it) == restore }
-                ?: return@LaunchedWhenInteractive
+        val index = links.indexOfFirst { it.focusKey == restore }
+        if (index < 0) return@LaunchedWhenInteractive
         // Text owns its link nodes. After a page is recreated, enter its focus group
         // and follow native tab order to the link that opened the destination.
         if (focus.requestFocus()) {

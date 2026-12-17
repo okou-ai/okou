@@ -290,7 +290,8 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
 
         installChatReplyFixture(
             reply =
-                "Gallery:\n\n![First clip](/artifacts/$ref1)\n\n![Middle chart](/artifacts/$imgRef)\n\n![Second clip](/artifacts/$ref2)",
+                "Gallery:\n\n![First clip](/artifacts/$ref1)\n\n![Middle chart](/artifacts/$imgRef)\n\n" +
+                    "| Recording |\n| --- |\n| [Second clip](/artifacts/$ref2) |",
             extraHandler = { request ->
                 when (request.requestUrl?.encodedPath) {
                     "/api/artifact-references/$ref1" ->
@@ -319,7 +320,7 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
             compose
                 .onAllNodesWithTag("inline_video_play_badge", useUnmergedTree = true)
                 .fetchSemanticsNodes()
-                .size == 2
+                .size == 1
         }
         compose.onNodeWithContentDescription("First clip").performClick()
         compose.waitUntil(10_000) { compose.runOnIdle { players.current?.isPlaying == true } }

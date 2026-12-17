@@ -378,7 +378,10 @@ internal class ConversationReturnAndUndoFocusRootTest : ArtifactCatalogRootTestF
                     hasAnyAncestor(hasText("https://pv-demo.okou.app/"))
             compose.onNodeWithText("https://pv-demo.okou.app/").performFirstLinkClick()
             awaitText("pv-demo.okou.app")
-            compose.runOnIdle { ready.chatArtifacts.select(null) }
+            compose.activityRule.scenario.recreate()
+            awaitText("pv-demo.okou.app")
+            // Simulate losing the in-memory visit that owns the capability URL.
+            compose.runOnIdle { ready.chatArtifacts.showArtifactVisit(null) }
             compose.activityRule.scenario.recreate()
             awaitText("https://pv-demo.okou.app/")
             compose.onNode(capabilityLink, useUnmergedTree = true).assertIsFocused()

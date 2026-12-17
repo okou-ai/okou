@@ -15,6 +15,7 @@ import ai.okou.android.chat.DraftSendDestination
 import ai.okou.android.chat.FirstInputDestinationSheet
 import ai.okou.android.chat.MessageArtifactCard
 import ai.okou.android.chat.ProjectMovePicker
+import ai.okou.android.chat.ReplyArtifact
 import ai.okou.android.connectors.ConnectorAccountPolicyRow
 import ai.okou.android.connectors.ConnectorChevron
 import ai.okou.android.connectors.ConnectorMemberPolicy
@@ -654,8 +655,7 @@ class AdaptivePanelAndIconBaselineTest {
                     )
                     Box(Modifier.fillMaxWidth().testTag("artifact-card-host")) {
                         MessageArtifactCard(
-                            title = artifactTitle.value,
-                            link = "/artifacts/report.md",
+                            artifact = ReplyArtifact("/artifacts/report.md", artifactTitle.value),
                             turnKey = "turn-1",
                             actions =
                                 ChatArtifactActions(
