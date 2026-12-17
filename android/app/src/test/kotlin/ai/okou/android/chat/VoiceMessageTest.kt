@@ -164,6 +164,18 @@ class VoiceMessageTest {
     }
 
     @Test
+    fun voiceMessageBudgetCountsOnlyIncludedClipsWithTheirKnownSizes() {
+        val full = voiceReference(first).restoredAttachment().copy(size = MaxVoiceBytes)
+        val extra = voiceReference(second).restoredAttachment().copy(size = 1)
+        val failed = extra.copy(reference = null, failure = AttachmentFailure.UploadFailed)
+        val file =
+            ChatAttachmentReference("doc", "Notes.txt", "text/plain", 4L).restoredAttachment()
+        assertFalse(listOf(full, file, failed).voiceOverLimit)
+        assertTrue(listOf(full, extra).voiceOverLimit)
+        assertFalse(listOf(full.copy(size = MaxVoiceBytes - 1), extra).voiceOverLimit)
+    }
+
+    @Test
     fun waveEncodingAndCaptureLimitsUseMonoPcm16() {
         val wave = encodeVoiceWav(shortArrayOf(0, -1234, 32767, 1), 3)
         val data = ByteBuffer.wrap(wave).order(ByteOrder.LITTLE_ENDIAN)

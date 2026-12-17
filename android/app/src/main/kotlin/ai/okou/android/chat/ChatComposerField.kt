@@ -962,8 +962,12 @@ internal fun ChatComposerField(
             )
         val textSpace = viewport - cardVerticalPadding * 2
         val recording = voice?.input?.capture?.holding == false
+        val overVoiceLimit = clips.voiceOverLimit
         val voiceStatus =
-            recording || voice?.input?.converting == true || (voice?.input?.error ?: 0) != 0
+            recording ||
+                voice?.input?.converting == true ||
+                (voice?.input?.error ?: 0) != 0 ||
+                overVoiceLimit
         val useSheetLayout =
             (target.fork != null || target.suggestionId != null) && clips.isEmpty() && !voiceStatus
         val layout =
@@ -1086,7 +1090,7 @@ internal fun ChatComposerField(
                 val overview = state.attachments.takeIf { summary && clips.isNotEmpty() }
                 val voicePanel =
                     if (voice != null || clips.isNotEmpty())
-                        rememberVoicePanel(voice?.input, rows, overview != null)
+                        rememberVoicePanel(voice?.input, rows, overview != null, overVoiceLimit)
                     else null
                 voicePanel?.VoiceComposerPanel(
                     voice?.input,

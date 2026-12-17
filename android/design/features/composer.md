@@ -159,6 +159,10 @@ the private attachment staging and retry lifecycle, with up to 32 clips and
 from ordinary file parts and draft attachments. When inserting a suggestion,
 prepend its clips and preserve every occurrence in the existing draft.
 Clips that reference the same recording remain independently removable.
+If a rejected first message and a follow-up recording together exceed the
+message limit, keep all clips in the local draft. Show the limit and pause
+Send and draft sync until removing a clip or converting it to text brings
+the message back within the limit.
 Apply the [attachment upload
 and skip rules](#attachments) to recordings too. Show the inline retry action
 in the waveform area, keeping the play, To text and delete buttons in place.

@@ -140,9 +140,10 @@ internal data class VoicePanel(
     val converting: Boolean,
     val clipKeys: List<String>,
     val summary: Boolean,
+    val overLimit: Boolean,
 ) {
     val empty
-        get() = recording == null && failure == 0 && !converting && clipKeys.isEmpty()
+        get() = recording == null && failure == 0 && !overLimit && !converting && clipKeys.isEmpty()
 }
 
 @Composable
@@ -150,6 +151,7 @@ internal fun rememberVoicePanel(
     input: VoiceInput?,
     clips: List<DraftChatAttachment>,
     summary: Boolean,
+    overLimit: Boolean = false,
 ): Transition<VoicePanel> {
     val panel =
         VoicePanel(
@@ -158,6 +160,7 @@ internal fun rememberVoicePanel(
             input?.converting == true,
             clips.map { it.key },
             summary,
+            overLimit,
         )
     return key(input, LocalWindowInfo.current.containerSize, rememberReducedMotion()) {
         updateTransition(panel, label = "Voice composer")
@@ -247,14 +250,14 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
             else VoiceButton(R.drawable.ic_stop, R.string.voice_stop) { active.finish() }
         }
     }
-    if (failure != 0) {
+    if (failure != 0 || state.overLimit) {
         val context = LocalContext.current
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                stringResource(failure),
+                stringResource(if (failure != 0) failure else R.string.voice_limit),
                 Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
@@ -275,7 +278,7 @@ private fun VoiceComposerStatus(input: VoiceInput?, state: VoicePanel) {
                 ) {
                     Text(stringResource(R.string.updates_open_settings))
                 }
-            } else {
+            } else if (failure != 0) {
                 VoiceButton(UiR.drawable.okou_ic_close, R.string.voice_dismiss) { input?.error = 0 }
             }
         }

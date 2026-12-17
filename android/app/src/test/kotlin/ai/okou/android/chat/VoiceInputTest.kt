@@ -1208,6 +1208,63 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
         assertEquals(2, service.firstInputs.size)
     }
 
+    @Test
+    fun rejectionBeforeRecordingStopsKeepsAllClipsUntilTheUserTrimsTheDraft() =
+        checkFullDraftRejection(finishFirst = false)
+
+    @Test
+    fun rejectionAfterRecordingStopsKeepsAllClipsUntilTheUserTrimsTheDraft() =
+        checkFullDraftRejection(finishFirst = true)
+
+    private fun checkFullDraftRejection(finishFirst: Boolean) = check { service, _, create ->
+        service.enableAttachments()
+        val remote = ServerDraftTarget()
+        val original =
+            List(MaxVoiceClips) { voiceReference("12345678-1234-4234-8234-123456789abc") }
+        service.drafts[remote] = plainDraftDocument("First", original)
+        val rejected = service.gate()
+        service.firstWrite = {
+            rejected.await()
+            throw ApiFailure.Http(400, "BAD_REQUEST", null, null)
+        }
+        val target = ComposerTarget()
+        val model = openModel(create, target)
+        model.send(target)
+        runCurrent()
+        val release = service.gate()
+        startDraftRecording(model, target, release)
+        runCurrent()
+        if (finishFirst) {
+            release.complete(Unit)
+            model.uiState.first { it.attachments(target).singleOrNull()?.reference != null }
+        }
+        val beforeRejection = service.drafts[remote]
+        rejected.complete(Unit)
+        runCurrent()
+        if (!finishFirst) release.complete(Unit)
+        advanceUntilIdle()
+
+        val restored = model.uiState.value.attachments(target)
+        val recording = voiceReference(restored.last().key)
+        assertEquals(original + recording, restored.map { it.reference })
+        assertEquals("First", model.uiState.value.entry(target).text)
+        assertFalse(model.uiState.value.canSend(target))
+        model.send(target)
+        advanceUntilIdle()
+        assertEquals(1, service.firstInputs.size)
+        assertEquals(beforeRejection, service.drafts[remote])
+
+        model.removeAttachment(restored.first().key)
+        advanceUntilIdle()
+        val trimmed = original.drop(1) + recording
+        assertEquals(plainDraftDocument("First", trimmed), service.drafts[remote])
+        assertTrue(model.uiState.value.canSend(target))
+        service.firstWrite = { AcceptedInput(it.clientThreadId) }
+        model.send(target)
+        advanceUntilIdle()
+        assertEquals(2, service.firstInputs.size)
+    }
+
     private fun startDraftRecording(
         model: ChatComposerModel,
         target: ComposerTarget,

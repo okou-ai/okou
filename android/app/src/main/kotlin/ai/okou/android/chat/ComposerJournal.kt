@@ -442,6 +442,7 @@ internal constructor(
         val attachments = draft?.attachments.orEmpty()
         return draftKey !in readingAttachmentKeys.values &&
             attachments.all { it.reference != null || it.failure != null } &&
+            !attachments.voiceOverLimit &&
             (!entry.text.isBlankWebDraft() ||
                 mentions(target).isNotEmpty() ||
                 attachments.any { it.reference != null } ||

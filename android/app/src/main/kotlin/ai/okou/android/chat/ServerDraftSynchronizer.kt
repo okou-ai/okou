@@ -168,7 +168,10 @@ internal class ServerDraftSynchronizer(
                         )
                             break
                         val attachments = draft.attachments.mapNotNull { it.reference }
-                        if (attachments.size != draft.attachments.size) {
+                        if (
+                            attachments.size != draft.attachments.size ||
+                                draft.attachments.voiceOverLimit
+                        ) {
                             syncStatus(target.key, ComposerSync.Idle)
                             return@launch
                         }

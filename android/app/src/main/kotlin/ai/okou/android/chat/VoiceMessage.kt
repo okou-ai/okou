@@ -35,7 +35,25 @@ internal fun voicePart(clips: List<ChatAttachmentReference>) = buildJsonObject {
     )
 }
 
-internal fun List<DraftChatAttachment>.canAddVoice(bytes: Long): Boolean {
-    val voice = filter { it.voice }
-    return voice.size < MaxVoiceClips && bytes in 1..MaxVoiceBytes - voice.sumOf { it.size ?: 0 }
+internal fun List<DraftChatAttachment>.canAddVoice(bytes: Long): Boolean =
+    bytes in 1..MaxVoiceBytes && fitsVoiceLimit(MaxVoiceClips - 1, MaxVoiceBytes - bytes) { true }
+
+// A confirmed skip leaves failed uploads out of the message.
+internal val List<DraftChatAttachment>.voiceOverLimit: Boolean
+    get() = !fitsVoiceLimit(MaxVoiceClips, MaxVoiceBytes) { it.reference != null }
+
+private inline fun List<DraftChatAttachment>.fitsVoiceLimit(
+    maxClips: Int,
+    maxBytes: Long,
+    include: (DraftChatAttachment) -> Boolean,
+): Boolean {
+    var count = 0
+    var bytes = 0L
+    for (clip in this) {
+        if (!clip.voice || !include(clip)) continue
+        count++
+        bytes += clip.size ?: 0
+        if (count > maxClips || bytes > maxBytes) return false
+    }
+    return true
 }

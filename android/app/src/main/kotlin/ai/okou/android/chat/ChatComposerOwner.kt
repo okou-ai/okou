@@ -1103,7 +1103,9 @@ internal class ChatComposerOwner(
         val draftKey = input.key
         if (journal.forkLocked(draftKey)) return null
         val draft = input.attachmentDraft(journal)
-        if (!draft.attachments.canAddVoice(wav.size.toLong())) return null
+        // A rejected first send can restore clips after capture starts. Keep the recording
+        // and check the combined draft at send and sync time.
+        if (wav.size.toLong() !in 1..MaxVoiceBytes) return null
         val clip =
             DraftChatAttachment(
                 key = UUID.randomUUID().toString(),
