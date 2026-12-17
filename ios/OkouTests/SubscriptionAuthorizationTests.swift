@@ -148,7 +148,8 @@ final class SubscriptionAuthorizationTests: XCTestCase {
           secondStarted.fulfill()
           await second.wait()
         }
-        return authSession(code: true, token: "late-session-\(attempt)")
+        // The replacement start is Claude Code, whose session carries no verification code.
+        return authSession(code: attempt == 1, token: "late-session-\(attempt)")
       }
       if path == "/api/model-providers/codex/device-auth/sessions/cancel"
         || path == "/api/model-providers/claude-code/device-auth/sessions/cancel"
