@@ -72,6 +72,12 @@ internal class DraftInput(
         destination = ComposerTarget(threadId)
     }
 
+    fun attachmentDraft(journal: ComposerJournal): EditableComposerDraft {
+        val draft = journal.drafts[key] ?: EditableComposerDraft()
+        // A late result from a pending send must not reclaim edits made in another New Chat.
+        return if (firstEventId != null && draft.hasContent) draft else draft.copy(source = source)
+    }
+
     fun editorTarget(state: ComposerState, editor: ComposerTarget): ComposerTarget? =
         destination ?: editor.takeIf { state.draftKey(it) == key }
 }
@@ -1050,9 +1056,10 @@ internal class ChatComposerOwner(
                     )
                         return@launch
                     val journal = mutable.value.journal ?: return@launch
-                    val key = reads.getValue(read).key
+                    val input = reads.getValue(read)
+                    val key = input.key
                     if (journal.forkLocked(key)) return@launch
-                    val draft = journal.drafts[key] ?: EditableComposerDraft()
+                    val draft = input.attachmentDraft(journal)
                     val old = draft.attachments
                     val fresh = selected.map { it.second.attachment }
                     val attachments =
@@ -1065,7 +1072,7 @@ internal class ChatComposerOwner(
                     val remote =
                         connection.takeIf { it.canUseRemote() }
                             ?: connections.firstOrNull { it.canUseRemote() }
-                    putAttachments(remote, key, draft.copy(source = selection.source), attachments)
+                    putAttachments(remote, key, draft, attachments)
                     replacing?.let(attachmentUploads::discard)
                     selected.forEach { (incomingSource, resolved) ->
                         attachmentUploads.stage(
@@ -1095,7 +1102,7 @@ internal class ChatComposerOwner(
         val journal = mutable.value.journal ?: return null
         val draftKey = input.key
         if (journal.forkLocked(draftKey)) return null
-        val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
+        val draft = input.attachmentDraft(journal)
         if (!draft.attachments.canAddVoice(wav.size.toLong())) return null
         val clip =
             DraftChatAttachment(
@@ -1105,12 +1112,7 @@ internal class ChatComposerOwner(
                 size = wav.size.toLong(),
                 voice = true,
             )
-        putAttachments(
-            connection,
-            draftKey,
-            draft.copy(source = input.source),
-            draft.attachments + clip,
-        )
+        putAttachments(connection, draftKey, draft, draft.attachments + clip)
         attachmentUploads.stageVoice(clip, wav)
         return clip.key
     }
@@ -1202,18 +1204,14 @@ internal class ChatComposerOwner(
                             }
                         }
                     val latestJournal = mutable.value.journal ?: return@launch
-                    val latestKey = reads.getValue(read).key
+                    val input = reads.getValue(read)
+                    val latestKey = input.key
                     if (latestJournal.forkLocked(latestKey)) return@launch
-                    val draft = latestJournal.drafts[latestKey] ?: EditableComposerDraft()
+                    val draft = input.attachmentDraft(latestJournal)
                     val remote = connections.firstOrNull {
                         it.canUseRemote() && it.service.attachmentService != null
                     }
-                    putAttachments(
-                        remote,
-                        latestKey,
-                        draft.copy(source = selection.source),
-                        draft.attachments + attachment,
-                    )
+                    putAttachments(remote, latestKey, draft, draft.attachments + attachment)
                     stagedKey = null
                     if (attachment.failure == null && remote != null) {
                         attachmentUploads.start(remote, attachment)
@@ -2545,23 +2543,23 @@ internal class ChatComposerOwner(
         var drafts = journal.drafts
         // Late acceptance can find a draft already synced for the confirmed chat.
         val newChat = pending.createsChat && !fork
-        if (newChat && !destinationHasDraft) {
+        val source = "new:"
+        val followUp = drafts[source]?.takeIf { newChat && it.hasContent }
+        if (newChat && !destinationHasDraft && (followUp == null || followUp.source == op.key)) {
             // Even an empty editor can have a recording or a system picker still running.
             pendingDraft?.takeIf { it.firstEventId == pending.eventId }?.moveTo(pending.threadId)
-            val source = "new:"
-            val draft = drafts[source]
-            if (draft != null && draft.source == op.key && draft.hasContent) {
+            if (followUp != null) {
                 drafts =
                     drafts +
-                        (destination to draft.copy(dirty = true)) +
+                        (destination to followUp.copy(dirty = true)) +
                         (source to
-                            draft.copy(
+                            followUp.copy(
                                 text = "",
                                 attachments = emptyList(),
                                 structuredParts = null,
                                 mentions = emptyList(),
                                 dirty = true,
-                                revision = draft.revision + 1,
+                                revision = followUp.revision + 1,
                             ))
             }
         }

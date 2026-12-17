@@ -40,6 +40,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.SaveableStateRegistry
@@ -261,6 +262,24 @@ internal fun rememberConversationSharePosition(): MutableState<ConversationShare
         mutableStateOf(null)
     }
 
+/** A first-send receipt can move the draft while the external activity is open. */
+@Composable
+private fun <T : Any> rememberPendingResult(fallback: Saver<T?, Any>): MutableState<T?> {
+    // Across rotation the composer still owns the live DraftInput. Only process death needs
+    // the saved keys, which may predate the receipt.
+    val saver = retain {
+        var live: T? = null
+        Saver<T?, Any>(
+            save = { value ->
+                live = value
+                with(fallback) { save(value) }
+            },
+            restore = { live ?: fallback.restore(it) },
+        )
+    }
+    return rememberSaveable(stateSaver = saver) { mutableStateOf(null) }
+}
+
 internal data class AttachmentPickerSelection(
     val draft: DraftInput,
     val replacing: String?,
@@ -268,8 +287,8 @@ internal data class AttachmentPickerSelection(
 
 @Composable
 internal fun rememberAttachmentPickerSelection(): MutableState<AttachmentPickerSelection?> =
-    rememberSaveable(
-        stateSaver =
+    rememberPendingResult(
+        fallback =
             listSaver<AttachmentPickerSelection?, String>(
                 save = { selection ->
                     if (selection == null) emptyList()
@@ -289,9 +308,7 @@ internal fun rememberAttachmentPickerSelection(): MutableState<AttachmentPickerS
                     }
                 },
             ),
-    ) {
-        mutableStateOf(null)
-    }
+    )
 
 internal data class PendingCameraCapture(
     val workspaceKey: String,
@@ -303,8 +320,8 @@ internal data class PendingCameraCapture(
 
 @Composable
 internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?> =
-    rememberSaveable(
-        stateSaver =
+    rememberPendingResult(
+        fallback =
             listSaver<PendingCameraCapture?, String>(
                 save = { pending ->
                     if (pending == null) emptyList()
@@ -335,9 +352,7 @@ internal fun rememberPendingCameraCapture(): MutableState<PendingCameraCapture?>
                     } else null
                 },
             ),
-    ) {
-        mutableStateOf(null)
-    }
+    )
 
 @Composable
 internal fun rememberDraftAttachmentPreview(): MutableState<String?> = rememberSaveable {

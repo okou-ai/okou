@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.CHAT_PROJECT
 import ai.okou.android.R
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
@@ -1066,6 +1067,52 @@ internal class VoiceComposerTargetTest : VoiceInputTestFixture() {
             assertTrue(state.attachments(target).isEmpty())
             assertEquals(2, service.firstInputs.size)
         }
+
+    @Test
+    fun interruptedRecordingCannotMoveHomeEditsIntoAnOlderProjectChat() {
+        for (finishBeforeReceipt in listOf(true, false)) {
+            check { service, _, create ->
+                service.enableAttachments()
+                val receipt = service.gate()
+                service.firstWrite = {
+                    receipt.await()
+                    AcceptedInput(it.clientThreadId)
+                }
+                val model = create(false, identity)
+                val project = ComposerTarget(projectId = CHAT_PROJECT)
+                val home = ComposerTarget()
+                model.open(project)
+                runCurrent()
+                model.edit(project, "Start project chat")
+                model.send(project)
+                runCurrent()
+                val id = service.firstInputs.single().clientThreadId
+                val release = service.gate()
+                val voice = startDraftRecording(model, project, release)
+                runCurrent()
+                voice.interrupt()
+                model.open(home)
+                runCurrent()
+                model.edit(home, "Home notes")
+                if (finishBeforeReceipt) {
+                    release.complete(Unit)
+                    runCurrent()
+                }
+                receipt.complete(Unit)
+                runCurrent()
+                model.acknowledge(id)
+                if (!finishBeforeReceipt) release.complete(Unit)
+                advanceUntilIdle()
+
+                val state = model.uiState.value
+                assertEquals("Home notes", state.entry(home).text)
+                assertTrue(state.attachments(home).single().voice)
+                assertTrue(state.entry(ComposerTarget(id)).text.isEmpty())
+                assertTrue(state.attachments(ComposerTarget(id)).isEmpty())
+                assertEquals(1, service.firstInputs.size)
+            }
+        }
+    }
 
     @Test
     fun recordingStaysWithLocalTextWhenTheConfirmedChatHasItsOwnDraft() =
