@@ -496,7 +496,7 @@ internal constructor(
             }
         }
 
-        override suspend fun deleteArtifactCatalog(threadId: String?) =
+        override suspend fun deleteArtifactCatalog(threadId: String?) {
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->
                     if (threadId == null) dao.deleteArtifactCatalogs(key)
@@ -504,6 +504,7 @@ internal constructor(
                     true
                 }
             }
+        }
 
         override suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats? =
             loadChatRelations(threadId)?.let {
@@ -532,15 +533,18 @@ internal constructor(
                     }
                 }
 
-        override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) =
+        override suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?) {
             updateChatRelations(threadId) {
                 it.copy(created = data?.created, communicating = data?.communicating)
             }
+        }
 
         override suspend fun saveWorkflowResources(
             threadId: String,
             data: ConfirmedWorkflowResources,
-        ) = updateChatRelations(threadId) { it.copy(workflows = data) }
+        ) {
+            updateChatRelations(threadId) { it.copy(workflows = data) }
+        }
 
         private suspend fun updateChatRelations(
             threadId: String,
@@ -561,13 +565,14 @@ internal constructor(
                 }
             }
 
-        override suspend fun deleteRelatedResources(threadId: String?) =
+        override suspend fun deleteRelatedResources(threadId: String?) {
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->
                     dao.deleteRelatedResources(key, threadId)
                     true
                 }
             }
+        }
 
         private val readingFile = AtomicFile(directory.resolve("reading-$key.json"))
         private var readingAnchors: LinkedHashMap<String, ConversationAnchor>? = null

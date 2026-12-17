@@ -413,14 +413,15 @@ private fun ChatResourcesList(
         references != null && history.phase == HistoryPhase.Loading && history.refreshStartedStale
     val dates = rememberLocalActivityDates()
     val historySettled = history.transcript != null || history.phase == HistoryPhase.Failed
+    val confirmedRelated = related?.confirmed
     val allResourcesEmpty =
         result?.items?.isEmpty() == true &&
             result.nextCursor == null &&
             references != null &&
             externalTitle == null &&
             forwarded == null &&
-            related?.confirmed?.created != null &&
-            related.confirmed.communicating != null &&
+            confirmedRelated?.created != null &&
+            confirmedRelated.communicating != null &&
             relatedRows.isEmpty() &&
             relatedError == null &&
             (workflowIds.isEmpty() ||

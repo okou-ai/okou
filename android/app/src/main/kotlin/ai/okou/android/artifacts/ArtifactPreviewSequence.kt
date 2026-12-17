@@ -667,11 +667,12 @@ private fun rememberEntryOpeningThumbnail(
     entry: ArtifactPreviewEntry,
 ): Bitmap? {
     val id = entry.source
+    val item = entry.item
     return if (
         threadId != null &&
-            (entry.item == null ||
+            (item == null ||
                 parsePreviewTarget(id).isVisualChatAttachment ||
-                entry.item.thumbnail == null)
+                item.thumbnail == null)
     ) {
         val thumbnailSource = remember(id) { inlineImageSource(id) ?: id }
         remember(model, threadId, thumbnailSource) {
@@ -680,7 +681,7 @@ private fun rememberEntryOpeningThumbnail(
             .collectAsStateWithLifecycle(model.inlineImages.thumbnail(threadId, thumbnailSource))
             .value
     } else {
-        entry.item?.thumbnail?.let { model.rememberThumbnail(it, entry.item, cacheOnly = true) }
+        item?.thumbnail?.let { model.rememberThumbnail(it, item, cacheOnly = true) }
     }
 }
 
