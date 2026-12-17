@@ -1552,6 +1552,10 @@ export const stopComputerUseHost$ = command(
     if (!stopped) {
       return { status: "invalid_connection" };
     }
+    if (host.irohTransport?.endpointId) {
+      await revokeIrohRelayEndpoint(host.irohTransport.endpointId, signal);
+      signal.throwIfAborted();
+    }
     await publishComputerUseHostsChanged(stopped.userId);
     signal.throwIfAborted();
     return { status: "stopped", hostId: stopped.id };
