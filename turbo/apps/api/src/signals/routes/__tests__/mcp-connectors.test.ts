@@ -480,28 +480,19 @@ describe("MCP form continuations", () => {
         },
       };
       const expiringRequestId = randomUUID();
-      await Promise.all(
-        [requestId, expiringRequestId].map((id) => {
-          return accept(
-            mcpApi.createElicitation({
-              headers: bearerHeaders(first.okouToken),
-              body: { requestId: id, invocation },
-            }),
-            [201],
-          );
-        }),
-      );
-      // A direct MCP request never exposes a member approval token.
-      await accept(
-        mcpApi.toolForm({
-          headers: signInRunActor(actor),
-          query: { threadId: first.threadId, requestId },
-        }),
-        [404],
-      );
+      const createForm = (id: string) => {
+        return accept(
+          mcpApi.createElicitation({
+            headers: bearerHeaders(first.okouToken),
+            body: { requestId: id, invocation },
+          }),
+          [201],
+        );
+      };
       const [other] = await Promise.all([
         envSetup.startRun(),
-        envSetup.cancelAndAcknowledge(first),
+        createForm(requestId),
+        createForm(expiringRequestId),
       ]);
 
       const body = {
@@ -509,10 +500,16 @@ describe("MCP form continuations", () => {
         binding,
         answer: { action: "accept", content: { approved: true } },
       } as const;
-      const second = await envSetup.startRun({ threadId: first.threadId });
-      const headers = bearerHeaders(second.okouToken);
-      // No failed validation may consume the form before the valid requests race.
       await Promise.all([
+        envSetup.cancelAndAcknowledge(first),
+        // A direct MCP request never exposes a member approval token.
+        accept(
+          mcpApi.toolForm({
+            headers: signInRunActor(actor),
+            query: { threadId: first.threadId, requestId },
+          }),
+          [404],
+        ),
         accept(
           mcpApi.consumeElicitation({
             headers: bearerHeaders(other.okouToken),
@@ -520,6 +517,11 @@ describe("MCP form continuations", () => {
           }),
           [404],
         ),
+      ]);
+      const second = await envSetup.startRun({ threadId: first.threadId });
+      const headers = bearerHeaders(second.okouToken);
+      // No failed validation may consume the form before the valid requests race.
+      await Promise.all([
         accept(
           mcpApi.consumeElicitation({
             headers,

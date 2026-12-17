@@ -1700,7 +1700,7 @@ pub enum ConnectorRuntimeSyncState {
     Available {
         network_policy: NetworkPolicy,
         #[serde(default)]
-        firewall: Option<FirewallEntry>,
+        firewall: Option<Box<FirewallEntry>>,
     },
     Unresolved {
         reason: ConnectorRuntimeUnresolvedReason,

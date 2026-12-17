@@ -47,6 +47,7 @@ interface SeenMcpRequest {
 
 interface McpServerOptions {
   readonly era: ProtocolEra;
+  readonly endpoint?: string;
   readonly pages?: readonly (readonly Tool[])[];
   readonly callResult?: CallToolResult;
   readonly observe?: (request: Request, method: string) => void;
@@ -91,7 +92,7 @@ function stubMcpServer(options: McpServerOptions): SeenMcpRequest[] {
   };
 
   server.use(
-    http.all(MCP_ENDPOINT, async ({ request }) => {
+    http.all(options.endpoint ?? MCP_ENDPOINT, async ({ request }) => {
       const intent = request.headers.get("x-okou-connector-intent");
       if (request.method === "DELETE") {
         seen.push({ url: request.url, httpMethod: request.method, intent });
@@ -338,7 +339,7 @@ describe("okou mcp command", () => {
     },
   );
 
-  it("routes a shared tool name to the selected server on a mixed connector", async () => {
+  it("scopes server IDs to the selected connector when tool names overlap", async () => {
     const { account, bodies } = stubAccountTool(() => {
       return HttpResponse.json({
         kind: "ready",
@@ -347,32 +348,51 @@ describe("okou mcp command", () => {
       });
     });
     const target = { kind: "builtin" as const, connectorSlug: account.slug };
-    const direct = runMcpConnector({ ...account, target, server: "documents" });
+    const documents = "https://mcp.example.test/documents";
+    const mail = "https://mcp.example.test/mail";
+    const direct = runMcpConnector({
+      ...account,
+      target,
+      server: "documents",
+      endpoint: documents,
+    });
     server.use(
-      http.get("http://localhost:3000/api/mcp-connectors", () => {
-        return HttpResponse.json({
-          connectors: [
-            direct,
-            {
-              ...direct,
-              server: "notes",
-              endpoint: "https://mcp.example.test/notes",
-            },
-            {
-              ...direct,
-              server: "mail",
-              toolPermissions: {
-                allowed: ["search_threads"],
-                presets: ["search_threads"],
-              },
-            },
-          ],
-        });
-      }),
+      stubRunMcpConnectors([
+        runMcpConnector({
+          slug: "google-drive",
+          target: { kind: "builtin", connectorSlug: "google-drive" },
+          server: "documents",
+          endpoint: "https://mcp.example.test/drive",
+        }),
+        direct,
+        {
+          ...direct,
+          server: "notes",
+          endpoint: "https://mcp.example.test/notes",
+        },
+        {
+          ...direct,
+          server: "mail",
+          endpoint: mail,
+          toolPermissions: {
+            allowed: ["search_threads"],
+            presets: ["search_threads"],
+          },
+        },
+      ]),
     );
-    const seen = stubMcpServer({
+    const pages = [
+      [{ name: "search_threads", inputSchema: { type: "object" as const } }],
+    ];
+    const documentRequests = stubMcpServer({
       era: "modern",
-      pages: [[{ name: "search_threads", inputSchema: { type: "object" } }]],
+      endpoint: documents,
+      pages,
+    });
+    const mailRequests = stubMcpServer({
+      era: "modern",
+      endpoint: mail,
+      pages,
     });
     const call = [
       "node",
@@ -386,21 +406,23 @@ describe("okou mcp command", () => {
     ];
     await mcpCommand.parseAsync(call);
     expect(outputText(consoleLog)).toContain("--server");
-    expect(seen).toHaveLength(0);
+    expect(documentRequests).toHaveLength(0);
+    expect(mailRequests).toHaveLength(0);
     expect(bodies).toHaveLength(0);
     await mcpCommand.parseAsync([...call, "--server", "documents"]);
-    expect(
-      seen.map(({ method }) => {
-        return method;
-      }),
-    ).toContain("tools/call");
+    const isCall = ({ method }: SeenMcpRequest) => {
+      return method === "tools/call";
+    };
+    expect(documentRequests.filter(isCall)).toMatchObject([
+      { url: documents, intent: "gmail" },
+    ]);
+    expect(mailRequests).toHaveLength(0);
     expect(bodies).toHaveLength(0);
     await mcpCommand.parseAsync([...call, "--server", "mail"]);
-    expect(
-      seen.filter((request) => {
-        return request.method === "tools/call";
-      }),
-    ).toHaveLength(2);
+    expect(documentRequests.filter(isCall)).toHaveLength(1);
+    expect(mailRequests.filter(isCall)).toMatchObject([
+      { url: mail, intent: "gmail" },
+    ]);
     expect(bodies).toHaveLength(0);
   });
 

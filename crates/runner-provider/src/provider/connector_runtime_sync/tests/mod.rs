@@ -156,7 +156,7 @@ fn custom_runtime_source_must_match_registration() {
             ask: vec![],
             unknown_policy: "deny".to_string(),
         },
-        firewall: Some(firewall),
+        firewall: Some(Box::new(firewall)),
     };
 
     assert!(
@@ -189,7 +189,7 @@ fn custom_runtime_source_must_match_registration() {
             ask: vec![],
             unknown_policy: "deny".to_string(),
         },
-        firewall: Some(custom_runtime_firewall(custom_connector_id)),
+        firewall: Some(Box::new(custom_runtime_firewall(custom_connector_id))),
     };
     assert!(matches!(
         custom_connector_runtime_registry_state(

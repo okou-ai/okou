@@ -1005,8 +1005,8 @@ Notes:
   - Select by full slug, custom UUID, builtin:<selector>, custom:<selector>, or an exact unique display name
   - Run MCP commands inside a Run with an allowed account in this Chat
   - Use --server <id> from list-tools to select a server when names overlap
-  - Runner applies endpoint policy and injects credentials for direct MCP connections
-  - For Okou-managed tools the API checks permissions and calls the provider. Resume a signed-in user's decision with --elicitation-id alone
+  - The CLI connects to the MCP server. Runner Firewall checks the endpoint and any tool permissions before injecting credentials
+  - When Okou requests member confirmation, the signed-in user answers in Okou. Resume with --elicitation-id alone
   - Successful call JSON is the raw MCP result; failed --json calls use a stable error envelope
   - When a tool requests MCP form elicitation, okou mcp call outputs an action URL and saves server-side state for --elicitation-id replay
   - Tool errors preserve the raw MCP result and exit nonzero; Okou structured details are used when present
