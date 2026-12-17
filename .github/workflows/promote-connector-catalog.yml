@@ -1,0 +1,72 @@
+name: Promote connector catalog
+run-name: Promote connector catalog to ${{ inputs.environment }} • ${{ inputs.catalog_hash }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        type: choice
+        options: [staging, production]
+        default: staging
+      baseline_hash:
+        description: "Current catalog digest (sha256: followed by 64 lowercase hex digits)"
+        required: true
+        type: string
+      catalog_hash:
+        description: "Verified target catalog digest (sha256: followed by 64 lowercase hex digits)"
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: promote-connector-catalog-${{ inputs.environment }}
+  cancel-in-progress: false
+
+# The API determines which upgrades are supported (currently v4 to v5).
+# A timeout can follow a committed promotion. Verify the serving digest
+# before dispatching again. Never replay a request through a workflow rerun.
+jobs:
+  staging:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.environment == 'staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      API_ORIGIN: https://staging-api.vm6.ai
+      PREVIEW_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+    steps: &promote
+      - name: Promote the verified catalog
+        shell: bash
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          BASELINE_HASH: ${{ inputs.baseline_hash }}
+          CATALOG_HASH: ${{ inputs.catalog_hash }}
+        run: |
+          digest='^sha256:[0-9a-f]{64}$'
+          if [[ ! "$BASELINE_HASH" =~ $digest || ! "$CATALOG_HASH" =~ $digest || "$BASELINE_HASH" == "$CATALOG_HASH" ]]; then
+            echo "::error::Supply two different sha256 catalog digests."
+            exit 1
+          fi
+          payload=$(jq -cn '{baselineHash:env.BASELINE_HASH, catalogHash:env.CATALOG_HASH}')
+          headers=(--header "Authorization: Bearer ${CRON_SECRET:?}")
+          if [[ "$API_ORIGIN" == https://staging-api.vm6.ai ]]; then
+            headers+=(--header "x-vercel-protection-bypass: ${PREVIEW_SECRET:?}")
+          fi
+          status=$(curl --disable --silent --show-error --max-time 315 \
+            "${headers[@]}" --json "$payload" \
+            --output "$RUNNER_TEMP/result.json" --write-out '%{http_code}' \
+            "$API_ORIGIN/api/cron/connector-catalog-promote")
+          echo "Promotion returned HTTP $status"
+          test "$status" = 200
+          jq -e '.success == true' "$RUNNER_TEMP/result.json"
+
+  production:
+    if: github.ref == 'refs/heads/main' && github.run_attempt == '1' && inputs.environment == 'production'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 8
+    env:
+      API_ORIGIN: https://api.okou.ai
+    steps: *promote
