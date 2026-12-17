@@ -69,7 +69,7 @@ class ConnectorExpiryClockTest {
         var fakeNow = Instant.fromEpochSeconds(2_000L)
         val expiry = Instant.fromEpochSeconds(2_300L)
         var latest: Instant? = null
-        compose.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
         compose.setContent {
             CompositionLocalProvider(LocalLifecycleOwner provides owner) {
                 latest = rememberConnectorExpiryClock(listOf(expiry), now = { fakeNow })
