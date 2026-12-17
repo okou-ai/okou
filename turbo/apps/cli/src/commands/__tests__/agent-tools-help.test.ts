@@ -67,6 +67,7 @@ describe("agent-facing operational CLI help", () => {
     const root = await helpFor(connectorCommand);
     expect(root).toContain("exact returned connectionId");
     expect(root).toContain("Diagnose the exact failed URL and method");
+    expect(root).toContain("Requesting approval does not grant access");
     expect(root).toContain(
       "Use provider OAuth scopes only in the provider's authorization flow",
     );
@@ -99,6 +100,9 @@ describe("agent-facing operational CLI help", () => {
     expect(check).toContain("omit query strings and fragments");
     expect(check).toContain("okou whoami --permissions");
     expect(check).toContain("missing_scope or needed");
+    expect(check).toContain(
+      "generating an approval link does not grant access",
+    );
 
     const request = await helpFor(connectorCommand, ["permission-request"]);
     expect(request).toContain("Use one approval link per turn");
