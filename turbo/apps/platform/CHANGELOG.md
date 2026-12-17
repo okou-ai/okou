@@ -14,6 +14,13 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1313.4](https://github.com/okou-ai/okou/compare/app-v0.1313.3...app-v0.1313.4) (2026-12-17)
+
+
+### Bug Fixes
+
+* **app:** make remote approval cards status-only ([#57254](https://github.com/okou-ai/okou/issues/57254)) ([f734ba1](https://github.com/okou-ai/okou/commit/f734ba15689847fdc2db247b90dd95d15314de68))
+
 ## [0.1313.3](https://github.com/okou-ai/okou/compare/app-v0.1313.2...app-v0.1313.3) (2026-12-17)
 
 

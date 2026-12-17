@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.160.1](https://github.com/okou-ai/okou/compare/android-v0.160.0...android-v0.160.1) (2026-12-17)
+
+
+### Refactoring
+
+* **android:** extract :feature:settings module ([#57231](https://github.com/okou-ai/okou/issues/57231)) ([91c045b](https://github.com/okou-ai/okou/commit/91c045b7e8355de16333bcb5d481824e3e59c279))
+
 ## [0.160.0](https://github.com/okou-ai/okou/compare/android-v0.159.1...android-v0.160.0) (2026-12-17)
 
 
